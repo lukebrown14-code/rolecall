@@ -138,7 +138,8 @@ type router struct {
 	mux *http.ServeMux
 }
 
-// get registers a page or a file. A GET never changes anything.
+// get registers a page or a file. A GET changes nothing the Owner decides, though opening a
+// Document's history records an edit made outside Rolecall.
 func (r router) get(pattern string, h http.HandlerFunc) {
 	r.mux.HandleFunc("GET "+r.app.path(pattern), func(w http.ResponseWriter, q *http.Request) {
 		if r.app.hub != nil {

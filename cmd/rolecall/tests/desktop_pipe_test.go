@@ -1,0 +1,545 @@
+package main_test
+
+import (
+	"bufio"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptrace"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
+
+// pipeWait bounds every wait for the child, so a broken contract fails and does not hang.
+const pipeWait = 20 * time.Second
+
+// parent plays the program that starts Rolecall, as Electron does: it holds the other end of
+// the child's stdin and stdout, and speaks docs/reference/desktop-pipe.md.
+type parent struct {
+	t       *testing.T
+	cmd     *exec.Cmd
+	stdin   io.WriteCloser
+	stdout  io.ReadCloser
+	lines   chan string
+	stderr  strings.Builder
+	exited  chan struct{}
+	exitErr error
+	client  *http.Client
+	origin  string
+	base    string
+}
+
+func startParent(t *testing.T, home string, args ...string) *parent {
+	t.Helper()
+	return startChild(t, home, append([]string{"desktop-pipe"}, args...)...)
+}
+
+// startChild runs rolecall with args and reads the lines it prints.
+func startChild(t *testing.T, home string, args ...string) *parent {
+	t.Helper()
+	p := &parent{t: t, lines: make(chan string, 16), exited: make(chan struct{})}
+	p.cmd = exec.Command(buildNoGUIRolecall(t), args...)
+	p.cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "USERPROFILE="+home, "XDG_CONFIG_HOME=")
+	p.cmd.Stderr = &p.stderr
+	var err error
+	if p.stdin, err = p.cmd.StdinPipe(); err != nil {
+		t.Fatal(err)
+	}
+	if p.stdout, err = p.cmd.StdoutPipe(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		scanner := bufio.NewScanner(p.stdout)
+		for scanner.Scan() {
+			p.lines <- scanner.Text()
+		}
+		close(p.lines)
+		p.exitErr = p.cmd.Wait()
+		close(p.exited)
+	}()
+	t.Cleanup(func() {
+		_ = p.cmd.Process.Kill()
+		<-p.exited
+	})
+	return p
+}
+
+// next is the child's next message, which must be one JSON object on one line.
+func (p *parent) next() map[string]any {
+	p.t.Helper()
+	select {
+	case line, ok := <-p.lines:
+		if !ok {
+			<-p.exited
+			p.t.Fatalf("the child closed the pipe: %v; stderr: %s", p.exitErr, p.stderr.String())
+		}
+		var message map[string]any
+		if err := json.Unmarshal([]byte(line), &message); err != nil {
+			p.t.Fatalf("the child wrote %q, which is not a message: %v", line, err)
+		}
+		return message
+	case <-time.After(pipeWait):
+		p.t.Fatal("no message from the child")
+	}
+	return nil
+}
+
+func (p *parent) send(line string) {
+	p.t.Helper()
+	if _, err := io.WriteString(p.stdin, line+"\n"); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func (p *parent) waitForExit() error {
+	p.t.Helper()
+	select {
+	case <-p.exited:
+		return p.exitErr
+	case <-time.After(pipeWait):
+		p.t.Fatal("the child did not exit")
+	}
+	return nil
+}
+
+// open goes through the start of the contract and signs in with the link.
+func (p *parent) open() {
+	p.t.Helper()
+	if hello := p.next(); hello["type"] != "hello" || hello["version"] != "dev" {
+		p.t.Fatalf("first message = %v, want hello with the version", hello)
+	}
+	p.send(`{"type":"start"}`)
+	ready := p.next()
+	link, _ := ready["url"].(string)
+	if ready["type"] != "ready" || link == "" {
+		p.t.Fatalf("message after start = %v, want ready with a link", ready)
+	}
+	p.signIn(link)
+}
+
+// signIn uses the single-use link.
+func (p *parent) signIn(link string) {
+	p.t.Helper()
+	u, err := url.Parse(link)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	p.origin, p.base = "http://"+u.Host, strings.TrimSuffix(u.Path, "/")
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	p.client = &http.Client{Jar: jar, Timeout: pipeWait}
+	if status, _ := p.get(link); status != http.StatusOK {
+		p.t.Fatalf("sign-in: status %d, want 200", status)
+	}
+	if res, err := http.Get(link); err != nil {
+		p.t.Fatal(err)
+	} else if res.Body.Close(); res.StatusCode != http.StatusUnauthorized {
+		p.t.Errorf("the link used again: status %d, want 401", res.StatusCode)
+	}
+}
+
+func (p *parent) get(target string) (int, string) {
+	p.t.Helper()
+	res, err := p.client.Get(target)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	text, err := io.ReadAll(res.Body)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return res.StatusCode, string(text)
+}
+
+// post is a change as a signed-in page sends it.
+func (p *parent) post(path, token string, form url.Values) *http.Request {
+	p.t.Helper()
+	req, err := http.NewRequest(http.MethodPost, p.origin+p.base+path, strings.NewReader(form.Encode()))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", p.origin)
+	req.Header.Set("X-Rolecall-Token", token)
+	return req
+}
+
+func (p *parent) pageToken() string {
+	p.t.Helper()
+	status, page := p.get(p.origin + p.base + "/")
+	match := pageToken.FindStringSubmatch(page)
+	if status != http.StatusOK || match == nil {
+		p.t.Fatalf("the page after sign-in: status %d, token found %v", status, match != nil)
+	}
+	return match[1]
+}
+
+// awaitLock returns once the child has the Workspace lock file open, as it does while it
+// waits for the lock. Only Linux shows another program's open files, so elsewhere it gives
+// the child time to get there.
+func (p *parent) awaitLock(workspace string) {
+	p.t.Helper()
+	if runtime.GOOS != "linux" {
+		time.Sleep(2 * time.Second)
+		return
+	}
+	lock, err := filepath.EvalSymlinks(filepath.Join(workspace, ".rolecall-lock"))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	files := fmt.Sprintf("/proc/%d/fd", p.cmd.Process.Pid)
+	for deadline := time.Now().Add(pipeWait / 2); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		entries, _ := os.ReadDir(files)
+		for _, entry := range entries {
+			if target, _ := os.Readlink(filepath.Join(files, entry.Name())); target == lock {
+				return
+			}
+		}
+	}
+	p.t.Fatal("the change never waited for the Workspace lock")
+}
+
+// A program that starts Rolecall opens the Desktop app over the pipe, and nothing touches
+// the Workspace until it has accepted the version.
+func TestDesktopPipeOpensAndClosesWithThePipe(t *testing.T) {
+	workspace, temp := legacyWorkspace(t), t.TempDir()
+	buildNoGUIRolecall(t) // before TMPDIR moves, so the shared build does not land there
+	t.Setenv("TMPDIR", temp)
+	p := startParent(t, t.TempDir(), "--dir", workspace)
+	database := filepath.Join(workspace, "rolecall.sqlite")
+	hello := <-p.lines
+	if hello != `{"type":"hello","version":"dev"}` {
+		t.Fatalf("first message = %s", hello)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if _, err := os.Stat(database); !os.IsNotExist(err) {
+		t.Fatalf("the Workspace was opened before the parent accepted the version: %v", err)
+	}
+	p.lines <- hello // open reads it again
+	p.open()
+	p.pageToken()
+	if _, err := os.Stat(database); err != nil {
+		t.Fatalf("the Workspace was not opened: %v", err)
+	}
+	if left, err := os.ReadDir(temp); err != nil || len(left) != 0 {
+		t.Errorf("the link may be in a file: TMPDIR holds %v (%v)", left, err)
+	}
+	if err := p.stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.waitForExit(); err != nil {
+		t.Errorf("exit after the pipe closed: %v; stderr: %s", err, p.stderr.String())
+	}
+}
+
+// A parent that does not accept the version closes the pipe, and the Workspace is untouched.
+func TestDesktopPipeRefusedVersionTouchesNothing(t *testing.T) {
+	home := t.TempDir()
+	p := startParent(t, home)
+	p.next()
+	if err := p.stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.waitForExit(); err != nil {
+		t.Errorf("exit = %v, want 0; stderr: %s", err, p.stderr.String())
+	}
+	if left, err := os.ReadDir(home); err != nil || len(left) != 0 {
+		t.Errorf("the home folder holds %v (%v), want nothing", left, err)
+	}
+}
+
+// Recovering a Workspace reloads the window: the request goes to the parent, and the page is
+// answered once the parent has replied.
+func TestDesktopPipeReload(t *testing.T) {
+	home, workspace := t.TempDir(), legacyWorkspace(t)
+	configPath := filepath.Join(home, ".config", "rolecall", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, []byte("workspace = \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := startParent(t, home)
+	p.open()
+	token := p.pageToken()
+	if err := os.WriteFile(configPath, fmt.Appendf(nil, "workspace = %q\n", workspace), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status := make(chan int, 1)
+	go func() {
+		res, err := p.client.Do(p.post("/recovery/retry", token, nil))
+		if err != nil {
+			status <- 0
+			return
+		}
+		res.Body.Close()
+		status <- res.StatusCode
+	}()
+	request := p.next()
+	if request["type"] != "request" || request["action"] != "reload" || request["id"] == nil {
+		t.Fatalf("message = %v, want a reload request", request)
+	}
+	select {
+	case got := <-status:
+		t.Fatalf("the page was answered (status %d) before the parent replied", got)
+	case <-time.After(100 * time.Millisecond):
+	}
+	p.send(fmt.Sprintf(`{"type":"reply","id":%v}`, request["id"]))
+	if got := <-status; got != http.StatusNoContent {
+		t.Errorf("recovery: status %d, want 204", got)
+	}
+	if _, page := p.get(p.origin + p.base + "/today"); !strings.Contains(page, "Today") {
+		t.Error("the recovered Workspace does not show Today")
+	}
+}
+
+// holdLock takes the Workspace lock as another program does, until release is called. The
+// Store it returns is the other program's.
+func holdLock(t *testing.T, workspace string) (other *store.Store, release func()) {
+	t.Helper()
+	other, err := store.OpenWorkspace(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Close() })
+	held, let, released := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		released <- other.Exclusively(context.Background(), func(*store.Store) error {
+			close(held)
+			<-let
+			return nil
+		})
+	}()
+	<-held
+	release = sync.OnceFunc(func() {
+		close(let)
+		if err := <-released; err != nil {
+			t.Error(err)
+		}
+	})
+	t.Cleanup(release)
+	return other, release
+}
+
+// staysOpen fails the test if the child exits within the time a page is given to finish.
+func (p *parent) staysOpen() {
+	p.t.Helper()
+	select {
+	case <-p.exited:
+		p.t.Errorf("the child exited with a write still waiting: %v; stderr: %s", p.exitErr, p.stderr.String())
+	case <-time.After(4 * time.Second):
+	}
+}
+
+// The parent crashes, which breaks both ends of the pipe, while a change waits for another
+// writer for longer than a page is given to finish. The change is still made, and only then
+// does the child exit.
+func TestDesktopPipeClosingFinishesAWrite(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Workspace lock yet, so this test cannot hold a change up")
+	}
+	workspace := legacyWorkspace(t)
+	p := startParent(t, t.TempDir(), "--dir", workspace)
+	p.open()
+	token := p.pageToken()
+
+	other, release := holdLock(t, workspace)
+	sent := make(chan struct{})
+	req := p.post("/settings/track/add", token, url.Values{"name": {"Robotics"}})
+	req = req.WithContext(httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{
+		WroteRequest: func(httptrace.WroteRequestInfo) { close(sent) },
+	}))
+	go func() {
+		if res, err := p.client.Do(req); err == nil {
+			res.Body.Close()
+		}
+	}()
+	<-sent
+	p.awaitLock(workspace)
+	_ = p.stdout.Close()
+	_ = p.stdin.Close()
+	p.staysOpen()
+	release()
+	if err := p.waitForExit(); err != nil {
+		t.Errorf("exit = %v, want 0; stderr: %s", err, p.stderr.String())
+	}
+	settings, err := other.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(fmt.Sprint(settings), "Robotics") {
+		t.Errorf("the change was lost: Settings are %v", settings)
+	}
+}
+
+// Opening a Document's history records an edit made outside Rolecall, so a GET writes too.
+// Stopping while it waits for the lock still records the edit, however the app is run.
+func TestStoppingFinishesAWriteAPageMakes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Workspace lock yet, so this test cannot hold a write up")
+	}
+	const application = "SWE/fern"
+	for _, tc := range []struct {
+		mode string
+		open func(t *testing.T, workspace string) *parent
+		stop func(p *parent)
+	}{
+		{"pipe", func(t *testing.T, workspace string) *parent {
+			p := startParent(t, t.TempDir(), "--dir", workspace)
+			p.open()
+			return p
+		}, func(p *parent) { _ = p.stdin.Close() }},
+		{"browser", func(t *testing.T, workspace string) *parent {
+			p := startChild(t, t.TempDir(), "--browser", "--no-open", "--dir", workspace)
+			link, ok := strings.CutPrefix(<-p.lines, "Rolecall is at ")
+			if !ok {
+				t.Fatal("browser mode printed no link")
+			}
+			p.signIn(link)
+			return p
+		}, func(p *parent) { _ = p.cmd.Process.Signal(os.Interrupt) }},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			workspace := legacyWorkspace(t)
+			folder := filepath.Join(workspace, "jobs", filepath.FromSlash(application))
+			ws, err := store.OpenWorkspace(workspace)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(ws.WriteDocument(folder, "resume.md", []byte("built")), ws.Close()); err != nil {
+				t.Fatal(err)
+			}
+			// Edited while Rolecall is closed, so only opening the history records it.
+			if err := os.WriteFile(filepath.Join(folder, "resume.md"), []byte("edited elsewhere"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			p := tc.open(t, workspace)
+			_, release := holdLock(t, workspace)
+			go func() {
+				res, err := p.client.Get(p.origin + p.base + "/files/history?app=" + url.QueryEscape(application) + "&name=resume.md")
+				if err == nil {
+					res.Body.Close()
+				}
+			}()
+			p.awaitLock(workspace)
+			if n := resumeVersions(t, workspace); n != 1 {
+				t.Fatalf("%d versions before the write, want 1", n)
+			}
+			tc.stop(p)
+			p.staysOpen()
+			release()
+			if err := p.waitForExit(); err != nil {
+				t.Errorf("exit = %v, want 0; stderr: %s", err, p.stderr.String())
+			}
+			if n := resumeVersions(t, workspace); n != 2 {
+				t.Errorf("%d versions after stopping, want 2: the edit is not in the history", n)
+			}
+		})
+	}
+}
+
+// resumeVersions counts the saved versions of resume.md. It reads the database itself,
+// because the Store would record the edit when asked.
+func resumeVersions(t *testing.T, workspace string) (n int) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(workspace, "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.QueryRow("SELECT count(*) FROM document_versions WHERE name='resume.md' AND pending=0").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// The parent stops reading before the child asks for a reload, so that write breaks. The
+// system signals a program that writes to a closed stdout, which must not end this one
+// before it has finished opening the Workspace.
+func TestDesktopPipeBrokenWriteEndsTheRunCleanly(t *testing.T) {
+	home, workspace := t.TempDir(), legacyWorkspace(t)
+	configPath := filepath.Join(home, ".config", "rolecall", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, []byte("workspace = \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := startParent(t, home)
+	p.open()
+	token := p.pageToken()
+	if err := os.WriteFile(configPath, fmt.Appendf(nil, "workspace = %q\n", workspace), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.stdout.Close(); err != nil {
+		t.Fatal(err)
+	}
+	res, err := p.client.Do(p.post("/recovery/retry", token, nil))
+	if err != nil {
+		t.Fatalf("the child ended before it answered: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		t.Errorf("recovery: status %d, want 204", res.StatusCode)
+	}
+	if err := p.waitForExit(); err != nil {
+		t.Errorf("exit = %v, want 0 with stdin still open; stderr: %s", err, p.stderr.String())
+	}
+}
+
+// One bad message ends the run with status 1, because what follows it cannot be trusted.
+func TestDesktopPipeBadMessageEndsTheRun(t *testing.T) {
+	p := startParent(t, t.TempDir(), "--dir", legacyWorkspace(t))
+	p.open()
+	p.send("not a message")
+	if err := p.waitForExit(); err == nil || p.cmd.ProcessState.ExitCode() != 1 {
+		t.Errorf("exit = %v, want status 1", err)
+	}
+	if !strings.Contains(p.stderr.String(), "desktop pipe") {
+		t.Errorf("stderr = %q, want what went wrong", p.stderr.String())
+	}
+}
+
+// Without a parent's pipe the link would reach a terminal or a file, so the command refuses.
+func TestDesktopPipeNeedsAPipe(t *testing.T) {
+	home := t.TempDir()
+	output := filepath.Join(t.TempDir(), "out")
+	file, err := os.Create(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	cmd := exec.Command(buildNoGUIRolecall(t), "desktop-pipe")
+	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "USERPROFILE="+home, "XDG_CONFIG_HOME=")
+	cmd.Stdout = file
+	if err := cmd.Run(); err == nil {
+		t.Error("the command ran without a pipe")
+	}
+	if text, err := os.ReadFile(output); err != nil || len(text) != 0 {
+		t.Errorf("the file holds %q (%v), want nothing", text, err)
+	}
+	help, _ := exec.Command(buildNoGUIRolecall(t), "--help").CombinedOutput()
+	if strings.Contains(string(help), "desktop-pipe") {
+		t.Error("--help names the hidden command")
+	}
+}

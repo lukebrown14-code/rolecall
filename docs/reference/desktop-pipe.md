@@ -1,0 +1,129 @@
+# Desktop pipe contract
+
+How the program that shows the window (the **parent**, Electron in V1) runs the Go program that
+serves the Desktop app (the **child**). The decision is
+[ADR-0025](../adr/0025-electron-desktop-shell-on-three-platforms.md). The child's half is
+[`internal/desktop/pipe`](../../internal/desktop/pipe/pipe.go) and
+[`cmd/rolecall/desktop_pipe.go`](../../cmd/rolecall/desktop_pipe.go). The
+[command tests](../../cmd/rolecall/tests/desktop_pipe_test.go) play the parent.
+
+## Starting the child
+
+```sh
+rolecall desktop-pipe              # Workspace from config.toml, with first run and recovery
+rolecall desktop-pipe --dir PATH   # or an explicit Workspace
+```
+
+The command is hidden from `--help`. The parent starts it by absolute path, with a pipe on each
+standard stream:
+
+| Stream | Carries |
+| --- | --- |
+| stdin | Messages from the parent. Closing it ends the run |
+| stdout | Messages from the child, and nothing else |
+| stderr | Text for people: import progress, and why the child failed. Keep reading it, or the child can block |
+
+The child refuses to run when stdin or stdout is a terminal or a file, because the sign-in link
+would end up there. In Node, `spawn(path, ['desktop-pipe'], { stdio: 'pipe' })` is right on each
+system.
+
+## Messages
+
+Each message is one JSON object in UTF-8 on one line, ending in `\n`. Its `type` says what it is.
+
+```mermaid
+sequenceDiagram
+    participant P as Parent
+    participant C as Child (rolecall desktop-pipe)
+    P->>C: start the process
+    C->>P: hello, with the version
+    Note over P: Same version? If not, close stdin
+    P->>C: start
+    Note over C: Opens the Workspace, binds 127.0.0.1
+    C->>P: ready, with the sign-in link
+    P->>C: loads the link over HTTP
+    C->>P: request 1, reload
+    P->>C: reply 1
+    P->>C: close stdin
+    Note over C: Finishes any write, exits 0
+```
+
+| Type | From | Fields | Meaning |
+| --- | --- | --- | --- |
+| `hello` | child | `version` | Always the first message. The same text as `rolecall --version`, without `rolecall ` |
+| `start` | parent | none | The version is accepted. Sent once |
+| `ready` | child | `url` | The server is listening. `url` signs in once. Never log it or pass it as an argument |
+| `request` | child | `id`, `action`, the action's own fields | Do a native action |
+| `reply` | parent | `id`, then `error` or the action's result | Answers the request with that `id` |
+
+```json
+{"type":"hello","version":"v1.0.0"}
+{"type":"start"}
+{"type":"ready","url":"http://127.0.0.1:49152/RANDOM/?t=TOKEN"}
+{"type":"request","id":1,"action":"reload"}
+{"type":"reply","id":1}
+```
+
+### Version
+
+The two programs ship together, so their versions must be equal. The parent compares them. If they
+differ, it closes stdin without sending `start` and tells the Owner that the install is incomplete.
+The child opens no Workspace and writes no file before `start`, so a mismatched pair changes nothing.
+
+There is no second version number for the messages. Change both programs in the same commit.
+
+### Between `start` and `ready`
+
+The first opening of an old Workspace imports it, which can take minutes. Show that Rolecall is
+starting, and do not set a short time limit. If the Workspace cannot be opened, `ready` still
+comes, and the link shows the recovery screen. If the child exits before `ready`, show its stderr.
+
+## Native actions
+
+Each action is one method of [`screens.Host`](../../internal/desktop/screens/host.go).
+
+| Action | Request fields | Reply fields | Status |
+| --- | --- | --- | --- |
+| `reload` | none | none | Works |
+| `pick_folder` | `title`, `initial` (a folder, or absent) | `path`, absent if the Owner cancelled | Reserved for #507 |
+| `open_external` | `url`, only `https://` | none | Reserved for #507 |
+| `reveal` | `paths`, one or more absolute paths | none | Reserved for #529 |
+| `set_appearance` | `mode`: `system`, `light` or `dark` | none | Reserved for #529 |
+
+Until a reserved action is built, the child sends no request for it and the screen gets an error.
+
+- **Match replies by `id`.** Requests can overlap, and replies can come in any order.
+- **Always reply.** For a failure, or an action the parent does not know, set `error` to a short
+  sentence. The Owner may read it.
+- **Reply to `reload` once it has begun**, not once the page has loaded. The change that asked for it
+  is waiting for the reply. The child gives up after 10 seconds, and ignores a later reply.
+- **Check the fields again in the parent.** `open_external` can carry a link from a job ad.
+
+To add an action, add its fields to the message types in `pipe.go`, implement the `Host` method, and
+add tests and a row here. An action a person answers, such as `pick_folder`, has no time limit. It
+ends when its page goes or the pipe closes.
+
+## Ending the run
+
+The parent closes the child's stdin, then waits for it to exit. If the parent crashes, the system
+closes the pipe, and the same thing happens. No signal is needed, because Windows has none to send.
+The child then:
+
+1. takes no new requests and ends live refresh;
+2. fails native actions still waiting for a reply;
+3. gives requests in progress 3 seconds to finish, and longer while one is writing to the
+   Workspace, so a save is still answered. Opening a page can write too;
+4. closes the connections that are left, finishes any other work it has begun, closes the
+   Workspace and exits.
+
+A write can wait 10 seconds for another writer's lock, and a backup can take longer.
+
+**Do not kill the child after a short wait.** That could lose the Owner's last change.
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | The pipe closed, or a signal asked the child to stop |
+| 1 | It could not start, serving failed, or the parent sent a bad message. stderr says which |
+
+**One bad message ends the run.** A line that is not JSON, an unknown `type`, a second `start` or a
+line over 1 MiB is a fault in the parent. The child finishes its writes as above and exits 1.
