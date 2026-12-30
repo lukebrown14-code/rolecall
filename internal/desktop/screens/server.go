@@ -169,7 +169,8 @@ func ListenRecovery(rec Recovery, options ...Option) (*Server, error) {
 
 // SwitchWorkspace binds workspace as the active Workspace for this running Server,
 // replacing any previous Workspace (or recovery view) and closing the previous watcher
-// and live-refresh hub. On success the Server owns the Store and keeps the port, path, token and session cookie.
+// and live-refresh hub. The previous Workspace closes once the saves made to it have ended,
+// which may be after this returns. On success the Server owns the Store and keeps the port, path, token and session cookie.
 func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 	if workspace == nil {
 		return errors.New("Workspace is required")
@@ -247,6 +248,10 @@ func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 	}
 	prev := s.app
 	prevWatcher := s.watcher
+	replaced := prev != nil && prev.workspace != workspace
+	if replaced {
+		s.changes.Add(1) // so Close waits for the previous Workspace to close
+	}
 	s.active = nextHandler
 	s.app = a
 	s.watcher = watcher
@@ -256,11 +261,23 @@ func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 		prev.handoffs.cancel()
 		prev.hub.stop()
 		prevWatcher.Close()
-		if prev.workspace != workspace {
+	}
+	if replaced {
+		// In the background, as a save may wait for another writer and the switch must not.
+		go func() {
+			defer s.changes.Done()
+			prev.saves.Wait()
 			_ = prev.workspace.Close()
-		}
+		}()
 	}
 	return nil
+}
+
+// saveInProgress reports whether a save to the active Workspace is still being answered.
+func (s *Server) saveInProgress() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.app != nil && s.app.saving.Load() > 0
 }
 
 // WorkspaceRoot returns the currently bound Workspace root, or "" while in recovery mode.
@@ -275,10 +292,18 @@ func (s *Server) WorkspaceRoot() string {
 
 func (s *Server) serveActive(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
-	h := s.active
+	h, a := s.active, s.app
 	if h != nil && r.Method == http.MethodPost {
 		s.changes.Add(1)
 		defer s.changes.Done()
+		if a != nil && r.URL.Path != a.path(settingsWorkspaceSwitchPath) {
+			a.saves.Add(1)
+			a.saving.Add(1)
+			defer func() {
+				a.saving.Add(-1)
+				a.saves.Done()
+			}()
+		}
 	}
 	s.mu.RUnlock()
 	if h == nil {
