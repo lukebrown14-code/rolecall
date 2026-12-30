@@ -26,6 +26,7 @@ const (
 	pageTracks     = "tracks"
 	pageDocuments  = "documents"
 	pageGuardrails = "ai-guardrails"
+	pageConnectAI  = "connect-ai-client"
 	pageAppearance = "appearance"
 	pageReminders  = "reminders"
 	pageFiles      = "folders-and-editor"
@@ -58,6 +59,7 @@ var settingsSections = []struct {
 			Value: (*app).guardrailsValue, Build: (*app).guardrailsPage},
 	}},
 	{"This computer", []settingsPageSpec{
+		{Slug: pageConnectAI, Name: "Connect your AI client", Value: func(*app, *settingsRead) string { return "MCP server and Rolecall skill" }},
 		{Slug: pageAppearance, Name: "Appearance", Machine: true, Intro: "How Rolecall looks on this computer.", Value: (*app).appearanceValue, Build: (*app).appearancePage},
 		{Slug: pageReminders, Name: "Reminders", Machine: true, Intro: "When Rolecall prompts you on this computer.", Value: (*app).remindersValue, Build: (*app).remindersPage},
 		{Slug: pageFiles, Name: "Folders and editor", Machine: true, Intro: "What Rolecall opens and where it saves on this computer.", Value: (*app).filesValue, Build: (*app).filesPage},
@@ -79,9 +81,10 @@ func settingsSpec(slug string) settingsPageSpec {
 }
 
 // settingsView is which part of Settings is open: a page and, on Tracks, one Track.
-type settingsView struct{ Page, Track, SourceHow, SourceKind string }
+type settingsView struct{ Page, Track, SourceHow, SourceKind, Client string }
 
 const paramPage = "page"
+const paramClient = "client"
 
 // settingsHref is a view's address.
 func (a *app) settingsHref(v settingsView) string {
@@ -93,7 +96,7 @@ func (a *app) settingsHref(v settingsView) string {
 
 // settingsViewOf reads a view from an address.
 func settingsViewOf(q url.Values) settingsView {
-	return settingsView{Page: q.Get(paramPage), Track: q.Get(paramTrack), SourceHow: q.Get(paramSourceHow), SourceKind: q.Get(paramSourceKind)}
+	return settingsView{Page: q.Get(paramPage), Track: q.Get(paramTrack), SourceHow: q.Get(paramSourceHow), SourceKind: q.Get(paramSourceKind), Client: q.Get(paramClient)}
 }
 
 // settingsRead is everything a draw of Settings reads, read once so that the directory and
@@ -116,6 +119,7 @@ type settingsPage struct {
 	Nav           deskNav
 	Settings      []setting
 	SourceFilters *sourceFilters
+	ConnectAI     *connectAIView
 	Updates       *updateView
 	// Empty says what a page with nothing in it holds and how to add the first, or "".
 	Empty string
@@ -227,6 +231,9 @@ func (a *app) buildSettings(view settingsView) (*settingsPage, error) {
 	view.Page = spec.Slug
 	page := &settingsPage{View: view, Title: spec.Name, Intro: spec.Intro, Nav: a.settingsNav(read, spec), Updates: a.updateView()}
 	switch {
+	case spec.Slug == pageConnectAI:
+		page.ConnectAI, err = a.connectAIPage(view.Client, read)
+		return page, err
 	case spec.Machine:
 		page.Saved = savedIn{"In config.toml on this computer. It does not move with the Workspace.", a.configFile()}
 		if read.cfgErr != nil {

@@ -111,6 +111,9 @@ var writers = map[string]func(s *Store, folder string) error{
 	"DismissFirstOpenBackup": func(s *Store, _ string) error {
 		return s.DismissFirstOpenBackup()
 	},
+	"RecordClientConnection": func(s *Store, _ string) error {
+		return s.RecordClientConnection(context.Background(), "test")
+	},
 	"Create": func(s *Store, _ string) error {
 		return only(s.Create(CreateFields{Title: "Tester", Company: "Birch", Track: "SWE"}, lockDay))
 	},
