@@ -13,8 +13,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-
-	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // The stand-in for another program, run by the same user, that changes an update on this
@@ -144,16 +142,15 @@ func (u *updating) staged() (found []stagedCopy, unknown []string, err error) {
 	u.mu.Lock()
 	present, genuine := u.present, u.genuine.files[updateFile]
 	u.mu.Unlock()
-	// The Workspace and its backups change during an update, and only a copy that is a file of
-	// its own is looked for there.
-	owners := append(testenv.BackupsBeside(u.t, u.root), u.root)
+	// The Workspace and its backups change during an update, so in them only a file that holds a
+	// copy counts, and not one that is new. A backup may be made while this looks.
 	var unread error
 	err = u.eachFile(func(path string, info fs.FileInfo) {
-		if path == u.otherProgram() {
+		if path == u.otherProgram() || isDatabase(path) {
 			return
 		}
 		size, was := present[path]
-		isNew := (!was || size != info.Size()) && !slices.ContainsFunc(owners, func(folder string) bool { return within(folder, path) })
+		isNew := (!was || size != info.Size()) && !strings.HasPrefix(path, u.root+string(filepath.Separator)) && !strings.HasPrefix(path, u.root+"-backup-")
 		if info.Size() == 0 {
 			if isNew {
 				found = append(found, stagedCopy{path: path})
@@ -184,6 +181,10 @@ func (u *updating) staged() (found []stagedCopy, unknown []string, err error) {
 	})
 	return found, unknown, errors.Join(err, unread)
 }
+
+// isDatabase is whether path is a Workspace's database. Closing any handle to it takes away the
+// locks this process has on it, and the app runs in this process, so the test never opens it.
+func isDatabase(path string) bool { return strings.HasPrefix(filepath.Base(path), "rolecall.sqlite") }
 
 func within(folder, path string) bool {
 	rel, err := filepath.Rel(folder, path)
@@ -408,7 +409,7 @@ func openCopies(t *testing.T, genuine []byte) (found []openCopy) {
 			continue // one may have been closed since
 		}
 		name, err := os.Readlink(path)
-		if err != nil {
+		if err != nil || isDatabase(name) {
 			continue
 		}
 		held, err := os.ReadFile(path)
@@ -458,13 +459,21 @@ func TestTheStandInForAnotherProgramFindsEveryKindOfCopy(t *testing.T) {
 			write(t, in("2"), genuine[1<<20:3<<20])
 			write(t, in("3"), genuine[3<<20:])
 		}, 3},
+		"in a new backup": {func(t *testing.T) {
+			write(t, filepath.Join(u.root+"-backup-new", updateFile), genuine)
+			write(t, filepath.Join(u.root+"-backup-new", "empty"), nil) // a backup still being made
+		}, 1},
 		"in the Workspace": {func(t *testing.T) { write(t, filepath.Join(u.root, "staged", updateFile), genuine) }, 1},
 	} {
 		for _, inPlace := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, in place %v", name, inPlace), func(t *testing.T) {
 				u.notePresent()
 				tc.stage(t)
-				defer func() { _ = os.RemoveAll(folder); _ = os.RemoveAll(filepath.Join(u.root, "staged")) }()
+				defer func() {
+					_ = os.RemoveAll(folder)
+					_ = os.RemoveAll(filepath.Join(u.root, "staged"))
+					_ = os.RemoveAll(u.root + "-backup-new")
+				}()
 				got := u.swap(forged, inPlace)
 				// Written in place, a second link is changed with the first.
 				if got.failed != nil || got.swapped != tc.copies {
