@@ -81,6 +81,8 @@ func quoted(v string) string {
 		switch {
 		case r == '"' || r == '\\':
 			out.WriteString(`\` + string(r))
+		case r == '\n':
+			out.WriteString(`\n`)
 		case unicode.IsControl(r):
 			fmt.Fprintf(&out, `\u%04X`, r)
 		default:
