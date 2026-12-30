@@ -115,7 +115,7 @@ func (s *Store) ApplyTrackSuggestion(role TargetRole, p TrackPositioning, create
 			if err := ValidTrackName(role.Track, names); err != nil {
 				return fmt.Errorf("%w: %s", ErrPositioningInvalid, err)
 			}
-			if _, err := tx.Exec("INSERT INTO tracks(name,position) VALUES(?,?)", role.Track, len(names)); err != nil {
+			if _, err := tx.Exec("INSERT INTO tracks(id,name,position) VALUES("+newTrackID+",?,?)", role.Track, len(names)); err != nil {
 				return err
 			}
 			if _, err := tx.Exec("INSERT INTO preferences VALUES('tracks','[]') ON CONFLICT DO NOTHING"); err != nil {

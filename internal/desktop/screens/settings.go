@@ -386,7 +386,11 @@ type saved struct {
 
 // answerSaved records a setting's Undo and answers with it beside the setting.
 func (a *app) answerSaved(w http.ResponseWriter, r *http.Request, t *template.Template, home settingsView, s saved) {
-	undo := a.undoLog.recordSetting(s.ID, s.Undo, s.Back)
+	// A change that changed nothing has no Back, and offers no Undo.
+	var undo *undoAction
+	if s.Back != nil {
+		undo = a.undoLog.recordSetting(s.ID, s.Undo, s.Back)
+	}
 	a.answerSettings(w, r, t, home, feedback{Message: s.Message, Undo: undo})
 }
 
@@ -443,17 +447,8 @@ func (a *app) currentSettings() (store.WorkspaceSettings, *store.Store, error) {
 	return ws, a.workspace.Expect(rev), err
 }
 
-// undoSettings is an undo that writes through a Store expecting the settings as they stand
-// when Undo is pressed, so it is refused rather than overwriting a change made since.
-func (a *app) undoSettings(write func(*store.Store) error) func() error {
-	return func() error {
-		rev, err := a.workspace.WorkspaceRevision()
-		if err != nil {
-			return err
-		}
-		return write(a.workspace.Expect(rev))
-	}
-}
+// staleSetting is why a setting's Undo is refused.
+const staleSetting = "That setting has changed since, or another setting now depends on it, so nothing was undone. Change it yourself if you want the old value."
 
 // formError answers a request for settings that cannot be read, naming the file and line and
 // never its contents.
