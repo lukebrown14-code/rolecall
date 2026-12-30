@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 	"time"
 
@@ -51,34 +50,6 @@ func TestOnPath(t *testing.T) {
 	fakeBin(t, map[string]string{"present-tool": "exit 0"})
 	if !process.OnPath("present-tool") || process.OnPath("absent-tool") {
 		t.Fatal("OnPath did not tell an installed program from a missing one")
-	}
-}
-
-func TestInitGitCreatesARepository(t *testing.T) {
-	if !process.OnPath("git") {
-		t.Skip("git is not installed")
-	}
-	root := filepath.Join(t.TempDir(), "ws")
-	if err := process.InitGit(root); err != nil {
-		t.Fatal(err)
-	}
-	if info, err := os.Stat(filepath.Join(root, ".git")); err != nil || !info.IsDir() {
-		t.Fatalf(".git missing: %v", err)
-	}
-}
-
-func TestInitGitFailureNamesGit(t *testing.T) {
-	fakeBin(t, map[string]string{"git": "echo boom >&2; exit 1"})
-	err := process.InitGit(t.TempDir())
-	if err == nil || !strings.Contains(err.Error(), "git init failed: boom") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestInitGitWithoutGitFails(t *testing.T) {
-	fakeBin(t, nil)
-	if err := process.InitGit(t.TempDir()); err == nil {
-		t.Fatal("expected an error when git is not installed")
 	}
 }
 

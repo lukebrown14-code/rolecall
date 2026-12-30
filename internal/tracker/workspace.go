@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
-	"github.com/lukebrown14-code/rolecall/internal/process"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -28,7 +27,7 @@ type CreateWorkspaceResult struct {
 	Root string
 	// ConfigPath is the config.toml path resolved under home.
 	ConfigPath string
-	// Created is true when a new starter Workspace and local git repository were written
+	// Created is true when a new starter Workspace was written
 	// at Root; false when Root was already a Workspace and Switch was true.
 	Created bool
 	// WroteConfig is true when config.toml was updated to point to Root; false when
@@ -53,8 +52,8 @@ func IsWorkspace(root string) bool {
 	return false
 }
 
-// CreateWorkspace creates a private starter Workspace (folders, starter files and a local
-// git repository) at target and records its path in config.toml under home.
+// CreateWorkspace creates a private starter Workspace at target
+// and records its path in config.toml under home.
 //
 // It refuses a config.toml that exists and fails to parse (returning *config.FileError and
 // changing nothing), refuses a target that exists, is not empty and is not a Workspace
@@ -87,9 +86,6 @@ func CreateWorkspace(home, target string, opts CreateWorkspaceOptions) (CreateWo
 	}
 	if !exists {
 		if err := store.InitializeStarterWorkspace(root); err != nil {
-			return res, err
-		}
-		if err := process.InitGit(root); err != nil {
 			return res, err
 		}
 		res.Created = true

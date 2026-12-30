@@ -446,3 +446,22 @@ func TestSettingsSwitchWorkspaceBrokenConfigNeverOverwritten(t *testing.T) {
 		t.Errorf("Reload called %d times on mid-pick broken config, want 0", h2.reloads)
 	}
 }
+
+func TestGitWorkspaceNeedsConfirmation(t *testing.T) {
+	current := newNamedWorkspace(t, "current", "Alpha")
+	target := newNamedWorkspace(t, "target", "Beta")
+	if err := os.WriteFile(filepath.Join(filepath.Dir(target), ".git"), []byte("gitdir: elsewhere"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pick := folderPick{path: target, ok: true}
+	host := &fakeHost{picks: []folderPick{pick, {}, pick, pick}}
+	env := startSwitchEnv(t, current, host)
+	env.postSwitch("/settings/workspace/switch")
+	if env.server.WorkspaceRoot() != current || len(host.pickCalls) != 2 || !strings.Contains(host.pickCalls[1].title, "Git") {
+		t.Fatal("expected a Git warning and no switch after cancellation")
+	}
+	env.postSwitch("/settings/workspace/switch")
+	if env.server.WorkspaceRoot() != target {
+		t.Fatal("confirmed switch failed")
+	}
+}
