@@ -18,7 +18,14 @@ const inUseFor = 2 * time.Second
 // One that is still refused returns its last error.
 func whileInUse(op func() error) error {
 	end, pause := time.Now().Add(inUseFor), time.Millisecond
+	began, tries := time.Now(), 0
+	defer func() {
+		if tries > 1 {
+			trace(time.Since(began), "inuse tries=%d", tries)
+		}
+	}()
 	for {
+		tries++
 		err := op()
 		if !errors.Is(err, windows.ERROR_ACCESS_DENIED) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) || time.Now().After(end) {
 			return err

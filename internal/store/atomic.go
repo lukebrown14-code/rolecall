@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // AtomicFile is a same-directory temporary file used to publish metadata.
@@ -72,8 +73,14 @@ func writeNew(path string, data []byte) error {
 // flushFolder and flushFile wait for the disk. A test sets them to see what is flushed, to make
 // one fail, or not to wait.
 var (
-	flushFolder = flushDir
-	flushFile   = (*os.File).Sync
+	flushFolder = func(path string) error {
+		defer func(t time.Time) { trace(time.Since(t), "syncdir") }(time.Now())
+		return flushDir(path)
+	}
+	flushFile = func(f *os.File) error {
+		defer func(t time.Time) { trace(time.Since(t), "syncfile") }(time.Now())
+		return f.Sync()
+	}
 )
 
 // fsOrOS returns the injected filesystem, or the OS when none is injected.
@@ -117,7 +124,10 @@ func atomicWriteIf(files FileSystem, path string, data []byte, mode os.FileMode,
 	if _, err = f.Write(data); err != nil {
 		return err
 	}
-	if err = f.Sync(); err != nil {
+	synced := time.Now()
+	err = f.Sync()
+	trace(time.Since(synced), "syncatomic")
+	if err != nil {
 		return err
 	}
 	err = f.Close()

@@ -248,6 +248,7 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 	if ctx.Err() != nil {
 		return nil, l.failure(ctx.Err())
 	}
+	began := time.Now()
 	ctx, cancel := context.WithTimeoutCause(ctx, l.wait, ErrLocked)
 	defer cancel()
 	select {
@@ -259,7 +260,11 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 		<-l.turn
 		return nil, l.failure(ErrLocked)
 	}
+	traceTries.Store(0)
+	traceLongestPause.Store(0)
 	f, err := l.acquire(ctx)
+	got := time.Now()
+	trace(got.Sub(began), "wait tries=%d longestPause=%d err=%v", traceTries.Load(), traceLongestPause.Load(), err)
 	// Some network disks have no locks. Writing goes on there, as it did before there was a
 	// lock: refusing would shut the Owner out of their own Workspace. The turn still keeps this
 	// program's writers apart, and each write still looks at the bytes just before it renames,
@@ -272,6 +277,7 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 		return nil, err
 	}
 	release = func() {
+		trace(time.Since(got), "hold")
 		if !noLocks {
 			// Unlocked before it is closed, as a program started this instant may share the file.
 			_ = unlock(f)
@@ -348,6 +354,7 @@ func (l *workspaceLock) open() (*os.File, error) {
 // await asks for the lock on f until it has it or ctx ends.
 func (l *workspaceLock) await(ctx context.Context, f *os.File) error {
 	for {
+		traceTries.Add(1)
 		err := l.try(f)
 		if err == nil || errors.Is(err, errNoLocks) {
 			return err
@@ -369,6 +376,10 @@ func (l *workspaceLock) await(ctx context.Context, f *os.File) error {
 // others out.
 func (l *workspaceLock) pause(ctx context.Context) error {
 	const shortest, spread = time.Millisecond, 4 * time.Millisecond
+	slept := time.Now()
+	defer func() {
+		traceLongestPause.Store(max(traceLongestPause.Load(), time.Since(slept).Microseconds()))
+	}()
 	select {
 	case <-time.After(shortest + rand.N(spread)):
 		return nil
