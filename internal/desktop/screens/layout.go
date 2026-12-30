@@ -12,7 +12,10 @@ import (
 	"unicode"
 )
 
-//go:embed templates
+// releasenotes holds one Markdown file of Release notes per version. The GitHub release shows the
+// same file (scripts/check-release-notes.sh).
+//
+//go:embed templates releasenotes
 var templateFiles embed.FS
 
 const (
@@ -87,6 +90,7 @@ type page struct {
 	Undo       *undoAction // under More; nil keeps its place hidden
 	Workspace  string
 	PostToken  string
+	Updates    *updateView
 	Version    string // what live refresh's stream takes as already shown (versionHeader)
 	// RootClass is the theme, text size and density the root element carries, from
 	// config.toml: "dark" or "light", "large" for 120%, "dense" for compact rows. Empty
@@ -126,6 +130,7 @@ func (a *app) renderPart(w http.ResponseWriter, t *template.Template, name strin
 		Undo: undo, Handoff: handoff, Workspace: a.workspace.Root(), PostToken: a.postToken, Data: data,
 		Version:   w.Header().Get(versionHeader),
 		RootClass: a.rootClass(),
+		Updates:   a.updateView(),
 		DueToday:  a.cachedDueToday(), hrefs: a.mastheadLinks(s),
 	})
 }

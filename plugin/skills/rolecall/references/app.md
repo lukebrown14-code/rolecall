@@ -112,6 +112,8 @@ Machine settings live in `~/.config/rolecall/config.toml`, outside the Workspace
 - Reminders also edits `deadline_alert`, `follow_up_alert`, `interview_alert` and
   `assessment_alert`. Each can be Off, at the time, 15 minutes before, 1 hour before or
   1 day before. Desktop must be running to send the reminder.
+- `automatic_update_checks` starts off. Change it in Settings or answer the first-run question.
+  Rolecall writes `last_automatic_update_check` itself to record when it last tried an automatic check.
 - `plugin` names the Plugin folder when the executable is not beside it;
 - `downloads` is the saved destination for Download all in the Desktop app.
 
