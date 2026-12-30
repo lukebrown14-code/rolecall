@@ -56,6 +56,9 @@ func main() {
 	check(s.SetTracks([]string{"Reliability", "Lubrication", "Scratch"}))
 	check(s.SaveTrackPositioning("Reliability", store.TrackPositioning{Emphasis: "Failure analysis on pumps", Tone: "Plain and direct", Restrictions: "No leadership claims"}))
 	check(s.SetTrackPaused("Lubrication", true))
+	// The Track deleted below has a positioning and is paused, for its restore to bring back.
+	check(s.SaveTrackPositioning("Scratch", store.TrackPositioning{Emphasis: "Trial", Tone: "Brief", Restrictions: "None"}))
+	check(s.SetTrackPaused("Scratch", true))
 
 	_, _, err := s.SetProfileContact(map[string]string{"Name": "Alex Quinn", "Email": "alex.quinn@example.test", "Location": "Brisbane QLD", "LinkedIn": "linkedin.com/in/alexquinn", "GitHub": "github.com/alex-quinn-example", "Work rights": "Full working rights", "Portfolio": "https://alex.example.test"}, must(s.ReadMasterProfile()).Revision())
 	check(err)
@@ -227,9 +230,11 @@ func main() {
 	check(err)
 
 	// A browser submission prepared and not yet confirmed.
-	ready := must(s.Create(store.CreateFields{Title: "Asset Engineer", Company: "Coolibah Rail", Track: "Reliability", CoverLetterRequirement: "omitted"}, at(9, 1)))
+	ready := must(s.Create(store.CreateFields{Title: "Asset Engineer", Company: "Coolibah Rail", Track: "Reliability", CoverLetterRequirement: "required"}, at(9, 1)))
 	check(s.WriteDocument(ready, "resume.md", []byte("# Alex Quinn\n\nRail resume.\n")))
 	must(s.PublishPDF(ready, "Alex Quinn Resume Asset Engineer.pdf", pdf("resume coolibah")))
+	check(s.WriteDocument(ready, "cover-letter.md", []byte("Dear hiring manager,\n\nI keep rail gearboxes oiled.\n")))
+	must(s.PublishPDF(ready, "Alex Quinn Asset Engineer Cover Letter.pdf", pdf("letter coolibah")))
 	must(s.AppendStatus(ready, "Draft", at(9, 2)))
 	_, err = s.BrowserSubmission(ready, store.SubmissionRequest{Action: "prepare"})
 	check(err)
