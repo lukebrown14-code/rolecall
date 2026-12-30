@@ -124,8 +124,8 @@ type settingsPage struct {
 	Saved savedIn
 	// These fields are set on Backup and export.
 	OfferMigration bool
-	// FirstOpenBackup is where the backup taken before the first open was saved, or "".
-	FirstOpenBackup string
+	// FirstOpenBackup is the backup taken before the first open, or nil.
+	FirstOpenBackup *store.FirstOpen
 	BackupPaths     map[string]backupPathField
 	ExportURL       string
 	// Error is settings this build cannot use, with every write blocked.

@@ -65,6 +65,18 @@ The number after `-backup-v` is the Workspace version. Restore one with `rolecal
 backup is from before the database (v0.7.4 and earlier): it is a plain copy of the whole folder, so
 do not use `restore`. Copy the folder and open the copy.
 
+The first backup also holds your own files in the Workspace folder, and this version's `restore`
+brings them back. An older release's `restore` leaves them out; copy them from the backup folder.
+If a file of yours cannot be read, the notice names it, and the backup does not hold it. A folder
+with no Profile and no Application has only its Rolecall files copied.
+
+If a file no longer matches what Rolecall recorded, such as a submitted file edited by hand, the
+first backup holds it as found and the notice names it. Only this version or later can restore that
+backup. An upgrade still stops on such a file, as earlier releases do.
+
+If another program says it is still working on the Workspace, it may be saving a backup. Wait, then
+try again.
+
 Never keep a Workspace inside the program folder (`Rolecall.app` or `~/.local/share/rolecall`).
 Rolecall refuses to open one there, and `install.sh` stops without changing anything.
 

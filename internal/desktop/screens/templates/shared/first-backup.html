@@ -1,8 +1,14 @@
 {{define "first-backup-notice"}}
 <div id="first-backup-notice" class="update-notice first-backup">
-<p>Before first opening this Workspace, this version of Rolecall saved a full backup of it to <code>{{.}}</code>. Rolecall never removes it. It is private: keep it as safe as the Workspace.</p>
+<p>Before first opening this Workspace, this version of Rolecall saved a full backup of it to <code>{{.Backup}}</code>. Rolecall never removes it. It is private: keep it as safe as the Workspace.</p>
+{{template "first-backup-problems" .}}
 <form class="cluster cluster-wrap" hx-post="{{path "/backup-notice/dismiss"}}" hx-target="#first-backup-notice" hx-swap="outerHTML">
 <button type="submit" class="button-outline">Got it</button>
 </form>
 </div>
+{{end}}
+
+{{define "first-backup-problems"}}
+{{with .Differs}}<p>These files did not match what Rolecall had recorded: {{range $i, $f := .}}{{if $i}}, {{end}}<code>{{$f}}</code>{{end}}. The backup holds them as they were found. Rolecall did not change them. Only this version of Rolecall or later can restore this backup.</p>{{end}}
+{{with .Missed}}<p>These files of yours could not be read, so they are not in the backup: {{range $i, $f := .}}{{if $i}}, {{end}}<code>{{$f}}</code>{{end}}.</p>{{end}}
 {{end}}

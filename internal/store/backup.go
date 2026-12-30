@@ -96,8 +96,24 @@ func (s *Store) Backup(dest string) error {
 		if err := copyActivity(s.root, stage); err != nil {
 			return err
 		}
-		return verifyCopy(stage, nil)
+		if err := verifyCopy(stage, nil); err != nil {
+			return err
+		}
+		return copyFirstOpen(s.root, stage)
 	})
+}
+
+// copyFirstOpen carries the record of the first open, which no seal covers, so that a
+// release that does not know it reads the backup all the same.
+func copyFirstOpen(root, stage string) error {
+	data, err := readRegular(filepath.Join(root, firstOpenFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return atomicWrite(nil, filepath.Join(stage, firstOpenFile), data, privateFileMode)
 }
 
 // copyActivity copies activityNames under root, as they are now, to stage.
@@ -199,11 +215,20 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 		if err != nil {
 			return fmt.Errorf("expected a Rolecall backup folder: %w", err)
 		}
-		_, err = workspaceFiles(source, stage, sealedNames...)
-		if err != nil {
-			return err
+		whole, err := readRegular(filepath.Join(source, wholeSeal))
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			if _, err = workspaceFiles(source, stage, sealedNames...); err != nil {
+				return err
+			}
+			if err = verifyCopy(stage, seal); err != nil {
+				return err
+			}
+			err = copyFirstOpen(source, stage)
+		case err == nil:
+			err = restoreWhole(source, stage, seal, whole)
 		}
-		if err = verifyCopy(stage, seal); err != nil {
+		if err != nil {
 			return err
 		}
 		report.GuardrailsSetToAsk, err = askInsteadOfAllow(stage)
@@ -287,8 +312,27 @@ func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
 	if err := checkIntegrity(db); err != nil {
 		return err
 	}
-	if err := validateSubmissionFiles(db, files); err != nil {
+	wrong, err := mismatches(db, files)
+	if err != nil || len(wrong) == 0 {
 		return err
+	}
+	if wrong[0].browser {
+		return fmt.Errorf("missing or damaged browser submission file: %s", wrong[0].path)
+	}
+	return fmt.Errorf("missing or damaged submitted file, Document version or imported Resume: %s", wrong[0].path)
+}
+
+// mismatch is one file that is not as the database records it.
+type mismatch struct {
+	path    string
+	browser bool
+}
+
+// mismatches are every file the database records that files lacks or holds differently.
+func mismatches(db *sql.DB, files map[string][sha256.Size]byte) ([]mismatch, error) {
+	wrong, err := submissionMismatches(db, files)
+	if err != nil {
+		return nil, err
 	}
 	query := "SELECT path,digest FROM application_sent_files"
 	// A database that is not upgraded yet may lack either of these tables.
@@ -299,7 +343,7 @@ func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
 	} {
 		var exists bool
 		if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name=?)", table).Scan(&exists); err != nil {
-			return err
+			return nil, err
 		}
 		if exists {
 			query += " UNION ALL " + files
@@ -307,41 +351,41 @@ func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
 	}
 	rows, err := db.Query(query)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var path string
 		var want []byte
 		if err := rows.Scan(&path, &want); err != nil {
-			return err
+			return nil, err
 		}
 		got, ok := files[filepath.FromSlash(path)]
 		if !ok || (want != nil && !bytes.Equal(got[:], want)) {
-			return fmt.Errorf("missing or damaged submitted file, Document version or imported Resume: %s", path)
+			wrong = append(wrong, mismatch{path: path})
 		}
 	}
-	return rows.Err()
+	return wrong, rows.Err()
 }
 
 // A confirmation can stop after publishing sent/ but before recording Applied.
 // In either location the exact approved uploads must still be recoverable.
-func validateSubmissionFiles(db *sql.DB, files map[string][sha256.Size]byte) error {
+func submissionMismatches(db *sql.DB, files map[string][sha256.Size]byte) (wrong []mismatch, _ error) {
 	var exists bool
 	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='browser_submissions')").Scan(&exists); err != nil || !exists {
-		return err
+		return nil, err
 	}
 	rows, err := db.Query(`SELECT a.folder,b.attempt,b.resume,b.letter,b.manifest
  FROM browser_submissions b JOIN applications a ON a.id=b.application_id`)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var folder, attempt string
 		var resume, letter, manifest []byte
 		if err := rows.Scan(&folder, &attempt, &resume, &letter, &manifest); err != nil {
-			return err
+			return nil, err
 		}
 		dir := filepath.Join(folder, submissionPrefix+attempt)
 		sent := filepath.Join(folder, sentDir)
@@ -354,9 +398,9 @@ func validateSubmissionFiles(db *sql.DB, files map[string][sha256.Size]byte) err
 			}
 			path := filepath.Join(dir, name)
 			if got, ok := files[path]; !ok || !bytes.Equal(got[:], want) {
-				return fmt.Errorf("missing or damaged browser submission file: %s", path)
+				wrong = append(wrong, mismatch{path: path, browser: true})
 			}
 		}
 	}
-	return rows.Err()
+	return wrong, rows.Err()
 }

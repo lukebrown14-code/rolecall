@@ -55,7 +55,7 @@ func importFixture(src string) (string, error) {
 	}
 	// The copies start with the notice about the import's backup read, and the backup,
 	// which is saved beside dir, goes with it.
-	backup, _ := s.FirstOpenBackup()
+	backup := s.FirstOpenBackup().Backup
 	RegisterCleanup(func() { _ = os.RemoveAll(backup) })
 	if err := errors.Join(s.DismissFirstOpenBackup(), s.Close()); err != nil {
 		return "", err

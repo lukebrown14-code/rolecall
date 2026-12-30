@@ -63,7 +63,9 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, e
 	if report == nil {
 		report = func(ImportProgress) {}
 	}
+	held := false
 	err = s.exclusively(func(locked *Store) error {
+		held = true
 		var copied string
 		if _, err := os.Lstat(filepath.Join(s.root, databaseName)); errors.Is(err, os.ErrNotExist) {
 			if copied, err = locked.copyBeforeImport(); err != nil {
@@ -100,6 +102,9 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, e
 		s.db = locked.db
 		return nil
 	})
+	if !held && errors.Is(err, ErrLocked) {
+		err = openingLocked{err}
+	}
 	if err != nil {
 		return nil, err
 	}

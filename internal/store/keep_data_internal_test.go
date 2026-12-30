@@ -184,12 +184,14 @@ func TestABuildFromSourceHasNoProgramFolder(t *testing.T) {
 func TestAFirstOpenThatUpgradesSavesOneBackup(t *testing.T) {
 	root := currentDatabase(t)
 	execAll(t, root, shapeF10a597...)
-	execAll(t, root, "DELETE FROM preferences WHERE name='"+firstOpenKey+"'")
+	if err := os.Remove(filepath.Join(root, firstOpenFile)); err != nil {
+		t.Fatal(err)
+	}
 	s, err := OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, _ := s.FirstOpenBackup()
+	path := s.FirstOpenBackup().Backup
 	if err = s.Close(); err != nil {
 		t.Fatal(err)
 	}

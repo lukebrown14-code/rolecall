@@ -52,22 +52,15 @@ func TestTheFirstOpenRecordsWhereTheBackupIsUntilDismissed(t *testing.T) {
 			root := workspace(t)
 			s := openAndClose(t, root)
 			backups := testenv.BackupsBeside(t, root)
-			path, seen := s.FirstOpenBackup()
-			if len(backups) != 1 || filepath.Base(path) != filepath.Base(backups[0]) || seen {
-				t.Fatalf("FirstOpenBackup = %q, %v; backups = %v", path, seen, backups)
-			}
-			values, _, err := s.SettingValues()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, ok := values["first_open"]; ok {
-				t.Error("the record of the first open is read as a setting")
+			first := s.FirstOpenBackup()
+			if len(backups) != 1 || filepath.Base(first.Backup) != filepath.Base(backups[0]) || first.Seen {
+				t.Fatalf("FirstOpenBackup = %+v; backups = %v", first, backups)
 			}
 			if err := s.DismissFirstOpenBackup(); err != nil {
 				t.Fatal(err)
 			}
-			if again, seen := openAndClose(t, root).FirstOpenBackup(); again != path || !seen {
-				t.Errorf("after dismissing = %q, %v", again, seen)
+			if again := openAndClose(t, root).FirstOpenBackup(); again.Backup != first.Backup || !again.Seen {
+				t.Errorf("after dismissing = %+v", again)
 			}
 		})
 	}
@@ -141,7 +134,7 @@ func TestANewWorkspaceRecordsThatItNeedsNoBackup(t *testing.T) {
 	if err := store.InitializeStarterWorkspace(root); err != nil {
 		t.Fatal(err)
 	}
-	if path, _ := openAndClose(t, root).FirstOpenBackup(); path != "" {
+	if path := openAndClose(t, root).FirstOpenBackup().Backup; path != "" {
 		t.Errorf("backup = %q", path)
 	}
 	if backups := testenv.BackupsBeside(t, root); len(backups) != 0 {

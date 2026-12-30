@@ -43,13 +43,13 @@ var backupPathFields = map[string]backupPathField{
 	},
 }
 
-// firstBackupNotice is where the backup taken before the first open is, or "" once the
-// Owner has dismissed the notice.
-func (a *app) firstBackupNotice() string {
-	if path, seen := a.workspace.FirstOpenBackup(); !seen {
-		return path
+// firstBackupNotice is the backup taken before the first open, or nil when there is none
+// or the Owner has dismissed the notice.
+func (a *app) firstBackupNotice() *store.FirstOpen {
+	if first := a.workspace.FirstOpenBackup(); first.Backup != "" && !first.Seen {
+		return &first
 	}
-	return ""
+	return nil
 }
 
 func (a *app) dismissFirstBackup(w http.ResponseWriter, _ *http.Request) {
@@ -62,7 +62,9 @@ func (a *app) dismissFirstBackup(w http.ResponseWriter, _ *http.Request) {
 
 // backupPage is the three copies: one to restore from, a restore, and one to read or share.
 func (a *app) backupPage(page *settingsPage, _ *settingsRead) error {
-	page.FirstOpenBackup, _ = a.workspace.FirstOpenBackup()
+	if first := a.workspace.FirstOpenBackup(); first.Backup != "" {
+		page.FirstOpenBackup = &first
+	}
 	page.BackupPaths, page.ExportURL = backupPathFields, a.path(portableExportPath)
 	if home, err := os.UserHomeDir(); err == nil {
 		_, err = os.Lstat(configfile.DefaultWorkspace(home))

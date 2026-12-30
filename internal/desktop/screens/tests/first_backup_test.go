@@ -31,3 +31,14 @@ func TestTheOwnerIsToldWhereTheFirstOpenBackupIs(t *testing.T) {
 		t.Error("Settings does not say where the backup is")
 	}
 }
+
+func TestTheNoticeNamesAFileThatDiffers(t *testing.T) {
+	root := testenv.BeforeV1Workspace(t, "../../../../fixtures")
+	const sent = "jobs/SWE/ironbark-energy-software-engineer-grid-systems-2026-09-29/sent/resume.md"
+	writeFile(t, filepath.Join(root, sent), "# Edited by hand\n")
+	r := startIn(t, root)
+	owner := signedInMover(t, r, root)
+	for _, page := range []string{"/today", "/settings?page=backup-and-export"} {
+		says(t, owner.get(page), sent, "did not match what Rolecall had recorded", "as they were found")
+	}
+}

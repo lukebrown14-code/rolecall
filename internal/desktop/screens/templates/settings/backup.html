@@ -27,7 +27,10 @@
 {{define "settings-first-backup"}}
 <section class="setting">
 <h3 class="setting-label">Backup from before this version</h3>
-<p class="setting-why first-backup">Before first opening this Workspace, this version of Rolecall saved a full backup to <code>{{.}}</code>. Rolecall never removes it.</p>
+<div class="first-backup">
+<p class="setting-why">Before first opening this Workspace, this version of Rolecall saved a full backup to <code>{{.Backup}}</code>. Rolecall never removes it.</p>
+{{template "first-backup-problems" .}}
+</div>
 </section>
 {{end}}
 
