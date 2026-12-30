@@ -79,7 +79,7 @@ func settingsSpec(slug string) settingsPageSpec {
 }
 
 // settingsView is which part of Settings is open: a page and, on Tracks, one Track.
-type settingsView struct{ Page, Track string }
+type settingsView struct{ Page, Track, SourceHow, SourceKind string }
 
 const paramPage = "page"
 
@@ -93,7 +93,7 @@ func (a *app) settingsHref(v settingsView) string {
 
 // settingsViewOf reads a view from an address.
 func settingsViewOf(q url.Values) settingsView {
-	return settingsView{Page: q.Get(paramPage), Track: q.Get(paramTrack)}
+	return settingsView{Page: q.Get(paramPage), Track: q.Get(paramTrack), SourceHow: q.Get(paramSourceHow), SourceKind: q.Get(paramSourceKind)}
 }
 
 // settingsRead is everything a draw of Settings reads, read once so that the directory and
@@ -110,12 +110,13 @@ type settingsRead struct {
 
 // settingsPage is what the Settings frame draws.
 type settingsPage struct {
-	View         settingsView
-	Title, Intro string
-	Back         *link
-	Nav          deskNav
-	Settings     []setting
-	Updates      *updateView
+	View          settingsView
+	Title, Intro  string
+	Back          *link
+	Nav           deskNav
+	Settings      []setting
+	SourceFilters *sourceFilters
+	Updates       *updateView
 	// Empty says what a page with nothing in it holds and how to add the first, or "".
 	Empty string
 	// Add is the button under the settings that adds one more, or nil.
