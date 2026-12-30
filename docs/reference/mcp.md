@@ -308,7 +308,7 @@ parse.
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
-| `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
+| `list_sources` | — | the Source registry, with each Source’s `kind` and which Sources are fetched or need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
 | `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | open-world and not read-only; saves nothing. Refuses, as `invalid` with kind `too_long`, a `url` over 2,000 characters or with a query string over 1,024, before any request. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
 | `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | roles to assess with favourable signals come first, then those in `search_area.preferred_place`, then by title; sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
@@ -320,6 +320,11 @@ parse.
 | `record_manual_search` | `results`: a list of `source`, `query`, `location?`, `status` (`searched` · `blocked` · `skipped`), `count?`, `note?` | `path`, `date`, `recorded` | adds one file under `jobs/manual-sweeps/`, so the next report shows when each Source was last searched. See below |
 | `check_rules` | `include_drafts?` | `would_dismiss`, `drafts` and `borderline` Applications, with reasons | dry run only; `include_drafts` lists Drafts in `would_dismiss` |
 | `apply_rules` | `ids` (from a `check_rules` result), `include_drafts?` | dismissed ids and a result per id | `destructiveHint`; appends `Dismissed` with `filter_reason`; a Draft only with `include_drafts`, and neither when its `status_log` shows it was ever sent; runs the rules again first |
+
+Each `list_sources` row returns `kind` as `company`, `job_board` or an empty string.
+The Owner’s choice takes precedence over the Platform default. Greenhouse, Ashby,
+Lever and SmartRecruiters default to `company`, and Michael Page defaults to
+`job_board`. Sources without a choice or a default return an empty string.
 
 **Fetching an ad.** The same server gives the client's model the Profile, and `fetch_ad` sends
 an address that model wrote to a host it chose. A hostile ad that talks the model round could

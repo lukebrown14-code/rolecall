@@ -92,10 +92,21 @@ var (
 // AccessUnknown is the access of a Source never tested.
 const AccessUnknown = "unknown"
 
+// Source kinds describe what is listed, independently of how a Source is searched.
+const (
+	SourceCompany  = "company"
+	SourceJobBoard = "job_board"
+)
+
+func validSourceKind(kind string) bool {
+	return kind == SourceCompany || kind == SourceJobBoard
+}
+
 // Source is one entry of the sources registry: where the Sweep looks for Leads.
 type Source struct {
 	Name             string         `json:"name"`
 	Type             string         `json:"type"`
+	Kind             string         `json:"kind,omitempty"`
 	Platform         string         `json:"platform,omitempty"`
 	Targets          []string       `json:"targets,omitempty"`
 	URL              string         `json:"url,omitempty"`
@@ -105,6 +116,38 @@ type Source struct {
 	ApplicantsFormat string         `json:"applicants_format,omitempty"`
 	Notes            string         `json:"notes,omitempty"`
 	Rules            map[string]int `json:"rules,omitempty"`
+}
+
+// UnmarshalJSON treats older, unrecognised kind values as unset.
+func (s *Source) UnmarshalJSON(data []byte) error {
+	type sourceFields Source
+	raw := struct {
+		*sourceFields
+		Kind json.RawMessage `json:"kind"`
+	}{sourceFields: (*sourceFields)(s)}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	s.Kind = ""
+	if kind, _ := jsonText(raw.Kind); validSourceKind(kind) {
+		s.Kind = kind
+	}
+	return nil
+}
+
+// EffectiveKind returns the Owner's choice or the default for the Source's Platform.
+func (s Source) EffectiveKind() string {
+	if validSourceKind(s.Kind) {
+		return s.Kind
+	}
+	switch s.Platform {
+	case "greenhouse", "ashby", "lever", "smartrecruiters":
+		return SourceCompany
+	case "michaelpage":
+		return SourceJobBoard
+	default:
+		return ""
+	}
 }
 
 // On reports whether the Source is enabled: true unless enabled is false.
@@ -403,16 +446,55 @@ func (s *Store) AddSource(src Source) error {
 	})
 }
 
-// UpdateSource rewrites the named Source's name, type, platform, targets, URL and access,
+// UpdateSource rewrites the named Source's name, type, kind, platform, targets, URL and access,
 // by the rules AddSource checks. Its other keys (enabled, notes, rules and the rest) and
 // its place in the list are kept.
 func (s *Store) UpdateSource(name string, src Source) error {
+	_, err := s.UpdateSourceWithUndo(name, src)
+	return err
+}
+
+// UpdateSourceWithUndo captures the raw entry during the update so Undo can restore all
+// its fields, including legacy values the current form cannot write.
+func (s *Store) UpdateSourceWithUndo(name string, src Source) (func(*Store) error, error) {
 	src, err := checkSource(src)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	fields, err := sourceFields(src)
+	if err != nil {
+		return nil, err
+	}
+	var before, after json.RawMessage
+	err = s.replaceSource(name, src.Name, func(item json.RawMessage, old Source) (json.RawMessage, error) {
+		before = item
+		for _, key := range sourceFormKeys {
+			if key == keySourceKind && src.Kind == "" && old.Kind == "" {
+				continue
+			}
+			if item, err = setObjectKey(item, key, fields[key]); err != nil {
+				return nil, err
+			}
+		}
+		after = item
+		return item, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return func(current *Store) error {
+		return current.replaceSource(src.Name, name, func(item json.RawMessage, _ Source) (json.RawMessage, error) {
+			if !sameSetting(item, after) {
+				return nil, ErrWorkspaceChanged
+			}
+			return before, nil
+		})
+	}, nil
+}
+
+func (s *Store) replaceSource(name, replacement string, edit func(json.RawMessage, Source) (json.RawMessage, error)) error {
 	return s.changeSources(func(list []json.RawMessage) ([]json.RawMessage, error) {
-		if err := nameFree(list, src.Name, name); err != nil {
+		if err := nameFree(list, replacement, name); err != nil {
 			return nil, err
 		}
 		for i, item := range list {
@@ -420,17 +502,11 @@ func (s *Store) UpdateSource(name string, src Source) error {
 			if json.Unmarshal(item, &old) != nil || old.Name != name {
 				continue
 			}
-			// Marshalled as AddSource writes it, so the omitempty keys drop out when empty.
-			fields, err := sourceFields(src)
+			updated, err := edit(item, old)
 			if err != nil {
 				return nil, err
 			}
-			for _, key := range sourceFormKeys {
-				if item, err = setObjectKey(item, key, fields[key]); err != nil {
-					return nil, err
-				}
-			}
-			list[i] = item
+			list[i] = updated
 			return list, nil
 		}
 		return nil, fmt.Errorf("no Source named %q", name)
@@ -438,7 +514,7 @@ func (s *Store) UpdateSource(name string, src Source) error {
 }
 
 // sourceFormKeys are the keys of a Source its form edits; UpdateSource keeps every other.
-var sourceFormKeys = []string{keySourceName, keySourceType, keySourcePlatform, keySourceTargets, keySourceURL, keySourceAccess}
+var sourceFormKeys = []string{keySourceName, keySourceType, keySourceKind, keySourcePlatform, keySourceTargets, keySourceURL, keySourceAccess}
 
 // The keys of a Source named more than once; keySourceURL is its search page.
 const (
@@ -446,6 +522,7 @@ const (
 	keySourcePlatform = "platform"
 	keySourceTargets  = "targets"
 	keySourceType     = "type"
+	keySourceKind     = "kind"
 	keySourceURL      = "url"
 	keySourceAccess   = "access"
 )
@@ -473,6 +550,8 @@ func checkSource(src Source) (Source, error) {
 		return src, errors.New("type must be api, browser or manual")
 	case src.Type == SourceAPI && !slices.Contains(SourcePlatforms, src.Platform):
 		return src, errors.New("an api Source needs a platform: " + strings.Join(SourcePlatforms, ", "))
+	case src.Kind != "" && !validSourceKind(src.Kind):
+		return src, errors.New("kind must be company or job_board")
 	case src.Access != "" && !slices.Contains(SourceAccess, src.Access):
 		return src, errors.New("access must be one of " + strings.Join(SourceAccess, ", "))
 	}
