@@ -36,8 +36,9 @@ func WithUpdates(version, endpoint string) Option {
 
 // UpdateInstaller is how this kind of install takes an update (ADR-0026).
 type UpdateInstaller struct {
-	// Key is the public half of the key this project signs a release with.
-	Key ed25519.PublicKey
+	// Keys are the public halves of the keys this project may sign a release with. One
+	// signature from any of them is enough, so that a new key can replace an old one.
+	Keys []ed25519.PublicKey
 	// File is the name of the release file this install takes.
 	File string
 	// Install gives the installer the checked update, and returns nil once the installer has

@@ -2,11 +2,16 @@ package screens_test
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -77,47 +82,75 @@ func TestOnlyTheLatestThreeUpdateBackupsAreKept(t *testing.T) {
 	copied(first[0], u.root+"-backup-v23-20260101-090000.000") // before a format upgrade (ADR-0021)
 	saved(u.root + "-backup-mine")
 
+	// automatic are the update backups still where Rolecall made them, oldest first, and saved
+	// what each must give the Owner back.
 	var automatic []string
-	for n := range kept + 2 {
+	savedIn := map[string]testenv.Before{}
+	update := func() {
+		t.Helper()
 		app.checkFinds()
 		app.changeSomething()
 		automatic = append(automatic, app.updates())
+		savedIn[automatic[len(automatic)-1]] = u.before
+		automatic = automatic[max(0, len(automatic)-kept):]
 		var left []string
 		for _, backup := range testenv.BackupsBeside(t, u.root) {
 			if _, ok := owned[backup]; !ok {
 				left = append(left, backup)
 			}
 		}
-		want := slices.Sorted(slices.Values(automatic[max(0, len(automatic)-kept):]))
-		if !slices.Equal(left, want) {
-			t.Fatalf("update backups after update %d = %v, want %v", n+1, left, want)
+		if want := slices.Sorted(slices.Values(automatic)); !slices.Equal(left, want) {
+			t.Fatalf("update backups = %v, want %v", left, want)
+		}
+		for _, backup := range automatic {
+			testenv.RequireFullBackup(t, u.root, backup, savedIn[backup])
+		}
+		for backup, was := range owned {
+			if _, err := os.Stat(backup); err != nil {
+				t.Fatalf("a backup that is not from an update was removed: %v", err)
+			}
+			testenv.RequireUnchanged(t, backup, was)
 		}
 		app = u.open()
-		if n == 0 {
-			// The Owner keeps the first one, and saves another with a name like it.
-			copied(automatic[0], automatic[0]+"-keep")
-			saved(automatic[0] + "-mine")
-		}
 	}
-	for backup, was := range owned {
-		if _, err := os.Stat(backup); err != nil {
-			t.Errorf("a backup that is not from an update was removed: %v", err)
-			continue
-		}
-		testenv.RequireUnchanged(t, backup, was)
+
+	update()
+	// The Owner copies the first one, and saves another with a name like it.
+	copied(automatic[0], automatic[0]+"-keep")
+	saved(automatic[0] + "-mine")
+	for range kept + 1 {
+		update()
+	}
+	// The Owner moves away the one that is next to go, and saves a backup where it was.
+	moved, place := filepath.Join(t.TempDir(), "moved"), automatic[0]
+	if err := os.Rename(place, moved); err != nil {
+		t.Fatal(err)
+	}
+	automatic = automatic[1:]
+	keep(moved)
+	saved(place)
+	for range kept {
+		update()
 	}
 }
 
 // A release that this project did not sign as the version it offers is refused each time.
 func TestAnUpdateThatIsNotGenuineIsRefused(t *testing.T) {
 	t.Skip("#554 backs up, downloads and checks an update")
-	forged := contents("made by someone else")
+	forged := contents("made by someone else", updateSize)
 	for name, change := range map[string]func(t *testing.T, u *updating, r *release){
 		"no signature": func(_ *testing.T, _ *updating, r *release) { delete(r.files, signatureFile) },
 		"signature cannot be fetched": func(_ *testing.T, _ *updating, r *release) {
 			r.unavailable = signatureFile
 		},
 		"empty signature": func(_ *testing.T, _ *updating, r *release) { r.files[signatureFile] = nil },
+		"signature cut short": func(_ *testing.T, _ *updating, r *release) {
+			r.files[signatureFile] = r.files[signatureFile][:63]
+		},
+		"signed with an unknown key": func(t *testing.T, _ *updating, r *release) {
+			_, key := newKey(t)
+			r.sign(key, r.tag)
+		},
 		"signed by someone else": func(t *testing.T, _ *updating, r *release) {
 			_, key := newKey(t)
 			r.files[updateFile] = forged
@@ -149,7 +182,6 @@ func TestAnUpdateThatIsNotGenuineIsRefused(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			u := newUpdating(t)
-			genuine := u.release
 			offered := publish(u.key, offeredVersion)
 			change(t, u, offered)
 			u.set(func() { u.release = offered })
@@ -158,10 +190,93 @@ func TestAnUpdateThatIsNotGenuineIsRefused(t *testing.T) {
 			for range 2 {
 				app.refuses(saysNotGenuine.MatchString)
 			}
-			u.set(func() { u.release = genuine })
+			u.set(func() { u.release = u.genuine })
 			app.checkFinds()
 			app.updates()
 		})
+	}
+}
+
+// The app trusts two keys, so that one can replace the other. Neither is only a spare.
+func TestAnUpdateSignedWithEitherTrustedKeyIsInstalled(t *testing.T) {
+	t.Skip("#554 backs up, downloads and checks an update")
+	u := newUpdating(t)
+	for _, key := range []ed25519.PrivateKey{u.key, u.nextKey} {
+		u.set(func() { u.release = publish(key, offeredVersion) })
+		app := u.open()
+		app.checkFinds()
+		app.updates()
+	}
+}
+
+// An update is over 120 MB, so it must go through a file. The memory taken over the whole
+// update, freed or not, has to stay below the size of the update.
+func TestALargeUpdateIsNotHeldInMemory(t *testing.T) {
+	t.Skip("#554 backs up, downloads and checks an update")
+	const large = 128 << 20
+	u := newUpdating(t)
+	u.genuine = publishSized(u.key, offeredVersion, large)
+	u.set(func() { u.release = u.genuine })
+	app := u.open()
+	app.checkFinds()
+	var start, end runtime.MemStats
+	u.set(func() {
+		u.serve = func(w http.ResponseWriter, _ *http.Request, data []byte) {
+			u.set(func() { runtime.ReadMemStats(&start) })
+			_, _ = w.Write(data)
+		}
+		u.installer = func(to io.Writer, update io.Reader) error {
+			_, err := io.Copy(to, update)
+			u.set(func() { runtime.ReadMemStats(&end) })
+			return err
+		}
+	})
+	app.updates()
+	if took := end.TotalAlloc - start.TotalAlloc; took >= large {
+		t.Errorf("the update took %d MiB of memory for a file of %d MiB", took>>20, large>>20)
+	}
+}
+
+// The swap in the next test must reach a file that is staged in any of the usual folders.
+func TestTheStandInForAnotherProgramReachesAStagedUpdate(t *testing.T) {
+	u := newUpdating(t)
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	genuine, forged := contents("genuine", updateSize), contents("forged", updateSize)
+	for _, folder := range []string{os.TempDir(), cache, home, os.Getenv("LOCALAPPDATA"), filepath.Dir(u.root)} {
+		for _, inPlace := range []bool{true, false} {
+			staged := filepath.Join(folder, "staged", updateFile)
+			if err := os.MkdirAll(filepath.Dir(staged), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(staged, genuine, 0o400); err != nil {
+				t.Fatal(err)
+			}
+			open, err := os.Open(staged)
+			if err != nil {
+				t.Fatal(err)
+			}
+			u.swap(forged, inPlace)
+			atPath, err := os.ReadFile(staged)
+			if err != nil || !bytes.Equal(atPath, forged) {
+				t.Errorf("in place %v: %s was not swapped: %v", inPlace, staged, err)
+			}
+			// Only writing in place reaches a program that has the file open.
+			held, err := io.ReadAll(open)
+			if err != nil || bytes.Equal(held, forged) != inPlace {
+				t.Errorf("in place %v: a program that has %s open read the wrong file: %v", inPlace, staged, err)
+			}
+			_ = open.Close()
+			if err := os.RemoveAll(filepath.Dir(staged)); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
 
@@ -179,7 +294,7 @@ func TestAnOlderVersionIsNeverInstalled(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			u := newUpdating(t)
-			genuine, other := u.release, publish(u.key, listed.tag)
+			genuine, other := u.genuine, publish(u.key, listed.tag)
 			other.unfinished = listed.unfinished
 			u.set(func() { u.release = other })
 			app := u.open()
@@ -205,8 +320,8 @@ func TestAnOlderVersionIsNeverInstalled(t *testing.T) {
 // checked file and installing nothing are both safe.
 func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 	t.Skip("#554 backs up, downloads and checks an update")
-	forged := contents("made by another program")
-	genuine := contents(offeredVersion + updateFile)
+	forged := contents("made by another program", updateSize)
+	genuine := contents(offeredVersion+updateFile, updateSize)
 	// try updates once while the other program is at work.
 	try := func(t *testing.T, u *updating) {
 		t.Helper()
@@ -219,7 +334,7 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 				t.Fatalf("the Owner was not told why the update stopped: %q, %v", told, err)
 			}
 			app.changeSomething()
-		} else if !bytes.Equal(u.installed[installs], genuine) {
+		} else if u.installed[installs] != sha256.Sum256(genuine) {
 			t.Fatal("the installer was given a file that was not checked")
 		}
 		app.close()
@@ -230,14 +345,13 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 			t.Run(name+" "+when, func(t *testing.T) {
 				u := newUpdating(t)
 				u.set(func() {
-					u.installer = func(update io.Reader) ([]byte, error) {
-						var data bytes.Buffer
-						if _, err := io.CopyN(&data, update, first); err != nil {
-							return nil, err
+					u.installer = func(to io.Writer, update io.Reader) error {
+						if _, err := io.CopyN(to, update, first); err != nil {
+							return err
 						}
 						u.swap(forged, inPlace)
-						_, err := data.ReadFrom(update)
-						return data.Bytes(), err
+						_, err := io.Copy(to, update)
+						return err
 					}
 				})
 				try(t, u)
@@ -311,7 +425,7 @@ func TestAFailedDownloadLeavesTheOldVersionWorking(t *testing.T) {
 		}},
 		"no internet": {func(u *updating) { u.offline = true }, saysDownloadFailed.MatchString},
 		"installer does not start": {func(u *updating) {
-			u.installer = func(io.Reader) ([]byte, error) { return nil, errNotRead }
+			u.installer = func(io.Writer, io.Reader) error { return errNotRead }
 		}, saysInstallFailed.MatchString},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -342,11 +456,11 @@ func TestAFailedDownloadLeavesTheOldVersionWorking(t *testing.T) {
 				}
 			}
 		})
-		before := u.recordOwnerData()
+		app.aboutToClick()
 		clicked := make(chan struct{})
 		go func() {
 			defer close(clicked)
-			_, _ = app.click()
+			_, _ = app.submit(installPath, nil)
 		}()
 		select {
 		case <-stalled:
@@ -357,7 +471,8 @@ func TestAFailedDownloadLeavesTheOldVersionWorking(t *testing.T) {
 		}
 		app.close()
 		<-clicked
-		if err := testenv.DataProblem(t, u.root, before); err != nil {
+		u.requireBackedUpFirst()
+		if err := testenv.DataProblem(t, u.root, u.before); err != nil {
 			t.Errorf("a stopped update changed the Workspace: %v", err)
 		}
 
@@ -440,12 +555,13 @@ func TestAnUpdateWaitsForARunningAIClient(t *testing.T) {
 			}
 		})
 		// The client starts on this goroutine, since it may end the test.
+		app.aboutToClick()
 		answered := make(chan struct{})
 		var told string
 		var err error
 		go func() {
 			defer close(answered)
-			told, err = app.click()
+			told, err = app.submit(installPath, nil)
 		}()
 		select {
 		case <-reached:
@@ -458,6 +574,7 @@ func TestAnUpdateWaitsForARunningAIClient(t *testing.T) {
 		}()
 		<-answered
 		client := <-started
+		u.requireBackedUpFirst()
 		if u.installs() != 0 {
 			t.Fatal("the installer started while an AI client was open")
 		}
@@ -482,16 +599,21 @@ func TestNothingIsDownloadedOrInstalledWithoutAClick(t *testing.T) {
 	t.Skip("#554 backs up, downloads and checks an update")
 	const settle = 300 * time.Millisecond
 	u := newUpdating(t)
+	// #558 shows the pop-up once for each version, but the Update button stays.
+	offers := func(app *opened) bool { return offersUpdate.MatchString(body(t, app.get("/today"))) }
+	app := u.open()
+	if offers(app) {
+		t.Fatal("an update is offered before any check")
+	}
+	app.close()
 	if err := config.Patch(config.Path(u.home), "automatic_update_checks", true); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
+	for launch := range 2 {
+		checks := u.checked()
 		app := u.open()
-		for deadline := time.Now().Add(10 * time.Second); !strings.Contains(body(t, app.get("/updates/notice")), offeredVersion); time.Sleep(10 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatal("the automatic check did not find the update")
-			}
-		}
+		await(t, "the automatic check", func() bool { return u.checked() > checks })
+		await(t, fmt.Sprintf("the update on offer at launch %d", launch+1), func() bool { return offers(app) })
 		before, backups := u.recordOwnerData(), testenv.BackupsBeside(t, u.root)
 		app.checkFinds()
 		for _, page := range []string{"/today", "/settings", "/updates/notice", installPath} {
@@ -515,7 +637,20 @@ func TestNothingIsDownloadedOrInstalledWithoutAClick(t *testing.T) {
 		}
 		app.close()
 	}
-	app := u.open()
+	app = u.open()
 	app.checkFinds()
 	app.updates()
+}
+
+// offersUpdate finds the lasting sign of an update on a page: its version, or an Update button.
+var offersUpdate = regexp.MustCompile(regexp.QuoteMeta(offeredVersion) + `|>\s*Update\s*<`)
+
+// await waits for what the app does by itself.
+func await(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !done(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("waited 10 seconds for %s", what)
+		}
+	}
 }

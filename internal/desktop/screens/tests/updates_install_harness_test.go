@@ -69,18 +69,21 @@ type release struct {
 	unavailable string // a file that is listed, but cannot be fetched
 }
 
-// contents is a file no other name shares, always updateSize long.
-func contents(name string) []byte {
-	data := make([]byte, updateSize)
+// contents is a file no other name shares.
+func contents(name string, size int) []byte {
+	data := make([]byte, size)
 	_, _ = rand.NewChaCha8(sha256.Sum256([]byte(name))).Read(data)
 	return data
 }
 
 // publish is a genuine release of tag, signed with key.
-func publish(key ed25519.PrivateKey, tag string) *release {
+func publish(key ed25519.PrivateKey, tag string) *release { return publishSized(key, tag, updateSize) }
+
+// publishSized is publish with an update of size bytes.
+func publishSized(key ed25519.PrivateKey, tag string, size int) *release {
 	r := &release{tag: tag, files: map[string][]byte{
-		updateFile: contents(tag + updateFile),
-		otherFile:  contents(tag + otherFile),
+		updateFile: contents(tag+updateFile, size),
+		otherFile:  contents(tag+otherFile, updateSize),
 	}}
 	r.sign(key, tag)
 	return r
@@ -89,9 +92,7 @@ func publish(key ed25519.PrivateKey, tag string) *release {
 // sign writes the checksums of the release's files and signs them as the release of tag.
 //
 // This is the only place that knows how a release is signed: Ed25519 over the version and
-// checksums.txt, so that the files of one version cannot be served as another. The Owner has
-// yet to approve that (#554). Another method changes this function and UpdateInstaller.Key,
-// and no test.
+// checksums.txt, so that the files of one version cannot be served as another (#554).
 func (r *release) sign(key ed25519.PrivateKey, tag string) {
 	delete(r.files, checksumsFile)
 	delete(r.files, signatureFile)
@@ -117,12 +118,16 @@ func newKey(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 type updating struct {
 	t          *testing.T
 	root, home string
-	key        ed25519.PrivateKey
-	public     ed25519.PublicKey
+	key        ed25519.PrivateKey // signs releases
+	nextKey    ed25519.PrivateKey // trusted too, to replace key one day
+	trusted    []ed25519.PublicKey
+	genuine    *release // the first release
 	github     *httptest.Server
 	ended      chan struct{}
 	now        time.Time
-	limit      int // the last rule changeSomething saved
+	limit      int             // the last rule changeSomething saved
+	seeded     map[string]bool // what was in the Workspace folder before Rolecall opened it
+	before     testenv.Before  // the Owner's data at the last click
 
 	mu       sync.Mutex
 	release  *release
@@ -131,11 +136,13 @@ type updating struct {
 	existing []string // the backups there were at the last click
 	checks   int      // requests for the latest release
 	fetched  int      // requests for the update itself
+	copied   string   // a copy of the last click's backup, taken before anything was sent
 	// serve, when set, answers a request for the update itself.
 	serve func(w http.ResponseWriter, r *http.Request, data []byte)
-	// installer, when set, runs instead of reading the update to its end.
-	installer func(update io.Reader) ([]byte, error)
-	installed [][]byte // what the installer was given, each time it could read all of it
+	// installer, when set, copies the update to the computer instead of io.Copy.
+	installer func(to io.Writer, update io.Reader) error
+	// installed is the digest of what the installer was given, each time it could read all of it.
+	installed [][sha256.Size]byte
 }
 
 func newUpdating(t *testing.T) *updating {
@@ -145,16 +152,32 @@ func newUpdating(t *testing.T) *updating {
 		ended: make(chan struct{}), now: time.Date(2026, 9, 1, 12, 0, 0, 0, time.Local),
 		limit: 30,
 	}
-	// Wherever a download is kept, it is kept in here.
-	for name, folder := range map[string]string{"HOME": "", "XDG_CACHE_HOME": ".cache", "XDG_STATE_HOME": ".state", "TMPDIR": "tmp"} {
+	put(t, filepath.Join(u.root, store.FeedbackFile), "- 2026-08-30: The list could show the salary (fictional).\n")
+	entries, err := os.ReadDir(u.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.seeded = map[string]bool{}
+	for _, entry := range entries {
+		u.seeded[entry.Name()] = true
+	}
+	// Wherever a download is kept, on any system, it is kept in here.
+	for name, folder := range map[string]string{
+		"HOME": "", "USERPROFILE": "", "XDG_CACHE_HOME": ".cache", "XDG_STATE_HOME": ".state", "LOCALAPPDATA": "local",
+		"TMPDIR": "tmp", "TMP": "tmp", "TEMP": "tmp",
+	} {
 		folder = filepath.Join(u.home, folder)
 		if err := os.MkdirAll(folder, 0o700); err != nil {
 			t.Fatal(err)
 		}
 		t.Setenv(name, folder)
 	}
-	u.public, u.key = newKey(t)
-	u.release = publish(u.key, offeredVersion)
+	var public, nextPublic ed25519.PublicKey
+	public, u.key = newKey(t)
+	nextPublic, u.nextKey = newKey(t)
+	u.trusted = []ed25519.PublicKey{public, nextPublic}
+	u.genuine = publish(u.key, offeredVersion)
+	u.release = u.genuine
 	u.github = httptest.NewServer(http.HandlerFunc(u.answer))
 	t.Cleanup(func() {
 		close(u.ended)
@@ -197,6 +220,7 @@ func (u *updating) answer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if name, ok := strings.CutPrefix(r.URL.Path, "/download/"); ok {
+		u.beforeDownload(name)
 		http.Redirect(w, r, "/stored/"+name, http.StatusFound)
 		return
 	}
@@ -206,22 +230,52 @@ func (u *updating) answer(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	u.mu.Lock()
-	if !u.clicked {
-		u.t.Errorf("%s was downloaded without a click", name)
-	}
 	if name == updateFile {
-		u.fetched++
-		if len(u.added()) == 0 {
-			u.t.Error("the update was downloaded before the Workspace was backed up")
-		}
+		u.set(func() { u.fetched++ })
 	}
-	u.mu.Unlock()
 	if name == updateFile && serve != nil {
 		serve(w, r, data)
 		return
 	}
 	_, _ = w.Write(data)
+}
+
+// beforeDownload runs before any of a release's files is sent. At the first one after a click
+// it copies the backup, so that copyProblem sees what was saved by then and nothing later.
+func (u *updating) beforeDownload(name string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if !u.clicked {
+		u.t.Errorf("%s was downloaded without a click", name)
+		return
+	}
+	if u.copied != "" {
+		return
+	}
+	u.copied = filepath.Join(u.t.TempDir(), "copied")
+	added := u.added()
+	if len(added) != 1 {
+		u.t.Errorf("backups made before %s was downloaded = %v, want 1", name, added)
+		return
+	}
+	if err := os.CopyFS(u.copied, os.DirFS(added[0])); err != nil {
+		u.t.Error(err)
+	}
+}
+
+// requireBackedUpFirst fails unless the backup was whole before the last click downloaded
+// anything, which it need not have done.
+func (u *updating) requireBackedUpFirst() {
+	u.t.Helper()
+	u.mu.Lock()
+	copied := u.copied
+	u.mu.Unlock()
+	if copied == "" {
+		return
+	}
+	if err := testenv.RestoreProblem(u.t, copied, u.before); err != nil {
+		u.t.Errorf("the backup was not whole when the download began: %v", err)
+	}
 }
 
 // added are the backups made since the last click. The caller holds mu.
@@ -240,13 +294,16 @@ func (u *updating) install(_ context.Context, update io.Reader) error {
 		u.t.Error("the installer started without a click")
 	}
 	if read == nil {
-		read = io.ReadAll
+		read = func(to io.Writer, update io.Reader) error {
+			_, err := io.Copy(to, update)
+			return err
+		}
 	}
-	data, err := read(update)
-	if err != nil {
+	digest := sha256.New()
+	if err := read(digest, update); err != nil {
 		return err
 	}
-	u.set(func() { u.installed = append(u.installed, data) })
+	u.set(func() { u.installed = append(u.installed, [sha256.Size]byte(digest.Sum(nil))) })
 	return nil
 }
 
@@ -254,6 +311,12 @@ func (u *updating) installs() int {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return len(u.installed)
+}
+
+func (u *updating) checked() int {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.checks
 }
 
 func (u *updating) fetches() int {
@@ -286,7 +349,7 @@ func (u *updating) open() *opened {
 		screens.WithMachine(machine),
 		screens.WithClock(func() time.Time { return now }),
 		screens.WithUpdates(runningVersion, u.github.URL+"/releases/latest"),
-		screens.WithUpdateInstaller(screens.UpdateInstaller{Key: u.public, File: updateFile, Install: u.install}),
+		screens.WithUpdateInstaller(screens.UpdateInstaller{Keys: u.trusted, File: updateFile, Install: u.install}),
 	)}
 	app.client.Timeout = clickTime
 	token := pageToken.FindStringSubmatch(body(u.t, app.get("/today")))
@@ -342,9 +405,21 @@ func (app *opened) checkFinds() {
 
 // click clicks Install and restart. An app that closes for the installer may not answer.
 func (app *opened) click() (string, error) {
+	app.t.Helper()
+	app.aboutToClick()
+	told, err := app.submit(installPath, nil)
+	app.u.requireBackedUpFirst()
+	return told, err
+}
+
+// aboutToClick records what there is before a click. A test that needs the click to run beside
+// it calls this, submits to installPath itself and then calls requireBackedUpFirst.
+func (app *opened) aboutToClick() {
+	app.t.Helper()
+	u := app.u
+	u.before = u.recordOwnerData()
 	existing := testenv.BackupsBeside(app.t, app.root)
-	app.u.set(func() { app.u.clicked, app.u.existing = true, existing })
-	return app.submit(installPath, nil)
+	u.set(func() { u.clicked, u.existing, u.copied = true, existing, "" })
 }
 
 // changeSomething saves one change through the app, which must still work, and edits a file.
@@ -358,13 +433,17 @@ func (app *opened) changeSomething() {
 	put(app.t, filepath.Join(app.root, "cv", "general.md"), fmt.Sprintf("General CV, edit %d\n", app.u.limit))
 }
 
-// recordOwnerData is testenv.RecordBefore without the files Rolecall keeps for itself, such as
-// the activity log, which an update may write to.
+// recordOwnerData is testenv.RecordBefore without the files an update may change: the activity
+// log, and what Rolecall has added for its own use since the test began, such as a note that an
+// AI client is open. The Owner's feedback notes are kept.
 func (u *updating) recordOwnerData() testenv.Before {
 	u.t.Helper()
 	before := testenv.RecordBefore(u.t, u.root)
 	maps.DeleteFunc(before.State, func(name, _ string) bool {
-		return strings.HasPrefix(name, ".rolecall-") && !strings.HasPrefix(name, ".rolecall-original")
+		if name == store.ActivityFile || name == store.ActivityFile+".1" {
+			return true
+		}
+		return filepath.Dir(name) == "." && strings.HasPrefix(name, ".rolecall-") && !u.seeded[name]
 	})
 	return before
 }
@@ -374,7 +453,7 @@ func (u *updating) recordOwnerData() testenv.Before {
 func (app *opened) refuses(says func(string) bool) {
 	app.t.Helper()
 	u := app.u
-	installs, before := u.installs(), u.recordOwnerData()
+	installs := u.installs()
 	told, err := app.click()
 	if err != nil {
 		app.t.Fatalf("the app did not answer: %v", err)
@@ -385,7 +464,7 @@ func (app *opened) refuses(says func(string) bool) {
 	if u.installs() != installs {
 		app.t.Fatal("the installer started")
 	}
-	if err := testenv.DataProblem(app.t, app.root, before); err != nil {
+	if err := testenv.DataProblem(app.t, app.root, u.before); err != nil {
 		app.t.Errorf("a stopped update changed the Workspace: %v", err)
 	}
 	app.changeSomething()
@@ -397,16 +476,16 @@ func (app *opened) refuses(says func(string) bool) {
 func (app *opened) updates() string {
 	app.t.Helper()
 	u := app.u
-	installs, before := u.installs(), u.recordOwnerData()
+	installs := u.installs()
 	told, err := app.click()
 	if got := u.installs() - installs; got != 1 {
 		app.t.Fatalf("the installer took the update %d times, want 1; err = %v, the app said:\n%s", got, err, told)
 	}
-	if !bytes.Equal(u.installed[installs], contents(offeredVersion+updateFile)) {
+	if u.installed[installs] != sha256.Sum256(u.genuine.files[updateFile]) {
 		app.t.Error("the installer was given another file")
 	}
 	app.close()
-	if err := testenv.DataProblem(app.t, app.root, before); err != nil {
+	if err := testenv.DataProblem(app.t, app.root, u.before); err != nil {
 		app.t.Errorf("the update changed the Workspace: %v", err)
 	}
 	u.mu.Lock()
@@ -415,7 +494,7 @@ func (app *opened) updates() string {
 	if len(added) != 1 {
 		app.t.Fatalf("backups made for the update = %v, want 1", added)
 	}
-	testenv.RequireFullBackup(app.t, app.root, added[0], before)
+	testenv.RequireFullBackup(app.t, app.root, added[0], u.before)
 	return added[0]
 }
 
@@ -428,7 +507,7 @@ func (u *updating) swap(data []byte, inPlace bool) {
 			if err != nil || !entry.Type().IsRegular() {
 				return nil // it may have been removed since
 			}
-			if info, err := entry.Info(); err != nil || info.Size() != updateSize {
+			if info, err := entry.Info(); err != nil || info.Size() != int64(len(data)) {
 				return nil
 			}
 			if inPlace {

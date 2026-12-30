@@ -415,6 +415,13 @@ func BackupProblem(t testing.TB, root, backup string, before Before) error {
 	return nil
 }
 
+// RestoreProblem is the part of BackupProblem that leaves the live Workspace alone, so it may
+// be open: why backup does not restore to the Workspace that before recorded, or nil.
+func RestoreProblem(t testing.TB, backup string, before Before) error {
+	t.Helper()
+	return restores(t, backup, before)
+}
+
 func restores(t testing.TB, backup string, before Before) error {
 	t.Helper()
 	if err := holdsFiles(t, backup, before.State); err != nil {
