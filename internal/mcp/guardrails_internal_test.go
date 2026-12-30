@@ -168,7 +168,7 @@ func TestTheCheckRefusesWhatItCannotRead(t *testing.T) {
 // Profile Guardrail.
 func TestOnboardingIsGuardedWhenTheProfileCannotBeRead(t *testing.T) {
 	s, _ := servedTools(t)
-	db, err := sql.Open("sqlite", filepath.Join(s.Root(), "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(s.Root(), "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
