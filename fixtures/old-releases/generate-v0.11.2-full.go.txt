@@ -1,0 +1,297 @@
+// genfull fills a new Workspace with fictional data in every place v0.11.2 keeps an
+// Owner's words, through that release's own store code.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/sweep"
+)
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func must[T any](v T, err error) T { check(err); return v }
+
+func pdf(text string) []byte { return []byte("%PDF-1.4\n% stand-in: " + text + "\n%%EOF\n") }
+
+func at(day, hour int) time.Time { return time.Date(2026, 11, day, hour, 30, 0, 0, time.UTC) }
+
+func ptr[T any](v T) *T { return &v }
+
+// foreign is text that is not English, which an upgrade has to keep byte for byte.
+const foreign = "Tiếng Việt: bảo trì máy bơm. 日本語：ポンプの保守点検。 العربية: صيانة المضخات. Ελληνικά: συντήρηση. 🔧"
+
+// long is a note far longer than any screen shows.
+func long() string {
+	var b strings.Builder
+	for i := 1; i <= 400; i++ {
+		fmt.Fprintf(&b, "%03d. Walked the fictional mill line and logged the bearing temperatures.\n", i)
+	}
+	return b.String() + "The last line of the long note.\n"
+}
+
+func main() {
+	root := os.Args[1]
+	check(store.InitializeStarterWorkspace(root))
+	s := must(store.OpenWorkspace(root))
+	defer func() { check(s.Close()) }()
+
+	// Onboarding: one answered question, then an imported resume not yet discarded.
+	o := must(s.Onboarding())
+	check(s.UpdateOnboarding(store.OnboardingChange{Revision: o.Revision, Action: "answer", Text: "Maintenance Engineer at Fernleaf Mills, 2019 to 2024."}, "Owner"))
+	o = must(s.Onboarding())
+	check(s.UpdateOnboarding(store.OnboardingChange{Revision: o.Revision, Action: "import", Name: "Alex Quinn old resume.txt", Original: []byte("Alex Quinn\nMaintenance Engineer\n"), Text: "Alex Quinn\nMaintenance Engineer\n"}, "Owner"))
+
+	check(s.SetTracks([]string{"Reliability", "Lubrication", "Scratch"}))
+	check(s.SaveTrackPositioning("Reliability", store.TrackPositioning{Emphasis: "Failure analysis on pumps", Tone: "Plain and direct", Restrictions: "No leadership claims"}))
+	check(s.SetTrackPaused("Lubrication", true))
+	// The Track deleted below has a positioning and is paused, for its restore to bring back.
+	check(s.SaveTrackPositioning("Scratch", store.TrackPositioning{Emphasis: "Trial", Tone: "Brief", Restrictions: "None"}))
+	check(s.SetTrackPaused("Scratch", true))
+
+	_, _, err := s.SetProfileContact(map[string]string{"Name": "Alex Quinn", "Email": "alex.quinn@example.test", "Location": "Brisbane QLD", "LinkedIn": "linkedin.com/in/alexquinn", "GitHub": "github.com/alex-quinn-example", "Work rights": "Full working rights", "Portfolio": "https://alex.example.test"}, must(s.ReadMasterProfile()).Revision())
+	check(err)
+	for _, sec := range [][2]string{
+		{"Experience", "### Fernleaf Mills — Toowoomba\n\n**Dates:** 2019 – 2024\n**Canonical title:** Maintenance Engineer\n**Approved variants:** Reliability Engineer\n\n- Cut bearing failures on the fictional mill line.\n"},
+		{"Education", "### Bachelor of Mechanical Engineering — Example Institute\n\n**Dates:** 2015 – 2018\n"},
+		{"Projects", "- **Oil sampling rig** — A home-built sampling rig.\n"},
+		{"Notes to self", "Prefer site-based roles. Café shifts before 2015 — leave out.\n" + foreign + "\n"},
+	} {
+		profile := must(s.ReadMasterProfile())
+		_, _, err := s.AddProfileSection(sec[0], sec[1], profile.Revision())
+		check(err)
+	}
+	for name, text := range map[string]string{
+		"projects.md":            "# Projects\n\n## Oil sampling rig\nBuilt from spare fittings.\n",
+		"writing-preferences.md": "# Writing preferences\n\n- Australian spelling.\n- No “passionate”.\n",
+		"phrasing-bank.md":       "# Phrasing bank\n\n- Kept the line running through the wet season.\n",
+	} {
+		_, err := s.WriteProfileFile(name, text, must(s.ReadProfileFile(name)).Revision())
+		check(err)
+	}
+	// An earlier and a current version of one file.
+	doc := must(s.ReadProfileFile("phrasing-bank.md"))
+	_, err = s.WriteProfileFile("phrasing-bank.md", "# Phrasing bank\n\n- Kept the line running.\n- Wrote the lube routes.\n", doc.Revision())
+	check(err)
+
+	for key, value := range map[string]string{
+		"identity.title": "Mx", "identity.legal_first": "Alex", "identity.legal_middle": "Jordan", "identity.legal_last": "Quinn", "identity.preferred_name": "Al", "identity.pronouns": "they/them",
+		"address.street": "Unit 1 Example Quay", "address.city": "Brisbane", "address.state": "QLD", "address.postcode": "4000", "address.country": "Australia",
+		"links.website": "https://alex.example.test", "work_rights.visa": "Citizen of Exampleland", "work_rights.needs_sponsorship": "false", "work_rights.notice": "Four weeks",
+		"declarations.default": "No", "consents.privacy_statement": "accept", "consents.marketing_opt_ins": "decline",
+		"diversity.disability": "Prefer not to say", "phone.display": "+61 400 000 000", "phone.compact": "+61400000000", "questions.drivers_licence": "Yes", "flexible_work": "Happy with hybrid",
+	} {
+		var was string
+		if d, err := s.FormAnswersDocument(); err == nil {
+			was = d.Revision()
+		}
+		_, err := s.ChangeFormAnswer(key, &value, was)
+		check(err)
+	}
+
+	check(s.ChangeProfileRecord(store.ProfileChange{Action: "add", Kind: "evidence", Text: "Holds a vibration analysis certificate (fictional).", Source: "Owner statement", Reason: "Added for reliability roles"}))
+	check(s.ChangeProfileRecord(store.ProfileChange{Action: "add", Kind: "private", Text: "Will not relocate before June.", Source: "Owner statement", Reason: "Private context"}))
+	check(s.ChangeProfileRecord(store.ProfileChange{Action: "add", Kind: "evidence", Text: "Ran a lubrication round.", Source: "Owner statement", Reason: "First wording"}))
+	history := must(s.ProfileHistory("evidence"))
+	for _, v := range history {
+		if strings.HasPrefix(v.Text, "Ran a lubrication") {
+			check(s.ChangeProfileRecord(store.ProfileChange{Action: "edit", Kind: "evidence", Was: v.ID, Text: "Ran a 40-point lubrication round.", Source: "Owner statement", Reason: "Count added"}))
+		}
+	}
+
+	check(s.AddSource(store.Source{Name: "greenhouse", Type: "api", Platform: "greenhouse", Targets: []string{"examplemills"}, Notes: "Checked weekly"}))
+	check(s.AddSource(store.Source{Name: "Example Jobs", Type: "manual", URL: "https://jobs.example.test/search", Access: "login wall", Enabled: ptr(false), AgeFormat: "14d ago", ApplicantsFormat: "Over 100 applicants", Notes: "Sign in first", Rules: map[string]int{"max_applicants": 50}}))
+	check(s.SetSearchArea([]string{"Brisbane", "Queensland"}, "in-country"))
+	check(s.SetPreferredPlace("Brisbane"))
+	check(s.SetSearchRule("max_posting_age_days", "30"))
+	check(s.SetSearchRule("expiry_warning_days", "4"))
+	check(s.SetSearchRule("max_contract_months", "6"))
+	check(s.SetApplicantCap("Example Jobs", 100))
+	check(s.SetAgeLabel("1mo ago", "discard"))
+	check(s.SetGates(map[string]string{"letterWordCap": "320", "letterWordMin": "180", "keySkillsMin": "6", "keySkillsMax": "12"}))
+	_, rev, err := s.SettingValues()
+	check(err)
+	_, err = s.ChangeSettings(store.SettingsChange{Revision: rev, Compile: sweep.CompileBlockers, Values: map[string]json.RawMessage{
+		"blockers":              json.RawMessage(`["COBOL",["\\bsecret clearance\\b","requires a secret clearance"]]`),
+		"drop_default_blockers": json.RawMessage(`["citizenship"]`),
+		"resumePageTarget":      json.RawMessage(`3`),
+		"templatePreset":        json.RawMessage(`"large_text"`),
+	}})
+	check(err)
+	check(s.SetVisa("needs_sponsorship", "false"))
+	check(s.SetVisa("max_contract_months", "12"))
+	check(s.SetGuardrailModes(map[store.Guardrail]store.GuardrailMode{"profile": "block", "tracks": "allow"}))
+	check(s.TrustLinks(nil, "https://alex.example.test"))
+
+	check(s.SaveTargetRole(store.TargetRole{ID: "reliability", Track: "Reliability", Category: "Engineering", Priority: "primary", Titles: []string{"Reliability Engineer", "Asset Engineer"}, SearchTerms: []string{"reliability engineer"}, Evidence: "Five years on mill pumps", Gaps: "No mining site time"}))
+	check(s.SaveTargetRole(store.TargetRole{ID: "lube", Track: "Lubrication", Category: "Engineering", Priority: "stretch", Titles: []string{"Lubrication Engineer"}, SearchTerms: []string{"tribology"}, Evidence: "Lube routes", Gaps: "No certificate"}))
+	prefs := must(s.SearchPreferences(""))
+	check(s.SaveSearchPreferences("", prefs.Revision, store.SearchPreferenceValues{Salary: ptr("At least AUD 120k base a year"), Arrangement: &[]string{"hybrid", "on-site"}, Thresholds: &store.DiscoveryThresholds{MinimumFit: "Medium", MinimumInterest: "Low"}}, nil))
+	prefs = must(s.SearchPreferences("Reliability"))
+	check(s.SaveSearchPreferences("Reliability", prefs.Revision, store.SearchPreferenceValues{Salary: ptr("AUD 130k"), Location: &store.SearchArea{Places: []string{"Brisbane"}, Remote: "no"}, Sources: &[]string{"greenhouse"}, Search: &store.SearchCriteria{Required: "Day shift", Prefer: "Field work", Avoid: "Travel", DealBreaker: "Night roster"}, Thresholds: &store.DiscoveryThresholds{MinimumFit: "High", MinimumInterest: ""}}, nil))
+	_, err = s.DiscoverySkip("Reliability", "https://jobs.example.test/skipped/1", "Grevillea Foods", "Junior Fitter", "A skipped ad.", "too junior")
+	check(err)
+
+	// Applications: one for each of several Statuses, with every record key set on the first.
+	first := must(s.Capture(map[string]string{
+		"title": "Reliability Engineer", "company": "Fernleaf Mills", "track": "Reliability", "url": "https://jobs.example.test/fernleaf/1",
+		"aggregator_url": "https://agg.example.test/listing/1", "closes": "2026-12-20", "posted": "2026-11-01", "posted_label": "14d ago", "applicants": "42",
+		"source": "greenhouse", "location": "Brisbane, QLD", "work_arrangement": "hybrid", "recruiter": "Banksia Talent", "employment_type": "contract",
+		"term_months": "12", "extension": "possible", "sponsorship": "unknown", "pay_min": "60.5", "pay_max": "75", "pay_unit": "hour", "currency": "AUD",
+		"closes_unclear": "false", "jd_completeness": "full", "search_query": "reliability engineer brisbane", "cover_letter_requirement": "required",
+	}, "# Reliability Engineer\n\nKeep the fictional mill running.\n", at(1, 1)))
+	check(s.EnsureNotes(first))
+	n := must(s.ReadNotes(first))
+	_, _, err = s.AddNote(first, "Phone call", "Spoke with Sam; they want a pump story. “Quote” — café.", n.Revision())
+	check(err)
+	n = must(s.ReadNotes(first))
+	_, _, err = s.AddNote(first, "Site walk", long()+foreign, n.Revision())
+	check(err)
+	// Notes replaced by hand, which keeps what they replaced.
+	n = must(s.ReadNotes(first))
+	_, _, err = s.EditNotes(first, []byte(n.Text()+"\nRewritten after the second call. "+foreign+"\n"), n.Revision(), "Owner tidied them")
+	check(err)
+	check(s.SetRoleAssessment(first, store.RoleAssessment{Fit: "High", PredictedInterest: "Medium", FitEvidence: "Pump work", TransferableSkills: "Root cause analysis", Gaps: "SAP", Uncertainty: "Roster unknown", InterestReasoning: "Close to home"}))
+	check(s.SetOwnerInterest(first, "High", ""))
+	check(s.SetContacts(first, []store.Contact{{Name: "Sam Lee", Role: "Recruiter", Email: "sam.lee@example.test", URL: "https://people.example.test/sam"}, {Name: "Priya Nair", Role: "Hiring manager", Email: "priya@example.test", URL: "https://people.example.test/priya"}}))
+	for name, text := range map[string]string{
+		"resume.md": "# Alex Quinn\n\nReliability resume for Fernleaf.\n", "cover-letter.md": "Dear Sam,\n\nI keep pumps running.\n",
+		"gaps.md": "- SAP — not used yet\n", "follow-up.md": "Hi Sam, any news?\n", "prep.md": "# Prep\n\n- Pump story\n", "answers.md": "## Why us?\nYou make things.\n",
+	} {
+		check(s.WriteDocument(first, name, []byte(text)))
+	}
+	check(s.WriteDocument(first, "resume.md", []byte("# Alex Quinn\n\nReliability resume for Fernleaf, second draft.\n")))
+	check(s.ReplaceFit(first, []byte("Strong on pumps.\n\n## Gaps\n- SAP — not used yet\n"), "Strong"))
+	must(s.PublishPDF(first, "Alex Quinn Resume Reliability Engineer.pdf", pdf("resume fernleaf")))
+	must(s.PublishPDF(first, "Alex Quinn Reliability Engineer Cover Letter.pdf", pdf("letter fernleaf")))
+	slot := must(store.ApplicationSlot(first, "cover-letter"))
+	up := must(store.ReadUpload("My own letter.pdf", bytes.NewReader(pdf("attached letter, first"))))
+	_, was, err := s.Attach(slot, up, "")
+	check(err)
+	up = must(store.ReadUpload("My own letter v2.pdf", bytes.NewReader(pdf("attached letter, second"))))
+	_, _, err = s.Attach(slot, up, was.Version())
+	check(err)
+	must(s.PublishPDF(first, "Alex Quinn Reliability Engineer Cover Letter.pdf", pdf("letter fernleaf rebuilt")))
+	resume := must(store.ApplicationSlot(first, "resume"))
+	up = must(store.ReadUpload("My own resume.pdf", bytes.NewReader(pdf("attached resume"))))
+	_, _, err = s.Attach(resume, up, "")
+	check(err)
+	must(s.AppendStatus(first, "Draft", at(2, 3)))
+	_, err = s.MoveWithID(first, "Applied", at(3, 4), "FERN-4821")
+	check(err)
+	must(s.Move(first, "Interviewing", at(9, 5)))
+	check(s.SetNextStep(first, &store.NextStep{At: "2026-12-03T10:30", What: "Phone screen, with the hiring manager"}))
+	check(s.SetFollowedUp(first, "2026-11-12"))
+	check(s.Patch(first, map[string]string{"salary_expected": "135000", "salary_basis": "base", "salary_stated_as": "$130k - $140k", "listing": "live", "listing_checked": "2026-11-15"}))
+	// A change recorded as a version of the record.
+	_, err = s.EditApplication(first, store.ApplicationEdit{Fields: map[string]string{"location": "Brisbane or Ipswich, QLD"}}, "Owner corrected it")
+	check(err)
+	id := strings.TrimPrefix(filepath.ToSlash(must(filepath.Rel(root, first))), "jobs/")
+	event := must(s.SaveApplicationEvent(id, 0, 0, store.EventDetails{Kind: "interview", Title: "Panel interview", At: "2027-03-05T09:00", Place: "Gate 2, Fernleaf Mills", Contacts: "Priya Nair\nSam Lee", Notes: "Bring certificates", Deadline: "2027-03-04", Outcome: "Waiting", NextStep: "Send references"}))
+	event = must(s.SaveApplicationEvent(id, event.ID, event.Revision, store.EventDetails{Kind: "interview", Title: "Panel interview (moved)", At: "2027-03-08T09:00", Place: "Gate 3", Contacts: "Priya Nair", Notes: "Bring certificates and PPE", Deadline: "2027-03-07", Outcome: "Booked", NextStep: "Confirm"}))
+	must(s.SaveInterviewPreparation(id, event.ID, event.Revision, store.InterviewPreparation{Practice: []store.InterviewPractice{{Question: "Tell us about a failure you found.", Example: "Seal on pump 3", Evidence: "Fictional mill line", Gap: "No SAP", Rationale: "Asked last round"}}, QuestionsForEmployer: []string{"What is the roster?"}}))
+
+	must(s.SaveApplicationEvent(id, 0, 0, store.EventDetails{Kind: "assessment", Title: "Take-home failure analysis", Deadline: "2027-03-12", Notes: foreign}))
+	must(s.SaveApplicationEvent(id, 0, 0, store.EventDetails{Kind: "other", Title: "Site induction", At: "2027-03-20T07:30", Place: "Gate 2"}))
+
+	lead := must(s.Create(store.CreateFields{Title: "Maintenance Planner", Company: "Grevillea Foods", Track: "Reliability", URL: "https://jobs.example.test/grevillea/2", Closes: "2026-12-30", Location: "Remote", WorkArrangement: "remote"}, at(4, 1)))
+	n = must(s.ReadNotes(lead))
+	_, _, err = s.AddNote(lead, "Idea", "Ask Jo about shutdown work.", n.Revision())
+	check(err)
+
+	filtered := must(s.Create(store.CreateFields{Title: "Graduate Engineer", Company: "Wattle Quarry", Track: "Lubrication", URL: "https://jobs.example.test/wattle/3"}, at(5, 1)))
+	check(s.SetFilter(filtered, "blocker", "requires a secret clearance"))
+	must(s.AppendStatus(filtered, "Dismissed", at(5, 2)))
+
+	overruled := must(s.Create(store.CreateFields{Title: "Lube Technician", Company: "Saltbush Freight", Track: "Lubrication"}, at(5, 3)))
+	check(s.Patch(overruled, map[string]string{"filter_overruled": "true"}))
+	must(s.AppendStatus(overruled, "Shortlisted", at(5, 4)))
+
+	closed := must(s.Create(store.CreateFields{Title: "Site Engineer", Company: "Spinifex Water", Track: "Reliability", CoverLetterRequirement: "omitted"}, at(6, 1)))
+	check(s.WriteDocument(closed, "resume.md", []byte("# Alex Quinn\n\nSite resume.\n")))
+	must(s.PublishPDF(closed, "Alex Quinn Resume Site Engineer.pdf", pdf("resume spinifex")))
+	_, err = s.Move(closed, "Applied", at(7, 1))
+	check(err)
+	must(s.Move(closed, "Rejected", at(20, 1)))
+	check(s.SetCloseReason(closed, "after-screen"))
+
+	_, err = s.ImportApplication(store.CreateFields{Title: "Plant Engineer", Company: "Mulga Cement", Track: "Reliability"}, "Withdrawn", at(1, 0), "Imported from my old spreadsheet.\n", at(8, 1))
+	check(err)
+
+	// A browser submission prepared and not yet confirmed.
+	ready := must(s.Create(store.CreateFields{Title: "Asset Engineer", Company: "Coolibah Rail", Track: "Reliability", CoverLetterRequirement: "required"}, at(9, 1)))
+	check(s.WriteDocument(ready, "resume.md", []byte("# Alex Quinn\n\nRail resume.\n")))
+	must(s.PublishPDF(ready, "Alex Quinn Resume Asset Engineer.pdf", pdf("resume coolibah")))
+	check(s.WriteDocument(ready, "cover-letter.md", []byte("Dear hiring manager,\n\nI keep rail gearboxes oiled.\n")))
+	must(s.PublishPDF(ready, "Alex Quinn Asset Engineer Cover Letter.pdf", pdf("letter coolibah")))
+	must(s.AppendStatus(ready, "Draft", at(9, 2)))
+	_, err = s.BrowserSubmission(ready, store.SubmissionRequest{Action: "prepare"})
+	check(err)
+
+	// A browser submission approved for its one click, and waiting for verification.
+	waiting := must(s.Create(store.CreateFields{Title: "Condition Monitoring Engineer", Company: "Boronia Sugar", Track: "Reliability", CoverLetterRequirement: "omitted"}, at(9, 3)))
+	check(s.WriteDocument(waiting, "resume.md", []byte("# Alex Quinn\n\nSugar mill resume. "+foreign+"\n")))
+	must(s.PublishPDF(waiting, "Alex Quinn Resume Condition Monitoring Engineer.pdf", pdf("resume boronia")))
+	must(s.AppendStatus(waiting, "Draft", at(9, 4)))
+	prepared := must(s.BrowserSubmission(waiting, store.SubmissionRequest{Action: "prepare"}))
+	must(s.BrowserSubmission(waiting, store.SubmissionRequest{Action: "approve", Attempt: prepared.Attempt, Approved: true}))
+
+	// CVs, and the Owner's own CV file.
+	for _, name := range []string{"general", "master"} {
+		_, err := s.WriteCV(name, []byte("# Alex Quinn\n\nThe "+name+" CV.\n"), false)
+		check(err)
+		must(s.PublishCVPDF(name, "Alex Quinn Resume "+name+".pdf", pdf("cv "+name)))
+	}
+	// A CV file attached and removed, which stays in deleted_items, then the current one.
+	up = must(store.ReadUpload("Alex Quinn CV 2019.docx", bytes.NewReader([]byte("PK fictional old docx"))))
+	old, _, err := s.AttachCVFile(up, "")
+	check(err)
+	must(s.RemoveCVFile(old.Version()))
+	up = must(store.ReadUpload("Alex Quinn CV 2024.docx", bytes.NewReader([]byte("PK fictional docx"))))
+	_, _, err = s.AttachCVFile(up, "")
+	check(err)
+
+	// Deleted things, which stay in deleted_items.
+	_, err = s.WriteCV("short", []byte("# Alex Quinn\n\nA short CV to delete.\n"), false)
+	check(err)
+	must(s.DeleteCV("short", store.RevisionOf(must(os.ReadFile(filepath.Join(root, "cv", "short.md"))))))
+	check(s.SaveTargetRole(store.TargetRole{ID: "gone", Track: "Reliability", Category: "Engineering", Priority: "stretch", Titles: []string{"Old Title"}, SearchTerms: []string{"old"}, Evidence: "x", Gaps: "y"}))
+	for _, role := range must(s.TargetRoles()) {
+		if role.ID == "gone" {
+			must(s.DeleteTargetRole("gone", role.Revision))
+		}
+	}
+	must(s.DeleteTrack("Scratch", must(s.TrackRevision("Scratch"))))
+
+	check(s.RecordFeedback("The Leads screen could sort by closing date.", "v0.11.2"))
+	_, err = s.WriteSweepReport([]byte("# Sweep candidates\n\n### Fitter — Example Mills\n"))
+	check(err)
+	_, err = s.WriteManualSweep("2026-11-15-manual.json", []byte(`{"recorded_at":"2026-11-15T01:00:00Z","date":"2026-11-15","results":[{"source":"Example Jobs","query":"reliability","status":"searched","count":3}]}`))
+	check(err)
+	// Files an Owner puts in the Workspace by hand.
+	for name, text := range map[string]string{
+		"templates/brand.typ":              "// the Owner's own brand colours\n",
+		"templates/resume.typ":             "// the Owner's own resume Template\n",
+		"templates/cover-letter.typ":       "// the Owner's own cover letter Template\n",
+		filepath.Base(first) + " scan.txt": "A loose file of the Owner's.\n",
+		"certificates/vibration.pdf":       string(pdf("certificate")),
+		// A name that starts like the database's.
+		"certificates/rolecall.sqlite-award.pdf": "%PDF-1.4\n% fictional award\n%%EOF\n",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		check(os.MkdirAll(filepath.Dir(path), 0o700))
+		check(os.WriteFile(path, []byte(text), 0o600))
+	}
+	fmt.Println(first)
+}
