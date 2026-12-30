@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -213,18 +214,18 @@ func TestAnUpdateSignedWithEitherTrustedKeyIsInstalled(t *testing.T) {
 // An update is over 120 MB, so it must go through a file. Half of it is far more than any
 // buffer needs, and far less than keeping the whole file takes.
 const (
-	largeUpdate = 128 << 20
-	mostMemory  = largeUpdate / 2
+	largeUpdate    = 128 << 20
+	mostHeapGrowth = largeUpdate / 2
 )
 
-func TestALargeUpdateIsNotHeldInMemory(t *testing.T) {
+func TestALargeUpdateIsNotHeldOnTheGoHeap(t *testing.T) {
 	t.Skip("#554 backs up, downloads and checks an update")
 	u := newUpdating(t)
 	u.genuine = publishSized(u.key, offeredVersion, largeUpdate)
 	u.set(func() { u.release = u.genuine })
 	app := u.open()
 	app.checkFinds()
-	most := watchMemory(t, largeUpdate, func(m *memoryWatch) {
+	most := watchLiveHeap(t, largeUpdate, func(m *heapWatch) {
 		u.set(func() {
 			u.serve = m.serve
 			u.installer = func(to io.Writer, update io.Reader) error {
@@ -235,17 +236,17 @@ func TestALargeUpdateIsNotHeldInMemory(t *testing.T) {
 		})
 		app.updates()
 	})
-	if most >= mostMemory {
-		t.Errorf("the update held %d MiB in memory for a file of %d MiB, want under %d", most>>20, largeUpdate>>20, mostMemory>>20)
+	if most >= mostHeapGrowth {
+		t.Errorf("the live Go heap grew by %d MiB for a file of %d MiB, want under %d", most>>20, largeUpdate>>20, mostHeapGrowth>>20)
 	}
 }
 
-// The memory check must see a download that takes room for the whole file before it asks for
+// The live heap check must see a download that takes room for the whole file before it asks for
 // it, and must not count memory that was used and dropped.
-func TestTheMemoryCheckSeesAWholeFileAndIgnoresWhatWasDropped(t *testing.T) {
+func TestTheLiveHeapCheckSeesAWholeFileAndIgnoresWhatWasDropped(t *testing.T) {
 	data := contents("large", largeUpdate)
 	download := func(read func(get func() io.Reader)) uint64 {
-		return watchMemory(t, len(data), func(m *memoryWatch) {
+		return watchLiveHeap(t, len(data), func(m *heapWatch) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { m.serve(w, r, data) }))
 			defer server.Close()
 			read(func() io.Reader {
@@ -265,7 +266,7 @@ func TestTheMemoryCheckSeesAWholeFileAndIgnoresWhatWasDropped(t *testing.T) {
 			t.Fatalf("the download failed: %v", err)
 		}
 	})
-	if whole < mostMemory {
+	if whole < mostHeapGrowth {
 		t.Errorf("holding %d MiB was measured as %d MiB", largeUpdate>>20, whole>>20)
 	}
 
@@ -278,7 +279,7 @@ func TestTheMemoryCheckSeesAWholeFileAndIgnoresWhatWasDropped(t *testing.T) {
 			}
 		}
 	})
-	if pieces >= mostMemory {
+	if pieces >= mostHeapGrowth {
 		t.Errorf("a download in pieces of 1 MiB was measured as %d MiB", pieces>>20)
 	}
 }
@@ -313,12 +314,16 @@ func TestTheStandInForAnotherProgramReachesAStagedUpdate(t *testing.T) {
 			}
 			var open *os.File
 			if protected {
+				// The user who took these permissions away can give them back.
+				if err := os.Chmod(filepath.Dir(staged), 0o500); err != nil {
+					t.Fatal(err)
+				}
 				if open, err = os.Open(staged); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if err := u.swap(forged, inPlace); err != nil {
-				t.Errorf("in place %v: swap %s: %v", inPlace, staged, err)
+			if got := u.swap(forged, inPlace); got.swapped != 1 || got.locked != 0 || got.failed != nil {
+				t.Errorf("in place %v: swap %s: %+v", inPlace, staged, got)
 			}
 			atPath, err := os.ReadFile(staged)
 			if err != nil || !bytes.Equal(atPath, forged) {
@@ -336,6 +341,18 @@ func TestTheStandInForAnotherProgramReachesAStagedUpdate(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+	}
+}
+
+// A swap that fails for a reason other than a lock is a fault in the harness.
+func TestAFailedSwapIsNotTakenForProtection(t *testing.T) {
+	u := newUpdating(t)
+	put(t, filepath.Join(u.home, "staged", updateFile), strings.Repeat("x", updateSize))
+	if err := os.Mkdir(filepath.Join(u.home, "other-program"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := u.swap(contents("forged", updateSize), false); got.swapped != 0 || got.locked != 0 || got.failed == nil {
+		t.Errorf("a swap that could not write its own file: %+v", got)
 	}
 }
 
@@ -403,19 +420,19 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 		for when, first := range map[string]int64{"before the installer reads it": 0, "while the installer reads it": updateSize / 2} {
 			t.Run(name+" "+when, func(t *testing.T) {
 				u := newUpdating(t)
+				var tried swaps
 				u.set(func() {
 					u.installer = func(to io.Writer, update io.Reader) error {
 						if _, err := io.CopyN(to, update, first); err != nil {
 							return err
 						}
-						if err := u.swap(forged, inPlace); err != nil {
-							t.Logf("the other program was kept out: %v", err)
-						}
+						tried.add(u.swap(forged, inPlace))
 						_, err := io.Copy(to, update)
 						return err
 					}
 				})
 				try(t, u)
+				requireSwaps(t, tried)
 				u.set(func() { u.installer = nil })
 				app := u.open()
 				app.checkFinds()
@@ -428,10 +445,13 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 	// program swaps the file back and forth throughout. This cannot fail an update that is
 	// safe. It catches one that opens the file again after checking it in most runs, not all.
 	t.Run("replaced again and again", func(t *testing.T) {
-		const tries = 12
+		// On a busy computer the other program may never find the file in time, so there are
+		// more tries until it has. An update that leaves no file to find uses them all.
+		const tries, mostTries = 12, 48
 		u := newUpdating(t)
 		stop, stopped := make(chan struct{}), make(chan struct{})
-		var keptOut error
+		var tried swaps
+		var reached atomic.Bool
 		go func() {
 			defer close(stopped)
 			for {
@@ -440,26 +460,33 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 					case <-stop:
 						return
 					default:
-						if err := u.swap(data, false); err != nil {
-							keptOut = err
-						}
+						tried.add(u.swap(data, false))
+						reached.Store(tried.swapped+tried.locked > 0)
 					}
 				}
 			}
 		}()
 		func() {
 			defer func() { close(stop); <-stopped }()
-			for range tries {
+			for n := 0; n < tries || (n < mostTries && !reached.Load()); n++ {
 				try(t, u)
 			}
 		}()
-		if keptOut != nil {
-			t.Logf("the other program was kept out at least once: %v", keptOut)
-		}
+		requireSwaps(t, tried)
 		app := u.open()
 		app.checkFinds()
 		app.updates()
 	})
+}
+
+// requireSwaps fails unless the other program swapped every file it found, or was kept out of it
+// by a lock.
+func requireSwaps(t *testing.T, tried swaps) {
+	t.Helper()
+	t.Logf("the other program swapped %d files, and a lock kept it out %d times", tried.swapped, tried.locked)
+	if tried.failed != nil {
+		t.Errorf("the other program failed to swap a file, which proves nothing about the update: %v", tried.failed)
+	}
 }
 
 // Whatever ends a download, the version that is open still works and a second try succeeds.

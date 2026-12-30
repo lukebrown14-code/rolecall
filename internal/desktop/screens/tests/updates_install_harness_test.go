@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -500,63 +501,145 @@ func (app *opened) updates() string {
 	return added[0]
 }
 
-// swap puts data in place of every copy of the update on this computer, as another program run
-// by the same user could. In place, it writes over the file, so that a program that has it open
-// reads the new bytes. Otherwise it puts another file at the same path. It returns what stopped
-// it, which may be the update protecting its file, as Windows does while the file is open.
-func (u *updating) swap(data []byte, inPlace bool) error {
-	var failed []error
-	for _, folder := range []string{u.home, filepath.Dir(u.root)} {
-		err := filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
-			if err == nil && entry.Type().IsRegular() {
-				err = swapFile(path, filepath.Join(u.home, "other-program"), data, inPlace)
-			}
-			if err != nil && !errors.Is(err, fs.ErrNotExist) { // it may have been removed since
-				failed = append(failed, err)
-			}
-			return nil
-		})
-		failed = append(failed, err)
-	}
-	return errors.Join(failed...)
+// swaps is what became of the attempts to swap the update. Anything but these two is failed: a
+// fault in this harness, which must not pass for an update that protects its file.
+type swaps struct {
+	swapped int
+	locked  int // kept out by a lock on the file, which lasts as long as the update holds it
+	failed  error
 }
 
-// swapFile is swap for one file, if it is as long as data. other is a path it may use.
-func swapFile(path, other string, data []byte, inPlace bool) error {
-	info, err := os.Lstat(path)
-	if err != nil || info.Size() != int64(len(data)) {
+func (s *swaps) add(more swaps) {
+	s.swapped += more.swapped
+	s.locked += more.locked
+	s.failed = errors.Join(s.failed, more.failed)
+}
+
+func (s *swaps) note(err error) {
+	switch {
+	case err == nil:
+		s.swapped++
+	case isLocked(err):
+		s.locked++
+	case !errors.Is(err, fs.ErrNotExist): // it may have been removed since
+		s.failed = errors.Join(s.failed, err)
+	}
+}
+
+// isLocked recognises a file that Windows keeps from other programs while one has it open.
+// Permissions are no such protection: the user who set them can set them back.
+func isLocked(err error) bool {
+	const sharingViolation, lockViolation = syscall.Errno(32), syscall.Errno(33)
+	return runtime.GOOS == "windows" && (errors.Is(err, sharingViolation) || errors.Is(err, lockViolation))
+}
+
+// swap puts data in place of every copy of the update on this computer, as another program run
+// by the same user and set on doing it could. In place, it writes over the file, so that a
+// program that has it open reads the new bytes. Otherwise it puts another file at the same
+// path. An update that leaves no file to find gives it nothing to swap.
+func (u *updating) swap(data []byte, inPlace bool) (all swaps) {
+	for _, folder := range []string{u.home, filepath.Dir(u.root)} {
+		u.swapIn(folder, data, inPlace, &all)
+	}
+	return all
+}
+
+func (u *updating) swapIn(folder string, data []byte, inPlace bool, all *swaps) {
+	var entries []fs.DirEntry
+	err := u.insist(folder, func() (err error) {
+		entries, err = os.ReadDir(folder)
+		return err
+	})
+	if err != nil {
+		all.note(err)
+		return
+	}
+	for _, entry := range entries {
+		path := filepath.Join(folder, entry.Name())
+		if entry.IsDir() {
+			u.swapIn(path, data, inPlace, all)
+			continue
+		}
+		if !entry.Type().IsRegular() {
+			continue
+		}
+		var info fs.FileInfo
+		err := u.insist(path, func() (err error) {
+			info, err = os.Lstat(path)
+			return err
+		})
+		if err != nil {
+			all.note(err)
+			continue
+		}
+		if info.Size() != int64(len(data)) {
+			continue
+		}
+		all.note(u.insist(path, func() error {
+			if inPlace {
+				return os.WriteFile(path, data, 0o600)
+			}
+			return replaceFile(path, filepath.Join(u.home, "other-program"), data)
+		}))
+	}
+}
+
+// insist does something to path. If permissions stop it, it sets them back, on path and on its
+// folder, and tries again. It changes nothing outside the folders newUpdating made.
+func (u *updating) insist(path string, do func() error) error {
+	err := do()
+	if !errors.Is(err, fs.ErrPermission) {
 		return err
 	}
-	if inPlace {
-		if err := os.Chmod(path, 0o600); err != nil {
+	for _, protected := range []string{filepath.Dir(path), path} {
+		if !slices.ContainsFunc([]string{u.home, filepath.Dir(u.root)}, func(ours string) bool {
+			rel, err := filepath.Rel(ours, protected)
+			return err == nil && filepath.IsLocal(rel)
+		}) {
+			continue
+		}
+		if err := os.Chmod(protected, 0o700); err != nil {
 			return err
 		}
-		return os.WriteFile(path, data, 0o600)
 	}
+	return do()
+}
+
+// replaceFile puts data at path as a new file, which it first writes to other.
+func replaceFile(path, other string, data []byte) error {
 	if err := os.WriteFile(other, data, 0o600); err != nil {
 		return err
 	}
-	if err := os.Rename(other, path); err != nil {
-		return errors.Join(err, os.Remove(other))
+	err := os.Rename(other, path)
+	if err != nil && runtime.GOOS == "windows" {
+		// Windows says "access denied" both for a read-only file and for one that is open.
+		// Removing it first gets past the first, and names the second.
+		if err = os.Remove(path); err == nil {
+			err = os.Rename(other, path)
+		}
 	}
-	return nil
+	if err != nil {
+		_ = os.Remove(other)
+	}
+	return err
 }
 
-// memoryWatch measures the most memory in use at once, beyond what was in use when it began.
-// It counts what the garbage collector finds still in use, so memory that was dropped does not
-// count, however much of it there was or however slow the computer is.
-type memoryWatch struct {
+// heapWatch samples the live Go heap, and keeps the most it grew by since it began. It counts
+// what the garbage collector finds still in use, so memory that was dropped does not count,
+// however much of it there was or however slow the computer is. It does not see memory outside
+// the Go heap, such as a mapped file, nor a use that begins and ends between two samples.
+type heapWatch struct {
 	mu         sync.Mutex
 	start, top uint64
 }
 
-// watchMemory measures while run runs. held is what the test itself keeps in memory
+// watchLiveHeap samples while run runs. held is what the test itself keeps on the heap
 // throughout. A test that ran before may still be letting go of its own, which would hide as
 // much of what run uses, so it first waits until little more than held is in use.
-func watchMemory(t *testing.T, held int, run func(m *memoryWatch)) (most uint64) {
+func watchLiveHeap(t *testing.T, held int, run func(m *heapWatch)) (most uint64) {
 	t.Helper()
 	const besides = 32 << 20 // the rest of the test program
-	m := &memoryWatch{}
+	m := &heapWatch{}
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		m.top = 0
 		m.sample()
@@ -586,7 +669,7 @@ func watchMemory(t *testing.T, held int, run func(m *memoryWatch)) (most uint64)
 	return m.top - m.start
 }
 
-func (m *memoryWatch) sample() {
+func (m *heapWatch) sample() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	runtime.GC()
@@ -597,7 +680,7 @@ func (m *memoryWatch) sample() {
 
 // serve sends data, and measures just before the last of it, when a program that keeps the
 // whole download in memory has nearly all of it.
-func (m *memoryWatch) serve(w http.ResponseWriter, _ *http.Request, data []byte) {
+func (m *heapWatch) serve(w http.ResponseWriter, _ *http.Request, data []byte) {
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	_, _ = w.Write(data[:len(data)-1])
 	_ = http.NewResponseController(w).Flush()
