@@ -788,7 +788,7 @@ func toolFailed(tool, name string, err error, detail string) error {
 // typeset compiles source to a PDF in scratch and returns its path. typst sees only a
 // scratch root holding the Plugin's Templates and the brand in use: it can read no other
 // file, finds no installed package and can fetch none. Nothing is written into the
-// Plugin; fonts load from its own folder.
+// Plugin. The Build uses the Plugin's bundled fonts.
 func (r *run) typeset(ctx context.Context, scratch string, d document, source string, brand []byte) (string, error) {
 	root := filepath.Join(scratch, "root")
 	packages := filepath.Join(scratch, "packages")
@@ -809,16 +809,23 @@ func (r *run) typeset(ctx context.Context, scratch string, d document, source st
 		}
 	}
 	rootArg, packagesArg, srcArg, pdfArg := root, packages, src, pdf
+	fontPath := filepath.Join(shipped, fontsDir)
 	if isWindows {
 		// The scratch paths are inside Dir. Keep the arguments short and avoid putting
 		// the drive or any Windows verbatim path prefix in Typst's project root.
 		rootArg, packagesArg = "root", "packages"
 		srcArg = filepath.Join(rootArg, filepath.Base(src))
 		pdfArg = filepath.Join("pdf", filepath.Base(pdf))
+		// Typst's font discovery also needs to work when the Plugin is installed
+		// under a long Windows path. Keep the fonts outside the Template root.
+		if err := os.CopyFS(filepath.Join(scratch, fontsDir), os.DirFS(fontPath)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", unusable(err)
+		}
+		fontPath = fontsDir
 	}
 	out := process.Capture(ctx, toolTimeout, process.Job{
 		Name: typst,
-		Args: []string{"compile", "--root", rootArg, "--font-path", filepath.Join(shipped, fontsDir),
+		Args: []string{"compile", "--root", rootArg, "--font-path", fontPath,
 			"--package-path", packagesArg, "--package-cache-path", packagesArg, srcArg, pdfArg},
 		Dir: scratch,
 		Env: noNetwork,
@@ -874,6 +881,9 @@ func (r *run) checkText(ctx context.Context, pdf string, d document, templates [
 	}
 	// A reader that fails prints nothing, which the contact gate then reports.
 	read := func(tool string, args ...string) (string, error) {
+		if isWindows && tool == pdftotext {
+			args = append([]string{"-enc", "UTF-8"}, args...)
+		}
 		out := process.Capture(ctx, toolTimeout, process.Job{Name: tool, Args: args})
 		if errors.Is(out.Err, context.DeadlineExceeded) || errors.Is(out.Err, context.Canceled) {
 			return "", toolFailed(tool, d.name, out.Err, "")
