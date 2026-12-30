@@ -99,6 +99,8 @@ fictional Applications.
   speed figures are approximate. macOS, Windows and old laptops were not tested. The Electron and
   Tauri shells were bare windows without native features.
 
+The [Ubuntu 24.04 package test](electron-ubuntu-24-04.md) applies this method to the installed V1 shell.
+
 ## Ways to build it
 
 | | What changes | Size of the work [I] |

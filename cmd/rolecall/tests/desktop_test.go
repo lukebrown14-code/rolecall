@@ -86,12 +86,30 @@ func exists(paths ...string) func() bool {
 // initialize handshake cleanly when both DISPLAY and WAYLAND_DISPLAY are unset.
 func TestCLIMCPInitializesWithoutDisplay(t *testing.T) {
 	binary := buildRolecall(t)
+	const initialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}`
+	const listResources = `{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"test","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}`
+	t.Run("records the client", func(t *testing.T) { checkMCPConnection(t, binary, initialize, false) })
+	t.Run("records a client without a handshake", func(t *testing.T) { checkMCPConnection(t, binary, listResources, false) })
+	t.Run("starts when the record cannot be saved", func(t *testing.T) { checkMCPConnection(t, binary, initialize, true) })
+}
+
+func checkMCPConnection(t *testing.T, binary, request string, blocked bool) {
+	t.Helper()
 	workspace := legacyWorkspace(t)
+	record := filepath.Join(workspace, ".rolecall-last-client.json")
+	if blocked {
+		if err := os.Mkdir(record, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, binary, "mcp", "--dir", workspace)
-	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
+	home, config := t.TempDir(), t.TempDir()
+	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "USERPROFILE="+home,
+		"XDG_CONFIG_HOME="+config, "APPDATA="+config, "LOCALAPPDATA="+config)
+	started := time.Now()
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -106,29 +124,24 @@ func TestCLIMCPInitializesWithoutDisplay(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}` + "\n"
-	if _, err := io.WriteString(stdin, req); err != nil {
-		t.Fatalf("write initialize: %v; stderr: %s", err, stderr.String())
+	if _, err := io.WriteString(stdin, request+"\n"); err != nil {
+		t.Fatalf("write request: %v; stderr: %s", err, stderr.String())
 	}
 
 	lines := bufio.NewScanner(stdout)
 	if !lines.Scan() {
-		t.Fatalf("no initialize response: %v; stderr: %s", lines.Err(), stderr.String())
+		t.Fatalf("no response: %v; stderr: %s", lines.Err(), stderr.String())
 	}
 	var resp struct {
-		Version string `json:"jsonrpc"`
-		ID      int    `json:"id"`
-		Result  struct {
-			ServerInfo struct {
-				Name string `json:"name"`
-			} `json:"serverInfo"`
-		} `json:"result"`
+		Version string          `json:"jsonrpc"`
+		ID      int             `json:"id"`
+		Result  json.RawMessage `json:"result"`
 	}
 	if err := json.Unmarshal(lines.Bytes(), &resp); err != nil {
 		t.Fatalf("invalid JSON-RPC response %q: %v", lines.Text(), err)
 	}
-	if resp.Version != "2.0" || resp.ID != 1 || resp.Result.ServerInfo.Name != "rolecall" {
-		t.Fatalf("unexpected initialize response: %s", lines.Text())
+	if resp.Version != "2.0" || resp.ID != 1 || len(resp.Result) == 0 {
+		t.Fatalf("unexpected response: %s", lines.Text())
 	}
 
 	if err := stdin.Close(); err != nil {
@@ -143,6 +156,21 @@ func TestCLIMCPInitializesWithoutDisplay(t *testing.T) {
 	// A slow Windows runner outlasts the quiet time, and the import reports its progress.
 	if stderr.Len() != 0 && (runtime.GOOS != "windows" || !strings.HasPrefix(stderr.String(), "Importing this Workspace")) {
 		t.Errorf("mcp wrote to stderr without a display: %q", stderr.String())
+	}
+	if blocked {
+		return
+	}
+	data, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]string
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	at, err := time.Parse(time.RFC3339Nano, saved["at"])
+	if err != nil || at.Before(started) || at.After(time.Now()) || len(saved) != 2 || saved["name"] != "test" {
+		t.Fatalf("expected only the client name and connection time, got %s", data)
 	}
 }
 

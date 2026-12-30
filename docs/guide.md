@@ -45,12 +45,8 @@ remaining CLI commands.
 
 ### Connect your AI client
 
-An AI client (Claude Code, Codex, Gemini CLI, opencode) starts `rolecall mcp` itself. Each adds
-it with one command:
-
-```sh
-claude mcp add rolecall -- rolecall mcp     # also: codex, gemini, opencode; see below
-```
+An AI client (Claude Code, Codex, Gemini CLI, opencode 2) starts `rolecall mcp` itself. Open
+**Settings → Connect your AI client**, choose your client, and copy the command into a terminal.
 
 Install the Plugin to use the **Rolecall skill**. Ask in ordinary language or invoke
 `/rolecall:rolecall` in Claude Code. [Connect a Harness](harnesses.md)

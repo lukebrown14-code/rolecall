@@ -2,6 +2,7 @@ const { spawn } = require("node:child_process");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { app, BrowserWindow } = require("electron");
+app.disableHardwareAcceleration(); // Keep idle memory under 350 MiB (docs/research/electron-ubuntu-24-04.md).
 
 function openWindow(signIn) {
   const window = new BrowserWindow({
