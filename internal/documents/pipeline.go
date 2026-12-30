@@ -242,7 +242,7 @@ func (r *run) note(lines ...string) { r.result.Notes = append(r.result.Notes, li
 // start checks the tools and reads the Profile, which every gate and the headline share.
 func (b Builder) start(opts Options) (*run, error) {
 	for _, tool := range []string{pandoc, typst} {
-		if !process.OnPath(tool) {
+		if _, err := process.LookPath(tool); err != nil {
 			message := tool + " not found. Run: brew install pandoc typst poppler"
 			if isWindows {
 				message = tool + " not found. Run rolecall doctor for Windows setup instructions."
@@ -868,7 +868,7 @@ func copyTemplates(from, to string) error {
 // checkText reads the PDF back as an applicant tracking system would, and holds it to
 // CheckPDF. Without pdftotext there is nothing to read it with.
 func (r *run) checkText(ctx context.Context, pdf string, d document, templates []TemplateFile) error {
-	if !process.OnPath(pdftotext) {
+	if _, err := process.LookPath(pdftotext); err != nil {
 		return nil
 	}
 	// A reader that fails prints nothing, which the contact gate then reports.
@@ -884,7 +884,7 @@ func (r *run) checkText(ctx context.Context, pdf string, d document, templates [
 	if text.Layout, err = read(pdftotext, "-layout", pdf, "-"); err != nil {
 		return err
 	}
-	if process.OnPath(pdffonts) {
+	if _, err := process.LookPath(pdffonts); err == nil {
 		if text.Fonts, err = read(pdffonts, pdf); err != nil {
 			return err
 		}

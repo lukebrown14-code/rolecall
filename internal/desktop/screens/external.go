@@ -290,7 +290,8 @@ func (a *app) externalLookup(name string) bool {
 	if a.external != nil && a.external.Lookup != nil {
 		return a.external.Lookup(name)
 	}
-	return process.OnPath(name)
+	_, err := process.LookPath(name)
+	return err == nil
 }
 
 // editorOnPath reports whether the Editor's executable can be found. The Editor preference can include flags, which are ignored for lookup.

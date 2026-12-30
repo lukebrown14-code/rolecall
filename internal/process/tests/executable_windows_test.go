@@ -25,10 +25,10 @@ func TestWindowsToolsFindEXEWithAStalePath(t *testing.T) {
 	t.Setenv("PATH", local)
 	t.Setenv("PATHEXT", ".CMD;.BAT")
 
-	if !process.OnPath("typst") {
+	if _, err := process.LookPath("typst"); err != nil {
 		t.Fatal("typst.exe in WinGet Links was missed")
 	}
-	if process.OnPath(filepath.Join(local, "typst.cmd")) {
+	if _, err := process.LookPath(filepath.Join(local, "typst.cmd")); err == nil {
 		t.Fatal("a batch script was treated as an executable")
 	}
 	for _, ext := range []string{".cmd", ".bat"} {

@@ -124,9 +124,9 @@ func IsWSL() bool {
 	return DetectWSL(os.Getenv("WSL_DISTRO_NAME"), string(version))
 }
 
-// OnPath reports whether a program is installed.
+// OnPath reports whether a program is on PATH for callers that launch it themselves.
 func OnPath(name string) bool {
-	_, err := LookPath(name)
+	_, err := exec.LookPath(name)
 	return err == nil
 }
 
