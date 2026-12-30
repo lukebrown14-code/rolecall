@@ -102,10 +102,14 @@ child, so it never opens the Workspace. The first one then shows itself:
 | --- | --- |
 | Has its window, asking a question or not | Restores it if minimised, and focuses it |
 | Is still starting | Shows the "Starting Rolecall" window |
-| Is closing, with Go still running | Shows "Closing Rolecall", and opens again once Go has ended |
+| Is closing, with Go still running | Shows "Closing Rolecall", and opens again with the second opening's arguments once Go has ended |
 | Is showing why it failed | Brings the message forward. Nothing new opens until it is closed |
 
-A second `rolecall --dir PATH` says that the folder was not used, and exits 1.
+A second `rolecall --dir PATH` says that the folder was not used, exits 1 and opens nothing later.
+On macOS the system starts no second copy and sends `activate`, which is handled the same way.
+
+A copy that is refused the lock and cannot write its own profile folder says so and exits 1.
+Closing "Starting Rolecall" closes the pipe, even when the window is made and not yet shown.
 
 ## Native actions
 
@@ -165,6 +169,9 @@ The child then:
 A write can wait 10 seconds for another writer's lock, and a backup can take longer.
 
 **Do not kill the child after a short wait.** That could lose the Owner's last change.
+
+The same applies while closing: a child that then ends by a signal or with an error may have lost
+the last save, so the parent says so, and only then opens again if that was asked.
 
 If the child ends first, or the parent cannot start it or understand it, the parent closes stdin
 (and before `start` kills the child), **then** says so in a message box, waits for the Owner to

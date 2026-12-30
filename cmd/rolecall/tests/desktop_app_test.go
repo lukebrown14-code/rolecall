@@ -78,6 +78,16 @@ func TestRolecallPassesTheWorkspaceFolderToTheDesktopApp(t *testing.T) {
 	}
 }
 
+// A shell leaves a quoted ~ for Rolecall to read, as it does in config.toml.
+func TestRolecallReadsAHomeFolderInTheWorkspaceName(t *testing.T) {
+	rolecall := installedWithApp(t, `echo "$HOME"; echo "$1"`)
+	out, status := runInstalled(t, rolecall, "--dir", "~/Workspace")
+	home, arg, _ := strings.Cut(out, "\n")
+	if want := "--rolecall-dir=" + filepath.Join(home, "Workspace") + "\n"; arg != want || status != 0 {
+		t.Errorf("got %q, status %d; want %q", arg, status, want)
+	}
+}
+
 func TestOtherCommandsDoNotOpenTheDesktopApp(t *testing.T) {
 	rolecall := installedWithApp(t, `echo OPENED`)
 	workspace := legacyWorkspace(t)

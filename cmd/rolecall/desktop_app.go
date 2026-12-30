@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/process"
 )
 
@@ -53,7 +54,11 @@ func openDesktopApp(app, dir string) error {
 	}
 	job := process.Job{Name: app, Env: []string{openingApp + "=1"}}
 	if dir != "" {
-		abs, err := filepath.Abs(dir)
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		abs, err := filepath.Abs(config.ExpandHome(home, dir))
 		if err != nil {
 			return err
 		}

@@ -1,4 +1,5 @@
 const { spawn } = require("node:child_process");
+const { mkdirSync, rmSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
@@ -32,7 +33,8 @@ const startingAfter = 2_000;
 
 // `rolecall --dir PATH` passes the folder on in this argument.
 const dirFlag = "--rolecall-dir=";
-const workspaceDir = process.argv.find((arg) => arg.startsWith(dirFlag))?.slice(dirFlag.length);
+const dirIn = (args) => args.find((arg) => arg.startsWith(dirFlag))?.slice(dirFlag.length);
+const workspaceDir = dirIn(process.argv);
 
 // Runs in every page, and is what says that a save is unanswered: the page knows from the moment
 // it starts, before Electron sees a request. Until it is answered the page does not let
@@ -449,7 +451,7 @@ function startDesktop() {
   let cancelPick;
   let pickerOpen = false;
   let notice; // says that Rolecall is starting or closing, while it has no window
-  let reopen = false; // Rolecall was opened again while this one was closing
+  let reopen; // the arguments to open again with, asked for while this one was closing
   let childErrors = "";
   child.stderr.on("data", (text) => {
     childErrors = (childErrors + text).slice(-2000);
@@ -463,6 +465,11 @@ function startDesktop() {
     if (stopping || open(window) || open(notice)) return;
     notice = openNotice("Starting Rolecall",
       "Rolecall is starting. Opening an older Workspace for the first time can take a few minutes.");
+    // The Owner closed it, since destroy sends no close. A window may be there and not yet shown.
+    notice.on("close", () => {
+      finish();
+      if (open(window)) window.destroy();
+    });
   }
   const startingTimer = setTimeout(sayStarting, startingAfter);
   function closeNotice() {
@@ -470,13 +477,16 @@ function startDesktop() {
     if (open(notice)) notice.destroy();
   }
 
-  // Rolecall was opened again. That copy has already gone, without starting a Go program.
-  app.on("second-instance", () => {
+  // Rolecall was opened again, with these arguments. A second copy has already gone, without
+  // starting a Go program.
+  function openedAgain(args) {
     if (failure) return app.focus({ steal: true }); // the message is what there is to see
     let target = open(window) ? window : undefined;
     if (!target && (stopping || window)) { // closing, so not starting
-      // The Go program may still be finishing a write. Open again once it has ended.
-      reopen = true;
+      // The Go program may still be finishing a write. Open again once it has ended. A copy that
+      // named a folder was refused it, so nothing opens for that one.
+      if (dirIn(args) !== undefined) return;
+      reopen = args;
       if (!open(notice)) {
         notice = openNotice("Closing Rolecall", "Rolecall is finishing its work, then it will open again.");
       }
@@ -485,7 +495,10 @@ function startDesktop() {
     if (target.isMinimized()) target.restore();
     target.show();
     target.focus();
-  });
+  }
+  app.on("second-instance", (_event, _argv, _cwd, { args }) => openedAgain(args));
+  // macOS sends this, and starts no second copy. It names no folder.
+  app.on("activate", () => openedAgain(process.argv.slice(1).filter((arg) => !arg.startsWith(dirFlag))));
 
   function fail(message, advice) {
     if (failure) return;
@@ -541,12 +554,13 @@ function startDesktop() {
   }, helloTimeout);
   child.once("close", async (code) => {
     clearTimeout(helloTimer);
-    if (!stopping) {
-      if (expected === "hello") incomplete();
-      else stopped();
-    }
+    // While closing too, an end by a signal or with an error may have lost the last save. Before
+    // start there was nothing to lose.
+    if (expected === "hello") {
+      if (!stopping) incomplete();
+    } else if (!stopping || code !== 0) stopped();
     await failure;
-    if (reopen && !failure) app.relaunch();
+    if (reopen) app.relaunch({ args: reopen });
     app.exit(!failure && code === 0 ? 0 : 1);
   });
   const messages = createInterface({ input: child.stdout, crlfDelay: Infinity });
@@ -750,10 +764,37 @@ function startDesktop() {
   });
 }
 
+function canWrite(folder) {
+  const probe = path.join(folder, `write-check-${process.pid}`);
+  try {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(probe, "x");
+    rmSync(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// The lock is refused when another copy holds it, and also when this one cannot write its own
+// folder. Only the second leaves the Owner with no window at all.
+async function refused() {
+  const folder = app.getPath("userData");
+  if (canWrite(folder)) {
+    if (workspaceDir) console.error("Rolecall is already open, so --dir was not used. Close Rolecall, then try again.");
+    app.exit(workspaceDir ? 1 : 0);
+    return;
+  }
+  const message = "Rolecall could not open.";
+  const detail = `It cannot write to its own folder: ${folder}\n\nCheck that the folder is yours and that ` +
+    "the disk has room. If Rolecall is already open, use that window. This does not change your Workspace.";
+  console.error(`${message} ${detail}`);
+  await app.whenReady();
+  await dialog.showMessageBox({ type: "error", title: "Rolecall", message, detail, buttons: ["Close"] }).catch(() => {});
+  app.exit(1);
+}
+
 // Only one copy runs. A second one shows the first and ends here, before any Go program, so it
 // never opens the Workspace.
-if (app.requestSingleInstanceLock()) app.whenReady().then(startDesktop);
-else {
-  if (workspaceDir) console.error("Rolecall is already open, so --dir was not used. Close Rolecall, then try again.");
-  app.exit(workspaceDir ? 1 : 0);
-}
+if (app.requestSingleInstanceLock({ args: process.argv.slice(1) })) app.whenReady().then(startDesktop);
+else void refused();
