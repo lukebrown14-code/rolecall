@@ -213,7 +213,7 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 			continue
 		}
 		if err := s.fs().Remove(old); err != nil {
-			return "", err
+			return path, &os.PathError{Op: "remove old CV PDF", Path: old, Err: err}
 		}
 	}
 	return path, nil

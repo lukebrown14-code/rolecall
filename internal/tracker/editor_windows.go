@@ -11,7 +11,11 @@ import (
 func EditorExecutable(editor string) string { return config.CommandName(editor) }
 
 func editorBase(editor string) string {
-	return strings.TrimSuffix(strings.ToLower(filepath.Base(editor)), ".exe")
+	name := strings.TrimSuffix(strings.ToLower(filepath.Base(editor)), ".exe")
+	if name == "vscodium" {
+		return "codium"
+	}
+	return name
 }
 
 func editFile(editor, path string, line int) Command {

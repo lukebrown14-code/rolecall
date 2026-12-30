@@ -473,6 +473,9 @@ func (r *run) chooseDocuments(in applicationInputs, label string) ([]document, e
 			r.note(skip)
 			continue
 		}
+		if isWindows {
+			d.pdfName = store.WindowsPDFName(d.pdfName)
+		}
 		documents = append(documents, d)
 	}
 	if len(documents) == 0 {
@@ -547,7 +550,7 @@ func (r *run) publishApplication(ctx context.Context, in applicationInputs, docu
 		for i, d := range documents {
 			path, err := s.PublishPDF(folder, d.pdfName, pdfs[i])
 			if err != nil {
-				return pdfPublishError(err)
+				return pdfPublishError(err, d.letter() && len(r.result.PDFs) > 0)
 			}
 			r.result.PDFs = append(r.result.PDFs, path)
 		}
@@ -598,6 +601,9 @@ func (r *run) cv(ctx context.Context, name string, override *string) error {
 		return gateFailed(err)
 	}
 	d := document{mdName, resumeTemplate, cvPDF(r.contact.Name(), stem), text}
+	if isWindows {
+		d.pdfName = store.WindowsPDFName(d.pdfName)
+	}
 	pdf, err := r.compile(ctx, d, values)
 	if err != nil {
 		return err
@@ -606,7 +612,11 @@ func (r *run) cv(ctx context.Context, name string, override *string) error {
 	err = r.publish(ctx, func(s *store.Store) (err error) {
 		published, err = s.PublishCVPDF(stem, d.pdfName, pdf)
 		if err != nil {
-			return pdfPublishError(err)
+			warning := pdfCleanupWarning(err)
+			if published == "" || warning == "" {
+				return pdfPublishError(err, false)
+			}
+			r.note(warning)
 		}
 		published, err = store.Absolute(published)
 		return err
@@ -875,32 +885,31 @@ func copyTemplates(from, to string) error {
 // checkText reads the PDF back as an applicant tracking system would, and holds it to
 // CheckPDF. Without pdftotext there is nothing to read it with.
 func (r *run) checkText(ctx context.Context, pdf string, d document, templates []TemplateFile) error {
-	// Poppler is optional. Use it when the Owner puts it on PATH.
-	if !process.OnPath(pdftotext) {
+	reader, err := process.LookPath(pdftotext)
+	if err != nil {
 		return nil
 	}
 	// A reader that fails prints nothing, which the contact gate then reports.
-	read := func(tool string, args ...string) (string, error) {
+	read := func(tool, path string, args ...string) (string, error) {
 		if isWindows && tool == pdftotext {
 			args = append([]string{"-enc", "UTF-8"}, args...)
 		}
-		out := process.Capture(ctx, toolTimeout, process.Job{Name: tool, Args: args})
+		out := process.Capture(ctx, toolTimeout, process.Job{Name: path, Args: args})
 		if errors.Is(out.Err, context.DeadlineExceeded) || errors.Is(out.Err, context.Canceled) {
 			return "", toolFailed(tool, d.name, out.Err, "")
 		}
 		return out.Stdout, nil
 	}
 	var text PDF
-	var err error
-	if text.Layout, err = read(pdftotext, "-layout", pdf, "-"); err != nil {
+	if text.Layout, err = read(pdftotext, reader, "-layout", pdf, "-"); err != nil {
 		return err
 	}
-	if process.OnPath(pdffonts) {
-		if text.Fonts, err = read(pdffonts, pdf); err != nil {
+	if fonts, lookupErr := process.LookPath(pdffonts); lookupErr == nil {
+		if text.Fonts, err = read(pdffonts, fonts, pdf); err != nil {
 			return err
 		}
 	}
-	if text.Raw, err = read(pdftotext, pdf, "-"); err != nil {
+	if text.Raw, err = read(pdftotext, reader, pdf, "-"); err != nil {
 		return err
 	}
 	source := Source{Name: d.name, Markdown: d.text, Letter: d.letter(), ResumePageTarget: r.resumePageTarget}
