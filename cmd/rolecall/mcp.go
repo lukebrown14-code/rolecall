@@ -23,7 +23,7 @@ func mcpCommand(args []string, stderr io.Writer) error {
 	flags.SetOutput(stderr)
 	dir := flags.String("dir", "", "Workspace path (default: workspace in config.toml)")
 	flags.Usage = func() {
-		_, _ = fmt.Fprintln(flags.Output(), "usage: rolecall mcp [--dir PATH]\n\nServes the Workspace to an MCP client over stdio. The client starts it, for example:\n  claude mcp add rolecall -- rolecall mcp")
+		_, _ = fmt.Fprintln(flags.Output(), "usage: rolecall mcp [--dir PATH]\n\nServes the Workspace to an MCP client over stdio. The client starts it.\nSettings, Connect your AI client, has the command that adds it to your client.")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -45,6 +45,7 @@ func mcpCommand(args []string, stderr io.Writer) error {
 	// The writing rules come from the Plugin, located as config.Load does; the store
 	// serves every read of the Workspace.
 	server := mcp.NewServer(version, mcp.Tools(s, followUpDays(home, s.Root(), cfg.FollowUpDays), mcp.WithVersion(version)))
+	mcp.RecordConnection(server, s)
 	mcp.AddResources(server, mcp.Resources(s, cfg.Plugin))
 	// The build tools also need the Plugin's Templates.
 	mcp.AddTools(server, mcp.BuildTools(s, cfg.Plugin))

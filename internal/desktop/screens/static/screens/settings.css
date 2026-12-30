@@ -100,3 +100,21 @@
   align-items: end;
   gap: .75rem;
 }
+
+.ai-connection + .ai-connection {
+  margin-block-start: 1.5rem;
+}
+
+.ai-clients [aria-current="page"] {
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.ai-command {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ai-path {
+  overflow-wrap: anywhere;
+}
