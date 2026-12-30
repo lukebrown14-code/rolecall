@@ -200,6 +200,10 @@ function afterAnswer(window, next) {
 }
 
 const commands = {
+  markStorage: (window) => inPage(window, `(() => {
+    localStorage.setItem("workspace", "FictionalCrashMarker508");
+    return localStorage.getItem("workspace");
+  })()`),
   submit: (window) => submit(window, track),
   history: (window) => submit(window, history),
   submitInterest: (window) => submit(window, interest),
