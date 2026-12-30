@@ -761,6 +761,14 @@ body:has(.more-panel:popover-open) .masthead-more svg {
   outline-color: var(--on-selection);
 }
 
+.update-notice {
+  padding: .5rem var(--pad);
+}
+
+.update-notice > form {
+  margin-top: .35rem;
+}
+
 /* The frames. <main> fills the window under the masthead; each pane scrolls by itself. */
 
 main {

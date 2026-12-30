@@ -115,6 +115,7 @@ type settingsPage struct {
 	Back         *link
 	Nav          deskNav
 	Settings     []setting
+	Updates      *updateView
 	// Empty says what a page with nothing in it holds and how to add the first, or "".
 	Empty string
 	// Add is the button under the settings that adds one more, or nil.
@@ -221,7 +222,7 @@ func (a *app) buildSettings(view settingsView) (*settingsPage, error) {
 	}
 	spec := settingsSpec(view.Page)
 	view.Page = spec.Slug
-	page := &settingsPage{View: view, Title: spec.Name, Intro: spec.Intro, Nav: a.settingsNav(read, spec)}
+	page := &settingsPage{View: view, Title: spec.Name, Intro: spec.Intro, Nav: a.settingsNav(read, spec), Updates: a.updateView()}
 	switch {
 	case spec.Machine:
 		page.Saved = savedIn{"In config.toml on this computer. It does not move with the Workspace.", a.configFile()}
