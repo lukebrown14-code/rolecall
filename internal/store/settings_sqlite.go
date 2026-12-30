@@ -218,14 +218,20 @@ func syncSettingsTracks(tx *sql.Tx, names []string) error {
 
 func sqliteWorkspace(tx *sql.Tx, root string) (workspace, error) {
 	w := workspace{Path: filepath.Join(root, databaseName), Values: map[string]json.RawMessage{}}
+	hidden := []any{settingsHistoryKey, settingsHistoryKey}
+	if key, err := firstOpenKeyIn(tx); err != nil {
+		return w, err
+	} else if key != "" {
+		hidden[1] = key
+	}
 	rows, err := tx.Query(`SELECT p.name, CASE
  WHEN p.name='tracks' THEN (SELECT json_group_array(name ORDER BY position) FROM tracks)
  WHEN count(i.position)=0 THEN p.value
  WHEN p.value='[]' THEN json_group_array(json(i.value) ORDER BY i.position)
  ELSE json_group_object(i.name,json(i.value) ORDER BY i.position)
  END FROM preferences p LEFT JOIN setting_items i ON p.name=i.preference
- WHERE p.name<>? AND (p.name<>? OR (SELECT application_id FROM pragma_application_id)<>?)
- GROUP BY p.name ORDER BY p.name`, settingsHistoryKey, firstOpenKey, openedByV1)
+ WHERE p.name NOT IN (?,?)
+ GROUP BY p.name ORDER BY p.name`, hidden...)
 	if err != nil {
 		return w, err
 	}

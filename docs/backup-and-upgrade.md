@@ -70,8 +70,12 @@ The first backup holds the whole Workspace folder as it was found, your own file
 - **Files that no longer match what Rolecall recorded**, such as a submitted file edited by hand. The
   backup holds them as they were. An upgrade from v0.8 to v0.10 still stops on such a file, as v0.11
   does.
-- **What the backup does not hold in full, and why**: a file that could not be read, a link that leads
-  out of the folder, or a file that never stopped changing. Restoring names them again.
+- **Which of your own files the backup does not hold in full, and why**: one that could not be read, a
+  link that leads out of the folder, or a file that never stopped changing. Restoring names them again.
+
+Rolecall's own files must all be in it. If one cannot be copied, such as a submitted file you have no
+permission to read, this version does not open the Workspace, even if v0.11 does. The message names
+the file and says what to do. Your Workspace is not changed. Fix the file, then open it again.
 
 If the folder has no Profile and no Application, only its Rolecall files are copied. A copy of a
 Workspace that this version has already opened gets no second first backup.

@@ -95,8 +95,8 @@ func TestTheCopyBeforeAnImportKeepsEverythingInTheFolder(t *testing.T) {
 	}
 }
 
-// The import refuses a link among the parts, as the last release does. The backup saved
-// first stays, and names the link.
+// A link among the parts to somewhere else stops the first open before anything is saved or
+// changed: the backup would not hold what it leads to.
 func TestALinkAmongTheWorkspacePartsStopsAnImport(t *testing.T) {
 	root := testenv.BeforeDatabaseWorkspace(t, firstOpenFixtures)
 	if err := os.Symlink(t.TempDir(), filepath.Join(root, "cv", "linked")); err != nil {
@@ -112,8 +112,8 @@ func TestALinkAmongTheWorkspacePartsStopsAnImport(t *testing.T) {
 		}
 	}
 	testenv.RequireUnchanged(t, filepath.Join(root, "jobs"), before)
-	if list := listOf(t, onlyBackup(t, root)); !strings.Contains(list, `"cv/linked"`) {
-		t.Errorf("the backup does not name the link:\n%s", list)
+	if backups := testenv.BackupsBeside(t, root); len(backups) != 0 {
+		t.Errorf("backups = %v", backups)
 	}
 }
 

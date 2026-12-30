@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 const backupSeal = "rolecall-backup.sha256"
@@ -219,7 +220,7 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 		list, err := readRegular(filepath.Join(source, backupListName))
 		switch {
 		case err == nil:
-			err = restoreWhole(source, stage, list, &report)
+			err = restoreWhole(source, stage, seal, list, &report)
 		case !errors.Is(err, os.ErrNotExist):
 		case string(seal) == wholeSeal:
 			err = fmt.Errorf("backup is damaged or incomplete: %s is missing, so Rolecall cannot tell what else is. To use the backup as it is, copy its folder, delete %s from the copy and open the copy", backupListName, backupSeal)
@@ -277,12 +278,38 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error) 
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
 	if err = copyFiles(stage); err != nil {
+		return tooLong(err)
+	}
+	// The files written last were renamed into place, which this makes durable.
+	if err = (osFiles{}).SyncDir(stage); err != nil {
 		return err
 	}
 	if err = os.Rename(stage, dest); err != nil {
-		return err
+		return tooLong(err)
+	}
+	if err = reachable(dest); err != nil {
+		return errors.Join(tooLong(err), os.Rename(dest, stage))
 	}
 	return osFiles{}.SyncDir(parent)
+}
+
+// reachable is an error for a copy with a path that cannot be used: its name may be longer
+// than that of the folder it was made in, and every system limits the length of a path.
+func reachable(dir string) error {
+	return filepath.WalkDir(dir, func(_ string, entry fs.DirEntry, err error) error {
+		if err == nil {
+			_, err = entry.Info()
+		}
+		return err
+	})
+}
+
+// tooLong says what to do about err when a path was too long.
+func tooLong(err error) error {
+	if errors.Is(err, syscall.ENAMETOOLONG) {
+		return fmt.Errorf("a path in the copy would be too long. Move the folder to a place with a shorter path, or give what is in it shorter names: %w", err)
+	}
+	return err
 }
 
 // A nil seal creates a backup. Restore verifies the staged bytes against the

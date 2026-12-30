@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -241,4 +242,39 @@ func (l backupList) unlisted(backup string) ([]string, error) {
 		return nil
 	})
 	return found, err
+}
+
+// paths are the backup's own names for the files and folders the list says it holds.
+func (l backupList) paths(backup string) (files, folders []string) {
+	files, folders = []string{filepath.Join(backup, backupListName), filepath.Join(backup, backupSeal)}, []string{backup}
+	for _, e := range l.entries {
+		switch at := filepath.Join(backup, filepath.FromSlash(e.stored)); e.kind {
+		case heldFile:
+			files = append(files, at)
+		case heldFolder:
+			folders = append(folders, at)
+		}
+	}
+	return files, folders
+}
+
+// private reports whether only the Owner can read the backup, as one just saved is. Windows
+// has no such permissions to look at: a folder there takes those of the one it is in.
+func (l backupList) private(backup string) bool {
+	if runtime.GOOS == "windows" {
+		return true
+	}
+	files, folders := l.paths(backup)
+	for _, path := range slices.Concat(files, folders) {
+		if info, err := os.Lstat(path); err != nil || info.Mode().Perm()&othersBits != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// sync makes the backup durable, its own entry in the folder it is in included.
+func (l backupList) sync(backup string) error {
+	files, folders := l.paths(backup)
+	return (&durableBatch{files: files, dirs: append(folders, filepath.Dir(backup))}).sync()
 }

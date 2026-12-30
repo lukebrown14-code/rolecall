@@ -12,19 +12,29 @@ import (
 	"time"
 )
 
-// openedByV1 is the database's application_id once this Rolecall has made or opened it: "Rlc1"
-// in ASCII. Earlier releases leave it 0 and ignore it. It is part of the database itself, so
-// it goes wherever the records go and nowhere else, no file of the Owner's can take its
-// place, and no import, setting or MCP tool writes it. A backup saved before it was written,
-// restored, is backed up in its turn.
-const openedByV1 = 0x526C6331
+// openedByV1 is the database's application_id once this Rolecall has made or opened it: "Rlc0"
+// in ASCII, plus the number of the preference that says where the backup is, or 0 for none.
+// Earlier releases leave the application_id 0 and ignore it. It is part of the database
+// itself, so it goes wherever the records go and nowhere else, no file of the Owner's can take
+// its place, and no import, setting or MCP tool writes it. A backup saved before it was
+// written, restored, is backed up in its turn.
+const openedByV1 = 0x526C6330
 
-// firstOpenKey is the preference that says where the backup before the first open is. It only
-// informs the Owner, and means nothing in a database that is not openedByV1. It is no
-// setting, so no settings read holds it.
-const firstOpenKey = "first_open_backup"
+// mostFirstOpenKeys keeps openedByV1 plus a number within its last byte.
+const mostFirstOpenKeys = 0xFF - openedByV1&0xFF
 
-const backupFailed = "Rolecall could not back up the Workspace, so it did not open it. Fix the problem and retry opening: %w"
+// firstOpenKey is the preference with number that says where the backup before the first open
+// is. It only informs the Owner, and is Rolecall's only when the application_id gives its
+// number: a preference of the Owner's with such a name stays, and the next number is used. It
+// is no setting, so no settings read holds it.
+func firstOpenKey(number int64) string {
+	if number == 1 {
+		return "first_open_backup"
+	}
+	return fmt.Sprintf("first_open_backup-%d", number)
+}
+
+const backupFailed = "Rolecall could not back up the Workspace, so it did not open it. %sFix the problem and retry opening: %w"
 
 // FirstOpen is what was saved before the Workspace was first opened.
 type FirstOpen struct {
@@ -77,11 +87,28 @@ func (l backupList) lacks(name string) bool {
 	return false
 }
 
-// opened reports whether this Rolecall has made or opened the database.
-func (s *Store) opened() (bool, error) {
+// openedIn is whether this Rolecall has made or opened the database, and the number of the
+// preference that says what it saved first.
+func openedIn(db queryRower) (opened bool, number int64, err error) {
 	var id int64
-	err := s.db.QueryRow("PRAGMA application_id").Scan(&id)
-	return id == openedByV1, err
+	if err := db.QueryRow("PRAGMA application_id").Scan(&id); err != nil {
+		return false, 0, err
+	}
+	number = id - openedByV1
+	if number < 0 || number > mostFirstOpenKeys {
+		return false, 0, nil
+	}
+	return true, number, nil
+}
+
+// firstOpenKeyIn is the preference in the database that is Rolecall's record of the first
+// open, or "" when it has none.
+func firstOpenKeyIn(db queryRower) (string, error) {
+	_, number, err := openedIn(db)
+	if err != nil || number == 0 {
+		return "", err
+	}
+	return firstOpenKey(number), nil
 }
 
 // markOpened records in the database that this Rolecall has opened it, and what it saved first.
@@ -91,34 +118,42 @@ func (s *Store) markOpened(record FirstOpen) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	_, number, err := openedIn(tx)
+	if err != nil {
+		return err
+	}
 	if record.Backup != "" {
-		if err := writeFirstOpen(tx, record); err != nil {
+		for taken := number == 0; taken; {
+			if number++; number > mostFirstOpenKeys {
+				return errors.New("no preference is free for the record of the first open")
+			}
+			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM preferences WHERE name=?)", firstOpenKey(number)).Scan(&taken); err != nil {
+				return err
+			}
+		}
+		b, err := json.Marshal(record)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec("INSERT INTO preferences VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", firstOpenKey(number), string(b)); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.Exec(fmt.Sprintf("PRAGMA application_id=%d", openedByV1)); err != nil {
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA application_id=%d", openedByV1+number)); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func writeFirstOpen(db execer, record FirstOpen) error {
-	b, err := json.Marshal(record)
-	if err != nil {
-		return err
-	}
-	_, err = db.Exec("INSERT INTO preferences VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", firstOpenKey, string(b))
-	return err
-}
-
 // readFirstOpen is what the database says was saved, or an empty record.
 func (s *Store) readFirstOpen() FirstOpen {
+	key, err := firstOpenKeyIn(s.db)
+	if err != nil || key == "" {
+		return FirstOpen{}
+	}
 	var record FirstOpen
 	var raw string
-	if opened, err := s.opened(); err != nil || !opened {
-		return record
-	}
-	if s.db.QueryRow("SELECT value FROM preferences WHERE name=?", firstOpenKey).Scan(&raw) != nil ||
+	if s.db.QueryRow("SELECT value FROM preferences WHERE name=?", key).Scan(&raw) != nil ||
 		json.Unmarshal([]byte(raw), &record) != nil {
 		return FirstOpen{}
 	}
@@ -168,39 +203,35 @@ func (e openingLocked) Unwrap() error { return e.err }
 
 // backupBeforeOpening saves a restorable copy beside the Workspace before this Rolecall
 // changes anything in it: a whole backup the first time it opens it (ADR-0025), and
-// otherwise an ordinary one before an upgrade step (ADR-0021). copied is the whole backup
-// already saved before an import, or nil. It returns what to record once the Workspace is
-// open, or nil when this is not the first open. Rolecall never removes these copies.
-func (s *Store) backupBeforeOpening(copied *FirstOpen) (*FirstOpen, error) {
+// otherwise an ordinary one before an upgrade step (ADR-0021). It returns the whole backup,
+// or nil when this is not the first open. Rolecall never removes these copies.
+func (s *Store) backupBeforeOpening(watch *databaseWatch) (*savedBackup, error) {
 	version, err := databaseVersion(s.db)
 	if err != nil {
 		return nil, err
 	}
-	opened, err := s.opened()
+	opened, _, err := openedIn(s.db)
 	if err != nil {
 		return nil, err
 	}
 	upgrading := version < schemaVersion
-	if !opened && copied == nil {
-		record, err := s.backupWhole(version, upgrading)
-		return &record, err
+	if !opened {
+		return s.backupWhole(version, upgrading, watch)
 	}
-	if upgrading {
-		dest, err := s.nameBackup(version)
-		if err != nil {
-			return nil, err
-		}
-		if err := s.Backup(dest); err != nil {
-			return nil, err
-		}
+	if !upgrading {
+		return nil, nil
 	}
-	return copied, nil
+	dest, err := s.nameBackup(version)
+	if err != nil {
+		return nil, err
+	}
+	return nil, s.Backup(dest)
 }
 
 // copyBeforeImport saves a whole backup of a Workspace from before the database, before the
 // import changes it. It returns nil when there is nothing to import, so that no other folder
 // is ever copied.
-func (s *Store) copyBeforeImport() (*FirstOpen, error) {
+func (s *Store) copyBeforeImport() (*savedBackup, error) {
 	records, err := s.hasLegacyRecords()
 	if err != nil || !records {
 		return nil, err
@@ -217,8 +248,7 @@ func (s *Store) copyBeforeImport() (*FirstOpen, error) {
 		return nil, err
 	}
 	const beforeDatabase = 0
-	record, err := s.backupWhole(beforeDatabase, false)
-	return &record, err
+	return s.backupWhole(beforeDatabase, false, nil)
 }
 
 // noteNames is names as a sentence lists them.

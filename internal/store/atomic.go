@@ -37,13 +37,24 @@ func (osFiles) MkdirAll(path string, mode os.FileMode) error { return os.MkdirAl
 func (osFiles) Mkdir(path string, mode os.FileMode) error    { return os.Mkdir(path, mode) }
 func (osFiles) RemoveAll(path string) error                  { return os.RemoveAll(path) }
 func (osFiles) SyncDir(path string) error {
+	if syncingDir != nil {
+		if err := syncingDir(path); err != nil {
+			return err
+		}
+	}
 	d, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = d.Close() }()
-	return d.Sync()
+	if err := d.Sync(); err != nil && !dirSyncUnsupported(err) {
+		return err
+	}
+	return nil
 }
+
+// syncingDir, when a test sets it, stands in for a failure to flush a folder.
+var syncingDir func(path string) error
 
 // fsOrOS returns the injected filesystem, or the OS when none is injected.
 func fsOrOS(files FileSystem) FileSystem {

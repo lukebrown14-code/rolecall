@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"database/sql"
+	"errors"
 	"io/fs"
 	"maps"
 	"os"
@@ -149,17 +150,19 @@ const anySent = "jobs/*/*/sent"
 // and returns what the backup cannot hold in full, by path. Everything else must come back.
 var oddContents = map[string]struct {
 	put func(t *testing.T, root string) (named []string)
-	// refused are the releases whose Workspace does not open with this in it. v0.11.2, as
-	// tried with a build of it, opens none of these either.
+	// refused are the releases whose Workspace does not open with this in it: v0.11.2, as
+	// tried with a build of it, does not open these either.
 	refused []string
+	// unheld is something Rolecall manages that cannot be copied in full. No Workspace opens
+	// with it, though v0.11 may open some: V1 goes nowhere without a full backup of those.
+	unheld bool
 }{
 	"nothing odd": {put: func(*testing.T, string) []string { return nil }},
-	// An import reads every part.
 	"unreadable file among the parts": {put: func(t *testing.T, root string) []string {
 		putText(t, filepath.Join(root, "cv", "private.txt"), "private")
 		unreadable(t, filepath.Join(root, "cv", "private.txt"))
 		return []string{"cv/private.txt"}
-	}, refused: []string{beforeV08}},
+	}, unheld: true},
 	"unreadable file of the Owner's": {put: func(t *testing.T, root string) []string {
 		putText(t, filepath.Join(root, "extra.txt"), "private")
 		unreadable(t, filepath.Join(root, "extra.txt"))
@@ -174,7 +177,27 @@ var oddContents = map[string]struct {
 		putText(t, filepath.Join(root, feedback), "- a note\n")
 		unreadable(t, filepath.Join(root, feedback))
 		return []string{feedback}
-	}},
+	}, unheld: true},
+	"unreadable folder among the parts": {put: func(t *testing.T, root string) []string {
+		putText(t, filepath.Join(root, "profile", "old", "a.md"), "private")
+		unreadable(t, filepath.Join(root, "profile", "old"))
+		return []string{"profile/old"}
+	}, unheld: true},
+	"unreadable file with a name like Rolecall's": {put: func(t *testing.T, root string) []string {
+		putText(t, filepath.Join(root, ".Rolecall-later"), "private")
+		unreadable(t, filepath.Join(root, ".Rolecall-later"))
+		return []string{".Rolecall-later"}
+	}, unheld: true},
+	"link among the parts to a file that cannot be read": {put: func(t *testing.T, root string) []string {
+		putText(t, filepath.Join(root, "extra.txt"), "private")
+		link(t, "../extra.txt", filepath.Join(root, "cv", "linked.md"))
+		unreadable(t, filepath.Join(root, "extra.txt"))
+		return []string{"cv/linked.md"}
+	}, unheld: true},
+	"link among the parts to another folder": {put: func(t *testing.T, root string) []string {
+		link(t, t.TempDir(), filepath.Join(root, "cv", "linked"))
+		return []string{"cv/linked"}
+	}, unheld: true},
 	"links": {put: func(t *testing.T, root string) []string {
 		putText(t, filepath.Join(root, "mine", "note.txt"), "note")
 		link(t, "note.txt", filepath.Join(root, "mine", "inside"))
@@ -189,7 +212,7 @@ var oddContents = map[string]struct {
 		putText(t, away, "- a note\n")
 		link(t, away, filepath.Join(root, feedback))
 		return []string{feedback}
-	}},
+	}, unheld: true},
 	"link among the parts": {put: func(t *testing.T, root string) []string {
 		link(t, "general.md", filepath.Join(root, "cv", "linked.md"))
 		return nil
@@ -261,7 +284,7 @@ var oddContents = map[string]struct {
 			t.Fatal(err)
 		}
 		return []string{filepath.ToSlash(rel)}
-	}, refused: oldReleases},
+	}, unheld: true},
 }
 
 // upgraded are the releases whose database this one upgrades.
@@ -277,12 +300,15 @@ func TestOddContentsOpenAsInTheLastReleaseWithABackupOfEverything(t *testing.T) 
 				named := odd.put(t, root)
 				before := contents(t, root)
 				s, err := store.OpenWorkspace(root)
-				if refused := slices.Contains(odd.refused, release); refused != (err != nil) {
+				if refused := odd.unheld || slices.Contains(odd.refused, release); refused != (err != nil) {
 					t.Fatalf("refused = %v, want %v: %v", err != nil, refused, err)
 				}
 				if err != nil {
 					if changed := missing(before, contents(t, root)); len(changed) > 0 {
 						t.Errorf("refused, and changed %q", changed)
+					}
+					if odd.unheld {
+						requireRefusal(t, root, err, named)
 					}
 					return
 				}
@@ -336,6 +362,20 @@ func TestOddContentsOpenAsInTheLastReleaseWithABackupOfEverything(t *testing.T) 
 				}
 			})
 		}
+	}
+}
+
+// requireRefusal checks that err says which file stops the first open, that nothing was
+// changed, and what to do, and that no backup passes for one.
+func requireRefusal(t *testing.T, root string, err error, named []string) {
+	t.Helper()
+	for _, want := range append(slices.Clone(named), "back up", "Nothing was changed", "retry opening") {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%q does not say %q", err, want)
+		}
+	}
+	if backups := testenv.BackupsBeside(t, root); len(backups) != 0 {
+		t.Errorf("backups = %v", backups)
 	}
 }
 
@@ -491,8 +531,19 @@ func TestACopyOfAnOpenedWorkspaceSaysWhetherTheBackupIsThere(t *testing.T) {
 
 // The setting this Rolecall tells the Owner by is no setting of theirs, and one of that name
 // neither stops an import nor stands in for a backup.
-func TestASettingWithTheNameOfTheRecordStandsForNothing(t *testing.T) {
+func TestASettingWithTheNameOfTheRecordStandsForNothingAndStays(t *testing.T) {
 	const imitation = `{"backup":"/nowhere","seen":true}`
+	owners := func(root string) (value string) {
+		db, err := sql.Open("sqlite", filepath.Join(root, database))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = db.Close() }()
+		if err := db.QueryRow("SELECT value FROM preferences WHERE name='first_open_backup'").Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
 	before := copyOf(t, beforeV08)
 	settings := filepath.Join(before, "workspace.json")
 	putText(t, settings, strings.Replace(fileText(t, settings), "{", `{"first_open_backup":`+imitation+`,`, 1))
@@ -504,6 +555,19 @@ func TestASettingWithTheNameOfTheRecordStandsForNothing(t *testing.T) {
 		told := openAndClose(t, root).FirstOpenBackup()
 		if backup := onlyBackup(t, root); filepath.Base(told.Backup) != filepath.Base(backup) || told.Seen {
 			t.Errorf("told %+v, want %s", told, backup)
+		}
+		s, err := store.OpenWorkspace(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(s.DismissFirstOpenBackup(), s.Close()); err != nil {
+			t.Fatal(err)
+		}
+		if told := openAndClose(t, root).FirstOpenBackup(); !told.Seen || told.Backup == "/nowhere" {
+			t.Errorf("after dismissing = %+v", told)
+		}
+		if got := owners(root); got != imitation {
+			t.Errorf("the Owner's setting = %s, want %s", got, imitation)
 		}
 	}
 }

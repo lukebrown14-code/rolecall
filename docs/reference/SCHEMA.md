@@ -912,15 +912,22 @@ lists a vector not met yet, by audit finding, in its known-drift table.
 ## The first-open record
 
 The full backup before this version first opens a Workspace (ADR-0025) is saved once. The database
-itself says so: its `application_id` is `0x526C6331` ("Rlc1") once this version has made or opened
-it. Earlier releases leave it 0 and ignore it. No table changes, and `user_version` stays the same.
+itself says so: its `application_id` is `0x526C6330` ("Rlc0") plus the number of the preference
+below, once this version has made or opened it. The number is 0 when there was nothing to back up. Earlier releases leave it 0 and ignore it. No table changes, and `user_version` stays the same.
 The mark goes wherever the records go, so no file, setting, import or MCP tool stands in for it. The
 backup is saved before the mark, so a Workspace restored from it is backed up again.
 
-`first_open_backup` is the preference that tells the Owner about it: `backup` (where it was saved),
+The preference that tells the Owner about it is `first_open_backup` for number 1, and
+`first_open_backup-2` and so on for the next ones. The first whose name is free is used, so a
+preference of the Owner's with such a name keeps its value. It has `backup` (where it was saved),
 `differs`, `not_held` (each with `path` and `why`), `more` (how many names were left out) and `seen`
 (the notice was dismissed). It means nothing in a database without the mark, and no settings read
 holds it.
+
+The database is marked last. Before that, the backup and every folder that changed are on disk, and
+the files and database are as the backup holds them. When another program changes one meanwhile,
+opening starts again. After three tries it stops, unmarked. A folder sync may fail only where the
+file system or Windows has no such operation. Any other failure stops the open.
 
 ### The first backup
 
@@ -934,3 +941,19 @@ It is the whole Workspace folder, with `rolecall.sqlite` as one consistent copy 
 - `rolecall-backup.sha256` holds the seal that every release checks, when an older release would
   restore the backup in full. Otherwise it starts `Rolecall backup v2`: an older release refuses it,
   and restore refuses it without the list.
+
+**This version refuses the first open when the backup cannot hold in full what is Rolecall's**, even
+if v0.11 opens that Workspace. The message names the file, says that nothing was changed and says
+what to do. Rolecall's are the parts of the Workspace in this file, and anything at the folder's root
+whose name starts with `.rolecall`, `rolecall`, `.previous` or `.meta-`, ignoring case. What stops it:
+
+- a file or folder that cannot be read, or that never stops changing
+- a link out of the folder, or to something the backup does not hold in full
+- anything that is not a file, folder or link
+- a path that would be too long in the backup
+
+The Owner's other files never stop it: the list says what the backup lacks. Nor does a submitted file
+that is missing or was edited, which the backup keeps as it was found.
+
+A later try uses an earlier backup again when it holds exactly what is there, restore would accept
+it, and only the Owner can read it. Otherwise it saves another. It never changes the earlier one.
