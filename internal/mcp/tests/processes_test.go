@@ -196,7 +196,7 @@ func TestReadingPreservesTheMigrationLock(t *testing.T) {
 		callOK(t, servers[0], tool, args)
 	}
 	doctor := exec.CommandContext(t.Context(), bin, "doctor", "--dir", root)
-	doctor.Env = append(os.Environ(), "HOME="+t.TempDir())
+	doctor.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 	out, err := doctor.CombinedOutput()
 	if exit := (*exec.ExitError)(nil); err != nil && !errors.As(err, &exit) {
 		t.Fatal(err)
@@ -211,7 +211,7 @@ func TestReadingPreservesTheMigrationLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	doctor = exec.CommandContext(t.Context(), bin, "doctor", "--dir", root)
-	doctor.Env = append(os.Environ(), "HOME="+t.TempDir())
+	doctor.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 	again, _ := doctor.CombinedOutput()
 	if strings.Contains(string(again), "lock") || len(strings.Split(string(again), "\n")) != len(strings.Split(string(out), "\n")) {
 		t.Errorf("doctor now says\n%s\nbefore\n%s", again, out)

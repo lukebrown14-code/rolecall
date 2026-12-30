@@ -31,6 +31,7 @@ func TestAConflictDoesNotNameMetaYML(t *testing.T) {
 // a folder that only starts with the same name is left as it is.
 func TestShownFromHidesPrivatePaths(t *testing.T) {
 	t.Setenv("HOME", "/home/owner")
+	t.Setenv("USERPROFILE", "/home/owner")
 	for _, c := range []struct{ path, reason, wantPath, wantReason string }{
 		{"/home/owner/ws/jobs/SWE/role", "is likely the same role", "jobs/SWE/role", "is likely the same role"},
 		{"/home/owner/ws", "does not exist", ".", "does not exist"},

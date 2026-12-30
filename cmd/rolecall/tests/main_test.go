@@ -30,7 +30,7 @@ func TestCLIDoctorWarnsAboutLegacyShortlist(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(binary, "doctor")
-	cmd.Env = append(os.Environ(), "HOME="+home)
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
 	out, _ := cmd.CombinedOutput()
 	for _, want := range []string{"WARNING: jobs/SHORTLIST.md is from an older rolecall", "v0.9.0", "migrate.py", "--dry-run"} {
 		if !strings.Contains(string(out), want) {
@@ -43,7 +43,7 @@ func TestCLI(t *testing.T) {
 	binary := buildRolecall(t)
 	home := t.TempDir()
 	cmd := exec.Command(binary, "--browser")
-	cmd.Env = append(os.Environ(), "HOME="+home, "GOCACHE="+filepath.Join(t.TempDir(), "cache"))
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "GOCACHE="+filepath.Join(t.TempDir(), "cache"))
 	out, err := cmd.CombinedOutput()
 	if err == nil || string(out) != "No Workspace yet. Launch `rolecall` to create one, or set workspace in "+filepath.Join(home, ".config/rolecall/config.toml")+"\n" {
 		t.Fatalf("%s %v", out, err)
@@ -66,7 +66,7 @@ func TestCLIBrowserModeServesDesktop(t *testing.T) {
 	defer cancel()
 	workspace := legacyWorkspace(t)
 	cmd := exec.CommandContext(ctx, binary, "--browser", "--no-open", "--dir", workspace)
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestCLIBrowserLinkWorksOnceAndEnterPrintsANewOne(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, "--browser", "--no-open", "--dir", legacyWorkspace(t))
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -170,7 +170,7 @@ func TestCLIDoctorWithoutConfigRunsChecksAndPointsToDesktopLaunch(t *testing.T) 
 	binary := buildRolecall(t)
 	home := t.TempDir()
 	cmd := exec.Command(binary, "doctor")
-	cmd.Env = append(os.Environ(), "HOME="+home)
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
 	out, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "Launch `rolecall` to create one") {
 		t.Fatalf("doctor output = %q, err = %v; want a failure pointing to launching rolecall", out, err)
@@ -195,7 +195,7 @@ func TestCLIMissingWorkspaceNamesConfigPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(binary, "--browser")
-	cmd.Env = append(os.Environ(), "HOME="+home)
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
 	out, err := cmd.CombinedOutput()
 	if err == nil || strings.Count(string(out), "\n") != 1 || !strings.Contains(string(out), config) || !strings.Contains(string(out), missing) {
 		t.Fatalf("want one line naming %s and %s, got %q %v", config, missing, out, err)
@@ -213,7 +213,7 @@ func TestCLIMalformedConfigNamesPathWithoutValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(binary, "--browser")
-	cmd.Env = append(os.Environ(), "HOME="+home)
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
 	out, err := cmd.CombinedOutput()
 	message := string(out)
 	for _, want := range []string{path, "line 2, column 11", "array is incomplete", "rolecall doctor", "rolecall --dir"} {
@@ -223,7 +223,7 @@ func TestCLIMalformedConfigNamesPathWithoutValues(t *testing.T) {
 	}
 	// doctor reports the same problem, then carries on with the other checks and fails.
 	cmd = exec.Command(binary, "doctor")
-	cmd.Env = append(os.Environ(), "HOME="+home)
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
 	out, err = cmd.CombinedOutput()
 	message = string(out)
 	for _, want := range []string{"PROBLEM: " + path, "line 2, column 11", "Editor", "config.toml is invalid"} {
@@ -247,7 +247,7 @@ func TestCLIDoctorReportsTrackListTheAppRefuses(t *testing.T) {
 			t.Fatal(err)
 		}
 		cmd := exec.Command(binary, "doctor", "--dir", workspace)
-		cmd.Env = append(os.Environ(), "HOME="+home)
+		cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
 		out, err := cmd.CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "PROBLEM: "+filepath.Join(workspace, "workspace.json")) || !strings.Contains(string(out), "tracks:") {
 			t.Fatalf("tracks %s: want a PROBLEM, got %q %v", tracks, out, err)
@@ -267,7 +267,7 @@ func TestCLIDoctorWarnsAboutFollowUpDaysOutOfRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(binary, "doctor")
-	cmd.Env = append(os.Environ(), "HOME="+home)
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
 	out, _ := cmd.CombinedOutput()
 	if !strings.Contains(string(out), "WARNING: "+path+": follow_up_days = 500 is outside 1-90; using 90") {
 		t.Fatalf("no range warning:\n%s", out)
@@ -295,7 +295,7 @@ func TestCLIDoctorReportsMalformedWorkspaceWithoutValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(binary, "doctor")
-	cmd.Env = append(os.Environ(), "HOME="+home)
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
 	out, err := cmd.CombinedOutput()
 	message := string(out)
 	if err == nil || !strings.Contains(message, "PROBLEM: "+workspaceConfig) || !strings.Contains(message, "unexpected end of JSON input") || strings.Contains(message, "private-sentinel") {
@@ -329,7 +329,7 @@ func TestCLIDoctorUsesConfiguredWorkspaceAndIgnoresDownloads(t *testing.T) {
 	}
 
 	cmd := exec.Command(binary, "doctor")
-	cmd.Env = append(os.Environ(), "HOME="+home)
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "Workspace permissions are private.") || strings.Contains(string(out), outside) {
 		t.Fatalf("doctor output = %q, err = %v", out, err)
@@ -355,7 +355,7 @@ func TestCLIDoctorDirWarnsButExitsSuccessfully(t *testing.T) {
 	}
 
 	cmd := exec.Command(binary, "doctor", "--dir", workspace)
-	cmd.Env = append(os.Environ(), "HOME="+home)
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), workspace+" (directory)") || !strings.Contains(string(out), "chmod 700 "+workspace) || !strings.Contains(string(out), "Template in use: Header Band (default)") || !strings.Contains(string(out), "#make-your-documents-yours") {
 		t.Fatalf("doctor output = %q, err = %v", out, err)
@@ -375,7 +375,7 @@ func TestCLIDoctorRejectsWorkspaceThatCannotBeOpened(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(binary, "doctor", "--dir", workspaceFile)
-	cmd.Env = append(os.Environ(), "HOME="+home)
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
 	out, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "open Workspace") {
 		t.Fatalf("doctor output = %q, err = %v; want Workspace open failure", out, err)
@@ -391,7 +391,7 @@ var cachedRolecall = sync.OnceValues(func() (string, error) {
 		return "", err
 	}
 	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
-	binary := filepath.Join(dir, "rolecall")
+	binary := filepath.Join(dir, testenv.Exe("rolecall"))
 	if out, err := exec.Command("go", "build", "-o", binary, "..").CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build: %s %w", out, err)
 	}
@@ -409,7 +409,7 @@ func buildRolecall(t *testing.T) string {
 
 // `rolecall --version` reports the build version injected with ldflags.
 func TestCLIVersionFlagReportsBuildVersion(t *testing.T) {
-	binary := filepath.Join(t.TempDir(), "rolecall")
+	binary := filepath.Join(t.TempDir(), testenv.Exe("rolecall"))
 	if out, err := exec.Command("go", "build", "-ldflags", "-X main.version=v9.9.9", "-o", binary, "..").CombinedOutput(); err != nil {
 		t.Fatalf("build: %s %v", out, err)
 	}
@@ -423,7 +423,7 @@ func TestCLIVersionFlagReportsBuildVersion(t *testing.T) {
 func TestCLIVersionFlagDefaultsWithoutInjectingLdflags(t *testing.T) {
 	binary := buildRolecall(t)
 	cmd := exec.Command(binary, "--version")
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 	out, err := cmd.CombinedOutput()
 	if err != nil || string(out) != "rolecall dev\n" {
 		t.Fatalf("--version output = %q, err = %v; want \"rolecall dev\\n\"", out, err)
@@ -451,7 +451,7 @@ func TestCLIDoctorCollapsesPermissionsAndWarnsOnViFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(binary, "doctor", "--dir", workspace)
-	cmd.Env = append(os.Environ(), "HOME="+home, "VISUAL=", "EDITOR=", "PATH="+bin)
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "VISUAL=", "EDITOR=", "PATH="+bin)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("doctor failed: %v\n%s", err, out)
@@ -484,7 +484,7 @@ func TestDoctorFailsWhatTheSweepRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(buildRolecall(t), "doctor", "--dir", workspace)
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "ROLECALL_PLUGIN="+plugin)
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir(), "ROLECALL_PLUGIN="+plugin)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		t.Fatalf("doctor passed:\n%s", out)
@@ -501,7 +501,7 @@ func TestCLIFirstRunMakesTheWorkspacePrivateUnderALooseUmask(t *testing.T) {
 	home := t.TempDir()
 	workspace := filepath.Join(home, ".rolecall", "workspace")
 	cmd := exec.Command("sh", "-c", `umask 022 && exec "$0"`, binary)
-	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "XDG_CONFIG_HOME=")
+	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "USERPROFILE="+home, "XDG_CONFIG_HOME=")
 	_, _, _ = launchUntil(t, cmd, exists(filepath.Join(home, ".config", "rolecall", "config.toml")))
 	for path, want := range map[string]os.FileMode{"": 0o700, "rolecall.sqlite": 0o600, "profile": 0o700, "jobs": 0o700, "cv": 0o700} {
 		info, err := os.Stat(filepath.Join(workspace, path))
@@ -526,7 +526,7 @@ func TestCLIDoctorFixMakesTheWorkspacePrivate(t *testing.T) {
 	run := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command(binary, args...)
-		cmd.Env = append(os.Environ(), "HOME="+home)
+		cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
 		out, _ := cmd.CombinedOutput()
 		return string(out)
 	}
@@ -563,7 +563,7 @@ func TestCLIDoctorFixIgnoresTheLockAndKeptCopies(t *testing.T) {
 	run := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command(binary, args...)
-		cmd.Env = append(os.Environ(), "HOME="+home)
+		cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
 		out, _ := cmd.CombinedOutput()
 		return string(out)
 	}

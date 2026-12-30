@@ -19,6 +19,7 @@ import (
 func TestErrorsNameNoAbsolutePath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	root := filepath.Join(home, "Documents", "job-search")
 	if err := testenv.PrepareSQLiteFixture(root, fixtures); err != nil {
 		t.Fatal(err)
@@ -66,6 +67,7 @@ func TestErrorsNameNoAbsolutePath(t *testing.T) {
 func TestResourceErrorsNameNoAbsolutePath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	root := filepath.Join(home, "Documents", "job-search")
 	if err := testenv.PrepareSQLiteFixture(root, fixtures); err != nil {
 		t.Fatal(err)

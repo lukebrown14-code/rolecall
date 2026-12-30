@@ -30,7 +30,7 @@ var cachedNoGUIRolecall = sync.OnceValues(func() (string, error) {
 		return "", err
 	}
 	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
-	binary := filepath.Join(dir, "rolecall-nogui")
+	binary := filepath.Join(dir, testenv.Exe("rolecall-nogui"))
 	cmd := exec.Command("go", "build", "-tags", "nogui", "-o", binary, "..")
 	env := make([]string, 0, len(os.Environ())+1)
 	for _, entry := range os.Environ() {
@@ -110,7 +110,7 @@ func TestCLINoGUI(t *testing.T) {
 		defer cancel()
 
 		cmd := exec.CommandContext(ctx, binary, "mcp", "--dir", workspace)
-		cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir())
+		cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 		stdin, err := cmd.StdinPipe()
 		if err != nil {
 			t.Fatal(err)
@@ -163,7 +163,7 @@ func TestCLINoGUI(t *testing.T) {
 
 	t.Run("version succeeds", func(t *testing.T) {
 		cmd := exec.Command(binary, "--version")
-		cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir())
+		cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 		out, err := cmd.CombinedOutput()
 		if err != nil || string(out) != "rolecall dev\n" {
 			t.Fatalf("--version = %q, %v; want \"rolecall dev\\n\"", out, err)
@@ -172,7 +172,7 @@ func TestCLINoGUI(t *testing.T) {
 
 	t.Run("doctor succeeds", func(t *testing.T) {
 		cmd := exec.Command(binary, "doctor", "--dir", workspace)
-		cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir())
+		cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 		out, err := cmd.CombinedOutput()
 		if err != nil || !strings.Contains(string(out), "OK: Workspace found") {
 			t.Fatalf("doctor = %q, %v; want OK: Workspace found", out, err)
@@ -181,7 +181,7 @@ func TestCLINoGUI(t *testing.T) {
 
 	t.Run("export succeeds", func(t *testing.T) {
 		cmd := exec.Command(binary, "export", "--dir", workspace, "--format", "json")
-		cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir())
+		cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		out, err := cmd.Output()
@@ -199,7 +199,7 @@ func TestCLINoGUI(t *testing.T) {
 		defer cancel()
 
 		cmd := exec.CommandContext(ctx, binary, "--browser", "--no-open", "--dir", workspace)
-		cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir())
+		cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 		out, err := cmd.StdoutPipe()
 		if err != nil {
 			t.Fatal(err)
@@ -249,7 +249,7 @@ func TestCLINoGUI(t *testing.T) {
 				defer cancel()
 
 				cmd := exec.CommandContext(ctx, binary, tc.args...)
-				cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir(), "TMPDIR="+temp)
+				cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir(), "TMPDIR="+temp)
 				var stdout, stderr bytes.Buffer
 				cmd.Stdout = &stdout
 				cmd.Stderr = &stderr

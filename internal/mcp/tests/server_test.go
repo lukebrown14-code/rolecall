@@ -213,6 +213,7 @@ func malformedMeta(t *testing.T) (meta string, parse error) {
 func TestToolErrorsBecomeCodesWithPathOnlyMessages(t *testing.T) {
 	// The paths here are outside any Workspace and $HOME, so they are shown as they are.
 	t.Setenv("HOME", filepath.Join(t.TempDir(), "home"))
+	t.Setenv("USERPROFILE", filepath.Join(t.TempDir(), "home"))
 	missing := filepath.Join(t.TempDir(), "jd.md")
 	_, notExist := os.ReadFile(missing)
 	meta, parse := malformedMeta(t)
@@ -307,7 +308,7 @@ func command(ctx context.Context, t *testing.T, bin, config string, args ...stri
 		}
 	}
 	cmd := exec.CommandContext(ctx, bin, append([]string{"mcp"}, args...)...)
-	cmd.Env = append(os.Environ(), "HOME="+home)
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
 	return cmd
 }
 

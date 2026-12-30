@@ -20,6 +20,7 @@ func testClock() time.Time { return testToday }
 func exportWorkspace(t *testing.T) string {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
 	root := t.TempDir()
 	apps := map[string]string{
 		"step": "title: \"=Engineer\"\ncompany: Stepco\ntrack: SWE\nurl: https://example.test/step\nnext_step: {at: 2026-10-03T14:30, what: \"Phone screen, round 1\"}\n" +
