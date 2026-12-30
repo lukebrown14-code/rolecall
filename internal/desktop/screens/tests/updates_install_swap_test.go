@@ -133,6 +133,8 @@ type stagedCopy struct {
 	at   int // where in the update held begins
 	// swapped is whether held is from the other program and not from the update.
 	swapped bool
+	// locked is whether the update keeps other programs from reading it, so held is not known.
+	locked bool
 }
 
 // staged finds every copy of the update, and every one that swap put in its place. A file that is empty counts if it was made, or
@@ -163,7 +165,9 @@ func (u *updating) staged() (found []stagedCopy, unknown []string, err error) {
 				held, err = os.ReadFile(path)
 				return err
 			}); readErr != nil {
-				if !errors.Is(readErr, fs.ErrNotExist) {
+				if isNew && isLocked(readErr) {
+					found = append(found, stagedCopy{path: path, locked: true})
+				} else if !errors.Is(readErr, fs.ErrNotExist) {
 					unread = errors.Join(unread, readErr)
 				}
 				return
@@ -303,7 +307,9 @@ func (u *updating) swapWhenChecked(inPlace bool) {
 	if !inPlace {
 		// The file that is replaced lives on for a program that has it open.
 		for _, staged := range before {
-			u.watch(m, staged.path, staged.held)
+			if !staged.locked {
+				u.watch(m, staged.path, staged.held)
+			}
 		}
 	}
 	m.tried = u.swap(forged, inPlace)
