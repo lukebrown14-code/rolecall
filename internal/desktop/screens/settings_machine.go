@@ -183,15 +183,19 @@ func (a *app) configProblem(err error) *errorState {
 		Edit: a.settingsFileButton(editKindConfig, configFileName, 0)}
 }
 
+// fixConfig is how to repair a config.toml that cannot be read.
+const fixConfig = "Fix this file in your editor, then try again. Rolecall will not overwrite your " + configFileName + "."
+
 // configProblemText is a config.toml error on a row that still draws, such as Tracking's
-// Follow-up due after while the Tracks above it are usable.
+// Follow-up due after while the Tracks above it are usable, or on a save it refuses.
 func configProblemText(err error) string {
 	var fe *configfile.FileError
 	if errors.As(err, &fe) {
-		if where := fe.Where(); where != "" {
-			return configFileName + " " + where + ": " + fe.Reason
+		where := configFileName
+		if at := fe.Where(); at != "" {
+			where += " " + at
 		}
-		return configFileName + ": " + fe.Reason
+		return where + ": " + fe.Reason + ". " + fixConfig
 	}
 	return err.Error()
 }

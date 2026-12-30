@@ -292,7 +292,7 @@ func (a *app) addTrack(t *template.Template) http.HandlerFunc {
 			return
 		}
 		tracks := append(slices.Clone(ws.Tracks), name)
-		back, err := expected.Undoable(func(s *store.Store) error { return s.SetTracks(tracks) }, staleTrack(name))
+		back, err := expected.Undoable(func(s *store.Store) error { return s.SetTracks(tracks) }, staleTrack(name), name)
 		if err != nil {
 			draw(w, t, "settings-form", a.trackNameForm(name, settingsError(err)))
 			return
@@ -505,7 +505,7 @@ func (a *app) removeTrack(t *template.Template) http.HandlerFunc {
 // stale is what Undo says when it is refused.
 func (a *app) saveTracks(w http.ResponseWriter, r *http.Request, t *template.Template, expected *store.Store, name string, tracks []string, done saved, stale string) {
 	var err error
-	if done.Back, err = expected.Undoable(func(s *store.Store) error { return s.SetTracks(tracks) }, stale); err != nil {
+	if done.Back, err = expected.Undoable(func(s *store.Store) error { return s.SetTracks(tracks) }, stale, name); err != nil {
 		refuse(w, t, trackID(name), err)
 		return
 	}

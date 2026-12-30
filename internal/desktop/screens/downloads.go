@@ -349,7 +349,7 @@ func (a *app) pickDownloadsFolder(settingsT, downloadsT *template.Template) http
 			return
 		}
 		chosen = filepath.Clean(chosen)
-		back, err := a.changeConfig(cfgKeyDownloads, chosen)
+		back, held, err := a.changeConfig(cfgKeyDownloads, chosen)
 		if err != nil {
 			msg := "Could not save Downloads folder: " + store.DisplayText(err.Error())
 			if fromDialog {
@@ -360,8 +360,8 @@ func (a *app) pickDownloadsFolder(settingsT, downloadsT *template.Template) http
 			return
 		}
 		prevLabel := configfile.SourceDefault
-		if was.DownloadsSource == configfile.SourceConfig && was.Downloads != "" {
-			prevLabel = was.Downloads
+		if dir, _ := held.(string); dir != "" {
+			prevLabel = dir
 		}
 		undone := "Downloads folder back to " + prevLabel
 		if fromDialog {

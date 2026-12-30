@@ -198,6 +198,24 @@ func TestPatchRefusesToLeaveAFileItCannotRead(t *testing.T) {
 	}
 }
 
+// patch works by line, so a line inside a longer string can look like the key.
+func TestEditLeavesALongerStringAlone(t *testing.T) {
+	const note = "note = \"\"\"\neditor = \"vim\"\n\"\"\"\n"
+	for name, c := range map[string]struct {
+		old   string
+		value any
+	}{
+		"set to what it is": {note + "editor = \"nano\"\n", "nano"},
+		"taken out":         {note, nil},
+	} {
+		p := patchFile(t, c.old)
+		_, _, err := config.Edit(p, func(map[string]any) (map[string]any, error) { return map[string]any{"editor": c.value}, nil })
+		if err == nil || read(t, p) != c.old {
+			t.Errorf("%s: Edit = %v and left:\n%s", name, err, read(t, p))
+		}
+	}
+}
+
 func TestEditTakesAKeyOutAndKeepsItsComment(t *testing.T) {
 	p := patchFile(t, "theme = \"dark\" # evenings\neditor = \"vim\"\n")
 	if _, _, err := config.Edit(p, func(map[string]any) (map[string]any, error) {

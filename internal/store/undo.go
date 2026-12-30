@@ -5,11 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // UndoRefused is why an Undo can no longer be done safely, in the Owner's words. Nothing
@@ -25,16 +25,34 @@ func (u UndoRefused) Error() string { return string(u) }
 // Every Undo follows one rule. Each value the change altered must still be as the change left
 // it, on the same Track or Source, and goes back alone (Revert). Undo writes nothing and
 // refuses with stale if one is not, or if something since depends on what would go.
-func (s *Store) Undoable(change func(*Store) error, stale string) (func() error, error) {
+//
+// whole names each Track the change adds or removes. Only their data is read in full.
+func (s *Store) Undoable(change func(*Store) error, stale string, whole ...string) (func() error, error) {
 	var was, left settingsState
 	err := s.atomically(func(s *Store) (err error) {
-		if was, err = s.settingsState(); err != nil {
+		if was, err = s.settingsState(whole); err != nil {
 			return err
 		}
 		if err = change(s); err != nil {
 			return err
 		}
-		left, err = s.settingsState()
+		if left, err = s.settingsState(whole); err != nil {
+			return err
+		}
+		for _, id := range slices.Concat(was.tracks, left.tracks) {
+			_, before := was.kept[id]
+			_, after := left.kept[id]
+			if !before && !after && slices.Contains(was.tracks, id) != slices.Contains(left.tracks, id) {
+				return errors.New("a Track was added or removed that its Undo does not know")
+			}
+		}
+		if reflect.DeepEqual(was.in(inSources), left.in(inSources)) {
+			return nil
+		}
+		history, err := settingHistory(s.tx)
+		if n := len(history); n > 0 {
+			left.version = history[n-1].Version
+		}
 		return err
 	})
 	if err != nil || reflect.DeepEqual(was.values, left.values) && slices.Equal(was.tracks, left.tracks) {
@@ -43,7 +61,7 @@ func (s *Store) Undoable(change func(*Store) error, stale string) (func() error,
 	current := *s
 	current.expect = nil
 	return func() error {
-		return current.atomically(func(s *Store) error { return s.takeBack(was, left, UndoRefused(stale)) })
+		return current.atomically(func(s *Store) error { return s.takeBack(was, left, whole, UndoRefused(stale)) })
 	}, nil
 }
 
@@ -90,7 +108,12 @@ func revert(was, left, now, unset any) (any, bool) {
 		if !ok {
 			return nil, false
 		}
-		if value != nil {
+		// A null that was there is not the same as nothing.
+		from := current
+		if !reflect.DeepEqual(before[key], after[key]) {
+			from = before
+		}
+		if held, there := from[key]; value != nil || there && held == nil {
 			out[key] = value
 		}
 	}
@@ -133,9 +156,9 @@ type settingsState struct {
 	values map[string]any
 	// tracks are the Tracks' ids and sources the Sources' names, each in order.
 	tracks, sources []string
-	kept            map[string]trackSnapshot // by id, to put a removed Track back
+	kept            map[string]trackSnapshot // by id, to put a removed Track back; only the whole ones
 	workspace       workspace
-	version         int64 // the last of the settings history
+	version         int64 // the last of the settings history, when Sources changed
 }
 
 func (st settingsState) in(part string) map[string]any {
@@ -143,7 +166,8 @@ func (st settingsState) in(part string) map[string]any {
 	return object
 }
 
-func (s *Store) settingsState() (settingsState, error) {
+// settingsState reads the settings, and all that the Tracks named in whole hold.
+func (s *Store) settingsState(whole []string) (settingsState, error) {
 	st := settingsState{kept: map[string]trackSnapshot{}}
 	w, err := sqliteWorkspace(s.tx, s.root)
 	if err != nil {
@@ -168,23 +192,34 @@ func (s *Store) settingsState() (settingsState, error) {
 			return st, err
 		}
 	}
-	names, err := settingsTracks(s.tx)
+	err = queried(s.tx, func(rows *sql.Rows) error {
+		var id, name string
+		var paused bool
+		if err := rows.Scan(&id, &name, &paused); err != nil {
+			return err
+		}
+		st.tracks = append(st.tracks, id)
+		tracks[id] = map[string]any{"name": name, trackPaused: paused, inPreferences: map[string]any{}}
+		return nil
+	}, "SELECT id,name,EXISTS(SELECT 1 FROM paused_tracks WHERE track_id=tracks.id) FROM tracks ORDER BY position")
 	if err != nil {
 		return st, err
 	}
-	for _, name := range names {
+	for _, name := range whole {
 		id, t, err := readTrack(s.tx, name)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
 		if err != nil {
 			return st, err
 		}
-		var used int
-		if err := s.tx.QueryRow("SELECT count(*) FROM applications WHERE track_id=?", id).Scan(&used); err != nil {
+		var used bool
+		if err := s.tx.QueryRow("SELECT EXISTS(SELECT 1 FROM applications WHERE track_id=?)", id).Scan(&used); err != nil {
 			return st, err
 		}
 		key := strconv.FormatInt(id, 10)
-		st.tracks, st.kept[key] = append(st.tracks, key), t
-		tracks[key] = map[string]any{"name": name, trackPaused: t.Paused, inPreferences: map[string]any{},
-			"held": []any{used, t.Positioning, t.Skips, t.Roles}}
+		st.kept[key] = t
+		tracks[key].(map[string]any)["held"] = []any{used, t.Positioning, t.Skips, t.Roles}
 	}
 	st.values = map[string]any{inSettings: settings, inSources: sources, inTracks: tracks, inPreferences: map[string]any{}}
 	err = queried(s.tx, func(rows *sql.Rows) error {
@@ -201,13 +236,6 @@ func (s *Store) settingsState() (settingsState, error) {
 		holder[inPreferences].(map[string]any)[category] = value
 		return err
 	}, "SELECT track_id,category,value FROM ("+savedPreferences+") WHERE value IS NOT NULL")
-	if err != nil {
-		return st, err
-	}
-	history, err := settingHistory(s.tx)
-	if n := len(history); n > 0 {
-		st.version = history[n-1].Version
-	}
 	return st, err
 }
 
@@ -229,8 +257,8 @@ func entryNames(list []json.RawMessage) []string {
 }
 
 // takeBack undoes the change that took the settings from was to left.
-func (s *Store) takeBack(was, left settingsState, stale UndoRefused) error {
-	now, err := s.settingsState()
+func (s *Store) takeBack(was, left settingsState, whole []string, stale UndoRefused) error {
+	now, err := s.settingsState(whole)
 	if err != nil {
 		return err
 	}
@@ -251,25 +279,36 @@ func (s *Store) takeBack(was, left settingsState, stale UndoRefused) error {
 	for i, id := range next.tracks {
 		names[i], _ = next.in(inTracks)[id].(map[string]any)["name"].(string)
 	}
-	if ValidTrackList(names) != nil || namedTwice(next.sources) {
+	if ValidTrackList(names) != nil {
 		return stale
 	}
-	if err := s.writeState(was, now, next, names); err != nil {
+	list := make([]json.RawMessage, len(next.sources))
+	for i, name := range next.sources {
+		if list[i], err = json.Marshal(next.in(inSources)[name]); err != nil {
+			return err
+		}
+	}
+	for _, name := range next.sources {
+		if !slices.Contains(now.sources, name) && nameFree(list, name, name) != nil {
+			return stale
+		}
+	}
+	if err := s.writeState(was, now, next, names, list); err != nil {
 		return err
 	}
-	after, err := s.settingsState()
+	after, err := s.settingsState(nil)
 	if err != nil {
 		return err
 	}
-	if !after.fits(was, now) {
-		return stale
-	}
-	return nil
+	return after.fits(was, now, stale)
 }
 
 // sameSources reports whether each Source the change altered has been there, or been absent,
 // without a break since. One removed and added again is another Source of the same name.
 func (s *Store) sameSources(was, left settingsState) (bool, error) {
+	if reflect.DeepEqual(was.in(inSources), left.in(inSources)) {
+		return true, nil
+	}
 	history, err := settingHistory(s.tx)
 	if err != nil {
 		return false, err
@@ -314,16 +353,9 @@ func revertOrder(was, left, now []string, keep map[string]any) ([]string, bool) 
 	return out, true
 }
 
-func namedTwice(names []string) bool {
-	seen := map[string]bool{}
-	for _, name := range names {
-		seen[strings.ToLower(name)] = true
-	}
-	return len(seen) < len(names)
-}
-
-// writeState writes what differs between now and next, whose Tracks have these names.
-func (s *Store) writeState(was, now, next settingsState, names []string) error {
+// writeState writes what differs between now and next, whose Tracks have these names and
+// whose Sources are list.
+func (s *Store) writeState(was, now, next settingsState, names []string, list []json.RawMessage) error {
 	raw := map[string]json.RawMessage{}
 	err := differing(now.in(inSettings), next.in(inSettings), func(key string, value json.RawMessage) error {
 		raw[key] = value
@@ -333,10 +365,6 @@ func (s *Store) writeState(was, now, next settingsState, names []string) error {
 		return err
 	}
 	if !reflect.DeepEqual(now.in(inSources), next.in(inSources)) {
-		list := make([]any, len(next.sources))
-		for i, name := range next.sources {
-			list[i] = next.in(inSources)[name]
-		}
 		// With no Source left, a Workspace that had no list goes back to having none.
 		if raw[settingSources] = nil; len(list) > 0 || was.workspace.Values[settingSources] != nil {
 			if raw[settingSources], err = json.Marshal(list); err != nil {
@@ -385,15 +413,15 @@ func writePreferences(tx *sql.Tx, track sql.NullInt64, now, next map[string]any)
 }
 
 // differing calls write for each key whose value differs, with the one in next as JSON, or
-// nil when it is not there or holds nothing.
+// nil when it is not there. An empty one is there: a Track may hold no criteria of its own.
 func differing(now, next map[string]any, write func(string, json.RawMessage) error) error {
 	for _, key := range keysOf(now, next) {
-		value := next[key]
+		value, there := next[key]
 		if reflect.DeepEqual(now[key], value) {
 			continue
 		}
 		var raw json.RawMessage
-		if object, ok := value.(map[string]any); value != nil && (!ok || len(object) > 0) {
+		if there {
 			var err error
 			if raw, err = json.Marshal(value); err != nil {
 				return err
@@ -406,47 +434,63 @@ func differing(now, next map[string]any, write func(string, json.RawMessage) err
 	return nil
 }
 
-// fits reports whether the settings work together after an Undo: they can be read, each range
-// is in order, and nothing names a Place or Source that is missing, unless it already did.
-func (st settingsState) fits(was, now settingsState) bool {
+// fits is why the settings do not work together after an Undo, or nil: they can be read, each
+// range is in order, and nothing names a Place or Source that is missing. A use that was
+// broken just the same before the change, or before Undo, is not Undo's doing.
+func (st settingsState) fits(was, now settingsState, stale UndoRefused) error {
 	ws := settingsFrom(st.workspace)
+	if ws.Err != nil {
+		return ws.Err
+	}
 	gates := map[string]string{}
 	for _, key := range []string{GateResumePages, GateLetterCap, GateLetterMin, GateSkillsMin, GateSkillsMax} {
 		if !reflect.DeepEqual(st.in(inSettings)[key], now.in(inSettings)[key]) {
 			gates[key] = ""
 		}
 	}
-	missing := st.missing()
-	maps.DeleteFunc(missing, func(ref string, _ bool) bool { return was.missing()[ref] || now.missing()[ref] })
-	return errors.Join(ws.Err, ws.checkGates(gates)) == nil && len(missing) == 0
+	if ws.checkGates(gates) != nil {
+		return stale
+	}
+	missing, before, current := st.missing(), was.missing(), now.missing()
+	for _, use := range slices.Sorted(maps.Keys(missing)) {
+		if before[use] == "" && current[use] == "" {
+			return UndoRefused("Undo would leave " + missing[use])
+		}
+	}
+	return nil
 }
 
-// missing is each use of a Place or Source that is not there.
-func (st settingsState) missing() map[string]bool {
-	out := map[string]bool{}
+// missing is each use of a Place or Source that is not there, with all it says, and what is
+// wrong with it. A Track is named, as one put back has a new id.
+func (st settingsState) missing() map[string]string {
+	const checkBoards = ", so nothing was undone. Check it on the Job boards page."
+	out := map[string]string{}
 	ws := settingsFrom(st.workspace)
 	area, _ := st.in(inSettings)[settingSearchArea].(map[string]any)
 	if preferred, _ := area["preferred_place"].(string); preferred != "" && ws.PreferredPlace == "" {
-		out["place "+preferred] = true
+		out["place "+preferred] = preferred + " preferred but not among your places, so nothing was undone. Check your places on the Job search page."
 	}
 	listed := map[string]bool{}
 	for _, name := range st.sources {
 		listed[sourceKey(name)] = true
 	}
-	for name := range ws.Rules.MaxApplicants {
+	for name, most := range ws.Rules.MaxApplicants {
 		if !listed[sourceKey(name)] {
-			out["limit "+name] = true
+			out[fmt.Sprintf("limit %q %d", name, most)] = "an applicant limit for " + name + ", which would not be on your list" + checkBoards
 		}
 	}
-	scopes := map[string]any{"": st.values}
-	maps.Copy(scopes, st.in(inTracks))
-	for id, scope := range scopes {
+	search := func(who string, scope any) {
 		chosen, _ := scope.(map[string]any)[inPreferences].(map[string]any)[PreferenceSources].([]any)
-		for _, name := range chosen {
-			if name, _ := name.(string); !slices.Contains(st.sources, name) {
-				out["search "+id+" "+name] = true
+		for _, item := range chosen {
+			if name, _ := item.(string); !slices.Contains(st.sources, name) {
+				out[fmt.Sprintf("search %q %q %q", who, name, chosen)] = who + " searching " + name + ", which would not be on your list" + checkBoards
 			}
 		}
+	}
+	search("every Track", st.values)
+	for _, track := range st.in(inTracks) {
+		name, _ := track.(map[string]any)["name"].(string)
+		search("the Track "+name, track)
 	}
 	return out
 }

@@ -75,6 +75,39 @@ func TestUndoConfigDoesNotTakeAHandEditForItsOwn(t *testing.T) {
 	says(t, s.configText(), `theme = "light"`)
 }
 
+// A config.toml that breaks while the app is open is never written, and each refusal says how
+// to repair it. Undo is there once it is.
+func TestUndoConfigAfterTheFileBreaks(t *testing.T) {
+	s := startMachineSettings(t)
+	before := s.configText()
+	out := s.post("/settings/config", url.Values{"key": {"follow_up_days"}, "value": {"90"}})
+	saved := s.configText()
+	broken := saved + "theme = \n"
+	s.setConfig(broken)
+	const repair = "Fix this file in your editor, then try again. Rolecall will not overwrite your config.toml."
+	says(t, s.undo(out), "config.toml line", repair)
+	says(t, s.post("/settings/config", url.Values{"key": {"follow_up_days"}, "value": {"30"}}), "config.toml line", repair)
+	if got := s.configText(); got != broken {
+		t.Errorf("the broken file was written:\n%s", got)
+	}
+	s.setConfig(saved)
+	says(t, s.undo(out), "Undone ·")
+	if got := s.configText(); got != before {
+		t.Errorf("after Undo:\n%s\nwant:\n%s", got, before)
+	}
+}
+
+// The file breaks while the folder picker is open, after the screen has read it.
+func TestDownloadsFolderSaysHowToRepairABrokenConfig(t *testing.T) {
+	host := &mutatingHost{fakeHost: &fakeHost{picks: []folderPick{{path: t.TempDir(), ok: true}}}}
+	e := startDownloadsWith(t, workspaceWith(t), host)
+	host.onPick = func() {
+		must(t, os.WriteFile(e.configPath, []byte(e.configText()+"theme = \n"), 0o600))
+	}
+	_, body := e.postStatus("/settings/downloads/pick", nil)
+	says(t, body, "config.toml line", "Fix this file in your editor, then try again.")
+}
+
 // The folder picker stays open while another writer chooses a folder: Undo goes back to
 // theirs, and once they have chosen again it leaves that.
 func TestUndoDownloadsFolder(t *testing.T) {
@@ -97,7 +130,7 @@ func TestUndoDownloadsFolder(t *testing.T) {
 	if again := pick(); strings.Contains(again, "/undo?n=") && undoSeq(t, again) != undoSeq(t, out) {
 		t.Errorf("choosing the same folder offers a new Undo:\n%s", again)
 	}
-	says(t, undo(out), "Undone ·")
+	says(t, undo(out), "Undone · Downloads folder back to "+theirs)
 	says(t, e.configText(), theirs)
 	out = pick()
 	must(t, os.WriteFile(e.configPath, []byte(strings.Replace(e.configText(), mine, theirs, 1)), 0o600))

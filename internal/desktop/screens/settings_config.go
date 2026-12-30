@@ -263,7 +263,7 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 		value, err := configValue(set, text)
 		var back func() error
 		if err == nil {
-			back, err = a.changeConfig(set.Key, value)
+			back, _, err = a.changeConfig(set.Key, value)
 		}
 		if err != nil {
 			refuse(w, t, id, err)
@@ -287,18 +287,19 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 }
 
 // changeConfig sets one config.toml key and returns its Undo, nil when the file already said
-// so. Undo follows the rule of every other setting (store.Revert), for what the file itself
-// holds: a value Load would read the same, or a key taken out, is a change.
-func (a *app) changeConfig(key string, value any) (func() error, error) {
+// so, and what the file held for the key. Undo follows the rule of every other setting
+// (store.Revert), for what the file itself holds: a value Load would read the same, or a key
+// taken out, is a change.
+func (a *app) changeConfig(key string, value any) (back func() error, held any, err error) {
 	was, left, err := configfile.Edit(a.configFile(), func(map[string]any) (map[string]any, error) {
 		return map[string]any{key: value}, nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, brokenConfig(err)
 	}
 	a.followTheme(key)
 	if reflect.DeepEqual(was, left) {
-		return nil, nil
+		return nil, was[key], nil
 	}
 	return func() error {
 		_, _, err := configfile.Edit(a.configFile(), func(now map[string]any) (map[string]any, error) {
@@ -311,8 +312,16 @@ func (a *app) changeConfig(key string, value any) (func() error, error) {
 		if err == nil {
 			a.followTheme(key)
 		}
-		return err
-	}, nil
+		return brokenConfig(err)
+	}, was[key], nil
+}
+
+// brokenConfig has a config.toml that cannot be read say how to repair it.
+func brokenConfig(err error) error {
+	if fe := (*configfile.FileError)(nil); errors.As(err, &fe) {
+		return errors.New(configProblemText(err))
+	}
+	return err
 }
 
 // sendAppearance has the page that sent a request restyle itself where it is, so a new theme

@@ -59,6 +59,13 @@ func boards(track string, names ...string) func(*store.Store) error {
 	})
 }
 
+// noCriteria has a Track hold search criteria of its own that say nothing.
+func noCriteria(track string) func(*store.Store) error {
+	return prefer(track, func(store.SearchPreferenceValues) store.SearchPreferenceValues {
+		return store.SearchPreferenceValues{Search: &store.SearchCriteria{}}
+	})
+}
+
 func words(change func(*store.SearchCriteria)) func(*store.Store) error {
 	return prefer("", func(now store.SearchPreferenceValues) store.SearchPreferenceValues {
 		change(now.Search)
@@ -248,6 +255,24 @@ var undoRows = map[string]struct {
 			"added and removed": each(addSource(manual("linkedin", "")), dropSource("linkedin"))},
 		says: "Check it on the Job boards page",
 	},
+	"board removed, its name in another case": {
+		first: addSource(manual("ΟΔΟΣ", "")), path: "/settings/source/remove", form: url.Values{"name": {"ΟΔΟΣ"}},
+		over: writes{"added again": addSource(manual("οδος", ""))}, says: "Check it on the Job boards page",
+	},
+	"board added back to its limit": {
+		first: each(limit("linkedin", 50), dropSource("linkedin")), path: "/settings/source/save",
+		form:   url.Values{"old": {""}, "name": {"linkedin"}, "type": {"manual"}, "access": {"unknown"}},
+		beside: writes{"another board": addSource(manual("theirs", ""))},
+		over:   writes{"limited": limit("linkedin", 9)},
+		says:   "an applicant limit for linkedin, which would not be on your list",
+	},
+	"board added back to a search": {
+		first: each(addSource(manual("Jora", "")), boards("SWE", "Jora", "linkedin"), dropSource("Jora")), path: "/settings/source/save",
+		form:   url.Values{"old": {""}, "name": {"Jora"}, "type": {"manual"}, "access": {"unknown"}},
+		beside: writes{"salary": salary("SWE", "AUD 90,000")},
+		over:   writes{"searched": boards("SWE", "Jora")},
+		says:   "the Track SWE searching Jora, which would not be on your list",
+	},
 	"Track added": {
 		path: "/settings/track/add", form: url.Values{"name": {"Data"}},
 		beside: writes{"another Track": addTrack("Theirs"), "order": func(s *store.Store) error {
@@ -277,6 +302,16 @@ var undoRows = map[string]struct {
 		beside: writes{"another Track": addTrack("Theirs")},
 		over:   writes{"added again": each(addTrack("data"), salary("data", "AUD 1"))},
 		says:   "is on your list again",
+	},
+	"Track removed that searched a removed board": {
+		first: each(tracks("SWE", "Data", "Platform"), addSource(manual("Jora", "")), boards("Data", "Jora"), dropSource("Jora")),
+		path:  "/settings/track/remove", form: url.Values{"name": {"Data"}},
+		beside: writes{"another Track": addTrack("Theirs")},
+	},
+	"Track removed before its board": {
+		first: each(tracks("SWE", "Data", "Platform"), addSource(manual("Jora", "")), boards("Data", "Jora")),
+		path:  "/settings/track/remove", form: url.Values{"name": {"Data"}},
+		over: writes{"board removed": dropSource("Jora")}, says: "the Track Data searching Jora, which would not be on your list",
 	},
 	"Track moved": {
 		first: tracks("SWE", "Platform", "Data"), path: "/settings/track/move", form: url.Values{"name": {"Data"}},
@@ -329,6 +364,23 @@ var undoRows = map[string]struct {
 		first: salary("SWE", "AUD 80,000"),
 		path:  "/settings/track/override", form: url.Values{"track": {"SWE"}, "category": {"salary"}, "mode": {"same"}},
 		beside: writes{"every Track's": salary("", "AUD 90,000")}, over: writes{"its own": salary("SWE", "AUD 1")},
+	},
+	"a Track made the same from nothing": {
+		first: noCriteria("SWE"),
+		path:  "/settings/track/override", form: url.Values{"track": {"SWE"}, "category": {"search"}, "mode": {"same"}},
+		beside: writes{"every Track's": words(func(v *store.SearchCriteria) { v.Avoid = "Travel" })},
+	},
+	"a Track's first criteria": {
+		first: noCriteria("SWE"),
+		path:  "/settings/preference", form: url.Values{"track": {"SWE"}, "key": {"required"}, "value": {"Remote"}},
+		beside: writes{"every Track's": words(func(v *store.SearchCriteria) { v.Avoid = "Travel" })},
+		over: writes{"made the same": func(s *store.Store) error {
+			now, err := s.SearchPreferences("SWE")
+			if err != nil {
+				return err
+			}
+			return s.SaveSearchPreferences("SWE", now.Revision, store.SearchPreferenceValues{}, []string{store.PreferenceSearch})
+		}},
 	},
 }
 
