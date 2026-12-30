@@ -1,0 +1,8 @@
+{
+  "name": "rolecall-desktop",
+  "private": true,
+  "main": "main.js",
+  "devDependencies": {
+    "electron": "45.8.3"
+  }
+}
