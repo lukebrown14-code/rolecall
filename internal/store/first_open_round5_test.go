@@ -204,6 +204,16 @@ func TestALogBesideADatabaseThatCannotBePutBackIsNotTakenIn(t *testing.T) {
 			t.Error(err)
 		}
 	}
+	// Nor when Rolecall cannot see whether an import made the database.
+	if err := os.Chmod(original, 0o100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openOnce(root); !errors.Is(err, os.ErrPermission) {
+		t.Errorf("err = %v, want one about permission", err)
+	}
+	if b, err := os.ReadFile(path + "-wal"); err != nil || !slices.Equal(b, log) {
+		t.Errorf("the log has changed: %d bytes, was %d, %v", len(b), len(log), err)
+	}
 	if err := errors.Join(os.Remove(path+"-wal"), os.Chmod(original, 0o700)); err != nil {
 		t.Fatal(err)
 	}

@@ -570,23 +570,34 @@ func (s *Store) withdrawFromLog() error {
 // write-ahead log that is not its own. No release of Rolecall keeps such a log, and a program
 // that does has SQLite say so in the database's header first. A rollback journal cannot be told
 // apart: a release that stopped part way through a write leaves one, which SQLite needs.
+// What cannot be read may be such a log, so it stops the open too.
 func (s *Store) foreignLog() error {
 	log := databaseName + "-wal"
-	if info, err := os.Lstat(filepath.Join(s.root, log)); err != nil || info.Size() == 0 {
+	if info, err := os.Lstat(filepath.Join(s.root, log)); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	} else if info.Size() == 0 {
 		return nil
 	}
-	if imported, err := os.ReadDir(filepath.Join(s.root, originalDir)); err != nil || len(imported) == 0 {
+	if imported, err := os.ReadDir(filepath.Join(s.root, originalDir)); errors.Is(err, os.ErrNotExist) {
 		return nil // no import made this database
+	} else if err != nil {
+		return err
+	} else if len(imported) == 0 {
+		return nil
 	}
-	// Read apart from SQLite, which would take the log in. What cannot be read is for it to report.
+	// Read apart from SQLite, which would take the log in.
 	file, err := os.Open(filepath.Join(s.root, databaseName))
 	if err != nil {
-		return nil
+		return err
 	}
 	defer func() { _ = file.Close() }()
 	var header [100]byte // https://www.sqlite.org/fileformat.html#the_database_header
-	if _, err := io.ReadFull(file, header[:]); err != nil {
-		return nil
+	if _, err := io.ReadFull(file, header[:]); errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil // too short for a database, which SQLite reports
+	} else if err != nil {
+		return err
 	}
 	const writeVersion, applicationID, rollback = 18, 68, 1
 	mark := int64(binary.BigEndian.Uint32(header[applicationID:])) - openedByV1
