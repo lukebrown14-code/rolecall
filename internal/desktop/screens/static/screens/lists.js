@@ -92,6 +92,9 @@
         request.elt.matches("#rows, #record-body") &&
         request.headers["HX-Current-URL"] !== window.location.href) {
       event.detail.shouldSwap = false;
+      // What it was asked to show still needs showing, so ask again for this address. htmx
+      // has to be done with this answer first.
+      setTimeout(window.htmx.trigger, 0, request.elt, "rolecall:refresh");
       return;
     }
     if (request.elt.closest(".queue-row, #record-body")) {
