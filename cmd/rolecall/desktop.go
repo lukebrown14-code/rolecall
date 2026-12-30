@@ -61,15 +61,16 @@ func configOptions(home, dir, root string, cfg config.Config) []screens.Option {
 
 // startup is how far a start that a parent program waits for has got. Until it first writes
 // to a Workspace, the run can end at once when the parent goes, whatever the start is stuck
-// on. A nil startup is a run with no such parent.
+// on: a file that never opens, or another program's lock. A nil startup is a run with no
+// such parent.
 type startup struct {
 	gone  <-chan struct{} // closed when the parent goes
 	mu    sync.Mutex
 	wrote bool
 }
 
-// writing comes before the first write. It does not return when the parent has gone by then,
-// so the write never begins.
+// writing comes just before the first write, once any wait for a lock is over. It does not
+// return when the parent has gone by then, so the write never begins.
 func (s *startup) writing() {
 	if s == nil {
 		return
@@ -111,8 +112,7 @@ func resolveDesktopLaunch(home, dir string, start *startup) (*store.Store, confi
 	switch {
 	case errors.As(err, &fe):
 		if dir != "" {
-			start.writing()
-			ws, valErr := screens.OpenWorkspaceFolderReporting(cfg.Workspace, importProgress(os.Stderr, importQuiet, time.Now))
+			ws, valErr := screens.OpenWorkspaceFolderReporting(cfg.Workspace, importProgress(os.Stderr, importQuiet, time.Now), start.writing)
 			if valErr == nil {
 				return ws, cfg, nil
 			}
@@ -177,8 +177,7 @@ func resolveDesktopLaunch(home, dir string, start *startup) (*store.Store, confi
 		}
 	}
 
-	start.writing()
-	ws, valErr := screens.OpenWorkspaceFolderReporting(cfg.Workspace, importProgress(os.Stderr, importQuiet, time.Now))
+	ws, valErr := screens.OpenWorkspaceFolderReporting(cfg.Workspace, importProgress(os.Stderr, importQuiet, time.Now), start.writing)
 	if valErr != nil {
 		return nil, cfg, &screens.Recovery{
 			Kind:   screens.RecoveryMissingWorkspace,

@@ -126,7 +126,7 @@ async function startWorking(env = {}) {
 
 // Sends a change from the window while another program holds the lock, so it is unanswered
 // until release, or until Go gives up after ten seconds.
-async function unansweredSave(env) {
+async function unansweredSave(env, command = "submit") {
   const workspace = newWorkspace();
   const run = await startWorking(env);
   const go = goProcess();
@@ -134,9 +134,8 @@ async function unansweredSave(env) {
   const lockFile = realpathSync(path.join(workspace, ".rolecall-lock"));
   const release = await holdLock(workspace);
   try {
-    await run.do("submit");
+    await run.do(command);
     await run.line("SENT");
-    await delay(500);
     await until(() => readdirSync(`/proc/${go}/fd`).some((fd) => {
       try {
         return readlinkSync(`/proc/${go}/fd/${fd}`) === lockFile;
@@ -156,7 +155,24 @@ async function assertHeld(run, go) {
   await delay(1_000);
   assert.equal(goProcess(), go, "The Go program ended with a save unanswered");
   assert.equal(run.exit(), undefined, "Electron ended with a save unanswered");
-  assert.ok(!(await run.do("state")).gone, "The window closed with a save unanswered");
+  const state = await run.do("state");
+  assert.ok(!state.gone, "The window closed with a save unanswered");
+  assert.match(state.title, /^Saving…/, "The title does not say why the window is still open");
+}
+
+// The save fails, because the lock is held for more than ten seconds, and the Owner sees it.
+async function assertFailureShown(run) {
+  const deadline = Date.now() + 20_000;
+  let state;
+  do {
+    await delay(500);
+    state = await run.do("state");
+    assert.ok(!state.gone, "The window closed before the save was answered");
+    assert.equal(state.page, "settings", "The page was left before the save was answered");
+  } while (!/still writing/.test(state.error) && Date.now() < deadline);
+  assert.match(state.error, /still writing.*try again/s, "The retry message is not shown");
+  assert.equal(state.value, "Robotics", "The typed text was lost");
+  assert.equal(state.title, "Settings - Rolecall", "The title was not put back");
 }
 
 async function assertEnded(run) {
@@ -171,6 +187,7 @@ async function assertSavedThenCloses(workspace, run) {
   const state = await run.do("state");
   assert.ok(!state.gone, "The window closed before the next close");
   assert.ok(!state.open, "The saved form is still open");
+  assert.equal(state.title, "Settings - Rolecall", "The title was not put back");
   await run.do("close");
   await assertEnded(run);
 }
@@ -202,15 +219,7 @@ async function aFailedSaveKeepsTheFormOpen() {
   const { workspace, run, release } = await unansweredSave();
   try {
     await run.do("close");
-    const deadline = Date.now() + 20_000;
-    let state;
-    do {
-      await delay(500);
-      state = await run.do("state");
-      assert.ok(!state.gone, "The window closed before the save was answered");
-    } while (!/still writing/.test(state.error) && Date.now() < deadline);
-    assert.match(state.error, /still writing.*try again/s, "The retry message is not shown");
-    assert.equal(state.value, "Robotics", "The typed text was lost");
+    await assertFailureShown(run);
   } finally {
     release();
   }
@@ -255,6 +264,23 @@ async function closingAnywayStillSaves() {
   }
   await assertEnded(run);
   assert.ok(hasTrack(workspace), "The change was lost");
+}
+
+// The answer comes while the Owner reads the question, which then no longer holds. The window
+// stays to show the answer, even if the Owner had just pressed Close anyway.
+async function theQuestionClosesOnceAnswered() {
+  const { workspace, run, release } = await unansweredSave({ ROLECALL_TEST_READING: "1", ROLECALL_TEST_ANSWER: "1" });
+  try {
+    await run.do("close");
+    await run.do("close");
+    await run.dialog();
+    await delay(1_000);
+    assert.ok(!run.has("DIALOG-CLOSED"), "The question closed before the answer");
+  } finally {
+    release();
+  }
+  await run.line("DIALOG-CLOSED");
+  await assertSavedThenCloses(workspace, run);
 }
 
 // Windows: shutdown, restart and logout.
@@ -307,6 +333,7 @@ async function aSlowStartIsNotCutShort() {
   const release = await holdLock(workspace);
   try {
     const run = start({ ROLECALL_TEST_HELLO_TIMEOUT: "2000" });
+    await run.line("STARTED");
     await delay(4_000);
     assert.ok(!run.has("LOADED"), "Starting did not wait for the lock");
     assert.ok(!run.has("DIALOG "), "A slow start was taken for a failure");
@@ -319,6 +346,94 @@ async function aSlowStartIsNotCutShort() {
   } finally {
     release();
   }
+}
+
+// The page has sent the save, and Electron does not know of it yet.
+async function closingAtOnceIsHeld(command, assertAnswered) {
+  const { workspace, run, go, release } = await unansweredSave({}, command);
+  try {
+    await assertHeld(run, go);
+  } finally {
+    release();
+  }
+  await assertAnswered(workspace, run);
+  assert.ok(!run.has("DIALOG "), "One close asked a question");
+}
+
+const closingAsASaveIsSentIsHeld = () => closingAtOnceIsHeld("submitAndClose", assertSavedThenCloses);
+
+const closingAsAFileIsSentIsHeld = () => closingAtOnceIsHeld("uploadAndClose", async (workspace, run) => {
+  await until(() => readdirSync(path.join(workspace, "jobs"), { recursive: true, withFileTypes: true })
+    .some((file) => file.isFile() && file.name === "resume.pdf" && /attached/.test(file.parentPath)),
+  "The file was not attached");
+  await delay(1_000);
+  await run.do("close");
+  await assertEnded(run);
+});
+
+// The Owner goes to another screen, or reloads, with a save unanswered. The page stays, so
+// the failure is seen, whether or not a close was held first.
+async function leavingWaitsForASave(...commands) {
+  const { workspace, run, release } = await unansweredSave();
+  try {
+    for (const command of commands) await run.do(command);
+    await delay(500);
+    const state = await run.do("state");
+    assert.equal(state.page, "settings", "The page was left before the save was answered");
+    assert.match(state.title, /^Saving…/, "The title does not say why the page stays");
+    await assertFailureShown(run);
+  } finally {
+    release();
+  }
+  assert.ok(!hasTrack(workspace), "The failed change was saved");
+  await run.do("leave");
+  await delay(1_000);
+  assert.equal((await run.do("state")).page, "today", "The page could not be left after the answer");
+  await run.do("close");
+  await assertEnded(run);
+}
+
+const leavingThePageWaitsForASave = () => leavingWaitsForASave("leave");
+const reloadingWaitsForASave = () => leavingWaitsForASave("reload");
+const leavingAfterAHeldCloseWaitsForASave = () => leavingWaitsForASave("close", "leave");
+
+// Opening a Document's history writes, though it is a GET.
+async function openingHistoryIsHeld() {
+  const { run, go, release } = await unansweredSave({}, "history");
+  try {
+    await run.do("close");
+    await assertHeld(run, go);
+  } finally {
+    release();
+  }
+  await delay(1_000);
+  assert.ok((await run.do("state")).open, "The history is not shown");
+  await run.do("close");
+  await assertEnded(run);
+}
+
+async function aStuckPageDoesNotTrapTheWindow() {
+  newWorkspace();
+  const run = await startWorking();
+  await run.do("hang");
+  const asked = Date.now();
+  await run.do("close");
+  await assertEnded(run);
+  assert.ok(Date.now() - asked < 6_000, "A stuck page held up closing");
+}
+
+async function aCrashedPageIsExplained() {
+  const { run, release } = await unansweredSave();
+  try {
+    await run.do("crash");
+    const shown = await run.dialog();
+    assert.match(shown.message, /window stopped working/);
+    assert.match(shown.detail, /check that your last change was saved/);
+  } finally {
+    release();
+  }
+  assert.equal((await run.exited()).code, 1, "Electron's exit status after a failure");
+  await nothingRunning();
 }
 
 async function killingElectronEndsGo() {
@@ -407,7 +522,7 @@ async function recoveringTheWorkspaceReloadsTheWindow() {
   const workspace = newWorkspace();
   const config = path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml");
   writeFileSync(config, "workspace = \n");
-  const run = await startWorking();
+  const run = await startWorking({ ROLECALL_TEST_RECOVERY: "1" });
   assert.match(await run.do("heading"), /Couldn’t read/);
   writeFileSync(config, `workspace = ${JSON.stringify(workspace)}\n`);
   await run.do("recoveryRetry");
@@ -419,21 +534,28 @@ async function recoveringTheWorkspaceReloadsTheWindow() {
 async function closingWithThePickerOpenEndsItsWait() {
   newWorkspace();
   writeFileSync(path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml"), "workspace = \n");
-  const run = await startWorking({ ROLECALL_TEST_PENDING_PICK: "1" });
+  const run = await startWorking({ ROLECALL_TEST_PENDING_PICK: "1", ROLECALL_TEST_RECOVERY: "1" });
   await run.do("recoveryChoose");
   await run.line("FOLDER-DIALOG");
+  assert.match(await run.do("duplicateRecoveryChoose"), /already has a folder picker open/);
+  assert.ok(!(await run.do("logoff")).held, "An open picker counted as a save");
   await run.do("close");
   await assertEnded(run);
 }
 
 async function main() {
+  const only = process.env.ROLECALL_TEST_ONLY; // for working on one case
   for (const test of [nativeActionsRefuseBadMessagesAndFollowHTTPS, recoveringTheWorkspaceReloadsTheWindow,
     closingWithThePickerOpenEndsItsWait, anIdleCloseIsInstant, aSlowSaveIsShownAfterClosing, aFailedSaveKeepsTheFormOpen,
-    closingAgainAsksToWait, quittingAgainAsksToWait, closingAnywayStillSaves,
+    closingAgainAsksToWait, quittingAgainAsksToWait, closingAnywayStillSaves, theQuestionClosesOnceAnswered,
     endingTheSessionIsHeldForASave, stoppingElectronWaitsForASave, aDroppedRequestDoesNotTrapTheWindow,
+    closingAsASaveIsSentIsHeld, closingAsAFileIsSentIsHeld, leavingThePageWaitsForASave,
+    reloadingWaitsForASave, leavingAfterAHeldCloseWaitsForASave, openingHistoryIsHeld,
+    aStuckPageDoesNotTrapTheWindow, aCrashedPageIsExplained,
     aSlowStartIsNotCutShort, killingElectronEndsGo, goStoppingFirstIsExplained,
     differentVersionsAreRefused, aMissingGoProgramIsExplained, aSilentGoProgramIsExplained,
     aGarbledGoProgramIsExplained]) {
+    if (only && !test.name.match(only)) continue;
     await test();
     console.log(`${test.name}: passed.`);
   }

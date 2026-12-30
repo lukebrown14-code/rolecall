@@ -82,9 +82,9 @@ the Owner that Rolecall did not start and kills the child. This is the only time
 ### Between `start` and `ready`
 
 The first opening of an old Workspace imports it, which can take minutes. Show that Rolecall is
-starting, and do not set a short time limit. If the pipe closes before the child has written to any
-Workspace, the child exits 0 at once, whatever it is waiting for. From its first write it
-finishes starting, then ends as below. If the Workspace cannot be opened, `ready` still
+starting, and do not set a short time limit. If the pipe closes before the child has changed any
+Workspace, the child exits 0 at once, whatever it is waiting for, another program's lock included.
+From its first change it finishes starting, then ends as below. If the Workspace cannot be opened, `ready` still
 comes, and the link shows the recovery screen. If the child exits before `ready`, show its stderr.
 
 ## Native actions
@@ -132,7 +132,8 @@ The parent closes the child's stdin, then waits for it to exit. If the parent cr
 closes the pipe, and the same thing happens. No signal is needed, because Windows has none to send.
 The child then:
 
-1. takes no new requests and ends live refresh;
+1. answers as usual for a quarter of a second, so a request that has arrived but is not read yet
+   is not cut off, then takes no new requests and ends live refresh;
 2. fails native actions still waiting for a reply;
 3. gives requests in progress 3 seconds to finish, and longer while one is writing to the
    Workspace, so a save is still answered. Opening a page can write too;
@@ -149,22 +150,38 @@ close it, and exits. On macOS an open message box holds up the whole parent.
 
 ### While a save is unanswered
 
-A failed save shows its message in the window, so the parent keeps the window until the child
-has answered. A request that can save is any but `GET` and `HEAD`. One that fails or is given up
-counts as answered.
+A failed save shows its message in the window, so the parent keeps the window, and the page in it,
+until the child has answered. The parent waits for the answer. It cannot tell whether the answer
+says the change was saved.
+
+- **What counts as a save:** any request but `GET` and `HEAD`, and any `GET` that takes longer than a
+  second, because opening a Document's history writes too. The live refresh stream never counts. There
+  is no list of routes, so a new one that writes is covered. A request that fails or is given up
+  counts as answered.
+- **Before each close** the parent asks the page, which knows of a save before the parent sees it. A
+  page that does not say within a second is stuck, and the parent goes by what it saw itself.
+- **While a save is unanswered** the page cannot be left or loaded again, and a close that is held up
+  shows "Saving…" in the title until the answer comes.
 
 | The Owner, or the system, asks to close or quit | The parent |
 | --- | --- |
-| Nothing is unanswered | Closes at once |
+| Nothing is unanswered | Closes at once. A `GET` still being answered has up to a second to end |
 | First time with a save unanswered | Stays open, and shows the answer when it comes |
 | Again, before the answer | Asks: **Wait** (the default) or **Close anyway** |
 | Again, after the answer | Closes |
 
-**Close anyway** closes the window and stdin, so the child still finishes its write.
+**Close anyway** closes the window and stdin. The child still answers what had reached it, but the save
+may be refused, or not have left the window, so the parent does not promise it. If the answer comes
+first, the question closes by itself.
 
 The same holds for Quit, `SIGTERM`, and the end of the session at shutdown, restart or logout.
 macOS and Linux ask the parent to quit. Windows instead sends `query-session-end` to the window,
 which holds the session only while a save is unanswered, then `session-end`, which closes stdin.
+Windows wants the answer to the first at once, so there the parent goes by what it has seen, without
+asking the page.
+
+If the page itself crashes, the parent closes stdin and tells the Owner to check that the last change was
+saved.
 
 | Exit status | Meaning |
 | --- | --- |

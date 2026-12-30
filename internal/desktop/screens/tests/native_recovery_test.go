@@ -709,7 +709,10 @@ func TestPickerResponseOutlivesServerWriteDeadline(t *testing.T) {
 
 func TestOpenWorkspaceFolderFallsBackToTrimmedPath(t *testing.T) {
 	root := restartWorkspace(t)
-	ws, err := screens.OpenWorkspaceFolder(root + " ")
+	if _, err := screens.OpenWorkspaceFolder(root + " "); err == nil {
+		t.Fatal("a missing picker path opened a different Workspace")
+	}
+	ws, err := screens.OpenWorkspaceFolderReporting(root+" ", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

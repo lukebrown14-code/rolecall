@@ -474,11 +474,37 @@
     byId("feedback").replaceChildren(box);
   }
 
+  var NOT_ANSWERING = "Rolecall is not answering. Check that the Rolecall app is still running.";
+
+  function refusal(xhr) {
+    var answer = (xhr.responseText || "").trim();
+    return answer.slice(0, 300) || "Rolecall could not do that. Reload the page and try again.";
+  }
+
   document.addEventListener("htmx:responseError", function (event) {
-    var answer = (event.detail.xhr.responseText || "").trim();
-    say(event, answer.slice(0, 300) || "Rolecall could not do that. Reload the page and try again.");
+    say(event, refusal(event.detail.xhr));
   });
   document.addEventListener("htmx:sendError", function (event) {
-    say(event, "Rolecall is not answering. Check that the Rolecall app is still running.");
+    say(event, NOT_ANSWERING);
+  });
+
+  // htmx tells the form that sent a change, and so this page hears nothing once that form has
+  // gone, as when its dialog was closed. A change that failed is still said.
+  document.addEventListener("htmx:beforeSend", function (event) {
+    var xhr = event.detail.xhr;
+    var form = event.detail.elt;
+    if (event.detail.requestConfig.verb === "get") {
+      return;
+    }
+    xhr.addEventListener("load", function () {
+      if (!form.isConnected && xhr.status >= 400) {
+        tell(refusal(xhr));
+      }
+    });
+    xhr.addEventListener("error", function () {
+      if (!form.isConnected) {
+        tell(NOT_ANSWERING);
+      }
+    });
   });
 })();
