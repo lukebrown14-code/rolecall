@@ -994,6 +994,24 @@ async function firstActivateWaitsForTheStartingNoticeDelay() {
   }
 }
 
+async function laterActivateRestoresTheStartingNotice() {
+  const workspace = newWorkspace();
+  writeFileSync(path.join(workspace, ".rolecall-lock"), "", { mode: 0o600 });
+  const release = await holdLock(workspace);
+  try {
+    const run = start({ ROLECALL_TEST_ACTIVATE_LATER: "1" });
+    await run.line("NOTICE Starting Rolecall");
+    await run.line("ACTIVATE-LATER-SENT");
+    await run.line("RAISED restore Starting Rolecall");
+    release();
+    await run.line("LOADED");
+    process.kill(run.pid, "SIGTERM");
+    await assertEnded(run);
+  } finally {
+    release();
+  }
+}
+
 async function closingTheStartingNoticeEndsRolecall() {
   const workspace = newWorkspace();
   writeFileSync(path.join(workspace, ".rolecall-lock"), "", { mode: 0o600 });
@@ -1297,7 +1315,7 @@ async function main() {
     aSlowStartIsNotCutShort, killingElectronEndsGo, goStoppingFirstIsExplained,
     differentVersionsAreRefused, aMissingGoProgramIsExplained, aSilentGoProgramIsExplained,
     aGarbledGoProgramIsExplained, aFailureBeforeReadyUsesStartupAdvice,
-    firstActivateWaitsForTheStartingNoticeDelay]) {
+    firstActivateWaitsForTheStartingNoticeDelay, laterActivateRestoresTheStartingNotice]) {
     if (only && !test.name.match(only)) continue;
     await test();
     console.log(`${test.name}: passed.`);

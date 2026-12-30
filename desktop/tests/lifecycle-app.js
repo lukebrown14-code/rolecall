@@ -512,6 +512,16 @@ app.on("browser-window-created", (_event, window) => {
   }
   if (title !== "Rolecall") {
     noticeWindow = window;
+    if (process.env.ROLECALL_TEST_ACTIVATE_LATER) {
+      window.once("ready-to-show", () => {
+        window.minimize();
+        window.isMinimized = () => true;
+        setTimeout(() => {
+          app.emit("activate", {}, true);
+          console.log("ACTIVATE-LATER-SENT");
+        }, 100);
+      });
+    }
     if (process.env.ROLECALL_TEST_CLOSE_NOTICE) window.once("ready-to-show", () => window.close());
     return console.log(`NOTICE ${title}`);
   }

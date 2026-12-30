@@ -3,6 +3,9 @@ function menuTemplate(platform, packaged) {
     { role: "zoomIn" },
     { role: "zoomOut" },
     { role: "resetZoom" },
+    { role: "zoomIn", accelerator: "CommandOrControl+=", visible: false, acceleratorWorksWhenHidden: true },
+    { role: "zoomIn", accelerator: "CommandOrControl+numadd", visible: false, acceleratorWorksWhenHidden: true },
+    { role: "zoomOut", accelerator: "CommandOrControl+numsub", visible: false, acceleratorWorksWhenHidden: true },
   ];
   if (!packaged) {
     view.push(
@@ -20,6 +23,7 @@ function menuTemplate(platform, packaged) {
   if (platform === "darwin") {
     return [
       { role: "appMenu" },
+      { role: "fileMenu" },
       ...menus,
       { role: "windowMenu" },
     ];

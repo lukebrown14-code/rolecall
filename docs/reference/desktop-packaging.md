@@ -22,6 +22,8 @@ says where it looked. The names are set in
 [`desktop_app.go`](../../cmd/rolecall/desktop_app.go) and `startDesktop` in
 [`main.js`](../../desktop/main.js). Windows must not name the Electron executable `Rolecall.exe`,
 which is the same file name as `rolecall.exe`.
+Electron's `app.isPackaged` also goes by the executable's name, so a packaged program must not be
+called `electron`, or Reload and Developer Tools would be included.
 
 ## Before signing
 

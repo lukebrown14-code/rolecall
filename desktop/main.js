@@ -493,7 +493,7 @@ function startDesktop() {
         notice = openNotice("Closing Rolecall", "Rolecall is finishing its work, then it will open again.");
       }
     } else if (!target) {
-      if (activation) return; // the first macOS activate leaves the two-second timer in charge
+      if (activation && !open(notice)) return; // the first macOS activate leaves the timer in charge
       sayStarting();
     }
     target ??= notice;
