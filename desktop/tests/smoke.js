@@ -5,9 +5,13 @@ const { cp, readFile, writeFile } = require("node:fs/promises");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
-const { app, dialog, shell } = require("electron");
+const { createServer } = require("node:http");
+const { app, crashReporter, dialog, shell, session } = require("electron");
 
-const lead = "Observatory Systems Engineer";
+const lead = "Observatory Systems Engineer <b>Lead</b>";
+const company = "Example Observatory <img src=x onerror=window.adRan=true>";
+const leadLink = `[...document.querySelectorAll("a.queue-row")].find(a =>
+  a.textContent.includes(${JSON.stringify(lead)}) && a.textContent.includes(${JSON.stringify(company)}))`;
 const compareAccelerationOn = !!process.env.ROLECALL_TEST_IDLE && process.env.ROLECALL_TEST_ENABLE_GPU === "1";
 const disableHardwareAcceleration = app.disableHardwareAcceleration.bind(app);
 let accelerationDisabled = false;
@@ -45,18 +49,36 @@ async function captureLead() {
     }, 1);
     await response(1);
     send("notifications/initialized", {});
-    send("tools/call", {
+    const capture = {
       name: "capture_lead",
       arguments: {
         title: lead,
-        company: "Example Observatory",
+        company,
         track: "SWE",
         url: "https://example.test/jobs/observatory",
-        jd_markdown: "# Observatory Systems Engineer\n\nBuild fictional telescope software.",
+        jd_markdown: `# Observatory Systems Engineer
+
+<script>window.adRan = true; window.open("https://example.test/ad")</script>
+<img src=x onerror="window.adRan = true">
+<form action="https://example.test/send"><button>Send</button></form>
+<iframe src="file:///fictional"></iframe>
+<meta http-equiv="refresh" content="0;url=https://example.test/redirect">
+<a download href="file:///fictional">Save</a>
+
+[File](file:///fictional) [Script](javascript:alert) [Data](data:text/plain,fictional)
+[Insecure](http://example.test/job) [Mail](mailto:jobs@example.test)
+
+EndOfFictionalAd508`,
         jd_completeness: "full",
       },
-    }, 2);
-    const result = await response(2);
+    };
+    let id = 2;
+    for (const url of ["javascript:alert(1)", "file:///fictional"]) {
+      send("tools/call", { ...capture, arguments: { ...capture.arguments, url } }, id);
+      assert.ok((await response(id++)).isError, "MCP accepted an unsafe ad address");
+    }
+    send("tools/call", capture, id);
+    const result = await response(id);
     assert.ok(!result.isError, "MCP refused the fictional Lead");
   } finally {
     client.stdin.end();
@@ -68,7 +90,10 @@ async function captureLead() {
 async function waitFor(contents, expression, message) {
   const deadline = Date.now() + 15_000;
   do {
-    if (!contents.isLoadingMainFrame() && await contents.executeJavaScript(expression)) return;
+    if (!contents.isLoadingMainFrame()) {
+      const result = await contents.executeJavaScript(expression);
+      if (result) return result;
+    }
     await delay(100);
   } while (Date.now() < deadline);
   assert.fail(message);
@@ -212,7 +237,100 @@ async function openJobLink(contents) {
   console.log("HTTPS links opened in the browser stand-in. Other schemes and credentials were refused.");
 }
 
+async function dropOnPage(contents) {
+  const url = "https://example.test/drop";
+  const link = { items: [{ mimeType: "text/uri-list", data: url }, { mimeType: "text/plain", data: url }] };
+  const drop = async ({ x, y }, data) => {
+    for (const type of ["dragEnter", "dragOver", "drop"]) {
+      await contents.debugger.sendCommand("Input.dispatchDragEvent", {
+        type, x, y, data: { ...data, dragOperationsMask: 1 },
+      });
+    }
+  };
+  const targets = await contents.executeJavaScript(`(() => {
+    const input = document.createElement("input");
+    input.id = "drop-test";
+    input.style = "position: fixed; left: 50%; top: 50%";
+    document.body.append(input); // outside the record, which a live refresh redraws
+    const { left, top, bottom } = input.getBoundingClientRect();
+    return { field: { x: left + 10, y: top + 10 }, page: { x: left + 10, y: bottom + 10 } };
+  })()`);
+  contents.debugger.attach();
+  try {
+    await drop(targets.field, link);
+    assert.equal(await contents.executeJavaScript('document.querySelector("#drop-test").value'), url);
+    await drop(targets.page, link);
+    await drop(targets.page, { items: [], files: [__filename] });
+  } finally {
+    contents.debugger.detach();
+  }
+}
+
+async function readAd(contents, href) {
+  const opened = [];
+  shell.openExternal = async (url) => { opened.push(url); };
+  dialog.showMessageBox = async () => ({ response: 0 });
+  const downloads = [];
+  contents.session.on("will-download", (event) => {
+    event.preventDefault();
+    downloads.push(true);
+  });
+  await contents.executeJavaScript(`void (() => {
+    const url = new URL(${JSON.stringify(href)});
+    url.searchParams.set("tab", "jd");
+    location.assign(url);
+  })()`);
+  const ad = '[...document.querySelectorAll(".prose")].find(el => el.innerText.includes("EndOfFictionalAd508"))';
+  await waitFor(contents, '!!' + ad, "The full job ad did not load");
+  const before = contents.getURL();
+  const links = await contents.executeJavaScript(`(() => {
+    const ad = ${ad};
+    if (ad.querySelector("script,img,form,iframe,meta,[onerror],[download]")) return null;
+    const links = [...ad.querySelectorAll("a")];
+    for (const link of links) link.click();
+    return links.map(a => a.protocol);
+  })()`);
+  assert.deepEqual(links, ["http:", "mailto:"]);
+  await dropOnPage(contents);
+  await delay(100);
+  assert.ok(contents.getURL() === before, "The ad replaced the page");
+  assert.equal(await contents.executeJavaScript("Boolean(window.adRan)"), false);
+  assert.deepEqual(opened, []);
+  assert.deepEqual(downloads, []);
+  console.log("The hostile job ad stayed text. No file, download or browser opened.");
+}
+
+async function checkNetwork(contents) {
+  const server = createServer((_request, response) => response.end("control"));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const other = "http://127.0.0.1:" + server.address().port;
+    // Main-process fetch uses the same session but bypasses the Go page's CSP.
+    await assert.rejects(contents.session.fetch(other), /ERR_BLOCKED_BY_CLIENT/);
+    if (process.env.ROLECALL_TEST_ORIGINS) {
+      // A real extra request outside the window's partition must show up in NetLog.
+      await (await session.defaultSession.fetch(other)).text();
+      await writeFile(process.env.ROLECALL_TEST_ORIGINS, JSON.stringify({
+        origin: new URL(contents.getURL()).origin, control: other,
+      }));
+    }
+    assert.equal(contents.session.isPersistent(), false, "contents.session.isPersistent");
+    assert.equal(contents.session.isSpellCheckerEnabled(), false, "contents.session.isSpellCheckerEnabled");
+    assert.equal(crashReporter.getUploadToServer(), false, "crashReporter.getUploadToServer");
+    assert.equal(await contents.executeJavaScript(
+      'navigator.permissions.query({ name: "geolocation" }).then(p => p.state)'), "denied");
+    assert.equal(await contents.executeJavaScript("Notification.requestPermission()"), "denied");
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+}
+
 async function test(window) {
+  assert.ok(app.commandLine.hasSwitch("no-proxy-server"));
+  assert.ok(app.commandLine.hasSwitch("disable-background-networking"));
+  assert.equal(app.commandLine.getSwitchValue("host-resolver-rules"), "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1");
   assert.equal(accelerationDisabled, !compareAccelerationOn, "Hardware acceleration must default to off");
   const contents = window.webContents;
   const screen = (name) => `document.querySelector("h1")?.textContent.trim() === ${JSON.stringify(name)}`;
@@ -243,11 +361,13 @@ async function test(window) {
   await waitFor(contents, screen("Leads"), "Navigation to Leads did not work");
   console.log("Navigated to Leads.");
 
-  const hasLead = `document.body.innerText.includes(${JSON.stringify(lead)})`;
+  const hasLead = `Boolean(${leadLink})`;
   assert.ok(!await contents.executeJavaScript(hasLead), "The fictional Lead already exists");
+  await checkNetwork(contents);
   await captureLead();
-  await waitFor(contents, hasLead, "The new Lead did not appear through live refresh");
+  const href = await waitFor(contents, `${leadLink}?.href`, "The Lead link did not appear through live refresh");
   console.log("Leads refreshed after an MCP write.");
+  await readAd(contents, href);
   await contents.executeJavaScript('document.querySelector(\'nav[aria-label="Work"] a[href$="/today"]\').click()');
   await waitFor(contents, screen("Today"), "Navigation back to Today did not work");
   await openJobLink(contents);

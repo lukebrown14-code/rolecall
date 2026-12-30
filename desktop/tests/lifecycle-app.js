@@ -215,6 +215,15 @@ function afterAnswer(window, next) {
 }
 
 const commands = {
+  async markStorage(window) {
+    const marker = await inPage(window, `(() => {
+      localStorage.setItem("workspace", "FictionalCrashMarker508");
+      return localStorage.getItem("workspace");
+    })()`);
+    // Give a persistent partition a chance to write before SIGKILL.
+    window.webContents.session.flushStorageData();
+    return marker;
+  },
   submit: (window) => submit(window, track),
   history: (window) => submit(window, history),
   submitInterest: (window) => submit(window, interest),
@@ -302,6 +311,23 @@ const commands = {
     'void document.querySelector(\'[hx-post$="/recovery/choose"]\').click()'),
   title: (window) => window.getTitle(),
   heading: (window) => window.webContents.executeJavaScript('document.querySelector("h1")?.textContent.trim()'),
+  async loadChildFrame(window) {
+    // The pipe stand-in serves HTML without Go's frame policy. Navigate a blank
+    // child through Chromium so the session has to reject a same-origin request.
+    const contents = window.webContents;
+    await inPage(window, 'void document.body.append(document.createElement("iframe"))');
+    contents.debugger.attach();
+    try {
+      const { frameTree } = await contents.debugger.sendCommand("Page.getFrameTree");
+      const result = await contents.debugger.sendCommand("Page.navigate", {
+        frameId: frameTree.childFrames[0].frame.id,
+        url: new URL("/child", contents.getURL()).href,
+      });
+      return result.errorText;
+    } finally {
+      contents.debugger.detach();
+    }
+  },
   followHTTPS: (window) => window.webContents.executeJavaScript(
     'void location.assign("https://example.test/from-page")'),
   followRedirect: (window) => window.webContents.executeJavaScript('void location.assign("/redirect")'),
