@@ -9,7 +9,7 @@ trap 'exit 1' HUP INT TERM
 ulimit -c 0
 mkdir -p "$scratch/app" "$scratch/home" "$scratch/config/rolecall" "$scratch/tmp"
 export TMPDIR="$scratch/tmp"
-cp desktop/package.json desktop/package-lock.json desktop/main.js desktop/fuses.mjs "$scratch/app/"
+cp desktop/package.json desktop/package-lock.json desktop/main.js desktop/menu.js desktop/fuses.mjs "$scratch/app/"
 cp -R desktop/tests examples/workspace "$scratch/app/"
 cp -R examples/workspace "$scratch/app/untouched" # never opened, for lifecycle.js
 
@@ -18,6 +18,7 @@ electron="$scratch/app/node_modules/electron"
 electron_config_cache="$scratch/electron-cache" node "$electron/install.js"
 node "$scratch/app/fuses.mjs" "$electron/dist/electron"
 node "$scratch/app/tests/fuses.mjs" "$electron/dist/electron"
+node --test "$scratch/app/tests/menu.test.js"
 CGO_ENABLED=0 go build -tags nogui -o "$electron/dist/rolecall" ./cmd/rolecall
 CGO_ENABLED=0 go build -tags nogui -ldflags '-X main.version=v9.9.9' \
   -o "$scratch/app/rolecall-other-version" ./cmd/rolecall
