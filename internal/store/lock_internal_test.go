@@ -1056,10 +1056,8 @@ func TestAProgramThatWaitsIsServedBeforeOneThatComesBack(t *testing.T) {
 		queued.Do(func() { close(asked) })
 		return err
 	}
-	var order []string // appended to only under the Workspace lock
-	note := func(s *Store, who string) error {
-		return s.Exclusively(t.Context(), func(*Store) error { order = append(order, who); return nil })
-	}
+	var served servedOrder
+	note := served.write(t)
 	done := make(chan error)
 	if err := busy.Exclusively(t.Context(), func(*Store) error {
 		go func() { done <- note(waiting, "waiting") }()
@@ -1074,9 +1072,89 @@ func TestAProgramThatWaitsIsServedBeforeOneThatComesBack(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"waiting", "busy"}; !slices.Equal(order, want) {
-		t.Errorf("served %v, want %v", order, want)
+	served.want(t, "waiting", "busy")
+}
+
+// servedOrder is who got the Workspace lock, in turn. The race detector does not see that
+// the lock keeps the writers apart, so it has a mutex of its own.
+type servedOrder struct {
+	mu  sync.Mutex
+	who []string
+}
+
+// write makes a change through s that notes who it is.
+func (o *servedOrder) write(t *testing.T) func(s *Store, who string) error {
+	return func(s *Store, who string) error {
+		return s.Exclusively(t.Context(), func(*Store) error {
+			o.mu.Lock()
+			defer o.mu.Unlock()
+			o.who = append(o.who, who)
+			return nil
+		})
 	}
+}
+
+func (o *servedOrder) want(t *testing.T, want ...string) {
+	t.Helper()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !slices.Equal(o.who, want) {
+		t.Errorf("served %v, want %v", o.who, want)
+	}
+}
+
+// Of three programs, the one that waits behind the place is served before the one that
+// has just written comes round again, though it is slower to look.
+func TestAThirdProgramIsServedBeforeOneThatComesBack(t *testing.T) {
+	first, _ := lockBench(t)
+	other := func() *Store {
+		s, err := Open(first.Root())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		return s
+	}
+	second, third := other(), other()
+	inLine, held := make(chan struct{}), sync.Once{}
+	second.lock.try = func(f *os.File) error {
+		err := tryLock(f)
+		held.Do(func() { close(inLine) })
+		return err
+	}
+	behind, waits := make(chan struct{}), sync.Once{}
+	third.lock.place = func(f *os.File) (func() error, func()) {
+		try, leave := openPlace(f)
+		return func() error {
+			time.Sleep(10 * time.Millisecond) // slow to look, but within yieldFor
+			err := try()
+			if err != nil {
+				waits.Do(func() { close(behind) })
+			}
+			return err
+		}, leave
+	}
+	var served servedOrder
+	note := served.write(t)
+	done := make(chan error)
+	if err := first.Exclusively(t.Context(), func(*Store) error {
+		go func() { done <- note(second, "second") }()
+		<-inLine
+		go func() { done <- note(third, "third") }()
+		<-behind
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := note(first, "first"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	served.want(t, "second", "third", "first")
 }
 
 // A place in line only orders those who wait. One that is never given up, as by a program
