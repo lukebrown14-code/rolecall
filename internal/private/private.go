@@ -2,7 +2,8 @@
 // Unix modes that do it on Linux and macOS (#533).
 //
 // A private folder on Windows has an access list of its own, which takes nothing from the folder it
-// is in. It names the Owner's account and the system, and what is made in the folder inherits it. A
+// is in. It names the Owner's account, the system and the administrators, whom
+// Windows lets into every user's folders, and what is made in the folder inherits it. A
 // file moved in from elsewhere keeps the list it had, so each needs a look as well.
 package private
 
@@ -24,8 +25,8 @@ type Keeper interface {
 	Folder(path string, made bool) (closed []string, err error)
 	// Inside makes a file or folder in a private folder private too, as if it had been made there.
 	Inside(path string) (closed []string, err error)
-	// File makes private a file that is in a folder which need not be.
-	File(path string) error
+	// File makes private a file that is in a folder which need not be. made is as for Folder.
+	File(path string, made bool) error
 	// Loose reports a file or folder that others can read, or may be able to.
 	Loose(path string) (bool, error)
 }

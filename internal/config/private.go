@@ -48,5 +48,5 @@ func KeepPrivate(path string) error {
 	if err != nil {
 		return err
 	}
-	return private.Windows.File(target)
+	return private.Windows.File(target, false)
 }

@@ -115,7 +115,7 @@ func writePrivateFile(path string, data []byte) (exposed, err error) {
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }()
 	if private.Windows != nil {
-		exposed = private.Windows.File(tmp.Name())
+		exposed = private.Windows.File(tmp.Name(), true)
 	}
 	if err = tmp.Chmod(privateMode); err == nil {
 		_, err = tmp.Write(data)

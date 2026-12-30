@@ -53,17 +53,21 @@ has dismissed (see below). It holds no names or paths. Backups made after the fi
 Windows ignores the modes this file names (`0600`, `0700`), so Rolecall sets access lists there.
 Linux and macOS are not affected.
 
-- **The Workspace folder** gets a list of its own, which takes nothing from the folder it is in. It
-  names the Owner's Windows account and the system. Administrators are not on it, though Windows lets
-  one take any file over. What is made in the folder inherits the list.
+- **Only the Owner's Windows account, the system and the Administrators group may have access.**
+  Windows gives that group access to every user's folders, and an administrator can take any file over,
+  like root on Linux. So Rolecall does not count the group as others: it keeps the access it has, and
+  does not get any it lacks.
+- **The Workspace folder** is left as it is when nobody else has access, as in the Owner's own user
+  folder. Otherwise it gets a list of its own, which takes nothing from the folder it is in. What is
+  made in the folder inherits the list.
 - **Rolecall's own files in it** are checked each time the Workspace opens, because a file moved in
   keeps the list it had. They are the files and folders this page names, by their exact names. The
   Owner's other files in the folder, and `.git`, are left as they are. `rolecall doctor` lists any
   that others can read, but for what is in hidden folders, and `rolecall doctor --fix` makes those
   private too.
-- **Backups, restored copies, new Workspaces and temporary copies** get the list while they are still
-  empty. So does the settings folder, in which only `config.toml` is looked at. The file
-  `rolecall export --out` writes gets one too.
+- **Backups, restored copies, new Workspaces and temporary copies** get a list of their own while they are still
+  empty, with the Administrators group on it. So does the file `rolecall export --out` writes. The
+  settings folder is treated like the Workspace folder, and only `config.toml` in it is looked at.
 - **A new list is written only once Windows has worked out that it gives the Owner full control.**
   Each file changes in one step.
 

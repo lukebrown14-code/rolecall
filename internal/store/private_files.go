@@ -164,7 +164,7 @@ func (s *Store) keepPrivate() {
 	}
 	if len(closed) > 0 {
 		slices.Sort(closed)
-		s.NotePrivacy("Rolecall made this Workspace private to your Windows account. These accounts and groups could use some or all of it before, and no longer can: "+noteNames(slices.Compact(closed))+
+		s.NotePrivacy("Rolecall made this Workspace private to your Windows account. These other accounts and groups could use some or all of it before, and no longer can: "+noteNames(slices.Compact(closed))+
 			". Sharing the folder again will not last, as Rolecall ends it each time it opens the Workspace. To share your Applications, give people an exported copy.", false)
 	}
 	if missed > 0 {

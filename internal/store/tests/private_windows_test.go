@@ -17,7 +17,7 @@ import (
 func TestWindowsAnotherAccountCanReadNothing(t *testing.T) {
 	asOther := testenv.AnotherAccount(t)
 	base := t.TempDir()
-	testenv.SetAccess(t, base, "D:P(A;OICI;FA;;;"+testenv.Me(t)+")(A;OICI;FA;;;SY)(A;OICI;FR;;;WD)")
+	testenv.SetAccess(t, base, "D:P(A;OICI;FA;;;"+testenv.Me(t)+")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FR;;;WD)")
 
 	upgraded := filepath.Join(base, "upgraded")
 	if err := os.CopyFS(upgraded, os.DirFS(testenv.BeforeV1Workspace(t, "../../../fixtures"))); err != nil {
@@ -42,7 +42,11 @@ func TestWindowsAnotherAccountCanReadNothing(t *testing.T) {
 	}
 
 	s := openNoted(t, upgraded)
-	oneNote(t, s.NewPrivacyNotes(), "no longer can") // the folder let everyone in
+	notes := s.NewPrivacyNotes()
+	oneNote(t, notes, "no longer can") // the folder let everyone in
+	if strings.Contains(strings.Join(notes, ""), "Administrators") {
+		t.Errorf("notes = %q", notes)
+	}
 	backup, restored, fresh := filepath.Join(base, "backup"), filepath.Join(base, "restored"), filepath.Join(base, "fresh")
 	if note, err := s.BackupReport(backup); err != nil || note != "" {
 		t.Fatalf("backup: %q, %v", note, err)
@@ -80,5 +84,22 @@ func TestWindowsAnotherAccountCanReadNothing(t *testing.T) {
 	}
 	if err := asOther(control); err != nil {
 		t.Errorf("the second account can no longer read the control file: %v", err)
+	}
+}
+
+// Windows gives a user's own folders to the user, the system and the administrators.
+func TestWindowsAnOrdinaryFolderOpensWithoutANotice(t *testing.T) {
+	base := t.TempDir()
+	testenv.SetAccess(t, base, "D:P(A;OICI;FA;;;"+testenv.Me(t)+")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+	root := filepath.Join(base, "workspace")
+	if err := os.CopyFS(root, os.DirFS(testenv.BeforeV1Workspace(t, "../../../fixtures"))); err != nil {
+		t.Fatal(err)
+	}
+	before := testenv.Access(t, root)
+	if notes := openNoted(t, root).PrivacyNotes(); len(notes) != 0 {
+		t.Errorf("notes = %q", notes)
+	}
+	if after := testenv.Access(t, root); after != before {
+		t.Errorf("list = %s, want %s", after, before)
 	}
 }

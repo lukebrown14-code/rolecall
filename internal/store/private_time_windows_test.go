@@ -30,13 +30,8 @@ func TestWindowsOpeningLooksAtEachFileQuickly(t *testing.T) {
 	const looked = applications*4 + 3
 	start := time.Now()
 	s.keepPrivate()
-	first := time.Since(start)
-	start = time.Now()
-	s.keepPrivate()
-	again := time.Since(start)
-	said := fmt.Sprintf("%d files and folders: %v to make them private, %v (%v each) once they are", looked, first, again, again/looked)
-	t.Log(said)
-	if again > looked*perFile {
-		t.Errorf("too slow: %s", said)
+	took := time.Since(start)
+	if took > looked*perFile {
+		t.Errorf("%d files and folders took %v (%v each)", looked, took, took/looked)
 	}
 }

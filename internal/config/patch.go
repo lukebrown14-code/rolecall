@@ -198,7 +198,7 @@ func write(path, text string) (exposed, err error) {
 	}
 	defer func() { _ = os.Remove(f.Name()) }() // gone already once renamed
 	if private.Windows != nil && path != settings {
-		_ = private.Windows.File(f.Name()) // it may be a link, to a folder open to others
+		_ = private.Windows.File(f.Name(), false) // it takes the place of a file that is there, which may be a link, to a folder open to others
 	}
 	_, err = f.WriteString(text)
 	if err = errors.Join(err, f.Chmod(mode), f.Sync(), f.Close()); err != nil {

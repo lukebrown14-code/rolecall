@@ -111,6 +111,16 @@ func SetAccess(t testing.TB, path, sddl string) {
 	}
 }
 
+// Access is the access list of the file or folder at path, in Windows's notation.
+func Access(t testing.TB, path string) string {
+	t.Helper()
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sd.String()
+}
+
 // Me is the SID of the account that runs the test.
 func Me(t testing.TB) string {
 	t.Helper()

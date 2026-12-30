@@ -174,8 +174,9 @@ An AI client that writes files itself, or a script you run, uses your shell's um
 `rolecall doctor` lists anything left readable by other users, and `rolecall doctor --fix` makes
 it private.
 
-On Windows, only your Windows account and the system can read your Workspace, its backups and
-Rolecall's settings. If you had shared the folder with another account, opening it in Rolecall ends
+On Windows, only your Windows account, the system and the computer's administrators can read your
+Workspace, its backups and Rolecall's settings. Windows lets administrators into every user's folders,
+like root on Linux, so Rolecall does not try to keep them out. If you had shared the folder with another account, opening it in Rolecall ends
 that each time, and Rolecall says whom it shut out. To share your Applications, give people an
 exported copy instead. A USB stick formatted as FAT or exFAT cannot limit who reads
 it, and a network drive decides for itself: Rolecall opens a Workspace there and tells you. It also

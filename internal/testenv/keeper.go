@@ -50,7 +50,7 @@ func (k *Keeper) Inside(path string) ([]string, error) {
 }
 
 // File is private.Keeper's.
-func (k *Keeper) File(path string) error {
+func (k *Keeper) File(path string, _ bool) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.Files = append(k.Files, path)

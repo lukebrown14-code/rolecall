@@ -53,8 +53,8 @@ func (accessLists) Inside(path string) (closed []string, err error) {
 	return limit(path, inside, false)
 }
 
-func (accessLists) File(path string) error {
-	_, err := limit(path, alone, false)
+func (accessLists) File(path string, made bool) error {
+	_, err := limit(path, alone, made)
 	return err
 }
 
@@ -94,7 +94,7 @@ func limit(path string, at place, made bool) (closed []string, err error) {
 			return nil, err
 		}
 	}
-	if now.right(me, at) {
+	if now.right(me, made) {
 		return nil, now.doubt(path)
 	}
 	if err := now.leave(path, me, made); err != nil {
@@ -109,7 +109,7 @@ func limit(path string, at place, made bool) (closed []string, err error) {
 	if err := now.leave(path, me, made); err != nil {
 		return nil, err
 	}
-	next, err := windows.SecurityDescriptorFromString(now.privateText(me, at))
+	next, err := windows.SecurityDescriptorFromString(now.privateText(me, at, made))
 	if err != nil {
 		return nil, &os.PathError{Op: opLimit, Path: path, Err: err}
 	}
@@ -128,7 +128,7 @@ func limit(path string, at place, made bool) (closed []string, err error) {
 	}
 	changing()
 	if !made {
-		closed = now.shared(me, at)
+		closed = now.shared(me)
 	}
 	return closed, now.doubt(path)
 }
@@ -307,10 +307,14 @@ func (l accessList) letsIn(sid string) bool {
 	return l.any(func(g grant) bool { return !g.deny && g.sid == sid })
 }
 
-// loose reports a list that lets in someone other than the account me and the system. An account
+// trusted reports the system and the administrators, whom Windows lets into every user's folders and
+// who can take any file over, as root can elsewhere.
+func trusted(sid string) bool { return sid == systemSID || sid == administratorsSID }
+
+// loose reports a list that lets in someone other than the account me and those trusted. An account
 // that cannot be looked up is left to unsure.
 func (l accessList) loose(me string) bool {
-	return l.any(func(g grant) bool { return !g.deny && g.sid != me && g.sid != systemSID && !unknown(g.sid) })
+	return l.any(func(g grant) bool { return !g.deny && g.sid != me && !trusted(g.sid) && !unknown(g.sid) })
 }
 
 func (l accessList) unsure() bool {
@@ -325,10 +329,11 @@ func (l accessList) doubt(path string) error {
 }
 
 // right reports a list that needs no change. A folder's also gives the Owner full control of what
-// is made in it later, such as SQLite's journal.
-func (l accessList) right(me string, at place) bool {
+// is made in it later, such as SQLite's journal. A new one takes nothing from the folder it is in, as a
+// backup is not looked at again. An older one may, like any folder in the Owner's own.
+func (l accessList) right(me string, made bool) bool {
 	const passedOn, how = windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE, windows.NO_PROPAGATE_INHERIT_ACE | windows.INHERIT_ONLY_ACE
-	return !l.loose(me) && (at != folder || l.protected) && (!l.isFolder || l.any(func(g grant) bool {
+	return !l.loose(me) && (!made || l.protected) && (!l.isFolder || l.any(func(g grant) bool {
 		return !g.deny && g.sid == me && g.mask&fullControl == fullControl && g.flags&(passedOn|how) == passedOn
 	}))
 }
@@ -359,12 +364,11 @@ func (l accessList) mine(me string, made bool) bool {
 	return l.owner == administratorsSID && !others && (made || l.letsIn(me))
 }
 
-// shared names who could use the file or folder, and no longer can. The administrators are named for
-// a folder only: each file moved in from the Owner's other folders lets them in, and they are no news.
-func (l accessList) shared(me string, at place) []string {
+// shared names who could use the file or folder, and no longer can.
+func (l accessList) shared(me string) []string {
 	var names []string
 	for _, g := range l.grants {
-		if g.deny || g.sid == me || g.sid == systemSID || strings.HasPrefix(g.sid, ownerSIDs) || at == inside && g.sid == administratorsSID {
+		if g.deny || g.sid == me || trusted(g.sid) || strings.HasPrefix(g.sid, ownerSIDs) {
 			continue
 		}
 		if who := lookUp(g.sid); who.known {
@@ -375,13 +379,13 @@ func (l accessList) shared(me string, at place) []string {
 	return slices.Compact(names)
 }
 
-// allowEntry is an entry that lets someone in, in SDDL.
-var allowEntry = regexp.MustCompile(`\(A;([^;]*);([^;]*);;;(S-1-[^)]*)\)`)
+// allowEntry is an entry that lets someone in, in SDDL, where BA is the administrators.
+var allowEntry = regexp.MustCompile(`\(A;([^;]*);([^;]*);;;(S-1-[^)]*|BA)\)`)
 
 // privateText is the private list in Windows's own notation (SDDL). Nothing in it denies access: see
 // leave. It keeps the entries of accounts that cannot be looked up, which may be the Owner's on
-// another computer.
-func (l accessList) privateText(me string, at place) string {
+// another computer. The administrators get into what Rolecall makes, and keep what they had elsewhere.
+func (l accessList) privateText(me string, at place, made bool) string {
 	reach := ""
 	if l.isFolder {
 		reach = "OICI" // for the files and the folders made in it
@@ -395,11 +399,14 @@ func (l accessList) privateText(me string, at place) string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "O:%sG:%s%s", me, me, head) // the owner is for givesFullControl, and is not written
 	for _, e := range allowEntry.FindAllStringSubmatch(l.sd.String(), -1) {
-		if unknown(e[3]) {
+		if unknown(e[3]) || e[3] == "BA" && !made {
 			fmt.Fprintf(&text, "(A;%s;%s;;;%s)", strings.TrimSuffix(e[1], "ID"), e[2], e[3])
 		}
 	}
 	fmt.Fprintf(&text, "(A;%s;FA;;;%s)(A;%s;FA;;;%s)", reach, systemSID, reach, me)
+	if made {
+		fmt.Fprintf(&text, "(A;%s;FA;;;%s)", reach, administratorsSID)
+	}
 	return text.String()
 }
 

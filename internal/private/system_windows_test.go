@@ -146,7 +146,7 @@ func TestWindowsFileMovedInIsMadePrivate(t *testing.T) {
 func TestWindowsFileAloneIsPrivate(t *testing.T) {
 	dir := openFolder(t)
 	path := makeFile(t, filepath.Join(dir, "export.csv"))
-	if err := Windows.File(path); err != nil {
+	if err := Windows.File(path, false); err != nil {
 		t.Fatal(err)
 	}
 	requireOnly(t, path, myself(t), systemSID)
@@ -183,6 +183,81 @@ func TestWindowsKeepsAnAccountItCannotLookUp(t *testing.T) {
 	accounts.Store(anotherPC, account{at: time.Now().Add(-time.Hour), name: "old"})
 	if lookUp(anotherPC).name == "old" {
 		t.Error("an old failure to look it up was not tried again")
+	}
+}
+
+// userFolder is the list that Windows gives the folders in a user's own.
+func userFolder(me string) string {
+	return "D:AI(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;" + me + ")"
+}
+
+func TestWindowsLeavesAnOrdinaryUserFolderAsItIs(t *testing.T) {
+	me, dir := myself(t), t.TempDir()
+	path := makeFile(t, filepath.Join(dir, "resume.md"))
+	for _, administrators := range []bool{true, false} { // with them or without, nothing goes back and forth
+		list := userFolder(me)
+		if !administrators {
+			list = strings.Replace(list, "(A;OICIID;FA;;;BA)", "", 1)
+		}
+		setAccess(t, dir, list)
+		setAccess(t, path, strings.ReplaceAll(list, "OICI", ""))
+		unchanged(t, path, nil, insideErr(path))
+		unchanged(t, dir, nil, func() error {
+			closed, err := Windows.Folder(dir, false)
+			if len(closed) != 0 {
+				t.Errorf("shut out %q", closed)
+			}
+			return err
+		})
+		if loose, err := Windows.Loose(dir); err != nil || loose {
+			t.Errorf("loose %v, %v", loose, err)
+		}
+	}
+}
+
+func TestWindowsShutsOutOthersBesideAdministrators(t *testing.T) {
+	const users, readOnly = "S-1-5-32-545", 0x120089
+	me := myself(t)
+	for _, other := range []string{users, everyoneSID} {
+		dir := t.TempDir()
+		path := makeFile(t, filepath.Join(dir, "resume.md"))
+		setAccess(t, dir, userFolder(me)+"(A;OICIID;FR;;;"+other+")")
+		setAccess(t, path, "D:AI(A;ID;FA;;;SY)(A;ID;FR;;;BA)(A;ID;FA;;;"+me+")(A;ID;FR;;;"+other+")")
+		want := []string{lookUp(other).name}
+		if closed, err := Windows.Folder(dir, false); err != nil || !slices.Equal(closed, want) {
+			t.Errorf("folder: shut out %q, %v; want %q", closed, err, want)
+		}
+		if closed, err := Windows.Inside(path); err != nil || !slices.Equal(closed, want) {
+			t.Errorf("file: shut out %q, %v; want %q", closed, err, want)
+		}
+		requireOnly(t, dir, me, systemSID, administratorsSID)
+		for _, g := range listAt(t, path).grants {
+			if g.sid == other || g.sid == administratorsSID && g.mask != readOnly {
+				t.Errorf("the file has %+v; the administrators keep what they had, and no one else does", g)
+			}
+		}
+		unchanged(t, path, nil, insideErr(path))
+	}
+}
+
+func TestWindowsNewFolderAndFileLetAdministratorsIn(t *testing.T) {
+	me, open := myself(t), openFolder(t)
+	dir := filepath.Join(open, "backup")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Windows.Folder(dir, true); err != nil {
+		t.Fatal(err)
+	}
+	export := makeFile(t, filepath.Join(open, "export.csv"))
+	if err := Windows.File(export, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{dir, makeFile(t, filepath.Join(dir, "resume.md")), export} {
+		requireOnly(t, path, me, systemSID, administratorsSID)
+	}
+	if !listAt(t, dir).protected {
+		t.Error("a new folder still takes entries from the one it is in")
 	}
 }
 
@@ -353,7 +428,7 @@ func TestWindowsFileWithNoListIsMadePrivate(t *testing.T) {
 	if _, err := Windows.Folder(dir, true); err != nil {
 		t.Fatal(err)
 	}
-	requireOnly(t, dir, myself(t), systemSID)
+	requireOnly(t, dir, myself(t), systemSID, administratorsSID)
 }
 
 // A program run as an administrator must not lock out the account whose file it is given.
