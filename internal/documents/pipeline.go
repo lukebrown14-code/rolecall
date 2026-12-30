@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -97,6 +98,7 @@ const (
 	pdffonts  = "pdffonts"
 
 	toolTimeout = 2 * time.Minute
+	isWindows   = runtime.GOOS == "windows"
 
 	// The scratch copies hold the Owner's details.
 	scratchDirMode  os.FileMode = 0o700
@@ -240,8 +242,12 @@ func (r *run) note(lines ...string) { r.result.Notes = append(r.result.Notes, li
 // start checks the tools and reads the Profile, which every gate and the headline share.
 func (b Builder) start(opts Options) (*run, error) {
 	for _, tool := range []string{pandoc, typst} {
-		if !process.OnPath(tool) {
-			return nil, &Failure{Kind: ExternalFailed, Message: tool + " not found. Run: brew install pandoc typst poppler"}
+		if _, err := process.LookPath(tool); err != nil {
+			message := tool + " not found. Run: brew install pandoc typst poppler"
+			if isWindows {
+				message = tool + " not found. Run rolecall doctor for Windows setup instructions."
+			}
+			return nil, &Failure{Kind: ExternalFailed, Message: message}
 		}
 	}
 	if b.Plugin == "" {
@@ -467,6 +473,9 @@ func (r *run) chooseDocuments(in applicationInputs, label string) ([]document, e
 			r.note(skip)
 			continue
 		}
+		if isWindows {
+			d.pdfName = store.WindowsPDFName(d.pdfName)
+		}
 		documents = append(documents, d)
 	}
 	if len(documents) == 0 {
@@ -541,7 +550,7 @@ func (r *run) publishApplication(ctx context.Context, in applicationInputs, docu
 		for i, d := range documents {
 			path, err := s.PublishPDF(folder, d.pdfName, pdfs[i])
 			if err != nil {
-				return unusable(err)
+				return pdfPublishError(err, d.letter() && len(r.result.PDFs) > 0)
 			}
 			r.result.PDFs = append(r.result.PDFs, path)
 		}
@@ -592,15 +601,24 @@ func (r *run) cv(ctx context.Context, name string, override *string) error {
 		return gateFailed(err)
 	}
 	d := document{mdName, resumeTemplate, cvPDF(r.contact.Name(), stem), text}
+	if isWindows {
+		d.pdfName = store.WindowsPDFName(d.pdfName)
+	}
 	pdf, err := r.compile(ctx, d, values)
 	if err != nil {
 		return err
 	}
 	var published string
 	err = r.publish(ctx, func(s *store.Store) (err error) {
-		if published, err = s.PublishCVPDF(stem, d.pdfName, pdf); err == nil {
-			published, err = store.Absolute(published)
+		published, err = s.PublishCVPDF(stem, d.pdfName, pdf)
+		if err != nil {
+			warning := pdfCleanupWarning(err)
+			if published == "" || warning == "" {
+				return pdfPublishError(err, false)
+			}
+			r.note(warning)
 		}
+		published, err = store.Absolute(published)
 		return err
 	})
 	if err != nil {
@@ -693,7 +711,8 @@ func (r *run) overrides() ([]string, error) {
 // text and returns it.
 func (r *run) compile(ctx context.Context, d document, values []substitution) ([]byte, error) {
 	// A title or company from an ad must not steer where the PDF is written.
-	if d.pdfName != filepath.Base(d.pdfName) || strings.ContainsRune(d.pdfName, 0) {
+	if d.pdfName != filepath.Base(d.pdfName) || strings.ContainsRune(d.pdfName, 0) ||
+		(isWindows && !filepath.IsLocal(d.pdfName)) {
 		return nil, &Failure{Kind: GateFailed, Message: "\n  " + d.name + " cannot be built: the PDF name " + repr(d.pdfName) +
 			" is not a file name. Take the \"/\" out of the title or company in meta.yml, or the Profile name."}
 	}
@@ -779,7 +798,7 @@ func toolFailed(tool, name string, err error, detail string) error {
 // typeset compiles source to a PDF in scratch and returns its path. typst sees only a
 // scratch root holding the Plugin's Templates and the brand in use: it can read no other
 // file, finds no installed package and can fetch none. Nothing is written into the
-// Plugin; fonts load from its own folder.
+// Plugin. The Build uses the Plugin's bundled fonts.
 func (r *run) typeset(ctx context.Context, scratch string, d document, source string, brand []byte) (string, error) {
 	root := filepath.Join(scratch, "root")
 	packages := filepath.Join(scratch, "packages")
@@ -799,10 +818,25 @@ func (r *run) typeset(ctx context.Context, scratch string, d document, source st
 			return "", unusable(err)
 		}
 	}
+	rootArg, packagesArg, srcArg, pdfArg := root, packages, src, pdf
+	fontPath := filepath.Join(shipped, fontsDir)
+	if isWindows {
+		// The scratch paths are inside Dir. Keep the arguments short and avoid putting
+		// the drive or any Windows verbatim path prefix in Typst's project root.
+		rootArg, packagesArg = "root", "packages"
+		srcArg = filepath.Join(rootArg, filepath.Base(src))
+		pdfArg = filepath.Join("pdf", filepath.Base(pdf))
+		// Typst's font discovery also needs to work when the Plugin is installed
+		// under a long Windows path. Keep the fonts outside the Template root.
+		if err := os.CopyFS(filepath.Join(scratch, fontsDir), os.DirFS(fontPath)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", unusable(err)
+		}
+		fontPath = fontsDir
+	}
 	out := process.Capture(ctx, toolTimeout, process.Job{
 		Name: typst,
-		Args: []string{"compile", "--root", root, "--font-path", filepath.Join(shipped, fontsDir),
-			"--package-path", packages, "--package-cache-path", packages, src, pdf},
+		Args: []string{"compile", "--root", rootArg, "--font-path", fontPath,
+			"--package-path", packagesArg, "--package-cache-path", packagesArg, srcArg, pdfArg},
 		Dir: scratch,
 		Env: noNetwork,
 	})
@@ -851,28 +885,31 @@ func copyTemplates(from, to string) error {
 // checkText reads the PDF back as an applicant tracking system would, and holds it to
 // CheckPDF. Without pdftotext there is nothing to read it with.
 func (r *run) checkText(ctx context.Context, pdf string, d document, templates []TemplateFile) error {
-	if !process.OnPath(pdftotext) {
+	reader, err := process.LookPath(pdftotext)
+	if err != nil {
 		return nil
 	}
 	// A reader that fails prints nothing, which the contact gate then reports.
-	read := func(tool string, args ...string) (string, error) {
-		out := process.Capture(ctx, toolTimeout, process.Job{Name: tool, Args: args})
+	read := func(tool, path string, args ...string) (string, error) {
+		if isWindows && tool == pdftotext {
+			args = append([]string{"-enc", "UTF-8"}, args...)
+		}
+		out := process.Capture(ctx, toolTimeout, process.Job{Name: path, Args: args})
 		if errors.Is(out.Err, context.DeadlineExceeded) || errors.Is(out.Err, context.Canceled) {
 			return "", toolFailed(tool, d.name, out.Err, "")
 		}
 		return out.Stdout, nil
 	}
 	var text PDF
-	var err error
-	if text.Layout, err = read(pdftotext, "-layout", pdf, "-"); err != nil {
+	if text.Layout, err = read(pdftotext, reader, "-layout", pdf, "-"); err != nil {
 		return err
 	}
-	if process.OnPath(pdffonts) {
-		if text.Fonts, err = read(pdffonts, pdf); err != nil {
+	if fonts, lookupErr := process.LookPath(pdffonts); lookupErr == nil {
+		if text.Fonts, err = read(pdffonts, fonts, pdf); err != nil {
 			return err
 		}
 	}
-	if text.Raw, err = read(pdftotext, pdf, "-"); err != nil {
+	if text.Raw, err = read(pdftotext, reader, pdf, "-"); err != nil {
 		return err
 	}
 	source := Source{Name: d.name, Markdown: d.text, Letter: d.letter(), ResumePageTarget: r.resumePageTarget}

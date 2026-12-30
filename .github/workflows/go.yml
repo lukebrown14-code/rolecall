@@ -164,6 +164,34 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet -tags nogui ./...
+      - name: Build Windows PDFs with pinned tools
+        timeout-minutes: 2
+        env:
+          ROLECALL_TEST_REAL_WINDOWS_PDF: "1"
+          TYPST_VERSION: "0.15.1"
+          PANDOC_VERSION: "3.14"
+        run: |
+          $ProgressPreference = "SilentlyContinue"
+          function Expand-PinnedZip($url, $sha256, $destination) {
+            $zip = "$destination.zip"
+            Invoke-WebRequest -Uri $url -OutFile $zip
+            if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $sha256) {
+              throw "SHA256 mismatch for $url"
+            }
+            Expand-Archive -LiteralPath $zip -DestinationPath $destination
+          }
+
+          $typst = Join-Path $env:RUNNER_TEMP "rolecall-typst"
+          $pandoc = Join-Path $env:RUNNER_TEMP "rolecall-pandoc"
+          Expand-PinnedZip "https://github.com/typst/typst/releases/download/v${env:TYPST_VERSION}/typst-x86_64-pc-windows-msvc.zip" `
+            "19ce3551153c2fe7ee9fa2f95208310c8f4d3209fedb699e0333faf8913f6736" $typst
+          Expand-PinnedZip "https://github.com/jgm/pandoc/releases/download/${env:PANDOC_VERSION}/pandoc-${env:PANDOC_VERSION}-windows-x86_64.zip" `
+            "0144b96e8c7b023fd382ec5ef5bdc475e873f1019d6fa72502492df2c9a94a3b" $pandoc
+          $typstBin = (Get-ChildItem -Path $typst -Recurse -Filter typst.exe -File | Select-Object -First 1).DirectoryName
+          $pandocBin = (Get-ChildItem -Path $pandoc -Recurse -Filter pandoc.exe -File | Select-Object -First 1).DirectoryName
+          if (-not $typstBin -or -not $pandocBin) { throw "Missing a pinned PDF tool" }
+          $env:PATH = "$typstBin;$pandocBin;$env:PATH"
+          go test -tags nogui -count=1 -v ./internal/documents/tests -run '^(TestWindowsBuildRealPDFs|TestWindowsATSChecksStandaloneHeadingsInTheLayout|TestWindowsCVPreservesThePDFWhenAViewerHasItOpen|TestWindowsKeepsNewCVWhenPreviousPDFIsOpen|TestWindowsReportsResumeSavedWhenCoverLetterIsOpen|TestPDFCheck)$'
       # Every write syncs to disk, which is slow on this runner: the largest packages come
       # close to Go's 10-minute default.
       - run: go test -timeout 20m -tags nogui ./...
