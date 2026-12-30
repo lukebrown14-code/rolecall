@@ -693,27 +693,32 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 // htmx runs no code or script from markup, asks no other server, and stores no page. It
-// settles no style attribute, which the Content-Security-Policy would refuse.
+// settles no style attribute, which the Content-Security-Policy would refuse. The Recovery
+// screen is a separate page and carries the same settings.
 func TestHtmxSettings(t *testing.T) {
 	t.Parallel()
 	r := start(t)
 	cookie := r.signIn()
-	page := body(t, r.send(http.MethodGet, "/leads", func(q *http.Request) { q.AddCookie(cookie) }))
-	match := regexp.MustCompile(`<meta name="htmx-config" content='([^']*)'>`).FindStringSubmatch(page)
-	if match == nil {
-		t.Fatal("the page has no htmx-config")
-	}
-	var got map[string]any
-	if err := json.Unmarshal([]byte(match[1]), &got); err != nil {
-		t.Fatal(err)
-	}
+	app := body(t, r.send(http.MethodGet, "/leads", func(q *http.Request) { q.AddCookie(cookie) }))
+	rec := startRecovery(t, screens.Recovery{Kind: screens.RecoveryDefaultConflict, Home: t.TempDir(), Path: t.TempDir()})
+	_, _, recovery := rec.signedRecovery(t)
 	want := map[string]any{
 		"historyCacheSize": 0.0, "refreshOnHistoryMiss": true, "allowEval": false,
 		"allowScriptTags": false, "includeIndicatorStyles": false, "selfRequestsOnly": true,
 		"attributesToSettle": []any{"class", "width", "height"},
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("htmx-config = %v, want %v", got, want)
+	for name, page := range map[string]string{"app": app, "recovery": recovery} {
+		match := regexp.MustCompile(`<meta name="htmx-config" content='([^']*)'>`).FindStringSubmatch(page)
+		if match == nil {
+			t.Fatalf("the %s page has no htmx-config", name)
+		}
+		var got map[string]any
+		if err := json.Unmarshal([]byte(match[1]), &got); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s htmx-config = %v, want %v", name, got, want)
+		}
 	}
 }
 

@@ -7,7 +7,7 @@
 {{- /* htmx keeps no copy of a page in browser storage, and runs no code or script from markup.
    It settles no style attribute: an inline style that an extension set through CSSOM would be
    written back with setAttribute, which the Content-Security-Policy refuses. */}}
-<meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"attributesToSettle":["class","width","height"]}'>
+{{template "htmx-config"}}
 <link rel="icon" href="{{path "/static/icon.svg"}}" type="image/svg+xml">
 <link rel="stylesheet" href="{{path "/static/app.css"}}">
 {{- block "styles" .}}{{end}}
