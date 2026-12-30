@@ -1,224 +1,85 @@
 # V1 features
 
-Every open issue labelled `v1`, oldest first. Each headline is the issue title. Open the issue for detail.
-
-# 1. Spec: ship V1 on Electron for macOS, Linux and Windows
-
-Issue #502.
-
-# 2. Workspace lock on Windows
-
-Issue #503.
-
-# 3. Run the Go tests on Windows for every change
-
-Issue #504.
-
-# 4. Go serves the Desktop app to a parent process
-
-Issue #505.
-
-# 5. Prove Electron on Ubuntu 24.04: sandbox and memory
-
-Issue #506.
-
-# 6. Folder picker, web links and reload
-
-Issue #507.
-
-# 7. Lock down pages and network
-
-Issue #508.
-
-# 8. Desktop features on Windows
-
-Issue #509.
-
-# 9. Ubuntu and Debian package
-
-Issue #510.
-
-# 10. macOS app and install script
-
-Issue #511.
-
-# 11. Windows installer
-
-Issue #512.
-
-# 12. Check for new versions
-
-Issue #513.
-
-# 13. Test on real Linux computers
-
-Issue #514.
-
-# 14. Prove upgrades lose nothing on every system
-
-Issue #515.
-
-# 15. Remove the old window
-
-Issue #516.
-
-# 16. Electron opens Today
-
-Issue #518.
-
-# 17. Electron closes cleanly and refuses a mismatched version
-
-Issue #519.
-
-# 18. Tests: full backup before V1 first opens a Workspace
-
-Issue #520.
-
-# 19. Save a full backup before V1 first opens a Workspace
-
-Issue #521.
-
-# 20. Tests: Workspace lock on Windows
-
-Issue #522.
-
-# 21. Collect fictional Workspaces from old releases
-
-Issue #523.
-
-# 22. Compare a Workspace before and after upgrading
-
-Issue #524.
-
-# 23. Use less memory in the current Linux window without a graphics card
-
-Issue #525.
-
-# 24. Apply for free Windows signing
-
-Issue #526.
-
-# 25. Gate A: is the Electron foundation sound?
-
-Issue #527.
-
-# 26. Starting up and handling problems
-
-Issue #528.
-
-# 27. Show in folder, theme and downloads
-
-Issue #529.
-
-# 28. Standard menus and shortcuts
-
-Issue #530.
-
-# 29. Reminders from the Electron app
-
-Issue #531.
-
-# 30. Gate C: security review before any build is shared
-
-Issue #532.
-
-# 31. Keep Workspace files private on Windows
-
-Issue #533.
-
-# 32. Make PDFs on Windows
-
-Issue #534.
-
-# 33. Use an AI client on Windows
-
-Issue #535.
-
-# 34. Move from WSL to the Windows app
-
-Issue #536.
-
-# 35. Gate B: is Owner data safe?
-
-Issue #537.
-
-# 36. Fedora package
-
-Issue #538.
-
-# 37. Arch package
-
-Issue #539.
-
-# 38. Tests: replace an old Linux install safely
-
-Issue #540.
-
-# 39. Replace an old Linux install safely
-
-Issue #541.
-
-# 40. Test on an Apple Silicon Mac
-
-Issue #542.
-
-# 41. Test on the Windows laptop, with Browser mode
-
-Issue #543.
-
-# 42. Write the upgrade guide
-
-Issue #544.
-
-# 43. Update the other guides for V1
-
-Issue #545.
-
-# 44. Release builds use Electron
-
-Issue #546.
-
-# 45. Gate D: is V1 ready to release?
-
-Issue #547.
-
-# 46. Plain-English Release notes for every release
-
-Issue #549.
-
-# 47. Choose the look of updates and Release notes
-
-Issue #550.
-
-# 48. Show what's new after an update
-
-Issue #551.
-
-# 49. Update button, pop-up and copyable command
-
-Issue #552.
-
-# 50. Tests: an update never loses data
-
-Issue #553.
-
-# 51. Back up, download and check an update
-
-Issue #554.
-
-# 52. Install updates from the app on Windows
-
-Issue #555.
-
-# 53. Install updates from the app on Linux
-
-Issue #556.
-
-# 54. Gate E: are updates safe?
-
-Issue #557.
-
-# 55. Spec: update Rolecall from inside the app, with Release notes
-
-Issue #558.
-
+Open issues labelled `v1`, grouped by theme. Issue numbers are in brackets.
+
+# 1. Electron desktop app
+
+- Rolecall opens in an Electron window on macOS, Linux and Windows (#502).
+- The hand-written macOS and Linux window is removed (#516).
+- Today opens on a copy of the example Workspace (#518).
+- The window closes cleanly, and an incomplete install explains itself (#519).
+- The Go code serves the Desktop app to a parent process over a private pipe (#505).
+- Folder picker, web links, reload, Show in folder, theme and downloads work (#507, #529).
+- Each system gets its standard menus and shortcuts (#530).
+- Reminders arrive as system notifications on macOS and Linux (#531).
+- Startup and problem handling work from the first run (#528).
+- Job-ad text cannot reach the Owner's files, and Electron contacts nothing by itself (#508).
+- Electron's sandbox and memory are proven on Ubuntu 24.04 early (#506).
+- Release builds ship Electron packages for all three systems (#546).
+
+# 2. Data safety and upgrades
+
+- A full backup is saved before V1 first opens an existing Workspace, or it does not open (#521).
+- Fictional Workspaces from each old release are collected for upgrade tests (#523).
+- An upgrade test reports anything lost or changed (#524).
+- Upgrades are proven to lose nothing on macOS, Linux and Windows, for every change (#515).
+- Tests for the safe first open land first, skipped until #521 passes them (#520).
+
+# 3. Workspace lock and file privacy
+
+- The Workspace lock works on Windows, so the app and an AI client cannot overwrite each other (#503).
+- Tests for the Windows lock use real separate processes (#522).
+- Windows keeps Workspace files private, as Linux and macOS already do (#533).
+
+# 4. Windows
+
+- An installer for Windows 10 and 11 (x64) needs no WSL (#512).
+- The Desktop app and Browser mode work fully (#509).
+- PDFs build on Windows (#534).
+- An AI client can start `rolecall mcp` on Windows (#535).
+- Owners who move from WSL keep all their data (#536).
+- The Go tests run on Windows for every change (#504).
+- Free code signing is applied for through SignPath. V1 does not wait for the answer (#526).
+
+# 5. macOS
+
+- A macOS 13 or later app and install script (#511).
+
+# 6. Linux
+
+- An Ubuntu 24.04 or later and Debian 13 package (#510).
+- A Fedora package (#538).
+- An Arch Linux and Arch Linux ARM package (#539).
+- Upgrades remove only the old program files. Tests come first (#540, #541).
+- Less memory without a graphics card: about 770 MiB down to about 330 MiB. Ships in 0.10.x, before V1 (#525).
+
+# 7. Updates
+
+- The Owner can allow update checks, or click **Check for updates** (#513).
+- An Update button, pop-up and copyable command appear on every system (#552).
+- An update is backed up, downloaded and checked before install (#554).
+- **Install and restart** works on Windows (#555) and Linux (#556).
+- A what's new pop-up appears after an update. Settings keeps every version's Release notes (#551).
+- The Owner picks the look from clickable prototypes (#550).
+- Tests show that an update never loses data before the installer starts (#553).
+- The full spec is #558.
+
+# 8. Release and docs
+
+- Release notes are written in plain English, not as an automatic list of pull requests (#549).
+- An upgrade guide covers upgrading to V1 or going back (#544).
+- The other guides are updated to describe the Electron app (#545).
+
+# 9. Testing on real computers
+
+- Test on an Apple Silicon Mac (#542).
+- Test on the old Windows laptop, with Browser mode (#543).
+- Test on real Linux computers, Arch Linux ARM and Ubuntu 24.04 (#514).
+
+# 10. Gates
+
+- Gate A: is the Electron foundation sound? (#527)
+- Gate B: is Owner data safe? Two models review it separately (#537).
+- Gate C: a security review before any build is shared (#532).
+- Gate D: is V1 ready to release? (#547)
+- Gate E: are updates safe? Two models review it separately (#557).
