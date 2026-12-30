@@ -156,7 +156,7 @@ func (rc *recoveryController) buildView(rec Recovery) recoveryView {
 		v.Heading = "Couldn’t read " + configFileName
 		v.Detail = rec.Detail
 		v.Where = formatLocation(rec.Line, rec.Column)
-		v.Summary = "Fix this file in your editor, then try again. Rolecall will not overwrite your " + configFileName + "."
+		v.Summary = fixConfig
 		v.NextStep = "You can also open an existing Workspace for this session with Choose folder…."
 		if rec.Path != "" {
 			v.Edit = rc.helper.settingsFileButton(editKindConfig, configFileName, rec.Line)

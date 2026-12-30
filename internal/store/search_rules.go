@@ -413,6 +413,9 @@ func (s *Store) SetSourceEnabled(name string, on bool) error {
 		for i, item := range list {
 			var src Source
 			if json.Unmarshal(item, &src) == nil && src.Name == name {
+				if src.On() == on {
+					return list, nil
+				}
 				enabled, _ := json.Marshal(on)
 				next, err := setObjectKey(item, "enabled", enabled)
 				if err != nil {
@@ -450,24 +453,15 @@ func (s *Store) AddSource(src Source) error {
 // by the rules AddSource checks. Its other keys (enabled, notes, rules and the rest) and
 // its place in the list are kept.
 func (s *Store) UpdateSource(name string, src Source) error {
-	_, err := s.UpdateSourceWithUndo(name, src)
-	return err
-}
-
-// UpdateSourceWithUndo captures the raw entry during the update so Undo can restore all
-// its fields, including legacy values the current form cannot write.
-func (s *Store) UpdateSourceWithUndo(name string, src Source) (func(*Store) error, error) {
 	src, err := checkSource(src)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	fields, err := sourceFields(src)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var before, after json.RawMessage
-	err = s.replaceSource(name, src.Name, func(item json.RawMessage, old Source) (json.RawMessage, error) {
-		before = item
+	return s.replaceSource(name, src.Name, func(item json.RawMessage, old Source) (json.RawMessage, error) {
 		for _, key := range sourceFormKeys {
 			if key == keySourceKind && src.Kind == "" && old.Kind == "" {
 				continue
@@ -476,20 +470,8 @@ func (s *Store) UpdateSourceWithUndo(name string, src Source) (func(*Store) erro
 				return nil, err
 			}
 		}
-		after = item
 		return item, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return func(current *Store) error {
-		return current.replaceSource(src.Name, name, func(item json.RawMessage, _ Source) (json.RawMessage, error) {
-			if !sameSetting(item, after) {
-				return nil, ErrWorkspaceChanged
-			}
-			return before, nil
-		})
-	}, nil
 }
 
 func (s *Store) replaceSource(name, replacement string, edit func(json.RawMessage, Source) (json.RawMessage, error)) error {
@@ -617,19 +599,9 @@ func (s *Store) changeSources(change func([]json.RawMessage) ([]json.RawMessage,
 		if w.ParseErr != nil {
 			return fmt.Errorf("%s is not valid JSON, not writing: %w", w.Path, w.ParseErr)
 		}
-		raw := w.Values[settingSources]
-		var list []json.RawMessage
-		if raw != nil && json.Unmarshal(raw, &list) != nil {
-			if _, _, err := orderedObject(raw); err != nil {
-				return fmt.Errorf("%s: sources is neither a list nor an object", w.Path)
-			}
-			for _, src := range decodeSources(raw) {
-				item, err := json.Marshal(src)
-				if err != nil {
-					return err
-				}
-				list = append(list, item)
-			}
+		list, err := sourceList(w.Values[settingSources])
+		if err != nil {
+			return fmt.Errorf("%s: %w", w.Path, err)
 		}
 		list, err = change(list)
 		if err != nil {
@@ -644,6 +616,25 @@ func (s *Store) changeSources(change func([]json.RawMessage) ([]json.RawMessage,
 		}
 		return s.setWorkspaceKey(settingSources, value)
 	})
+}
+
+// sourceList is the `sources` value as a list, the legacy object included.
+func sourceList(raw json.RawMessage) ([]json.RawMessage, error) {
+	var list []json.RawMessage
+	if raw == nil || json.Unmarshal(raw, &list) == nil {
+		return list, nil
+	}
+	if _, _, err := orderedObject(raw); err != nil {
+		return nil, errors.New("sources is neither a list nor an object")
+	}
+	for _, src := range decodeSources(raw) {
+		item, err := json.Marshal(src)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, item)
+	}
+	return list, nil
 }
 
 // setObjectKey sets key in a JSON object, keeping the other keys and their order; a nil

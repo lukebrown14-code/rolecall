@@ -151,6 +151,8 @@ type Store struct {
 	legacy bool // a folder opened before cutover
 	// unrecorded is what was saved before this first open, when the database cannot say so.
 	unrecorded *FirstOpen
+	// tx, when set by inTx, is the transaction the settings are read and written in.
+	tx *sql.Tx
 	// activity is the Workspace's activity log, shared by every Store handed out.
 	activity *activityLog
 	// cache holds stat-validated file digests and parsed fit.md gaps across Scans.
