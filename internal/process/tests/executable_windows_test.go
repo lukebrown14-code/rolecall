@@ -54,7 +54,7 @@ func TestWindowsDoesNotSearchUnregisteredInstallerDirectories(t *testing.T) {
 func TestWindowsResolvesNativeEditorsBesideTheirLaunchers(t *testing.T) {
 	for _, tc := range []struct{ command, relativeBin, exe string }{
 		{"codium", "bin", "VSCodium.exe"},
-		{"cursor", `resourcesppin`, "Cursor.exe"},
+		{"cursor", filepath.Join("resources", "app", "bin"), "Cursor.exe"},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			base := t.TempDir()
