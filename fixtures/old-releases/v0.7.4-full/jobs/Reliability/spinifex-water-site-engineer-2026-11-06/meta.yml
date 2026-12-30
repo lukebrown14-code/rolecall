@@ -1,0 +1,10 @@
+schema: 1
+title: Site Engineer
+company: Spinifex Water
+track: Reliability
+resume_only: true
+close_reason: after-screen
+contact: "Jo Park"
+status_log:
+  - {status: Applied, at: 2026-11-07, approx: true}
+  - {status: Rejected, at: 2026-11-20T01:30:00Z}

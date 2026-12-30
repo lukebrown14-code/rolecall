@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "additional_sources": {
+    "lever": [
+      "examplerail"
+    ]
+  },
+  "manual_search_sources": [
+    "Example Board"
+  ],
+  "roles": [
+    {
+      "id": "reliability",
+      "category": "Engineering",
+      "track": "Reliability",
+      "priority": "primary",
+      "titles": [
+        "Reliability Engineer",
+        "Asset Engineer"
+      ],
+      "search_terms": [
+        "reliability engineer"
+      ],
+      "evidence": "Five years on mill pumps",
+      "gaps": "No mining site time"
+    },
+    {
+      "id": "lube",
+      "category": "Engineering",
+      "track": "Lubrication",
+      "priority": "stretch",
+      "titles": [
+        "Lubrication Engineer"
+      ],
+      "search_terms": [
+        "tribology"
+      ],
+      "evidence": "Lube routes",
+      "gaps": "No certificate"
+    }
+  ]
+}
