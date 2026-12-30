@@ -34,6 +34,9 @@ jobs:
           fetch-depth: 0
       - if: github.event_name == 'push'
         run: scripts/check-release-tag.sh "$TAG" origin/main
+      # A dry run has no version to look for, so only a tag is checked.
+      - if: github.event_name == 'push'
+        run: scripts/check-release-notes.sh "$TAG"
       # A dry run only warns, so the builds can be proved while a blocker is still open.
       - run: |
           if scripts/check-release-blockers.sh; then exit 0; fi
@@ -164,6 +167,8 @@ jobs:
       id-token: write # the identity cosign and the attestation sign with
       attestations: write
     steps:
+      # For the Release notes. It comes first, because a checkout empties the folder.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: release-*
@@ -226,10 +231,9 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          # Start the notes at the last published release. GitHub would otherwise start at the
-          # last tag, which may belong to a release that failed.
-          previous=$(gh api "repos/$REPO/releases/latest" --jq .tag_name)
-          args=(--repo "$REPO" --title "$TAG" --generate-notes --notes-start-tag "$previous")
+          # The same file the app ships, so the two never disagree.
+          notes=$(scripts/check-release-notes.sh "$TAG")
+          args=(--repo "$REPO" --title "$TAG" --notes-file "$notes")
           if [[ "$TAG" == *-* ]]; then
             args+=(--prerelease)
           fi

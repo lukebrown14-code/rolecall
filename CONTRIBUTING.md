@@ -139,12 +139,25 @@ Rolecall is in initial development (0.x). Read every change since the last tag, 
 minor version for a feature or a breaking change (such as a Workspace file change that needs a
 migration) and the patch version for fixes only. Docs, tests or CI alone need no release.
 
+Every release needs Release notes in `internal/desktop/screens/releasenotes/X.Y.Z.md`. The app
+ships that file, and the GitHub release shows the same text. An agent drafts them and the Owner
+approves them before release:
+
+- Write for the person using Rolecall, in plain English: what changes for them, not a list of pull
+  requests. Use only paragraphs, `##` headings, bullets and bold.
+- A draft has a line that is exactly `**Draft**`, which stops the release. Delete it only once the
+  Owner approves the text.
+- Mark a security update with a line that is exactly `**Security update**`.
+
+A release candidate (`vX.Y.Z-rc.N`) uses the `X.Y.Z` notes, so they need approval first too.
+
 A pushed tag cannot be moved, so find problems before tagging:
 
 ```sh
 git switch main && git pull
 git log --oneline "$(gh release view --json tagName --jq .tagName)"..HEAD   # everything since the last published release
 scripts/check-release-blockers.sh        # no open issue has the release-blocker label
+scripts/check-release-notes.sh vX.Y.Z    # the Release notes exist and are approved
 gh workflow run release.yml --ref main   # dry run: CI and every build, nothing published
 ```
 
@@ -156,8 +169,8 @@ git tag vX.Y.Z && scripts/check-release-tag.sh vX.Y.Z && git push origin vX.Y.Z
 ```
 
 Label an issue `release-blocker` when the next release must wait for it. The first job, `tag`,
-fails the release while one is open, or unless the tag is `vMAJOR.MINOR.PATCH` (optionally `-rc.N`)
-on a commit on `main`.
+fails the release while one is open, while the Release notes are missing or a draft, or unless the
+tag is `vMAJOR.MINOR.PATCH` (optionally `-rc.N`) on a commit on `main`.
 
 The tag runs `.github/workflows/release.yml`: after the tag check, in parallel it runs the whole CI workflow on the tagged
 commit, builds native Linux archives on `ubuntu-24.04` (`amd64`) and `ubuntu-24.04-arm`
