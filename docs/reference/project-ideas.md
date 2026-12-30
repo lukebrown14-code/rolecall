@@ -1,4 +1,4 @@
-# v1+ ideas
+# Project ideas
 
 Add one idea per heading. Keep each summary to one line.
 
