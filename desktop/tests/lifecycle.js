@@ -1005,11 +1005,12 @@ async function openingAgainWhileClosingOpensAfterwards() {
   } finally {
     release();
   }
-  await until(() => goProcess() && goProcess() !== go, "Rolecall did not open again");
+  const next = await until(() => goProcess() !== go && goProcess(), "Rolecall did not open again");
   assert.ok(hasTrack(workspace), "The change was not saved");
-  const opened = running().find((p) => p.command.includes("lifecycle-app.js") && !p.command.includes("--type="));
+  // The Electron that started it, whose lines this test does not get.
+  const opened = Number(readFileSync(`/proc/${next}/stat`, "utf8").split(") ")[1].split(" ")[1]);
   await delay(2_000);
-  process.kill(opened.pid, "SIGTERM");
+  process.kill(opened, "SIGTERM");
   await nothingRunning();
 }
 
