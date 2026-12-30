@@ -324,7 +324,11 @@ async function downloadFiles(window) {
   await waitFor(contents, 'document.querySelector("#feedback")?.textContent.includes("Skipped")',
     "Download all did not finish after the clash choice");
   await contents.executeJavaScript('document.querySelector(\'#feedback button[aria-label^="Reveal"]\').click()');
-  await until(() => existsSync(process.env.ROLECALL_TEST_REVEAL_LOG), "Show in folder did not reach the file manager");
+  await until(async () => existsSync(process.env.ROLECALL_TEST_REVEAL_LOG) ||
+    await contents.executeJavaScript('document.querySelector("#feedback")?.textContent.includes("Could not reveal file")'),
+  "Show in folder did not reach the file manager");
+  assert.ok(existsSync(process.env.ROLECALL_TEST_REVEAL_LOG),
+    await contents.executeJavaScript('document.querySelector("#feedback")?.textContent || "Show in folder failed"'));
   const revealLog = readFileSync(process.env.ROLECALL_TEST_REVEAL_LOG, "utf8");
   assert.ok(readdirSync(selected).some((name) => revealLog.includes("file://" + encodeURI(path.join(selected, name)))),
     "Show in folder did not reach the file-manager stand-in");
