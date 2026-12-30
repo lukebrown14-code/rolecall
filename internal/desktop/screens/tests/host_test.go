@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
@@ -216,6 +217,14 @@ func TestWithHostLeavesExistingPagesUnchanged(t *testing.T) {
 
 	// Both read one Workspace, so the pages name the same folder.
 	root := testenv.SQLiteFixture(t, fixture)
+	// The first open on Windows makes the folder private, and only that one says so.
+	first, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
 	without := startIn(t, root, clock)
 	with := startIn(t, root, clock, screens.WithHost(h))
 

@@ -10,7 +10,7 @@ import (
 
 // Each open looks at every file that Rolecall keeps, so it has to be quick when all is right already.
 func TestWindowsOpeningLooksAtEachFileQuickly(t *testing.T) {
-	const applications, perFile = 1000, 100 * time.Microsecond
+	const applications, perFile = 1000, 25 * time.Microsecond
 	s, err := openFolder(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)

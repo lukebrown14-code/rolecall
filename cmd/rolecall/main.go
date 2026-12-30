@@ -147,9 +147,6 @@ func openWorkspaceConfig(home, dir string) (*store.Store, config.Config, error) 
 		return s, cfg, err
 	}
 	keepSettingsPrivate(home, s)
-	for _, note := range s.NewPrivacyNotes() {
-		_, _ = fmt.Fprintln(os.Stderr, note)
-	}
 	return s, cfg, nil
 }
 

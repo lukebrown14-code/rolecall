@@ -119,7 +119,7 @@ func TestCollapsePermissionsFoldsPerPathWarnings(t *testing.T) {
 		"git remote origin is public",
 	}
 	got := CollapsePermissions(in, "/w")
-	if len(got) != 2 || !strings.Contains(got[0], "3 files and folders") || !strings.Contains(got[0], "rolecall doctor --fix") || !strings.Contains(got[0], "rolecall doctor --fix") || !strings.Contains(got[0], "chmod -R go-rwx /w") || got[1] != in[3] {
+	if len(got) != 2 || !strings.Contains(got[0], "3 files and folders") || !strings.Contains(got[0], "rolecall doctor --fix") || strings.Contains(got[0], "chmod -R go-rwx /w") != (private.Windows == nil) || got[1] != in[3] {
 		t.Fatalf("collapsed = %q", got)
 	}
 	// One path keeps its own, more precise line.
