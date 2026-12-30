@@ -1,10 +1,13 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"os"
 	"path/filepath"
 	"sync"
+
+	"modernc.org/sqlite"
 )
 
 // These let the tests beside this file, which need testenv, reach into a first open. This
@@ -41,23 +44,21 @@ func init() {
 		}
 		return nil
 	}
-	// These tests open hundreds of Workspaces, so they do not wait for the disk each time.
+	// These tests open hundreds of Workspaces, so they do not wait for the disk each time. The
+	// tests in the tests folder do, and dir_sync_*_test.go flushes real folders.
 	flushFolder = func(path string) error {
-		hooks, hooked := hooksFor(path)
-		if !hooked {
-			return flushDir(path)
-		}
-		if hooks.Sync != nil {
+		if hooks, _ := hooksFor(path); hooks.Sync != nil {
 			return hooks.Sync(path)
 		}
+		_, err := os.Stat(path)
+		return err
+	}
+	flushFile = func(*os.File) error { return nil }
+	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, _ string) error {
+		// It fails on a database that is damaged or locked, which is for the test to see.
+		_, _ = conn.ExecContext(context.Background(), "PRAGMA synchronous=OFF", nil)
 		return nil
-	}
-	flushFile = func(f *os.File) error {
-		if _, hooked := hooksFor(f.Name()); hooked {
-			return nil
-		}
-		return f.Sync()
-	}
+	})
 }
 
 // HookOpening runs hooks for everything in the folder beside, until the next call for it.

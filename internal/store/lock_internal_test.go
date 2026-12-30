@@ -16,8 +16,10 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
+	"testing/fstest"
 	"testing/synctest"
 	"time"
 )
@@ -60,21 +62,75 @@ func needsLock(t *testing.T) {
 	}
 }
 
+// importedBench is legacyBench imported, as a tree of files that lockBench copies: an import
+// for each test takes far longer.
+var importedBench struct {
+	sync.Mutex
+	files fstest.MapFS
+}
+
 // lockBench is legacyBench imported, as every writer opens it.
 func lockBench(t *testing.T) (s *Store, folder string) {
 	t.Helper()
 	needsLock(t)
-	root := legacyBench(t)
+	root := filepath.Join(t.TempDir(), "workspace")
+	if err := os.CopyFS(root, importBench(t)); err != nil {
+		t.Fatal(err)
+	}
 	s, err := OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	// The import took the lock and left its file; each test starts with neither.
+	// Opening took the lock and left its file; each test starts with neither.
 	if err := os.Remove(s.lock.path); err != nil {
 		t.Fatal(err)
 	}
 	return s, filepath.Join(root, "jobs", "SWE", "acme")
+}
+
+func importBench(t *testing.T) fstest.MapFS {
+	t.Helper()
+	importedBench.Lock()
+	defer importedBench.Unlock()
+	if importedBench.files != nil {
+		return importedBench.files
+	}
+	root := legacyBench(t)
+	s, err := OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	files := fstest.MapFS{}
+	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || path == root {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		file := &fstest.MapFile{Mode: info.Mode(), ModTime: info.ModTime()}
+		if !entry.IsDir() {
+			if file.Data, err = os.ReadFile(path); err != nil {
+				return err
+			}
+		}
+		files[filepath.ToSlash(rel)] = file
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	importedBench.files = files
+	return files
 }
 
 // hold takes the Workspace lock as another program would, until the test ends or release is called.
@@ -494,6 +550,7 @@ func TestNoWriterChangesAWorkspaceThatIsNotImported(t *testing.T) {
 func TestEveryWriterWaitsForTheWorkspaceLock(t *testing.T) {
 	for name, write := range writers {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			s, folder := lockBench(t)
 			prepare(t, s, name, folder)
 			checkWriterLock(t, s, folder, write)

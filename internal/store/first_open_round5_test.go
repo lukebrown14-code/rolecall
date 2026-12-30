@@ -177,6 +177,10 @@ func TestAReadOnlyEarlierBackupIsPassedOver(t *testing.T) {
 // When the database cannot be put back in the recovery folder either, the next open still does
 // not take in a log that SQLite would accept.
 func TestALogBesideADatabaseThatCannotBePutBackIsNotTakenIn(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows ignores a folder's permissions, which this uses to keep the database out of it")
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to a folder without write permission")
+	}
 	t.Cleanup(removeSmallWorkspaces)
 	root := opening(t, "import", "fresh")
 	path, original := filepath.Join(root, "rolecall.sqlite"), filepath.Join(root, ".rolecall-original")
@@ -189,10 +193,7 @@ func TestALogBesideADatabaseThatCannotBePutBackIsNotTakenIn(t *testing.T) {
 		}
 	})
 	t.Cleanup(func() { _ = os.Chmod(original, 0o700) })
-	for try := range 3 {
-		if try == 0 && os.Geteuid() <= 0 {
-			t.Skip("this user can write to a folder without write permission")
-		}
+	for range 3 {
 		_, err := openOnce(root)
 		if err == nil || !strings.Contains(err.Error(), "Move rolecall.sqlite-wal out") || strings.Contains(err.Error(), "without its database") {
 			t.Errorf("err = %v, want one that says to move the log", err)

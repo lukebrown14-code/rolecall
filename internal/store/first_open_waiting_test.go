@@ -3,6 +3,7 @@ package store_test
 import (
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -12,11 +13,17 @@ import (
 // A second program that gives up while the first is still backing up says so. It takes the
 // whole lock wait, about ten seconds.
 func TestAProgramThatTimesOutDuringABackupSaysNothingIsWrong(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
 	root := testenv.BeforeV1Workspace(t, "../../fixtures")
 	inBackup, release := make(chan struct{}), make(chan struct{})
+	// Only the first backup waits: a second one, were the lock not to hold, is for the test to
+	// report, and not a panic.
+	var once sync.Once
 	store.DuringBackup(func() {
-		close(inBackup)
-		<-release
+		once.Do(func() {
+			close(inBackup)
+			<-release
+		})
 	})
 	defer store.DuringBackup(nil)
 	first := make(chan error)

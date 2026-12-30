@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -252,7 +253,11 @@ var oddContents = map[string]struct {
 		putText(t, filepath.Join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
 		putText(t, filepath.Join(root, "cv", "extra.txt"), "extra")
 		putText(t, filepath.Join(root, "old backup", backupSeal), "Rolecall backup v1\n")
-		putText(t, filepath.Join(root, "tab\tline\nquote\" é"), "odd name")
+		odd := "tab\tline\nquote\" é"
+		if runtime.GOOS == "windows" {
+			odd = "é 'quote' %20 #1" // which allows none of the first three in a name
+		}
+		putText(t, filepath.Join(root, odd), "odd name")
 		if err := os.MkdirAll(filepath.Join(root, "empty", "folder"), 0o700); err != nil {
 			t.Fatal(err)
 		}
