@@ -485,7 +485,7 @@ async function gettingStuckWhileHeldDoesNotTrapTheWindow() {
   const { run } = await heldBackSave();
   await run.do("close");
   await run.do("hang");
-  await delay(2_500);
+  await delay(4_500); // longer than the page is given to answer
   await run.do("close");
   await assertEnded(run);
 }
@@ -511,6 +511,15 @@ async function aSaveWhileLeavingKeepsThePage() {
     release();
   }
   await run.do("close");
+  await assertEnded(run);
+}
+
+// The page that was asked is replaced before it answers, so the next one is asked.
+async function closingAsThePageGoesAsksTheNext() {
+  newWorkspace();
+  const run = await startWorking();
+  const { held } = await run.do("closeAsThePageGoes");
+  assert.ok(!(held > 1_500), `The next page was not asked, and held the window for ${held} ms`);
   await assertEnded(run);
 }
 
@@ -544,6 +553,17 @@ async function reloadingKeepsASaveHeldBack(command) {
 
 const reloadingAfterASaveHeldBackKeepsIt = () => reloadingKeepsASaveHeldBack("closeSubmitReload");
 const savingAfterAReloadHeldBackKeepsIt = () => reloadingKeepsASaveHeldBack("reloadSubmitCallOff");
+
+async function aSwapSendsASaveHeldBack() {
+  newWorkspace();
+  const run = await startWorking();
+  await run.do("submitSwapCallOff");
+  await delay(500);
+  assert.ok(run.has("SENT POST"), "The save went with its form");
+  await assertTitlePutBack(run);
+  await run.do("close");
+  await assertEnded(run);
+}
 
 // The close backs off for a slow read. A save made after that is sent at once, though the read
 // goes on.
@@ -704,12 +724,15 @@ async function aCrashReplacesTheQuestion() {
 const goEndingReplacesTheQuestion = () => aFailureReplacesTheQuestion(
   (_run, go) => process.kill(go, "SIGKILL"), /Rolecall stopped working/);
 
-async function aCrashDuringACloseIsExplained() {
+async function aCrashDuringACloseIsExplained(command = "crashAndClose") {
   newWorkspace();
   const run = await startWorking();
-  await run.do("crashAndClose");
+  await run.do(command);
   await expectFailure(run, /window stopped working/, /check that your last change was saved/);
 }
+
+const aCrashHeardOfLateIsExplained = () => aCrashDuringACloseIsExplained("slowCrashAndClose");
+const anErrorIsNotThePagesAnswer = () => aCrashDuringACloseIsExplained("errorAndClose");
 
 async function killingElectronEndsGo() {
   newWorkspace();
@@ -773,11 +796,12 @@ async function main() {
     reloadingWaitsForASave, leavingAfterAHeldCloseWaitsForASave, openingHistoryIsHeld,
     followingALinkByKeyboardWaitsForASave, goingBackWaitsForASave, goingBackFromThePageWaitsForASave,
     aSaveNotYetSentKeepsThePage, closingWithASaveNeverSentAsks, quittingWithASaveNeverSentAsks,
-    twoQuickClosesAsk, twoQuickQuitsAsk, twoQuickIdleClosesClose, noSaveStartsOnceThePageAgreesToClose,
+    closingAsThePageGoesAsksTheNext, twoQuickClosesAsk, twoQuickQuitsAsk, twoQuickIdleClosesClose, noSaveStartsOnceThePageAgreesToClose,
     reloadingAfterASaveHeldBackKeepsIt, savingAfterAReloadHeldBackKeepsIt,
     aSaveIsSentWhileASlowReadHoldsTheWindow, aSaveHeldBackIsMadeWhenTheWindowStays, closingAsTheAnswerComesKeepsTheWindow,
     gettingStuckWhileHeldDoesNotTrapTheWindow, aSaveWhileLeavingKeepsThePage, aCrashReplacesTheQuestion, goEndingReplacesTheQuestion,
-    aCrashDuringACloseIsExplained, closingWaitsForAStalledGo, aRefusalIsSaidWhenItsFormHasGone, theTitleIsPutBackAfterADroppedRequest,
+    aCrashDuringACloseIsExplained, aCrashHeardOfLateIsExplained, anErrorIsNotThePagesAnswer,
+    aSwapSendsASaveHeldBack, closingWaitsForAStalledGo, aRefusalIsSaidWhenItsFormHasGone, theTitleIsPutBackAfterADroppedRequest,
     aStuckPageDoesNotTrapTheWindow, aCrashedPageIsExplained,
     aSlowStartIsNotCutShort, killingElectronEndsGo, goStoppingFirstIsExplained,
     differentVersionsAreRefused, aMissingGoProgramIsExplained, aSilentGoProgramIsExplained,

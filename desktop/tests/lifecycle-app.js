@@ -240,6 +240,40 @@ const commands = {
     await delay(500);
     await inPage(window, "window.rolecallSaving(false)");
   },
+  // A link in the list puts another Application where the form was, while its save is held back.
+  // Electron then backs off.
+  async submitSwapCallOff(window) {
+    await open(window, interest);
+    await inPage(window, `new Promise((resolve) => {
+      const form = document.getElementById("owner-interest").form;
+      window.rolecallSaving(true);
+      ${interest.send}
+      document.querySelector('.queue-row:not([aria-current]) a[href], a.queue-row:not([aria-current])').click();
+      const swapped = setInterval(() => {
+        if (form.isConnected) return;
+        clearInterval(swapped);
+        resolve();
+      }, 20);
+    })`);
+    await inPage(window, "window.rolecallSaving(false)");
+  },
+  // The page goes without answering, and another comes. Says how long that one held the window.
+  async closeAsThePageGoes(window) {
+    const contents = window.webContents;
+    const { mainFrame } = contents;
+    const ask = mainFrame.executeJavaScript;
+    mainFrame.executeJavaScript = () => new Promise(() => {});
+    let ready = Infinity;
+    contents.prependOnceListener("dom-ready", () => {
+      mainFrame.executeJavaScript = ask;
+      ready = Date.now();
+    });
+    const closed = new Promise((resolve) => window.once("closed", resolve));
+    window.close();
+    contents.reload();
+    await closed;
+    return { held: Date.now() - ready };
+  },
   // A read that will be slow, on a page with a form to save.
   async slowRead(window) {
     await open(window, interest);
@@ -255,6 +289,25 @@ const commands = {
     const { open: before } = await commands.state(window);
     await inPage(window, "window.rolecallSaving(false)");
     return { before };
+  },
+  // The same, but a busy computer is slow to tell Electron.
+  slowCrashAndClose(window) {
+    for (const source of [app, window.webContents]) {
+      const emit = source.emit;
+      source.emit = function (name, ...args) {
+        if (name !== "render-process-gone") return emit.call(this, name, ...args);
+        // Electron says nothing of a window that has gone.
+        setTimeout(() => window.isDestroyed() || emit.call(this, name, ...args), 1_500);
+      };
+    }
+    commands.crashAndClose(window);
+  },
+  // An error is not an answer, and comes before Electron hears of the crash.
+  errorAndClose(window) {
+    const { mainFrame } = window.webContents;
+    mainFrame.executeJavaScript = () => Promise.reject(new Error("fictional"));
+    window.close();
+    setTimeout(() => window.isDestroyed() || window.webContents.forcefullyCrashRenderer(), 500);
   },
   // The page crashes while Electron waits for its answer.
   crashAndClose(window) {
