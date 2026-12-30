@@ -69,7 +69,7 @@ func openInBrowserMode(t *testing.T, binary, root string) (opened bool, told str
 		opened = strings.HasPrefix(lines.Text(), "Rolecall is at ")
 	}
 	if opened {
-		_ = cmd.Process.Signal(os.Interrupt)
+		interrupt(cmd)
 	}
 	_, _ = io.Copy(io.Discard, stdout)
 	if code := exitCode(t, cmd.Wait()); !opened && code != 1 {

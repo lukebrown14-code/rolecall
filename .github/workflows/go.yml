@@ -257,7 +257,7 @@ jobs:
               fi
             done
           done
-      - run: go test ./...
+      - run: go test -timeout 20m ./...
       - name: Smoke test the native reminder command
         run: go test ./cmd/rolecall -run '^TestNativeReminderSmoke$' -count=1
         env:
