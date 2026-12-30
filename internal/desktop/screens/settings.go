@@ -2,6 +2,8 @@ package screens
 
 import (
 	"cmp"
+	"context"
+	"encoding/json"
 	"errors"
 	"html/template"
 	"net/http"
@@ -382,7 +384,11 @@ type saved struct {
 
 // answerSaved records a setting's Undo and answers with it beside the setting.
 func (a *app) answerSaved(w http.ResponseWriter, r *http.Request, t *template.Template, home settingsView, s saved) {
-	undo := a.undoLog.recordSetting(s.ID, s.Undo, s.Back)
+	// A change that changed nothing has no Back, and offers no Undo.
+	var undo *undoAction
+	if s.Back != nil {
+		undo = a.undoLog.recordSetting(s.ID, s.Undo, s.Back)
+	}
 	a.answerSettings(w, r, t, home, feedback{Message: s.Message, Undo: undo})
 }
 
@@ -439,15 +445,47 @@ func (a *app) currentSettings() (store.WorkspaceSettings, *store.Store, error) {
 	return ws, a.workspace.Expect(rev), err
 }
 
-// undoSettings is an undo that writes through a Store expecting the settings as they stand
-// when Undo is pressed, so it is refused rather than overwriting a change made since.
-func (a *app) undoSettings(write func(*store.Store) error) func() error {
-	return func() error {
-		rev, err := a.workspace.WorkspaceRevision()
-		if err != nil {
+// undoable makes a change to one value through expected, and returns its Undo: restore, run
+// only while the value is still what the change left. The Undo is nil when nothing changed.
+// read and write run under one hold of the Workspace lock.
+func (a *app) undoable(expected *store.Store, read func(*store.Store) (string, error), write, restore func(*store.Store) error) (func() error, error) {
+	var was, left string
+	err := expected.Exclusively(context.Background(), func(s *store.Store) (err error) {
+		if was, err = read(s); err != nil {
 			return err
 		}
-		return write(a.workspace.Expect(rev))
+		if err = write(s); err != nil {
+			return err
+		}
+		left, err = read(s)
+		return err
+	})
+	if err != nil || was == left {
+		return nil, err
+	}
+	return func() error {
+		return a.workspace.Exclusively(context.Background(), func(s *store.Store) error {
+			now, err := read(s)
+			if err != nil {
+				return err
+			}
+			if now != left {
+				return lostUndo("That setting has changed since, so it was left as it is. Change it again if you want the old value.")
+			}
+			return restore(s)
+		})
+	}, nil
+}
+
+// settingValue reads one value of the settings, to compare before and after a change.
+func settingValue(of func(store.WorkspaceSettings) any) func(*store.Store) (string, error) {
+	return func(s *store.Store) (string, error) {
+		ws, err := s.Settings()
+		if err := cmp.Or(err, ws.Err); err != nil {
+			return "", err
+		}
+		value, err := json.Marshal(of(ws))
+		return string(value), err
 	}
 }
 

@@ -297,24 +297,22 @@ func (a *app) saveSource(t *template.Template) http.HandlerFunc {
 			a.formError(w, t, err, nil)
 			return
 		}
-		var undoEdit func(*store.Store) error
+		var undo func(*store.Store) error
 		expected := a.workspace.Expect(rev)
 		if old == "" {
-			err = expected.AddSource(src)
+			undo, err = expected.AddSourceWithUndo(src)
 		} else {
-			undoEdit, err = expected.UpdateSourceWithUndo(old, src)
+			undo, err = expected.UpdateSourceWithUndo(old, src)
 		}
 		if err != nil {
 			a.refuseSource(w, t, old, src, rev, err)
 			return
 		}
-		done := saved{ID: sourceID(src.Name), Message: "Added " + src.Name, Undo: src.Name + " removed",
-			Back: a.undoSettings(func(s *store.Store) error { return s.RemoveSource(src.Name) })}
+		done := saved{ID: sourceID(src.Name), Message: "Added " + src.Name, Undo: src.Name + " removed", Back: a.undoSource(undo)}
 		if old != "" {
 			// Undo looks the entry up by the name it has now and puts its old fields back,
 			// the name included, so a rename is undone too.
 			done.Message, done.Undo = "Saved "+src.Name, old+" as it was"
-			done.Back = a.undoSettings(undoEdit)
 		}
 		a.answerSaved(w, r, t, settingsView{Page: pageJobBoards}, done)
 	}
@@ -357,13 +355,19 @@ func (a *app) toggleSource(t *template.Template) http.HandlerFunc {
 			return
 		}
 		on := r.FormValue(fieldValue) == switchValue(true)
-		if err := expected.SetSourceEnabled(src.Name, on); err != nil {
+		back, err := a.undoable(expected, settingValue(func(ws store.WorkspaceSettings) any {
+			now, ok := findSource(ws, src.Name)
+			return ok && now.On()
+		}),
+			func(s *store.Store) error { return s.SetSourceEnabled(src.Name, on) },
+			func(s *store.Store) error { return s.SetSourceEnabled(src.Name, !on) })
+		if err != nil {
 			refuse(w, t, sourceID(src.Name), err)
 			return
 		}
 		a.answerSaved(w, r, t, settingsView{Page: pageJobBoards}, saved{ID: sourceID(src.Name),
 			Message: "Turned " + switchValue(on) + " " + src.Name, Undo: src.Name + " back " + switchValue(!on),
-			Back: a.undoSettings(func(s *store.Store) error { return s.SetSourceEnabled(src.Name, !on) })})
+			Back: back})
 	}
 }
 
@@ -388,14 +392,17 @@ func (a *app) saveSourceCap(t *template.Template) http.HandlerFunc {
 			refuse(w, t, id, errors.New("enter a whole number above 0, or leave it empty for no limit"))
 			return
 		}
-		if err := expected.SetApplicantCap(name, most); err != nil {
+		before, _ := strconv.Atoi(was)
+		back, err := a.undoable(expected, settingValue(func(ws store.WorkspaceSettings) any { return capText(ws, name) }),
+			func(s *store.Store) error { return s.SetApplicantCap(name, most) },
+			func(s *store.Store) error { return s.SetApplicantCap(name, before) })
+		if err != nil {
 			refuse(w, t, id, err)
 			return
 		}
-		before, _ := strconv.Atoi(was)
 		a.answerSaved(w, r, t, settingsView{Page: pageJobBoards}, saved{ID: id, Message: "Saved the applicant limit for " + name,
 			Undo: "Applicant limit for " + name + " back to " + cmp.Or(was, "none"),
-			Back: a.undoSettings(func(s *store.Store) error { return s.SetApplicantCap(name, before) })})
+			Back: back})
 	}
 }
 
@@ -407,17 +414,22 @@ func (a *app) removeSource(t *template.Template) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		raw, err := a.workspace.SourcesRaw()
-		if err == nil {
-			err = expected.RemoveSource(src.Name)
-		}
+		undo, err := expected.RemoveSourceWithUndo(src.Name)
 		if err != nil {
 			refuse(w, t, sourceID(src.Name), err)
 			return
 		}
 		a.answerSaved(w, r, t, settingsView{Page: pageJobBoards}, saved{ID: sourceID(src.Name), Message: "Removed " + src.Name,
-			Undo: src.Name + " restored", Back: a.undoSettings(func(s *store.Store) error { return s.SetSourcesRaw(raw) })})
+			Undo: src.Name + " restored", Back: a.undoSource(undo)})
 	}
+}
+
+// undoSource is a Source's Undo, or nil when its change changed nothing.
+func (a *app) undoSource(undo func(*store.Store) error) func() error {
+	if undo == nil {
+		return nil
+	}
+	return func() error { return undo(a.workspace) }
 }
 
 // checkSource is POST /settings/source/check: it fetches one board in Go through the Sweep's

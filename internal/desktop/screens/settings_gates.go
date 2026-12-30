@@ -92,15 +92,18 @@ func (a *app) saveGate(t *template.Template) http.HandlerFunc {
 			now[i] = strings.TrimSpace(r.FormValue(gate.Key))
 			texts[gate.Key], old[gate.Key] = now[i], was[i]
 		}
+		var back func() error
 		if err = g.check(now); err == nil {
-			err = expected.SetGates(texts)
+			back, err = a.undoable(expected, settingValue(func(ws store.WorkspaceSettings) any { return gateValues(ws, g) }),
+				func(s *store.Store) error { return s.SetGates(texts) },
+				func(s *store.Store) error { return s.SetGates(old) })
 		}
 		if err != nil {
 			refuse(w, t, g.ID, err)
 			return
 		}
 		a.answerSaved(w, r, t, settingsView{Page: pageDocuments}, saved{ID: g.ID, Message: "Saved · " + g.Label + ": " + g.words(now),
-			Undo: g.Label + " back to " + g.words(was), Back: a.undoSettings(func(s *store.Store) error { return s.SetGates(old) })})
+			Undo: g.Label + " back to " + g.words(was), Back: back})
 	}
 }
 

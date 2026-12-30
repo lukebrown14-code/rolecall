@@ -479,15 +479,89 @@ func (s *Store) UpdateSourceWithUndo(name string, src Source) (func(*Store) erro
 		after = item
 		return item, nil
 	})
+	if err != nil || sameSetting(before, after) {
+		return nil, err
+	}
+	return func(current *Store) error {
+		return current.undoSource(src.Name, name, after, func(list []json.RawMessage, i int) []json.RawMessage {
+			list[i] = before
+			return list
+		})
+	}, nil
+}
+
+// undoSource changes the entry named name, only while it is still as the change being
+// undone left it. replacement is the name it will have.
+func (s *Store) undoSource(name, replacement string, left json.RawMessage, edit func([]json.RawMessage, int) []json.RawMessage) error {
+	return s.changeSources(func(list []json.RawMessage) ([]json.RawMessage, error) {
+		i := slices.IndexFunc(list, func(item json.RawMessage) bool { return entryName(item) == name })
+		if i < 0 || !sameSetting(list[i], left) {
+			return nil, UndoRefused(name + " has changed since, so it was left as it is. Change it on the Job boards page.")
+		}
+		if err := nameFree(list, replacement, name); err != nil {
+			return nil, UndoRefused(err.Error() + ", so nothing was changed. Rename it first, then edit " + name + ".")
+		}
+		return edit(list, i), nil
+	})
+}
+
+func entryName(item json.RawMessage) string {
+	var src Source
+	_ = json.Unmarshal(item, &src)
+	return src.Name
+}
+
+// AddSourceWithUndo is AddSource with an Undo that removes that entry, unless it has been
+// changed since.
+func (s *Store) AddSourceWithUndo(src Source) (func(*Store) error, error) {
+	src, err := checkSource(src)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(src)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.AddSource(src); err != nil {
+		return nil, err
+	}
+	return func(current *Store) error {
+		return current.undoSource(src.Name, src.Name, raw, func(list []json.RawMessage, i int) []json.RawMessage {
+			return slices.Delete(list, i, i+1)
+		})
+	}, nil
+}
+
+// RemoveSourceWithUndo is RemoveSource with an Undo that puts that entry back, every key it
+// had included, and leaves the others as they then are.
+func (s *Store) RemoveSourceWithUndo(name string) (func(*Store) error, error) {
+	var removed json.RawMessage
+	var prev, next string
+	var at int
+	err := s.changeSources(func(list []json.RawMessage) ([]json.RawMessage, error) {
+		names := make([]string, len(list))
+		for i, item := range list {
+			names[i] = entryName(item)
+		}
+		if at = slices.Index(names, name); at < 0 {
+			return nil, fmt.Errorf("no Source named %q", name)
+		}
+		removed, prev, next = list[at], neighbour(names, at-1), neighbour(names, at+1)
+		return slices.Delete(list, at, at+1), nil
+	})
 	if err != nil {
 		return nil, err
 	}
 	return func(current *Store) error {
-		return current.replaceSource(src.Name, name, func(item json.RawMessage, _ Source) (json.RawMessage, error) {
-			if !sameSetting(item, after) {
-				return nil, ErrWorkspaceChanged
+		return current.changeSources(func(list []json.RawMessage) ([]json.RawMessage, error) {
+			if err := nameFree(list, name, ""); err != nil {
+				return nil, UndoRefused(err.Error() + " again, so nothing was changed. Check it on the Job boards page.")
 			}
-			return before, nil
+			names := make([]string, len(list))
+			for i, item := range list {
+				names[i] = entryName(item)
+			}
+			return slices.Insert(list, placeAgain(names, at, prev, next), removed), nil
 		})
 	}, nil
 }

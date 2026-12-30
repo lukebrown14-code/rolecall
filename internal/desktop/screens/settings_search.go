@@ -103,22 +103,29 @@ func (a *app) savePreferred(t *template.Template) http.HandlerFunc {
 			return
 		}
 		place := r.FormValue(preferredField)
-		if err := expected.SetPreferredPlace(place); err != nil {
+		back, err := a.undoable(expected, searchAreaRead,
+			func(s *store.Store) error { return s.SetPreferredPlace(place) }, restoreSearchArea(ws))
+		if err != nil {
 			refuse(w, t, idPreferred, err)
 			return
 		}
 		a.answerSaved(w, r, t, settingsView{Page: pageJobSearch}, saved{ID: idPreferred,
 			Message: "Saved · " + labelPreferredPlace + ": " + cmp.Or(place, noPreferredPlace),
 			Undo:    labelPreferredPlace + " back to " + cmp.Or(ws.PreferredPlace, noPreferredPlace),
-			Back:    a.undoSearchArea(ws)})
+			Back:    back})
 	}
 }
 
-// undoSearchArea puts the Search area back as it was.
-func (a *app) undoSearchArea(was store.WorkspaceSettings) func() error {
-	return a.undoSettings(func(s *store.Store) error {
+// searchAreaRead reads the Search area, to compare before and after a change.
+var searchAreaRead = settingValue(func(ws store.WorkspaceSettings) any {
+	return []any{ws.Places, ws.Remote, ws.PreferredPlace}
+})
+
+// restoreSearchArea puts the Search area back as it was.
+func restoreSearchArea(was store.WorkspaceSettings) func(*store.Store) error {
+	return func(s *store.Store) error {
 		return s.RestoreSearchArea(was.Places, remoteOrDefault(was.Remote), was.PreferredPlace)
-	})
+	}
 }
 
 // remoteOrDefault is a written Remote rule, or the default when the key is unset.
@@ -219,7 +226,10 @@ func (a *app) saveRule(t *template.Template) http.HandlerFunc {
 			return
 		}
 		value, was := strings.TrimSpace(r.FormValue(fieldValue)), ruleText(ws, rl)
-		if err := writeRule(expected, rl, value); err != nil {
+		back, err := a.undoable(expected, settingValue(func(ws store.WorkspaceSettings) any { return ruleText(ws, rl) }),
+			func(s *store.Store) error { return writeRule(s, rl, value) },
+			func(s *store.Store) error { return writeRule(s, rl, was) })
+		if err != nil {
 			refuse(w, t, rl.ID(), err)
 			return
 		}
@@ -229,7 +239,7 @@ func (a *app) saveRule(t *template.Template) http.HandlerFunc {
 		}
 		a.answerSaved(w, r, t, home, saved{ID: rl.ID(), Message: "Saved · " + rl.Label + ": " + ruleWords(rl, value),
 			Undo: rl.Label + " back to " + ruleWords(rl, was),
-			Back: a.undoSettings(func(s *store.Store) error { return writeRule(s, rl, was) })})
+			Back: back})
 	}
 }
 
@@ -336,16 +346,19 @@ func (a *app) saveAge(t *template.Template) http.HandlerFunc {
 		} else if known {
 			id = idAges + "-" + cssID(label)
 		}
+		var back func() error
 		if action == "" && r.FormValue(fieldRemove) == "" {
 			err = errors.New("choose Keep or Skip")
 		} else {
-			err = expected.SetAgeLabel(label, action)
+			back, err = a.undoable(expected, settingValue(func(ws store.WorkspaceSettings) any { return ws.Rules.AmbiguousAgeLabels[label] }),
+				func(s *store.Store) error { return s.SetAgeLabel(label, action) },
+				func(s *store.Store) error { return s.SetAgeLabel(label, was) })
 		}
 		if err != nil {
 			refuse(w, t, id, err)
 			return
 		}
 		a.answerSaved(w, r, t, settingsView{Page: pageLimits}, saved{ID: id, Message: message, Undo: "“" + label + "” as it was",
-			Back: a.undoSettings(func(s *store.Store) error { return s.SetAgeLabel(label, was) })})
+			Back: back})
 	}
 }

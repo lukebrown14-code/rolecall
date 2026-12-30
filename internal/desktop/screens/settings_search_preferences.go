@@ -2,6 +2,7 @@ package screens
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"html/template"
 	"net/http"
@@ -276,22 +277,34 @@ func forTrack(track, label string) string {
 // writePreference saves or resets one category and answers with its Undo.
 func (a *app) writePreference(w http.ResponseWriter, r *http.Request, t *template.Template, was store.SearchPreferences, category string,
 	done saved, patch store.SearchPreferenceValues, reset []string) {
-	ws, err := a.workspace.Settings()
-	if err == nil {
-		err = a.workspace.SaveSearchPreferences(was.Track, was.Revision, patch, reset)
+	home := settingsView{Page: pageJobSearch}
+	if was.Track != "" {
+		home = settingsView{Page: pageTracks, Track: was.Track}
+	}
+	save := func(s *store.Store) error { return s.SaveSearchPreferences(was.Track, was.Revision, patch, reset) }
+	var err error
+	if was.Track == "" && category == store.PreferenceLocation {
+		// The shared Places live in the Search area, with the preferred place among them.
+		var ws store.WorkspaceSettings
+		if ws, err = a.workspace.Settings(); err == nil {
+			done.Back, err = a.undoable(a.workspace, searchAreaRead, save, restoreSearchArea(ws))
+		}
+	} else {
+		var left store.SearchPreferences
+		err = a.workspace.Exclusively(context.Background(), func(s *store.Store) (err error) {
+			if err = save(s); err == nil {
+				left, err = s.SearchPreferences(was.Track)
+			}
+			return err
+		})
+		done.Back = nil
+		if !store.SamePreference(was, left, category) {
+			done.Back = func() error { return a.workspace.UndoSearchPreference(was, left, category) }
+		}
 	}
 	if err != nil {
 		refuse(w, t, done.ID, preferenceProblem(err))
 		return
-	}
-	done.Back = func() error { return a.workspace.RestoreSearchPreference(was, category) }
-	home := settingsView{Page: pageJobSearch}
-	switch {
-	case was.Track != "":
-		home = settingsView{Page: pageTracks, Track: was.Track}
-	case category == store.PreferenceLocation:
-		// The shared Places live in the Search area, with the preferred place among them.
-		done.Back = a.undoSearchArea(ws)
 	}
 	a.answerSaved(w, r, t, home, done)
 }

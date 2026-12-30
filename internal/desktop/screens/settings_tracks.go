@@ -297,7 +297,7 @@ func (a *app) addTrack(t *template.Template) http.HandlerFunc {
 			return
 		}
 		a.answerSaved(w, r, t, settingsView{Page: pageTracks}, saved{ID: trackID(name), Message: "Added Track " + name,
-			Undo: "Track " + name + " removed", Back: a.undoTracks(ws.Tracks)})
+			Undo: "Track " + name + " removed", Back: func() error { return a.workspace.UndoAddTrack(name) }})
 	}
 }
 
@@ -428,7 +428,8 @@ func (a *app) adoptTrack(t *template.Template) http.HandlerFunc {
 			return
 		}
 		a.saveTracks(w, r, t, expected, name, append(slices.Clone(ws.Tracks), name),
-			saved{Message: "Added Track " + name, Undo: "Track " + name + " off the list again", Back: a.undoTracks(ws.Tracks)})
+			saved{Message: "Added Track " + name, Undo: "Track " + name + " off the list again",
+				Back: func() error { return a.workspace.UndoAddTrack(name) }})
 	}
 }
 
@@ -454,7 +455,8 @@ func (a *app) moveTrack(t *template.Template) http.HandlerFunc {
 		}
 		tracks := slices.Clone(ws.Tracks)
 		tracks[i], tracks[to] = tracks[to], tracks[i]
-		a.saveTracks(w, r, t, expected, name, tracks, saved{Message: "Moved Track " + name, Undo: "Tracks back in their old order", Back: a.undoTracks(ws.Tracks)})
+		a.saveTracks(w, r, t, expected, name, tracks, saved{Message: "Moved Track " + name, Undo: "Tracks back in their old order",
+			Back: func() error { return a.workspace.UndoTrackOrder(tracks, ws.Tracks) }})
 	}
 }
 
@@ -483,71 +485,23 @@ func (a *app) removeTrack(t *template.Template) http.HandlerFunc {
 				"%s is used by %s; move them to another Track first", name, plural(n, "Application", "Applications")))
 			return
 		}
-		held, err := a.heldByTrack(name)
+		roles, err := a.workspace.TargetRoles()
 		if err != nil {
 			refuse(w, t, trackID(name), err)
 			return
 		}
-		tracks := slices.Delete(slices.Clone(ws.Tracks), i, i+1)
-		a.saveTracks(w, r, t, expected, name, tracks, saved{Message: "Removed Track " + name, Undo: "Track " + name + " restored", Back: func() error {
-			if err := a.undoTracks(ws.Tracks)(); err != nil {
-				return err
-			}
-			return a.restoreTrack(held)
-		}})
-	}
-}
-
-// trackHeld is what a Track holds of its own, which goes with it when it is removed.
-type trackHeld struct {
-	prefs       store.SearchPreferences
-	positioning store.TrackPositioning
-	paused      bool
-}
-
-// heldByTrack reads what removing a Track would take with it, so an undo can put it back. A
-// Track with target roles is refused: they cannot be put back.
-func (a *app) heldByTrack(name string) (held trackHeld, err error) {
-	roles, err := a.workspace.TargetRoles()
-	if err != nil {
-		return held, err
-	}
-	if n := len(slices.DeleteFunc(roles, func(role store.TargetRole) bool { return role.Track != name })); n > 0 {
-		return held, fmt.Errorf("%s has %s, so it cannot be removed", name, plural(n, "target role", "target roles"))
-	}
-	if held.prefs, err = a.workspace.SearchPreferences(name); err != nil {
-		return held, err
-	}
-	if held.positioning, err = a.workspace.TrackPositioning(name); err != nil {
-		return held, err
-	}
-	paused, err := a.workspace.PausedTracks()
-	held.paused = paused[name]
-	return held, err
-}
-
-// restoreTrack gives a Track that is listed again what it held before it was removed.
-func (a *app) restoreTrack(held trackHeld) error {
-	name := held.prefs.Track
-	for category := range held.prefs.Saved {
-		if err := a.workspace.RestoreSearchPreference(held.prefs, category); err != nil {
-			return err
+		if n := len(slices.DeleteFunc(roles, func(role store.TargetRole) bool { return role.Track != name })); n > 0 {
+			refuse(w, t, trackID(name), fmt.Errorf("%s has %s, so it cannot be removed", name, plural(n, "target role", "target roles")))
+			return
 		}
-	}
-	if p := held.positioning; p.Emphasis+p.Tone+p.Restrictions != "" {
-		now, err := a.workspace.TrackPositioning(name)
+		removed, err := expected.RemoveTrack(name)
 		if err != nil {
-			return err
+			refuse(w, t, trackID(name), err)
+			return
 		}
-		p.Revision = now.Revision
-		if err := a.workspace.SaveTrackPositioning(name, p); err != nil {
-			return err
-		}
+		a.answerSaved(w, r, t, settingsView{Page: pageTracks}, saved{ID: trackID(name), Message: "Removed Track " + name,
+			Undo: "Track " + name + " restored", Back: func() error { return a.workspace.RestoreTrack(removed) }})
 	}
-	if held.paused {
-		return a.workspace.SetTrackPaused(name, true)
-	}
-	return nil
 }
 
 // saveTracks writes the Track list and answers beside the Track that changed, or says why it
@@ -561,11 +515,6 @@ func (a *app) saveTracks(w http.ResponseWriter, r *http.Request, t *template.Tem
 	a.answerSaved(w, r, t, settingsView{Page: pageTracks}, done)
 }
 
-// undoTracks puts the Track list back as it was.
-func (a *app) undoTracks(was []string) func() error {
-	return a.undoSettings(func(s *store.Store) error { return s.SetTracks(slices.Clone(was)) })
-}
-
 // setTrackState is POST /settings/track/state: it pauses or resumes a Track's search.
 func (a *app) setTrackState(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -575,7 +524,13 @@ func (a *app) setTrackState(t *template.Template) http.HandlerFunc {
 			refuse(w, t, trackID(name), errors.New("choose pause or resume"))
 			return
 		}
-		if err := a.workspace.SetTrackPaused(name, paused); err != nil {
+		back, err := a.undoable(a.workspace, func(s *store.Store) (string, error) {
+			now, err := s.PausedTracks()
+			return strconv.FormatBool(now[name]), err
+		},
+			func(s *store.Store) error { return s.SetTrackPaused(name, paused) },
+			func(s *store.Store) error { return s.SetTrackPaused(name, !paused) })
+		if err != nil {
 			refuse(w, t, trackID(name), err)
 			return
 		}
@@ -583,7 +538,6 @@ func (a *app) setTrackState(t *template.Template) http.HandlerFunc {
 		if paused {
 			message, undone = "Paused search for "+name, name+" back to Searching"
 		}
-		a.answerSaved(w, r, t, settingsView{Page: pageTracks}, saved{ID: trackID(name), Message: message, Undo: undone,
-			Back: func() error { return a.workspace.SetTrackPaused(name, !paused) }})
+		a.answerSaved(w, r, t, settingsView{Page: pageTracks}, saved{ID: trackID(name), Message: message, Undo: undone, Back: back})
 	}
 }

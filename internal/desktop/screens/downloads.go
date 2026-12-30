@@ -364,9 +364,17 @@ func (a *app) pickDownloadsFolder(settingsT, downloadsT *template.Template) http
 			prev = was.Downloads
 			prevLabel = was.Downloads
 		}
-		undone, back := "Downloads folder back to "+prevLabel, a.undoConfig(cfgKeyDownloads, prev)
+		undone := "Downloads folder back to " + prevLabel
+		var back func() error
+		if chosen != prev {
+			back = a.undoConfig(cfgKeyDownloads, prev, func(cfg configfile.Config) bool { return cfg.Downloads == chosen })
+		}
 		if fromDialog {
-			draw(w, downloadsT, "feedback", feedback{Message: "Saved Downloads: " + chosen, Undo: a.undoLog.record(undone, back)})
+			fb := feedback{Message: "Saved Downloads: " + chosen}
+			if back != nil {
+				fb.Undo = a.undoLog.record(undone, back)
+			}
+			draw(w, downloadsT, "feedback", fb)
 			return
 		}
 		a.answerSaved(w, r, settingsT, settingsView{Page: pageFiles}, saved{ID: configID(cfgKeyDownloads), Message: "Saved Downloads: " + chosen, Undo: undone, Back: back})

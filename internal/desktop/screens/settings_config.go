@@ -274,7 +274,15 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 		}
 		prior := configRaw(set, was)
 		done := saved{ID: id, Message: "Saved · " + set.Label + ": " + configDisplay(set, value),
-			Undo: set.Label + " back to " + cmp.Or(configDisplay(set, prior), "the default"), Back: a.undoConfig(set.Key, prior)}
+			Undo: set.Label + " back to " + cmp.Or(configDisplay(set, prior), "the default")}
+		written, err := a.machineConfig()
+		if err != nil {
+			refuse(w, t, id, err)
+			return
+		}
+		if left := configRaw(set, written); left != prior {
+			done.Back = a.undoConfig(set.Key, prior, func(cfg configfile.Config) bool { return configRaw(set, cfg) == left })
+		}
 		if text == "" {
 			done.Message = "Cleared " + set.Label + ": the default applies"
 		}
@@ -289,9 +297,19 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 	}
 }
 
-// undoConfig puts a config.toml setting back as it was.
-func (a *app) undoConfig(key string, value any) func() error {
-	return func() error { return a.writeConfig(key, value) }
+// undoConfig puts a config.toml setting back as it was, only while stillLeft says it still
+// holds what the change wrote.
+func (a *app) undoConfig(key string, value any, stillLeft func(configfile.Config) bool) func() error {
+	return func() error {
+		cfg, err := a.machineConfig()
+		if err != nil {
+			return err
+		}
+		if !stillLeft(cfg) {
+			return lostUndo("That setting has changed since, so it was left as it is. Change it again if you want the old value.")
+		}
+		return a.writeConfig(key, value)
+	}
 }
 
 // sendAppearance has the page that sent a request restyle itself where it is, so a new theme
