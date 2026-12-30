@@ -47,6 +47,9 @@ func (s *Server) reloadWorkspace(w http.ResponseWriter) {
 
 // pickFolder suspends the HTTP write deadline while the Owner is in a dialog.
 func pickFolder(w http.ResponseWriter, ctx context.Context, host Host, title, initial string) (string, bool, error) {
+	if initial != "" && !filepath.IsAbs(initial) {
+		initial, _ = filepath.Abs(initial)
+	}
 	conn := http.NewResponseController(w)
 	_ = conn.SetWriteDeadline(time.Time{})
 	defer func() { _ = conn.SetWriteDeadline(time.Now().Add(writeTimeout)) }()
