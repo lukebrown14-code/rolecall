@@ -13,6 +13,8 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func TestUpdatesRequireConsentOrManualCheck(t *testing.T) {
@@ -113,6 +115,7 @@ func TestAutomaticUpdateChecksOnOpenAndWaitADayAfterFailure(t *testing.T) {
 	}{
 		{"first launch after consent", 0, true},
 		{"launch one hour later", time.Hour, false},
+		{"launch after clock moves backward", -time.Hour, true},
 		{"launch one day later", 24 * time.Hour, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -166,9 +169,14 @@ func TestManualUpdateOutcomes(t *testing.T) {
 	}
 }
 
-func TestAutomaticUpdateShowsPlainNotice(t *testing.T) {
-	releases := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, `{"tag_name":"v1.1.0","body":"**Security update**"}`)
+func TestAutomaticUpdateRefreshesAnOpenPage(t *testing.T) {
+	reply := make(chan struct{})
+	releases := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-reply:
+			_, _ = io.WriteString(w, `{"tag_name":"v1.1.0","body":"**Security update**"}`)
+		case <-r.Context().Done():
+		}
 	}))
 	defer releases.Close()
 	home := t.TempDir()
@@ -178,16 +186,56 @@ func TestAutomaticUpdateShowsPlainNotice(t *testing.T) {
 	if err := config.Patch(machine.Path, "automatic_update_checks", true); err != nil {
 		t.Fatal(err)
 	}
-	s := settingsStart(t, screens.WithMachine(machine), screens.WithUpdates("v1.0.0", releases.URL))
-	serveUpdateTest(t, s)
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if notice := s.get("/updates/notice"); strings.Contains(notice, "Rolecall v1.1.0 is available. Security update.") {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
+	workspace, err := store.OpenWorkspace(testenv.ImportedFixture(t, fixture))
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Fatal("automatic release did not appear")
+	l := startLiveWithStore(t, workspace, screens.WithMachine(machine), screens.WithUpdates("v1.0.0", releases.URL))
+	page := body(t, l.get("/today"))
+	if !strings.Contains(page, `id="update-notice"`) || !strings.Contains(page, `hx-get="`+strings.TrimPrefix(l.base, l.origin)+`/updates/notice" hx-trigger="rolecall:refresh"`) {
+		t.Fatal("open page is missing the update notice refresh target")
+	}
+	stream := l.stream()
+	stream.next("refresh") // initial refresh on connection
+	close(reply)
+	stream.next("refresh") // a new release arrived after the page opened
+	if notice := body(t, l.get("/updates/notice")); !strings.Contains(notice, "Rolecall v1.1.0 is available. Security update.") {
+		t.Fatal("automatic release did not appear")
+	}
+}
+
+func TestAutomaticUpdatesStayOffAfterRelaunch(t *testing.T) {
+	for _, enableFirst := range []bool{false, true} {
+		name := "declines first-run question"
+		if enableFirst {
+			name = "turns off automatic checks in Settings"
+		}
+		t.Run(name, func(t *testing.T) {
+			releases := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				t.Error("opening the app with saved consent off sent an automatic request")
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}))
+			defer releases.Close()
+			home := t.TempDir()
+			machine := screens.Machine{Path: config.Path(home), Read: func() (config.Config, error) {
+				return config.Load(home, "")
+			}}
+			options := []screens.Option{screens.WithMachine(machine), screens.WithUpdates("v1.0.0", releases.URL)}
+			t.Run("save choice", func(t *testing.T) {
+				s := settingsStart(t, options...)
+				if enableFirst {
+					s.post("/settings/updates/choice", url.Values{"automatic": {"on"}})
+				}
+				s.post("/settings/updates/choice", url.Values{"automatic": {"off"}})
+			})
+			s := settingsStart(t, options...)
+			serveUpdateTest(t, s)
+			cfg, _ := machine.Read()
+			if cfg.LastUpdateCheck != "" {
+				t.Fatal("opening the app with saved consent off reserved an automatic request")
+			}
+		})
+	}
 }
 
 func TestUpdateCheckDoesNotFollowRedirects(t *testing.T) {

@@ -75,9 +75,10 @@ func securityRelease(body string) bool {
 	return false
 }
 
-// Use a direct connection with no cookie jar, proxy credentials or redirects.
+// Use the environment proxy when configured. Release requests carry no
+// cookies or Owner data and never follow redirects.
 var releaseClient = &http.Client{
-	Transport:     &http.Transport{},
+	Transport:     &http.Transport{Proxy: http.ProxyFromEnvironment},
 	Timeout:       updateTimeout,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
@@ -153,7 +154,7 @@ func (s *Server) reserveUpdateCheck() bool {
 		now = s.cfg.now()
 	}
 	last, err := time.Parse(time.RFC3339Nano, cfg.LastUpdateCheck)
-	if err == nil && now.Sub(last) < checkInterval {
+	if elapsed := now.Sub(last); err == nil && elapsed >= 0 && elapsed < checkInterval {
 		return false
 	}
 	// Save the attempt before the request, so failures are subject to the same limit.
