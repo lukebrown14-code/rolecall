@@ -22,6 +22,9 @@ const (
 	profileDir          = "profile"
 	databaseName        = "rolecall.sqlite"
 	originalDir         = ".rolecall-original"
+	// versionsDir holds each Document version's snapshot (document_versions), beside the
+	// database, so a backup copies and checks it with the database.
+	versionsDir = ".versions"
 )
 
 // ImportProgress is how far the one-time import of a legacy Workspace has got: Step is
@@ -268,14 +271,13 @@ func (s *Store) cutover(report func(ImportProgress)) error {
 // Publish version files before the database that references them. Keep the
 // original import intact so a retry can verify a previously published copy.
 func (s *Store) publishImportedVersions(original string) error {
-	const versions = ".versions"
-	imported, err := selectedWorkspaceFiles(original, "", versions)
+	imported, err := selectedWorkspaceFiles(original, "", versionsDir)
 	if err != nil || len(imported) == 0 {
 		return err
 	}
-	dest := filepath.Join(s.root, versions)
+	dest := filepath.Join(s.root, versionsDir)
 	if _, err := os.Lstat(dest); err == nil {
-		current, err := selectedWorkspaceFiles(s.root, "", versions)
+		current, err := selectedWorkspaceFiles(s.root, "", versionsDir)
 		if err != nil {
 			return err
 		}
@@ -291,14 +293,14 @@ func (s *Store) publishImportedVersions(original string) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
-	copied, err := selectedWorkspaceFiles(original, stage, versions)
+	copied, err := selectedWorkspaceFiles(original, stage, versionsDir)
 	if err != nil {
 		return err
 	}
 	if !maps.Equal(imported, copied) {
 		return errors.New("imported Document versions changed during publication")
 	}
-	if err := os.Rename(filepath.Join(stage, versions), dest); err != nil {
+	if err := os.Rename(filepath.Join(stage, versionsDir), dest); err != nil {
 		return err
 	}
 	return s.fs().SyncDir(s.root)
@@ -417,7 +419,7 @@ func workspaceFiles(root, dest string, extra ...string) (map[string][sha256.Size
 
 // workspaceNames are the parts of the Workspace contract at its root.
 func workspaceNames() []string {
-	return []string{legacyWorkspaceFile, profileDir, jobsSegment, "cv", "templates", "brand.typ", ".gitignore"}
+	return []string{legacyWorkspaceFile, profileDir, jobsSegment, cvDir, "templates", "brand.typ", gitignoreFile}
 }
 
 // selectedWorkspaceFiles hashes the named parts of the Workspace at root, and copies them

@@ -100,7 +100,7 @@ func (s *Store) ResolveApplicationID(id string) (string, error) {
 		}
 		return "", &PathError{Problem: PathUnreadable, Path: folder, Reason: "cannot read Application"}
 	}
-	meta := filepath.Join(folder, "meta.yml")
+	meta := filepath.Join(folder, metaFile)
 	if _, err := os.Lstat(meta); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return "", &PathError{Problem: PathMissing, Path: folder, Reason: "is not an Application (no meta.yml)"}
@@ -122,7 +122,7 @@ func ResolveWithin(root, path string) (string, error) {
 // MetaInJobs reports that the Application folder's meta.yml is a file of jobs/: not a
 // link that leads anywhere else.
 func MetaInJobs(root, folder string) bool {
-	meta := filepath.Join(folder, "meta.yml")
+	meta := filepath.Join(folder, metaFile)
 	info, err := os.Lstat(meta)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

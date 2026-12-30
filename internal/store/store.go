@@ -336,7 +336,7 @@ func (s *Store) application(folder string) error {
 		_, err := s.readApplicationFile(folder)
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(folder, "meta.yml")); err != nil {
+	if _, err := os.Stat(filepath.Join(folder, metaFile)); err != nil {
 		return err
 	}
 	return nil
@@ -368,7 +368,7 @@ func (s *Store) readApplicationFile(folder string) (Application, error) {
 		r, err := s.applicationRow(folder)
 		return r.app, err
 	}
-	path := filepath.Join(folder, "meta.yml")
+	path := filepath.Join(folder, metaFile)
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return Application{}, err

@@ -142,7 +142,7 @@ func (d *managedDocument) finish(id int64, published bool) error {
 // snapshot is the file that holds the version with digest. With files it makes the
 // folder; with a nil files it only looks.
 func (d *managedDocument) snapshot(digest []byte, files FileSystem) (string, error) {
-	dir, err := realDir(d.s.root, files, ".versions", fmt.Sprint(d.appID))
+	dir, err := realDir(d.s.root, files, versionsDir, fmt.Sprint(d.appID))
 	return filepath.Join(dir, fmt.Sprintf("%x", digest)), err
 }
 
@@ -510,7 +510,7 @@ func (s *Store) VersionCopy(folder, name string, id int64) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		base, err := realDir(s.root, s.fs(), ".versions")
+		base, err := realDir(s.root, s.fs(), versionsDir)
 		if err != nil {
 			return "", err
 		}

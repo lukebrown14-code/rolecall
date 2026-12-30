@@ -173,7 +173,7 @@ func (s *Store) PublishPDF(folder, name string, data []byte) (string, error) {
 		if err := s.applicationRecord(folder); err != nil {
 			return "", err
 		}
-		if err := s.unlinked(filepath.Join(folder, "meta.yml")); err != nil {
+		if err := s.unlinked(filepath.Join(folder, metaFile)); err != nil {
 			return "", err
 		}
 		return s.publish(filepath.Join(folder, outDir), name, data, folder)

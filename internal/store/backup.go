@@ -34,7 +34,7 @@ var backupCopying func()
 // backupNames are the Workspace parts a backup copies beside the database. The recovery
 // directory marks the copy as imported, so a later database loss is refused rather than
 // re-imported.
-var backupNames = []string{".versions", resumeSourcesDir, originalDir}
+var backupNames = []string{versionsDir, resumeSourcesDir, originalDir}
 
 // activityNames are the activity log's files and the feedback notes. A backup copies them
 // as they are when its files are checked, apart from the check: they grow while Rolecall
@@ -42,7 +42,7 @@ var backupNames = []string{".versions", resumeSourcesDir, originalDir}
 var activityNames = []string{ActivityFile, activityKept, FeedbackFile}
 
 // sealedNames are the parts a backup's seal covers beside the Workspace contract.
-var sealedNames = append([]string{".versions", resumeSourcesDir, databaseName, originalDir}, activityNames...)
+var sealedNames = append([]string{versionsDir, resumeSourcesDir, databaseName, originalDir}, activityNames...)
 
 // Backup takes a SQLite snapshot under the Workspace lock, then copies the managed files
 // without it, so other writers wait only for the snapshot. The files must still be as
@@ -289,7 +289,7 @@ func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
 	query := "SELECT path,digest FROM application_sent_files"
 	// A database that is not upgraded yet may lack either of these tables.
 	for table, files := range map[string]string{
-		"document_versions": `SELECT '.versions/' || application_id || '/' || lower(hex(digest)), digest
+		"document_versions": `SELECT '` + versionsDir + `/' || application_id || '/' || lower(hex(digest)), digest
  FROM document_versions WHERE pending=0`,
 		"resume_sources": `SELECT '` + resumeSourcesDir + `/' || path, NULL FROM resume_sources`,
 	} {

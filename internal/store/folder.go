@@ -80,7 +80,7 @@ func (s *Store) readFolderFrom(a *Application, sources documentSources) error {
 			if typ.IsRegular() {
 				a.HasCoverLetter, letterEntry = true, e
 			}
-		case "sent":
+		case sentDir:
 			a.HasSent = typ.IsDir()
 		case attachedDir:
 			hasAttached = typ.IsDir()
