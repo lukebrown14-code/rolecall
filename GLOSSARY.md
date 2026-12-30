@@ -33,6 +33,14 @@ _Avoid_: dashboard, web app (for this)
 The Desktop app's screens opened in the Owner's own browser instead of its window, on the same computer.
 _Avoid_: web version, self-hosted version
 
+**Update**:
+Replacing the installed Rolecall with a newer version. It changes the program, never the Owner's records. A change to an Application is an edit, not an Update.
+_Avoid_: upgrade (for the button), patch
+
+**Release notes**:
+The short, plain-English account of what one version of Rolecall changes for the Owner. The app lists them under "What's new".
+_Avoid_: changelog, list of pull requests
+
 ### Screens
 
 The Desktop app's screens, as its masthead names them: Today, Leads, Drafts, Submitted, Pipeline, Search all and Profile, with Settings, Stats and Help under More.

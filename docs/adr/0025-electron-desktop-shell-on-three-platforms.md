@@ -1,5 +1,6 @@
 ---
 status: accepted
+superseded-in-part-by: 0026 (the update check "installs nothing" and only tells the Owner)
 supersedes: 0014 (the CGo web view shell, one binary with one process, macOS and Linux only), 0012 (no Node toolchain), both from the cutover described below
 ---
 # The Desktop app moves to an Electron shell, on macOS, Linux and Windows
