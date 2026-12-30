@@ -9,6 +9,7 @@ const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
 const { DatabaseSync } = require("node:sqlite");
+const checkProfile = require("./profile");
 
 const root = path.join(__dirname, "..");
 const dist = path.join(root, "node_modules/electron/dist");
@@ -683,6 +684,7 @@ async function aStuckPageDoesNotTrapTheWindow() {
 async function aCrashedPageIsExplained() {
   const { run, release } = await unansweredSave();
   try {
+    assert.equal(await run.do("markStorage"), "FictionalCrashMarker508");
     await run.do("crash");
     const shown = await run.dialog();
     assert.match(shown.message, /window stopped working/);
@@ -692,6 +694,7 @@ async function aCrashedPageIsExplained() {
   }
   assert.equal((await run.exited()).code, 1, "Electron's exit status after a failure");
   await nothingRunning();
+  checkProfile();
 }
 
 // Something goes wrong while the Owner reads the question, whose answer no longer matters. The
@@ -737,11 +740,12 @@ const anErrorIsNotThePagesAnswer = () => aCrashDuringACloseIsExplained("errorAnd
 
 async function killingElectronEndsGo() {
   newWorkspace();
-  const run = start();
-  await run.line("LOADED");
+  const run = await startWorking();
+  assert.equal(await run.do("markStorage"), "FictionalCrashMarker508");
   assert.ok(goProcess(), "The Go program is not running");
   process.kill(run.pid, "SIGKILL");
   await nothingRunning();
+  checkProfile();
 }
 
 async function goStoppingFirstIsExplained() {
@@ -798,6 +802,7 @@ async function nativeActionsRefuseBadMessagesAndFollowHTTPS() {
     await until(() => existsSync(done), "The native request checks did not finish");
     await run.line("EXTERNAL https://example.test/from-pipe");
     assert.ok(!run.has("UNEXPECTED-FOLDER-DIALOG"));
+    assert.equal(await run.do("loadChildFrame"), "net::ERR_BLOCKED_BY_CLIENT");
     await run.do("followHTTPS");
     await run.line("EXTERNAL https://example.test/from-page");
     await run.do("followRedirect");
@@ -812,6 +817,7 @@ async function nativeActionsRefuseBadMessagesAndFollowHTTPS() {
     await run.do("downloadLinks");
     await run.line("DOWNLOAD local completed");
     await run.line("DOWNLOAD foreign cancelled");
+    assert.ok(!existsSync(done + ".contacted"), "A download contacted a second server");
     await run.do("close");
     await assertEnded(run);
   });
@@ -889,6 +895,7 @@ async function aFinishedLateWriteStillGetsReloadReview() {
 }
 
 async function main() {
+  checkProfile(); // Immediately after the smoke test closed normally.
   const only = process.env.ROLECALL_TEST_ONLY; // for working on one case
   for (const test of [nativeActionsRefuseBadMessagesAndFollowHTTPS, recoveringTheWorkspaceReloadsTheWindow,
     closingWithThePickerOpenEndsItsWait, pickerDoesNotHideAnotherSaveFromClose,
