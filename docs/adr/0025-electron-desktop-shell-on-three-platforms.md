@@ -65,8 +65,8 @@ Go program as a child process. The screens, the store, the rules and `rolecall m
   a real computer. Previews for one system may come earlier, marked as previews. The current shell
   ships until then and is removed at the cutover. Previews are GitHub Actions downloads for a few
   testers, used only with a copy of a Workspace.
-- **Idle memory has a limit of 350 MiB**, Go included, on the example Workspace. Going over it stops
-  the work for a review.
+- **Idle memory has a limit of 350 MiB** with the shipped graphics setting, Go included, on the
+  example Workspace. Going over it stops the work for a review.
 
 ## Considered options
 
@@ -83,9 +83,10 @@ The measurements and sources are in
 
 ## Consequences
 
-- **Memory does not reach the Qt plan's limit of 150 MiB.** Electron used 304 MiB idle with graphics
-  acceleration off and 361 with it on, so the default needs choosing to stay under 350. The reasons
-  for the move are Windows and smooth scrolling, not memory.
+- **Graphics acceleration defaults to off.** The
+  [Ubuntu package test](../research/electron-ubuntu-24-04.md) measured all five runs below 350 MiB
+  with acceleration off. A machine with a working graphics card still needs a hand check for
+  scrolling and memory. The measured memory exceeds the Qt plan's 150 MiB target.
 - **Without paid signing, macOS warns about a downloaded copy**, and Windows may warn or refuse to
   run it. Electron's built-in updater cannot be used on macOS, because it needs a signed app.
 - **The download grows by over 120 MB**, from 9 to 21 MB today.
