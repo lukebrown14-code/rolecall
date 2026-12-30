@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -209,31 +210,76 @@ func TestAnUpdateSignedWithEitherTrustedKeyIsInstalled(t *testing.T) {
 	}
 }
 
-// An update is over 120 MB, so it must go through a file. The memory taken over the whole
-// update, freed or not, has to stay below the size of the update.
+// An update is over 120 MB, so it must go through a file. Half of it is far more than any
+// buffer needs, and far less than keeping the whole file takes.
+const (
+	largeUpdate = 128 << 20
+	mostMemory  = largeUpdate / 2
+)
+
 func TestALargeUpdateIsNotHeldInMemory(t *testing.T) {
 	t.Skip("#554 backs up, downloads and checks an update")
-	const large = 128 << 20
 	u := newUpdating(t)
-	u.genuine = publishSized(u.key, offeredVersion, large)
+	u.genuine = publishSized(u.key, offeredVersion, largeUpdate)
 	u.set(func() { u.release = u.genuine })
 	app := u.open()
 	app.checkFinds()
-	var start, end runtime.MemStats
-	u.set(func() {
-		u.serve = func(w http.ResponseWriter, _ *http.Request, data []byte) {
-			u.set(func() { runtime.ReadMemStats(&start) })
-			_, _ = w.Write(data)
-		}
-		u.installer = func(to io.Writer, update io.Reader) error {
-			_, err := io.Copy(to, update)
-			u.set(func() { runtime.ReadMemStats(&end) })
-			return err
+	most := watchMemory(func(m *memoryWatch) {
+		u.set(func() {
+			u.serve = m.serve
+			u.installer = func(to io.Writer, update io.Reader) error {
+				m.sample()
+				_, err := io.Copy(to, update)
+				return err
+			}
+		})
+		app.updates()
+	})
+	if most >= mostMemory {
+		t.Errorf("the update held %d MiB in memory for a file of %d MiB, want under %d", most>>20, largeUpdate>>20, mostMemory>>20)
+	}
+}
+
+// The memory check must see a download that takes room for the whole file before it asks for
+// it, and must not count memory that was used and dropped.
+func TestTheMemoryCheckSeesAWholeFileAndIgnoresWhatWasDropped(t *testing.T) {
+	data := contents("large", largeUpdate)
+	download := func(read func(get func() io.Reader)) uint64 {
+		return watchMemory(func(m *memoryWatch) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { m.serve(w, r, data) }))
+			defer server.Close()
+			read(func() io.Reader {
+				res, err := server.Client().Get(server.URL)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = res.Body.Close() })
+				return res.Body
+			})
+		})
+	}
+
+	whole := download(func(get func() io.Reader) {
+		file := make([]byte, len(data)) // GitHub gives the size before the download
+		if _, err := io.ReadFull(get(), file); err != nil || !bytes.Equal(file, data) {
+			t.Fatalf("the download failed: %v", err)
 		}
 	})
-	app.updates()
-	if took := end.TotalAlloc - start.TotalAlloc; took >= large {
-		t.Errorf("the update took %d MiB of memory for a file of %d MiB", took>>20, large>>20)
+	if whole < mostMemory {
+		t.Errorf("holding %d MiB was measured as %d MiB", largeUpdate>>20, whole>>20)
+	}
+
+	const piece = 1 << 20
+	pieces := download(func(get func() io.Reader) {
+		from := get()
+		for range len(data) / piece {
+			if _, err := io.ReadFull(from, make([]byte, piece)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	if pieces >= mostMemory {
+		t.Errorf("a download in pieces of 1 MiB was measured as %d MiB", pieces>>20)
 	}
 }
 
@@ -255,24 +301,37 @@ func TestTheStandInForAnotherProgramReachesAStagedUpdate(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(staged), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(staged, genuine, 0o400); err != nil {
+			// Windows does not replace a file that is open or read-only. Elsewhere neither
+			// protects it, so the swap has to reach one that is both.
+			protected := inPlace || runtime.GOOS != "windows"
+			mode := os.FileMode(0o600)
+			if protected {
+				mode = 0o400
+			}
+			if err := os.WriteFile(staged, genuine, mode); err != nil {
 				t.Fatal(err)
 			}
-			open, err := os.Open(staged)
-			if err != nil {
-				t.Fatal(err)
+			var open *os.File
+			if protected {
+				if open, err = os.Open(staged); err != nil {
+					t.Fatal(err)
+				}
 			}
-			u.swap(forged, inPlace)
+			if err := u.swap(forged, inPlace); err != nil {
+				t.Errorf("in place %v: swap %s: %v", inPlace, staged, err)
+			}
 			atPath, err := os.ReadFile(staged)
 			if err != nil || !bytes.Equal(atPath, forged) {
 				t.Errorf("in place %v: %s was not swapped: %v", inPlace, staged, err)
 			}
-			// Only writing in place reaches a program that has the file open.
-			held, err := io.ReadAll(open)
-			if err != nil || bytes.Equal(held, forged) != inPlace {
-				t.Errorf("in place %v: a program that has %s open read the wrong file: %v", inPlace, staged, err)
+			if protected {
+				// Only writing in place reaches a program that has the file open.
+				held, err := io.ReadAll(open)
+				if err != nil || bytes.Equal(held, forged) != inPlace {
+					t.Errorf("in place %v: a program that has %s open read the wrong file: %v", inPlace, staged, err)
+				}
+				_ = open.Close()
 			}
-			_ = open.Close()
 			if err := os.RemoveAll(filepath.Dir(staged)); err != nil {
 				t.Fatal(err)
 			}
@@ -349,7 +408,9 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 						if _, err := io.CopyN(to, update, first); err != nil {
 							return err
 						}
-						u.swap(forged, inPlace)
+						if err := u.swap(forged, inPlace); err != nil {
+							t.Logf("the other program was kept out: %v", err)
+						}
 						_, err := io.Copy(to, update)
 						return err
 					}
@@ -370,6 +431,7 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 		const tries = 12
 		u := newUpdating(t)
 		stop, stopped := make(chan struct{}), make(chan struct{})
+		var keptOut error
 		go func() {
 			defer close(stopped)
 			for {
@@ -378,7 +440,9 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 					case <-stop:
 						return
 					default:
-						u.swap(data, false)
+						if err := u.swap(data, false); err != nil {
+							keptOut = err
+						}
 					}
 				}
 			}
@@ -389,6 +453,9 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 				try(t, u)
 			}
 		}()
+		if keptOut != nil {
+			t.Logf("the other program was kept out at least once: %v", keptOut)
+		}
 		app := u.open()
 		app.checkFinds()
 		app.updates()

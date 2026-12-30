@@ -18,6 +18,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"runtime/metrics"
 	"slices"
 	"strconv"
 	"strings"
@@ -500,28 +502,95 @@ func (app *opened) updates() string {
 
 // swap puts data in place of every copy of the update on this computer, as another program run
 // by the same user could. In place, it writes over the file, so that a program that has it open
-// reads the new bytes. Otherwise it puts another file at the same path.
-func (u *updating) swap(data []byte, inPlace bool) {
+// reads the new bytes. Otherwise it puts another file at the same path. It returns what stopped
+// it, which may be the update protecting its file, as Windows does while the file is open.
+func (u *updating) swap(data []byte, inPlace bool) error {
+	var failed []error
 	for _, folder := range []string{u.home, filepath.Dir(u.root)} {
-		_ = filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
-			if err != nil || !entry.Type().IsRegular() {
-				return nil // it may have been removed since
+		err := filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
+			if err == nil && entry.Type().IsRegular() {
+				err = swapFile(path, filepath.Join(u.home, "other-program"), data, inPlace)
 			}
-			if info, err := entry.Info(); err != nil || info.Size() != int64(len(data)) {
-				return nil
-			}
-			if inPlace {
-				_ = os.Chmod(path, 0o600)
-				_ = os.WriteFile(path, data, 0o600)
-				return nil
-			}
-			other := filepath.Join(u.home, "other-program")
-			if err := os.WriteFile(other, data, 0o600); err == nil {
-				_ = os.Rename(other, path)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) { // it may have been removed since
+				failed = append(failed, err)
 			}
 			return nil
 		})
+		failed = append(failed, err)
 	}
+	return errors.Join(failed...)
+}
+
+// swapFile is swap for one file, if it is as long as data. other is a path it may use.
+func swapFile(path, other string, data []byte, inPlace bool) error {
+	info, err := os.Lstat(path)
+	if err != nil || info.Size() != int64(len(data)) {
+		return err
+	}
+	if inPlace {
+		if err := os.Chmod(path, 0o600); err != nil {
+			return err
+		}
+		return os.WriteFile(path, data, 0o600)
+	}
+	if err := os.WriteFile(other, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(other, path); err != nil {
+		return errors.Join(err, os.Remove(other))
+	}
+	return nil
+}
+
+// memoryWatch measures the most memory in use at once, beyond what was in use when it began.
+// It counts what the garbage collector finds still in use, so memory that was dropped does not
+// count, however much of it there was or however slow the computer is.
+type memoryWatch struct {
+	mu         sync.Mutex
+	start, top uint64
+}
+
+// watchMemory measures while run runs.
+func watchMemory(run func(m *memoryWatch)) (most uint64) {
+	m := &memoryWatch{}
+	m.sample()
+	m.start = m.top
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(time.Millisecond):
+				m.sample()
+			}
+		}
+	}()
+	func() {
+		defer func() { close(stop); <-stopped }()
+		run(m)
+	}()
+	return m.top - m.start
+}
+
+func (m *memoryWatch) sample() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	runtime.GC()
+	live := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
+	metrics.Read(live)
+	m.top = max(m.top, live[0].Value.Uint64())
+}
+
+// serve sends data, and measures just before the last of it, when a program that keeps the
+// whole download in memory has nearly all of it.
+func (m *memoryWatch) serve(w http.ResponseWriter, _ *http.Request, data []byte) {
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	_, _ = w.Write(data[:len(data)-1])
+	_ = http.NewResponseController(w).Flush()
+	m.sample()
+	_, _ = w.Write(data[len(data)-1:])
 }
 
 // errNotRead is what the stand-in installer reports when it could not start.
