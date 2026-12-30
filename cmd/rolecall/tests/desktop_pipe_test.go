@@ -402,7 +402,6 @@ func (p *parent) sendChange(path, token string, form url.Values) {
 // writer for longer than a page is given to finish. The change is still made, and only then
 // does the child exit.
 func TestDesktopPipeClosingFinishesAWrite(t *testing.T) {
-	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet, so this test cannot hold a change up (#503)")
 	workspace := legacyWorkspace(t)
 	p := startParent(t, t.TempDir(), "--dir", workspace)
 	p.open()
@@ -613,7 +612,6 @@ func openBrowser(t *testing.T, workspace string) *parent {
 // Opening a Document's history records an edit made outside Rolecall, so a GET writes too.
 // Stopping while it waits for the lock still records the edit, however the app is run.
 func TestStoppingFinishesAWriteAPageMakes(t *testing.T) {
-	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet, so this test cannot hold a write up (#503)")
 	const application = "SWE/fern"
 	for _, tc := range []struct {
 		mode string
@@ -792,7 +790,6 @@ func TestDesktopPipeClosingEndsAStuckStart(t *testing.T) {
 // While starting waits for another program's lock, it has changed nothing, so the parent going
 // ends it at once. It must not import the Workspace later, with no one there.
 func TestDesktopPipeClosingEndsAStartThatWaitsForTheLock(t *testing.T) {
-	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet, so this test cannot hold a start up (#503)")
 	workspace := legacyWorkspace(t)
 	release := testenv.HoldUnopened(t, workspace)
 	p := startParent(t, t.TempDir(), "--dir", workspace)
@@ -843,7 +840,6 @@ func TestDesktopPipeClosingFinishesStartingAWorkspace(t *testing.T) {
 // The same with no config.toml, where starting finds a Workspace in the default folder, or the
 // one that was the default before.
 func TestDesktopPipeClosingEndsAFirstStartThatWaitsForTheLock(t *testing.T) {
-	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet, so this test cannot hold a start up (#503)")
 	for _, folder := range []string{"rolecall", filepath.Join(".rolecall", "workspace")} {
 		t.Run(folder, func(t *testing.T) {
 			home := t.TempDir()

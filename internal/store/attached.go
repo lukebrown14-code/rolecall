@@ -243,7 +243,11 @@ func openNewest(look func() ([]*Attached, string, error)) (io.ReadSeekCloser, *A
 // openAttached opens the very file a was looked up as, so never through a link put in its
 // place since.
 func openAttached(dir string, a *Attached) (*os.File, error) {
-	f, err := os.Open(filepath.Join(dir, a.Name))
+	var f *os.File
+	err := whileInUse(func() (err error) {
+		f, err = os.Open(filepath.Join(dir, a.Name))
+		return err
+	})
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrAttachedChanged
 	}
