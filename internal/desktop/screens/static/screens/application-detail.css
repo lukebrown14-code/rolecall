@@ -430,6 +430,28 @@ button.record-date {
   font-size: inherit;
 }
 
+.copy-prompts {
+  display: grid;
+  gap: .25rem;
+  flex-basis: 100%;
+}
+
+.copy-prompts-label {
+  font-weight: 500;
+}
+
+.copy-prompt-fallback {
+  display: block;
+  margin: .2rem 0 .4rem;
+  color: var(--ink);
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+
+.copy-prompt-fallback[hidden] {
+  display: none;
+}
+
 .person {
   color: var(--ink);
   margin-top: .5rem;
