@@ -912,3 +912,79 @@ this file updates it in the same commit too.
 assert: `meta.yml` lines and whole texts (malformed or not), folder names, Follow-up due
 and posting age. The expected values follow this file, not the implementation; a test
 lists a vector not met yet, by audit finding, in its known-drift table.
+
+## The first-open record
+
+The full backup before this version first opens a Workspace (ADR-0025) is saved once. The database
+itself says so: its `application_id` is `0x526C6330` ("Rlc0") plus the number of the preference
+below, once this version has made or opened it. The number is 0 when there was nothing to back up. Earlier releases leave it 0 and ignore it. No table changes, and `user_version` stays the same.
+The mark goes wherever the records go, so no file, setting, import or MCP tool stands in for it. The
+backup is saved before the mark, so a Workspace restored from it is backed up again.
+
+The preference that tells the Owner about it is `first_open_backup` for number 1, and
+`first_open_backup-2` and so on for the next ones. The first whose name is free is used, so a
+preference of the Owner's with such a name keeps its value. It has `backup` (where it was saved),
+`differs`, `not_held` (each with `path` and `why`), `more` (how many names were left out) and `seen`
+(the notice was dismissed). It means nothing in a database without the mark, and no settings read
+holds it.
+
+The database is marked last. **What is marked equals what the backup holds, but for what this open
+made itself, and nothing is replaced that this open did not make.** Just before the mark:
+
+- The backup and every folder that changed are on disk. One failed folder sync stops the open, even
+  if a later one succeeds. Only a file system that has no such operation is let off.
+- Rolecall's files, and what links among them lead to, are compared with the backup. New files in
+  `.versions` and `.rolecall-original` count as changes unless they are a copy the import made or a
+  Document version the database records.
+- The backup is still where it was saved, and every file in it matches its SHA-256. That is read
+  before the database is locked, and again under the lock if a file's change time has moved. Windows
+  gives no change time, so there it is always read twice.
+- The database is the same file, and no other program has written in it.
+
+If any of these changed, opening starts again. After three tries it stops, unmarked. An import never
+replaces a database, folder or backup that another program made meanwhile: it starts again or stops.
+It also stops at a `rolecall.sqlite-wal` or `-journal` without its database. One that appears as the
+database is published stops it too: the database goes back to `.rolecall-original`, and both stay.
+If it cannot go back, later tries stop at the `-wal`: the database is not marked, it is beside an
+import's copy, and its header says that it keeps no such log. No release of Rolecall keeps one.
+A `-journal` cannot be told apart from Rolecall's own, so a later try would take that in.
+
+A crash can leave the database with a second name in `.rolecall-original`, which the next open takes
+away. It refuses to when `.rolecall-original` is a link or is the Workspace folder itself.
+
+Two more short gaps remain for a program that ignores the Workspace lock. Its change stays in the
+Workspace, but the backup does not have it:
+
+- a file changed while it is compared, after it was read, or before the mark is committed. The
+  database cannot change then: the comparison holds its write lock.
+- a database changed while an upgrade step runs
+
+### The first backup
+
+It is the whole Workspace folder, with `rolecall.sqlite` as one consistent copy and two files more:
+
+- `rolecall-backup-files.txt` lists every file, folder and link that was there, with its SHA-256 or
+  where it leads, and why the backup does not hold it in full, if it does not. Its last line is the
+  SHA-256 of the rest. An Owner's file with the name of either of these two is stored under another,
+  which its line gives. Restore checks every line, and names what the backup lacks and any file the
+  list does not have.
+- `rolecall-backup.sha256` holds the seal that every release checks, when an older release would
+  restore the backup in full. Otherwise it starts `Rolecall backup v2`: an older release refuses it,
+  and restore refuses it without the list.
+
+**This version refuses the first open when the backup cannot hold in full what is Rolecall's**, even
+if v0.11 opens that Workspace. The message names the file, says that nothing was changed and says
+what to do. Rolecall's are the parts of the Workspace in this file, and anything at the folder's root
+whose name starts with `.rolecall`, `rolecall`, `.previous` or `.meta-`, ignoring case. What stops it:
+
+- a file or folder that cannot be read, or that never stops changing
+- a link out of the folder, or to something the backup does not hold in full
+- anything that is not a file, folder or link
+- a path that would be too long in the backup
+
+The Owner's other files never stop it: the list says what the backup lacks. Nor does a submitted file
+that is missing or was edited, which the backup keeps as it was found.
+
+A later try uses an earlier backup again when it holds exactly what is there, restore would accept
+it, only the Owner can read it, and it can be opened to make it durable. Otherwise, as with a
+read-only one, it saves another. It never changes the earlier one.

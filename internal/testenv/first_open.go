@@ -358,6 +358,7 @@ func FirstOpen(t *testing.T, fixtures string, open func(t *testing.T, root strin
 					t.Fatalf("backups after the first open = %v, want 1", backups)
 				}
 				RequireFullBackup(t, root, backups[0], before)
+				full := WorkspaceState(t, backups[0])
 
 				if opened, told := open(t, root); !opened {
 					t.Fatalf("Workspace did not open again: %s", told)
@@ -376,7 +377,9 @@ func FirstOpen(t *testing.T, fixtures string, open func(t *testing.T, root strin
 				if again := BackupsBeside(t, root); len(again) != 0 {
 					t.Errorf("backed up again once the first was moved: %v", again)
 				}
-				RequireFullBackup(t, root, kept, before)
+				if err := sameState(full, WorkspaceState(t, kept)); err != nil {
+					t.Errorf("the full backup changed later: %v", err)
+				}
 			})
 			t.Run("does not open when it cannot save one", func(t *testing.T) {
 				root := workspaces[name](t)
@@ -435,15 +438,35 @@ func RequireFullBackup(t testing.TB, root, backup string, before Before) {
 // put back afterwards, so nothing may have the Workspace open.
 func BackupProblem(t testing.TB, root, backup string, before Before) error {
 	t.Helper()
+	was := WorkspaceState(t, backup)
 	if err := restores(t, backup, before); err != nil {
 		return err
 	}
 	putBack := overwriteFiles(t, root)
 	defer putBack()
-	if err := restores(t, backup, before); err != nil {
-		return fmt.Errorf("after the live Workspace was edited: %w", err)
+	// The same bytes restore to the same Workspace, so it is not restored and opened again.
+	if err := sameState(was, WorkspaceState(t, backup)); err != nil {
+		return fmt.Errorf("after the live Workspace was edited: backup: %w", err)
 	}
 	return nil
+}
+
+// sameState reports what is missing, different or new in now, the database included.
+func sameState(was, now map[string]string) error {
+	var problems []error
+	for _, name := range slices.Sorted(maps.Keys(was)) {
+		if found, ok := now[name]; !ok {
+			problems = append(problems, fmt.Errorf("%s is missing", name))
+		} else if found != was[name] {
+			problems = append(problems, fmt.Errorf("%s is different", name))
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(now)) {
+		if _, ok := was[name]; !ok {
+			problems = append(problems, fmt.Errorf("%s is new", name))
+		}
+	}
+	return errors.Join(problems...)
 }
 
 // RestoreProblem is the part of BackupProblem that leaves the live Workspace alone, so it may

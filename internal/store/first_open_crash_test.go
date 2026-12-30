@@ -15,7 +15,6 @@ import (
 // a whole one. The rest of the first open is tested from outside, through
 // testenv.FirstOpen; only this needs to stop the program at a chosen moment.
 func TestACrashDuringTheFirstOpenBackupLeavesTheWorkspaceAsItWas(t *testing.T) {
-	t.Skip("#521 saves the backup before V1 first opens a Workspace")
 	const (
 		crashIn   = "ROLECALL_TEST_CRASH_IN"
 		crashCode = 86

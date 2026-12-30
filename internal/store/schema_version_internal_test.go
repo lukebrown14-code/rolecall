@@ -27,7 +27,19 @@ func currentDatabase(t *testing.T) string {
 	if err = s.Close(); err != nil {
 		t.Fatal(err)
 	}
+	forgetSetupBackups(t, root)
 	return root
+}
+
+// forgetSetupBackups removes what importing a fixture saved, so a test counts only the
+// backups of what it does next.
+func forgetSetupBackups(t *testing.T, root string) {
+	t.Helper()
+	for _, backup := range backupsOf(t, root) {
+		if err := os.RemoveAll(backup); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func execAll(t *testing.T, root string, statements ...string) {
