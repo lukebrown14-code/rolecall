@@ -1,5 +1,3 @@
-//go:build linux || darwin
-
 package screens_test
 
 import (
@@ -8,11 +6,13 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // Another writer's change lands after the request has read the settings and while it waits
 // to write: Undo must bring back what was there, theirs included.
 func TestUndoKeepsAChangeMadeWhileTheRequestWaited(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
 	for name, c := range map[string]struct {
 		first, theirs func(*store.Store) error
 		path          string
@@ -31,7 +31,7 @@ func TestUndoKeepsAChangeMadeWhileTheRequestWaited(t *testing.T) {
 			answer := make(chan string, 1)
 			must(t, other.Exclusively(context.Background(), func(held *store.Store) error {
 				go func() { answer <- s.do(req) }()
-				awaitLockWaiters(t, s.root, 2)
+				awaitWriter(t, s.store)
 				return c.theirs(held)
 			}))
 			out := <-answer

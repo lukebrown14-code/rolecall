@@ -339,6 +339,17 @@ const commands = {
     window.webContents.downloadURL(new URL("/foreign-download", window.webContents.getURL()).href);
   },
   close: (window) => window.close(),
+  minimise(window) {
+    window.minimize();
+    window.isMinimized = () => true; // only a window manager can say so
+  },
+  // What macOS sends when a running app is opened again.
+  activate: () => void app.emit("activate", {}, true),
+  // What opens next must not work through these steps again.
+  forgetSteps: () => void delete process.env.ROLECALL_TEST_STEPS,
+  recoveryCreate: (window) => window.webContents.executeJavaScript(
+    'void document.querySelector(\'[hx-post$="/recovery/create"]\').click()'),
+  text: (window) => inPage(window, "document.body.innerText"),
   // Two closes in one turn, so the second comes before the page has answered the first.
   closeTwice(window) {
     window.close();
@@ -465,8 +476,9 @@ const commands = {
 
 // lifecycle.js writes each command to its own numbered file when it is ready for it.
 async function obey(window) {
+  const steps = process.env.ROLECALL_TEST_STEPS;
   for (let number = 1; ; number++) {
-    const file = path.join(process.env.ROLECALL_TEST_STEPS, String(number));
+    const file = path.join(steps, String(number));
     while (!existsSync(file)) await delay(50);
     const name = readFileSync(file, "utf8");
     const result = window.isDestroyed() && name !== "quit" ? { gone: true } : await commands[name](window);
@@ -474,7 +486,33 @@ async function obey(window) {
   }
 }
 
-app.once("browser-window-created", (_event, window) => {
+// A window of notice is not the Rolecall window, which the tests work.
+let worked = false;
+let noticeWindow;
+app.on("browser-window-created", (_event, window) => {
+  const title = window.getTitle();
+  // A hidden display has no window manager, so record what is asked of a window.
+  for (const method of ["restore", "focus"]) {
+    const real = window[method].bind(window);
+    window[method] = () => {
+      console.log(`RAISED ${method} ${title}`);
+      real();
+    };
+  }
+  if (title !== "Rolecall") {
+    noticeWindow = window;
+    if (process.env.ROLECALL_TEST_CLOSE_NOTICE) window.once("ready-to-show", () => window.close());
+    return console.log(`NOTICE ${title}`);
+  }
+  if (worked) return;
+  worked = true;
+  // The window is made and never shown, and the Owner closes the notice that is still there.
+  if (process.env.ROLECALL_TEST_HOLD_WINDOW) {
+    window.show = () => {
+      console.log("SHOW-HELD");
+      noticeWindow.close();
+    };
+  }
   if (process.env.ROLECALL_TEST_NATIVE_DONE || process.env.ROLECALL_TEST_RECOVERY) {
     window.webContents.once("did-finish-load", () => console.log("LOADED"));
   } else finished(window, "today").then(() => console.log("LOADED"));
