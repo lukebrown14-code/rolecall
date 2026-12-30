@@ -701,7 +701,7 @@ func (s *Store) prepareOriginal(original string, report func(ImportProgress), sa
 	if err != nil {
 		return "", err
 	}
-	digest, err = databaseDigest(db, stage)
+	digest, err = databaseDigest(db, s.root)
 	if err = errors.Join(err, db.Close()); err != nil {
 		return "", err
 	}

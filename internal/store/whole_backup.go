@@ -766,7 +766,9 @@ func (w *databaseWatch) unchangedIn(db queryRower) error {
 // databaseDigest is the SHA-256 of a copy of what is in the database, which is the same for the
 // same records wherever their file is. The copy is made under dir and removed.
 func databaseDigest(db *sql.DB, dir string) (string, error) {
-	stage, err := os.MkdirTemp(dir, ".rolecall-check-")
+	// Shorter than the name of an import's folder: SQLite opens no path over 512 bytes, and one
+	// that let the import make its database must do for this too.
+	stage, err := os.MkdirTemp(dir, ".rolecall-db-")
 	if err != nil {
 		return "", err
 	}
