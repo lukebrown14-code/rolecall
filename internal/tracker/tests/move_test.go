@@ -63,10 +63,7 @@ type moveBench struct {
 
 func newMoveBench(t *testing.T) *moveBench {
 	t.Helper()
-	b := &moveBench{t: t, root: t.TempDir(), now: time.Date(2026, time.October, 1, 9, 0, 0, 0, time.UTC)}
-	if err := testenv.PrepareSQLiteFixture(b.root, "../../../fixtures/workspace"); err != nil {
-		t.Fatal(err)
-	}
+	b := &moveBench{t: t, root: testenv.ImportedFixture(t, "../../../fixtures/workspace"), now: time.Date(2026, time.October, 1, 9, 0, 0, 0, time.UTC)}
 	b.open()
 	return b
 }

@@ -60,40 +60,12 @@ type run struct {
 	store   *store.Store
 }
 
-var importedFixture = sync.OnceValues(func() (string, error) {
-	dir, err := os.MkdirTemp("", "rolecall-web-fixture-*")
-	if err != nil {
-		return "", err
-	}
-	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
-	if err := testenv.PrepareSQLiteFixture(dir, fixture); err != nil {
-		return "", err
-	}
-	workspace, err := store.OpenWorkspace(dir)
-	if err != nil {
-		return "", err
-	}
-	if err := workspace.Close(); err != nil {
-		return "", err
-	}
-	_ = os.Remove(filepath.Join(dir, ".rolecall-lock"))
-	return dir, nil
-})
-
 // start serves a copy of the fixture opened as a SQLite Workspace, as the Desktop opens
 // one. startIn serves any other folder the same way, importing its files first; give it a
 // copy, never a folder of the repository.
 func start(t *testing.T) *run {
 	t.Helper()
-	template, err := importedFixture()
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS(template)); err != nil {
-		t.Fatal(err)
-	}
-	workspace, err := store.OpenWorkspace(root)
+	workspace, err := store.OpenWorkspace(testenv.ImportedFixture(t, fixture))
 	if err != nil {
 		t.Fatal(err)
 	}

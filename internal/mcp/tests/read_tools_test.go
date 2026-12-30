@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -45,46 +44,16 @@ func fixtureSession(t *testing.T) *sdk.ClientSession {
 	return newSession(t, fixtureStore(t), pluginDir(t))
 }
 
-var importedFixture = sync.OnceValues(func() (string, error) {
-	dir, err := os.MkdirTemp("", "rolecall-mcp-fixture-*")
-	if err != nil {
-		return "", err
-	}
-	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
-	if err := testenv.PrepareSQLiteFixture(dir, fixtures); err != nil {
-		return "", err
-	}
-	s, err := store.OpenWorkspace(dir)
-	if err != nil {
-		return "", err
-	}
-	if err := testenv.AllowEveryChange(s); err != nil {
-		return "", err
-	}
-	if err := s.Close(); err != nil {
-		return "", err
-	}
-	_ = os.Remove(filepath.Join(dir, ".rolecall-lock"))
-	return dir, nil
-})
-
 // fixtureStore opens a copy of the fixture as a SQLite Workspace, as `rolecall mcp` opens
 // one. legacyFixtureStore reads the legacy files in place.
 func fixtureStore(t *testing.T) *store.Store {
 	t.Helper()
-	template, err := importedFixture()
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS(template)); err != nil {
-		t.Fatal(err)
-	}
-	s, err := store.OpenWorkspace(root)
+	s, err := store.OpenWorkspace(testenv.ImportedFixture(t, fixtures))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
+	testenv.AllowGuardrails(t, s)
 	return s
 }
 

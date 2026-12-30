@@ -37,11 +37,11 @@ func workspaceCopy(t *testing.T) (*sdk.ClientSession, string) {
 // import, since the imported Workspace keeps its settings in SQLite. Empty keeps the fixture's.
 func workspaceCopyWith(t *testing.T, settings string) (*sdk.ClientSession, string) {
 	t.Helper()
-	root := t.TempDir()
-	if err := testenv.PrepareSQLiteFixture(root, fixtures); err != nil {
-		t.Fatal(err)
-	}
-	if settings != "" {
+	var root string
+	if settings == "" {
+		root = testenv.ImportedFixture(t, fixtures)
+	} else {
+		root = testenv.SQLiteFixture(t, fixtures)
 		write(t, filepath.Join(root, "workspace.json"), settings)
 	}
 	s, err := store.OpenWorkspace(root)

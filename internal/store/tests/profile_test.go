@@ -16,10 +16,7 @@ import (
 // or remove the Profile without touching the checked-in files.
 func fixtureProfileStore(t *testing.T) *store.Store {
 	t.Helper()
-	root := t.TempDir()
-	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
-		t.Fatal(err)
-	}
+	root := testenv.ImportedFixture(t, "../../../fixtures/workspace")
 	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
