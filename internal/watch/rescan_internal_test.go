@@ -2,6 +2,7 @@ package watch
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,23 +24,20 @@ func TestErrorTriggersFullRescan(t *testing.T) {
 	}
 	defer w.Close()
 	w.fs.Errors <- errors.New("queue overflow")
-	got := make(chan Changed, 1)
-	go func() {
-		for msg := range w.Batches() {
-			if slices.Contains(msg.Folders, filepath.Join(jobs, "SWE")) {
-				got <- msg
-				return
+	// A slow computer may report the folders in more than one batch.
+	missing := map[string]bool{filepath.Join(jobs, "SWE"): true, filepath.Join(jobs, "SWE", "fern"): true}
+	deadline := time.After(10 * time.Second)
+	for len(missing) > 0 {
+		select {
+		case batch, ok := <-w.Batches():
+			if !ok {
+				t.Fatal("the Watcher stopped")
 			}
-		}
-	}()
-	select {
-	case b := <-got:
-		for _, want := range []string{filepath.Join(jobs, "SWE"), filepath.Join(jobs, "SWE", "fern")} {
-			if !slices.Contains(b.Folders, want) {
-				t.Fatalf("rescan batch %v lacks %s", b.Folders, want)
+			for _, folder := range batch.Folders {
+				delete(missing, folder)
 			}
+		case <-deadline:
+			t.Fatalf("no rescan of %v after an fsnotify error", slices.Collect(maps.Keys(missing)))
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("no rescan after an fsnotify error")
 	}
 }

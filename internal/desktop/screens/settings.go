@@ -391,13 +391,17 @@ func (a *app) answerSaved(w http.ResponseWriter, r *http.Request, t *template.Te
 // refuse says on a setting's own line why nothing was saved. The page is not redrawn, so
 // what was typed stays, here and in every other field.
 func refuse(w http.ResponseWriter, t *template.Template, id string, err error) {
-	message := err.Error()
-	if err == store.ErrWorkspaceChanged {
-		message = "Your settings changed while this was saving. Try again."
-	}
 	var field fieldError
 	errors.As(err, &field)
-	draw(w, t, "setting-refused", refusal{ID: id, Error: sentence(message), Field: field.Name})
+	draw(w, t, "setting-refused", refusal{ID: id, Error: sentence(settingsError(err)), Field: field.Name})
+}
+
+// settingsError is what the Owner reads when a settings change is not made.
+func settingsError(err error) string {
+	if errors.Is(err, store.ErrWorkspaceChanged) {
+		return "Your settings changed while this was saving. Try again."
+	}
+	return err.Error()
 }
 
 // fieldError is a refusal about one field of a form with several, which is then marked.
