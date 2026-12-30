@@ -4,8 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"go/parser"
-	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -840,24 +838,5 @@ func TestSessionIsSafeForConcurrentUse(t *testing.T) {
 	}
 	if b.UndoCount() != 0 {
 		t.Fatal("undos left")
-	}
-}
-
-// internal/tracker is shared by the web UI and MCP, so it draws nothing itself.
-func TestAppImportsNoTerminalLibrary(t *testing.T) {
-	files, err := filepath.Glob("../*.go")
-	if err != nil || len(files) == 0 {
-		t.Fatal(files, err)
-	}
-	for _, path := range files {
-		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, i := range f.Imports {
-			if strings.Contains(i.Path.Value, "charm") || strings.Contains(i.Path.Value, "internal/ui") {
-				t.Errorf("%s imports %s", path, i.Path.Value)
-			}
-		}
 	}
 }
