@@ -104,12 +104,13 @@
 // Section heading: orange square, then the title in letterspaced capitals.
 // A grid, so a long title (the letter's subject line) wraps with a hanging
 // indent. Text top-edge is cap height, so dy centres the square on the caps.
-// Tracking stays at 0.08em: at 0.1em pdftotext splits the capitals into
-// single letters ("P R O F E S S I O N A L"), which an ATS reads as noise.
+// Poppler can split widely tracked capitals into individual letters. Use
+// tighter tracking for PDFs built with the Windows toolchain.
+#let heading-tracking = if sys.inputs.at("rolecall-windows", default: "false") == "true" { 0.025em } else { 0.08em }
 #let section-heading(body) = block(width: 100%, breakable: false, sticky: true, grid(
   columns: (auto, 1fr),
   column-gutter: 6pt,
   align: top + left,  // explicit: the letter nests this in a bottom-aligned grid
   move(dy: 0.5pt, box(width: 5.5pt, height: 5.5pt, fill: marker)),
-  text(size: 9pt, weight: "bold", tracking: 0.08em, fill: band, upper(body)),
+  text(size: 9pt, weight: "bold", tracking: heading-tracking, fill: band, upper(body)),
 ))
