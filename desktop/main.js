@@ -3,6 +3,7 @@ const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
 const { app, BrowserWindow, dialog } = require("electron");
+app.disableHardwareAcceleration(); // Keep idle memory under 350 MiB (docs/research/electron-ubuntu-24-04.md).
 
 // hello is the first thing the Go program does, before it opens any file. Later steps have no
 // time limit, because importing an old Workspace can take minutes.
