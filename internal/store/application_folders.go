@@ -1,12 +1,12 @@
 package store
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -107,11 +107,8 @@ func (s *Store) BrokenFolders() ([]BrokenFolder, error) {
 			found = append(found, BrokenFolder{name, "same ad URL as " + names[0]})
 		}
 	}
-	sort.SliceStable(found, func(i, j int) bool {
-		if found[i].Folder != found[j].Folder {
-			return found[i].Folder < found[j].Folder
-		}
-		return found[i].Problem < found[j].Problem
+	slices.SortStableFunc(found, func(a, b BrokenFolder) int {
+		return cmp.Or(cmp.Compare(a.Folder, b.Folder), cmp.Compare(a.Problem, b.Problem))
 	})
 	return found, nil
 }
