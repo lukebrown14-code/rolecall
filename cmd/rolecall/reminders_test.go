@@ -112,30 +112,38 @@ func TestRunRemindersChecksOnAShortIntervalAndClaimsOnce(t *testing.T) {
 		_ = workspace.Close()
 		t.Fatal(err)
 	}
-	server, err := screens.Listen(workspace,
+	machinePath := filepath.Join(t.TempDir(), "config.toml")
+	options := []screens.Option{
 		screens.WithClock(func() time.Time { return now }),
 		screens.WithMachine(screens.Machine{
-			Path: filepath.Join(t.TempDir(), "config.toml"),
+			Path: machinePath,
 			Read: func() (config.Config, error) { return config.Config{InterviewAlert: "0"}, nil },
 		}),
-	)
+	}
+	first, err := screens.Listen(workspace, options...)
 	if err != nil {
 		_ = workspace.Close()
 		t.Fatal(err)
 	}
-	defer server.Close()
+	second, err := screens.Listen(workspace, options...)
+	if err != nil {
+		first.Close()
+		t.Fatal(err)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	delivered := make(chan string, 4)
-	done := make(chan struct{})
-	go func() {
-		runRemindersEvery(ctx, server, 5*time.Millisecond, func(body string) error {
-			delivered <- body
-			return nil
-		})
-		close(done)
-	}()
+	done := make(chan struct{}, 2)
+	for _, server := range []*screens.Server{first, second} {
+		go func(server *screens.Server) {
+			runRemindersEvery(ctx, server, 5*time.Millisecond, func(body string) error {
+				delivered <- body
+				return nil
+			})
+			done <- struct{}{}
+		}(server)
+	}
 	select {
 	case got := <-delivered:
 		if got != "Interview reminder. Open Rolecall for details." {
@@ -149,10 +157,41 @@ func TestRunRemindersChecksOnAShortIntervalAndClaimsOnce(t *testing.T) {
 		t.Fatalf("repeated reminder checks delivered %d more notifications", len(delivered))
 	}
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("reminder loop did not stop when the run closed")
+	for range 2 {
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("reminder loop did not stop when the run closed")
+		}
+	}
+	first.Close()
+	second.Close()
+
+	workspace, err = store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := screens.Listen(workspace, options...)
+	if err != nil {
+		_ = workspace.Close()
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+
+	reopenCtx, reopenCancel := context.WithCancel(context.Background())
+	reopenDone := make(chan struct{})
+	go func() {
+		runRemindersEvery(reopenCtx, reopened, 5*time.Millisecond, func(body string) error {
+			delivered <- body
+			return nil
+		})
+		close(reopenDone)
+	}()
+	time.Sleep(60 * time.Millisecond)
+	reopenCancel()
+	<-reopenDone
+	if len(delivered) != 0 {
+		t.Fatalf("reopening delivered another notification; queued bodies: %d", len(delivered))
 	}
 }
 
