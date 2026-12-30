@@ -794,7 +794,7 @@ func TestDesktopPipeClosingEndsAStuckStart(t *testing.T) {
 func TestDesktopPipeClosingEndsAStartThatWaitsForTheLock(t *testing.T) {
 	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet, so this test cannot hold a start up (#503)")
 	workspace := legacyWorkspace(t)
-	release := holdUnopened(t, workspace)
+	release := testenv.HoldUnopened(t, workspace)
 	p := startParent(t, t.TempDir(), "--dir", workspace)
 	p.next()
 	p.send(`{"type":"start"}`)
@@ -851,7 +851,7 @@ func TestDesktopPipeClosingEndsAFirstStartThatWaitsForTheLock(t *testing.T) {
 			if err := os.CopyFS(workspace, os.DirFS("../../../fixtures/restart-workspace")); err != nil {
 				t.Fatal(err)
 			}
-			release := holdUnopened(t, workspace)
+			release := testenv.HoldUnopened(t, workspace)
 			p := startParent(t, home)
 			p.next()
 			p.send(`{"type":"start"}`)
@@ -862,33 +862,6 @@ func TestDesktopPipeClosingEndsAFirstStartThatWaitsForTheLock(t *testing.T) {
 			}
 		})
 	}
-}
-
-// holdUnopened takes the lock of a Workspace that was never imported, as a program does that is
-// about to import it, until release is called. That program then ends without the import.
-func holdUnopened(t *testing.T, workspace string) (release func()) {
-	t.Helper()
-	held, let, ended := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(ended)
-		_, err := store.OpenWorkspaceReporting(workspace, nil, func() {
-			close(held)
-			<-let
-			runtime.Goexit() // gives the lock back, and goes no further
-		})
-		t.Errorf("the Workspace was opened, or its lock not taken: %v", err)
-	}()
-	select {
-	case <-held:
-	case <-ended:
-		t.FailNow()
-	}
-	release = sync.OnceFunc(func() {
-		close(let)
-		<-ended
-	})
-	t.Cleanup(release)
-	return release
 }
 
 // endsWhileLocked closes the pipe while the child waits for the lock to import workspace. The

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,7 +38,9 @@ const (
 	promptly = 5 * time.Second
 	// stillWaiting is how long a write is watched to see that it waits.
 	stillWaiting = 300 * time.Millisecond
-	countRounds  = 40
+	// lateBy is how far past busyWait a slow runner may take to give up.
+	lateBy      = 2 * time.Second
+	countRounds = 40
 )
 
 func needsWorkspaceLock(t *testing.T) {
@@ -48,6 +51,7 @@ func needsWorkspaceLock(t *testing.T) {
 // lockProgram opens the Workspace at root and does what each line of its input says,
 // answering each with one line. It ends with its input, so it never outlives the test.
 func lockProgram(root string) (exitCode int) {
+	fmt.Println("starting")
 	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		fmt.Println("error", err)
@@ -58,6 +62,7 @@ func lockProgram(root string) (exitCode int) {
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {
 		command, arg, _ := strings.Cut(in.Text(), " ")
+		begun := time.Now()
 		switch command {
 		case "hold": // until the next line
 			err = s.Exclusively(context.Background(), func(*store.Store) error {
@@ -69,6 +74,8 @@ func lockProgram(root string) (exitCode int) {
 			})
 		case "add": // a Track, as every other write does: with the full wait for the lock
 			err = s.AddTrack(arg)
+		case "try": // to write, but not for long
+			err = briefly(context.Background(), s)
 		case "read":
 			err = readWorkspace(s, root)
 		case "count":
@@ -80,12 +87,22 @@ func lockProgram(root string) (exitCode int) {
 		case err == nil:
 			fmt.Println("ok")
 		case errors.Is(err, store.ErrLocked):
-			fmt.Println("busy", err)
+			fmt.Println("busy", time.Since(begun), err)
+		case errors.Is(err, context.DeadlineExceeded):
+			fmt.Println("kept out")
 		default:
 			fmt.Println("error", err)
 		}
 	}
 	return 0
+}
+
+// briefly makes an empty change, waiting for the lock no longer than stillWaiting. It is
+// context.DeadlineExceeded if another writer has the lock.
+func briefly(ctx context.Context, s *store.Store) error {
+	ctx, cancel := context.WithTimeout(ctx, stillWaiting)
+	defer cancel()
+	return s.Exclusively(ctx, func(*store.Store) error { return nil })
 }
 
 // readWorkspace reads with a Store that is open, and with one opened to read, as doctor does.
@@ -141,6 +158,7 @@ type program struct {
 	lines chan string
 }
 
+// startUnopened returns once the program is about to open the Workspace.
 func startUnopened(t *testing.T, root string) *program {
 	t.Helper()
 	p := &program{t: t, cmd: exec.Command(os.Args[0]), lines: make(chan string, 8)}
@@ -171,6 +189,7 @@ func startUnopened(t *testing.T, root string) *program {
 		<-read
 		_ = p.cmd.Wait()
 	})
+	p.says("starting", busyWait)
 	return p
 }
 
@@ -236,10 +255,8 @@ func (p *program) release() {
 // isKeptOut checks that s cannot write now, without a wait of busyWait.
 func isKeptOut(t *testing.T, s *store.Store) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), stillWaiting)
-	defer cancel()
 	asked := make(chan error, 1)
-	go func() { asked <- s.Exclusively(ctx, func(*store.Store) error { return nil }) }()
+	go func() { asked <- briefly(t.Context(), s) }()
 	select {
 	case err := <-asked:
 		if !errors.Is(err, context.DeadlineExceeded) {
@@ -308,11 +325,13 @@ func TestASecondProgramWaitsTenSecondsThenSaysTheWorkspaceIsBusy(t *testing.T) {
 	}
 
 	answer := writer.answer(2 * busyWait)
-	if waited := time.Since(asked); waited < busyWait || waited > busyWait+promptly {
-		t.Errorf("the second program answered after %v, want about %v", waited, busyWait)
+	busy, told, _ := strings.Cut(strings.TrimPrefix(answer, "busy "), " ")
+	// Timed by the program itself, so a slow start of it or of this test does not count.
+	if waited, err := time.ParseDuration(busy); err != nil || waited < busyWait || waited > busyWait+lateBy {
+		t.Errorf("the second program said %q, want it busy after %v", answer, busyWait)
 	}
-	for _, want := range []string{"busy ", lockName, "another program is still writing to this Workspace after 10 seconds", "this change was not made"} {
-		if !strings.Contains(answer, want) {
+	for _, want := range []string{lockName, "another program is still writing to this Workspace after 10 seconds", "this change was not made"} {
+		if !strings.Contains(told, want) {
 			t.Errorf("the second program said %q, want %q in it", answer, want)
 		}
 	}
@@ -393,8 +412,9 @@ func TestALockFileLeftBehindBlocksNobody(t *testing.T) {
 }
 
 // Two Stores in one program keep each other out as two programs do. One that gives up waiting
-// leaves the other's lock alone: some systems' locks belong to the whole program, and go when
-// any file of that name is closed.
+// leaves the other's lock alone. So does anything else in the program that opens the lock file
+// and closes it, as a file watcher may: some systems' locks belong to the whole program, and go
+// when it closes any file of that name.
 func TestTwoStoresInOneProgramTakeTurns(t *testing.T) {
 	needsWorkspaceLock(t)
 	t.Parallel()
@@ -403,6 +423,14 @@ func TestTwoStoresInOneProgramTakeTurns(t *testing.T) {
 	outside := startProgram(t, root)
 	err := first.Exclusively(t.Context(), func(*store.Store) error {
 		isKeptOut(t, second)
+		// Windows may let nobody else open the file, and then there is nothing to close.
+		if f, err := os.OpenFile(filepath.Join(root, lockName), os.O_RDWR, 0); err == nil {
+			_ = f.Close()
+		} else if runtime.GOOS != "windows" {
+			t.Fatal(err)
+		}
+		outside.send("try")
+		outside.says("kept out", promptly)
 		outside.send("add Next")
 		outside.waits()
 		return nil
@@ -524,13 +552,63 @@ func TestALinkOrFolderInPlaceOfTheLockFileIsRefused(t *testing.T) {
 }
 
 // A link put there between the look at the path and the open is not followed either, so
-// looking first is not enough: the open itself must refuse a link.
+// looking first is not enough: the open itself must refuse a link, to a file that is there as
+// well as to none.
 func TestALinkThatAppearsWhileTheLockIsOpenedIsNotFollowed(t *testing.T) {
 	needsWorkspaceLock(t)
-	t.Parallel()
+	t.Run("to nothing", func(t *testing.T) {
+		t.Parallel()
+		outside := filepath.Join(t.TempDir(), "outside")
+		writeWhileLinksAppear(t, outside, func(error) bool {
+			_, err := os.Lstat(outside)
+			if made := !errors.Is(err, os.ErrNotExist); made {
+				t.Errorf("the lock was made through the link, outside the Workspace: %v", err)
+				return false
+			}
+			return true
+		})
+	})
+	// The link leads to the lock of another Workspace, which is held throughout. A writer that
+	// locks what it leads to finds it held, and waits. One that does not never waits.
+	t.Run("to a file", func(t *testing.T) {
+		t.Parallel()
+		other := lockedWorkspace(t)
+		outside := filepath.Join(other, lockName)
+		if err := os.WriteFile(outside, []byte("mine"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		before, err := os.Stat(outside)
+		if err != nil {
+			t.Fatal(err)
+		}
+		holder := startProgram(t, other)
+		holder.hold()
+		writeWhileLinksAppear(t, outside, func(err error) bool {
+			if errors.Is(err, context.DeadlineExceeded) {
+				t.Error("the writer waited for the lock of a file outside its Workspace")
+				return false
+			}
+			return true
+		})
+		holder.release()
+		after, err := os.Stat(outside)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if readFile(t, outside) != "mine" || after.Mode() != before.Mode() || !after.ModTime().Equal(before.ModTime()) {
+			t.Errorf("the file outside the Workspace was changed: %v, was %v", after, before)
+		}
+	})
+}
+
+// writeWhileLinksAppear writes to a Workspace for a second while its lock file is taken away
+// and links to outside put in its place, over and over. It ends early if ok, given what each
+// write returned, is false.
+func writeWhileLinksAppear(t *testing.T, outside string, ok func(error) bool) {
+	t.Helper()
 	root := lockedWorkspace(t)
 	s := openWorkspace(t, root)
-	path, outside := filepath.Join(root, lockName), filepath.Join(t.TempDir(), "outside")
+	path := filepath.Join(root, lockName)
 	done := make(chan struct{})
 	var swapping sync.WaitGroup
 	swapping.Go(func() {
@@ -545,16 +623,74 @@ func TestALinkThatAppearsWhileTheLockIsOpenedIsNotFollowed(t *testing.T) {
 			}
 		}
 	})
+	defer swapping.Wait()
+	defer close(done)
 	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); {
+		ctx, cancel := context.WithTimeout(t.Context(), promptly)
 		// Refused or carried out, as the link was there or not.
-		_ = s.Exclusively(t.Context(), func(*store.Store) error { return nil })
-		if _, err := os.Lstat(outside); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("the lock was made through the link, outside the Workspace: %v", err)
-			break
+		err := s.Exclusively(ctx, func(*store.Store) error { return nil })
+		cancel()
+		if !ok(err) {
+			return
 		}
 	}
-	close(done)
-	swapping.Wait()
+}
+
+// A program that starts waits for the lock before it opens or makes anything: another may be
+// importing the Workspace, or putting a new database in place. Here the holder leaves the
+// Workspace as such a program would find it halfway, and puts it right before it lets go.
+func TestAStartingProgramTouchesNothingBeforeItHasTheLock(t *testing.T) {
+	needsWorkspaceLock(t)
+	for name, prepare := range map[string]func(t *testing.T, root string) (putRight func()){
+		"not imported yet": func(*testing.T, string) func() { return func() {} },
+		"database half written": func(t *testing.T, root string) func() {
+			importWorkspace(t, root)
+			database := filepath.Join(root, "rolecall.sqlite")
+			whole := readFile(t, database)
+			replace := func(text string) {
+				if err := os.WriteFile(database, []byte(text), 0o600); err != nil {
+					t.Error(err)
+				}
+			}
+			replace(strings.Repeat("half written ", 1000))
+			return func() { replace(whole) }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			fillWorkspace(t, root)
+			putRight := prepare(t, root)
+			before := filesBesideTheLock(t, root) // the holder touches nothing either
+			release := testenv.HoldUnopened(t, root)
+			starting := startUnopened(t, root)
+			starting.waits()
+			if after := filesBesideTheLock(t, root); !maps.Equal(before, after) {
+				t.Errorf("it changed the Workspace without the lock: %v, was %v",
+					slices.Sorted(maps.Keys(after)), slices.Sorted(maps.Keys(before)))
+			}
+			putRight()
+			release()
+			starting.says("open", busyWait)
+			hasTracks(t, openToRead(t, root))
+		})
+	}
+}
+
+// filesBesideTheLock is every file under root but the lock, with what it holds.
+func filesBesideTheLock(t *testing.T, root string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() && entry.Name() != lockName {
+			files[path] = readFile(t, path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
 }
 
 // Windows once allowed 260 characters in a path, and older calls take only the letters of the
