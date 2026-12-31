@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -239,6 +240,9 @@ func TestASaveInTheGapIsKeptAndTold(t *testing.T) {
 			t.Parallel()
 			prepared := prepareGap(t, c)
 			for kind, disk := range gapDisks {
+				if !disk.noSwap && runtime.GOOS == windowsOS {
+					continue // it has no swap, so this is the same as without
+				}
 				for gap := 1; ; gap++ {
 					root, s := copyPrepared(t, prepared)
 					disk.t, disk.gap = t, gap
@@ -295,6 +299,9 @@ func TestAStopInTheGapLosesNeitherVersion(t *testing.T) {
 			t.Parallel()
 			prepared := prepareGap(t, c)
 			for kind, disk := range gapDisks {
+				if !disk.noSwap && runtime.GOOS == windowsOS {
+					continue // it has no swap, so this is the same as without
+				}
 				if disk.inPlace {
 					continue // the same steps
 				}

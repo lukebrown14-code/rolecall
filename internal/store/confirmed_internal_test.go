@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -799,6 +800,9 @@ func TestAFailedDiskNeverCostsTheOwnersOnlyCopy(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, way := range []watchedDisk{{}, {lasting: true}, {noSwap: true}, {noSwap: true, lasting: true}} {
+				if way.noSwap && runtime.GOOS == windowsOS {
+					continue // it has no swap to go without
+				}
 				const tooMany = 400
 				for at := 1; ; at++ {
 					if at > tooMany {
