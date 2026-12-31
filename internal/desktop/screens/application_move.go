@@ -651,6 +651,8 @@ func (a *app) sessionUndo(who string) undoFunc {
 			return "", lostUndo(who + " · Not undone · " + u.ChangedFile + " changed since you saved it.")
 		case u.Changed:
 			return "", lostUndo(who + " · Not undone · its Status changed since the move.")
+		case u.Edit && unfinished(err):
+			return "", errors.New(who + " · Undone, but " + err.Error())
 		case err != nil && u.Wrote:
 			return "", errors.New(who + " · The Status is back, but not all of it was undone: " + a.problem(err) + ". Undo again to finish.")
 		case err != nil:

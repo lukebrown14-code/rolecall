@@ -127,12 +127,15 @@ func (a *app) profileCVRemove(t *template.Template) http.HandlerFunc {
 		var removeErr error
 		undo := a.undoLog.changeOf(profileCVTarget, func() (string, undoFunc) {
 			removeErr = a.session.RemoveAttached(store.CVSlot(), was)
-			if removeErr != nil {
+			if removeErr != nil && !unfinished(removeErr) {
 				return "", nil
 			}
 			return "General CV · removed", a.profileSessionUndo("the general CV")
 		})
-		if removeErr != nil {
+		message := "General CV removed"
+		if unfinished(removeErr) {
+			message += " · " + removeErr.Error()
+		} else if removeErr != nil {
 			if errors.Is(removeErr, store.ErrAttachedChanged) || errors.Is(removeErr, os.ErrNotExist) {
 				removeErr = store.ErrAttachedChanged
 			}
@@ -140,7 +143,7 @@ func (a *app) profileCVRemove(t *template.Template) http.HandlerFunc {
 			draw(w, t, "profile-cv-remove", v)
 			return
 		}
-		a.answerProfileCV(w, t, feedback{Message: "General CV removed", Undo: undo})
+		a.answerProfileCV(w, t, feedback{Message: message, Undo: undo})
 	}
 }
 

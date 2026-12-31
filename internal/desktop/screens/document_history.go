@@ -131,9 +131,12 @@ func (a *app) versionAction(t *template.Template) http.HandlerFunc {
 		message := "Could not open version."
 		if q.URL.Path == a.path("/files/restore") {
 			message = "Could not restore. Refresh history and try again."
-			if err := a.workspace.RestoreDocument(r.Folder, name, version, versionID(q, "expected")); err == nil {
+			if err := a.workspace.RestoreDocument(r.Folder, name, version, versionID(q, "expected")); err == nil || unfinished(err) {
 				a.changedNow(id)
 				message = "Restored " + historyLabel(name)
+				if err != nil {
+					message += " · " + err.Error()
+				}
 			}
 		} else {
 			file, err := a.workspace.VersionCopy(r.Folder, name, version)

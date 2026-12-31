@@ -415,7 +415,8 @@ func uploadedFile(q *http.Request) (string, *multipart.Part, error) {
 	}
 }
 
-// unfinished reports that a file was attached or put back, but not all of the change was made.
+// unfinished reports that a file was attached, put back or removed, but not all of the change was
+// made or confirmed.
 // The error's own text tells the Owner so.
 func unfinished(err error) bool {
 	_, ok := errors.AsType[*store.UnfinishedError](err)
@@ -566,7 +567,7 @@ func (a *app) removeFile(t *template.Template) http.HandlerFunc {
 		// The write and its Undo are recorded together, as a move's are (undo.go).
 		var err error
 		undo := a.undoLog.change(func() (string, undoFunc) {
-			if err = a.session.RemoveAttached(slot, q.URL.Query().Get("was")); err != nil {
+			if err = a.session.RemoveAttached(slot, q.URL.Query().Get("was")); err != nil && !unfinished(err) {
 				if errors.Is(err, store.ErrAttachedChanged) || errors.Is(err, os.ErrNotExist) {
 					err = store.ErrAttachedChanged
 					a.changedNow(id)
@@ -575,7 +576,9 @@ func (a *app) removeFile(t *template.Template) http.HandlerFunc {
 			}
 			return name(id, r) + " · " + done, a.undoFile(id)
 		})
-		if err != nil {
+		if unfinished(err) {
+			done += " · " + err.Error()
+		} else if err != nil {
 			v.Actions.Error = "Not removed: " + refusedFile(err) + "."
 			draw(w, t, "record-remove", v)
 			return

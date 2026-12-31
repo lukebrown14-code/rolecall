@@ -383,7 +383,9 @@ func (a *app) createAdd(w http.ResponseWriter, r *http.Request, t *template.Temp
 	// retried, which would make a second Lead.
 	message := "Added Lead · " + addDisplay(create)
 	if strings.TrimSpace(ad) != "" {
-		if err := a.workspace.WriteDocument(folder, "jd.md", []byte(strings.TrimSpace(ad)+"\n")); err != nil {
+		if err := a.workspace.WriteDocument(folder, "jd.md", []byte(strings.TrimSpace(ad)+"\n")); unfinished(err) {
+			message += " · " + err.Error()
+		} else if err != nil {
 			message += " · but its ad could not be saved"
 		}
 	}
