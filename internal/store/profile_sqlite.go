@@ -33,7 +33,10 @@ func importProfile(tx *sql.Tx, s *Store) error {
 		if !doc.Exists() {
 			continue
 		}
-		if !utf8.Valid(doc.data) || bytes.IndexByte(doc.data, 0) >= 0 {
+		if bytes.IndexByte(doc.data, 0) >= 0 {
+			return stopImport(path, &advised{err: errors.New("expected plain UTF-8 text, but it has NUL characters"), do: fixNUL})
+		}
+		if !utf8.Valid(doc.data) {
 			return stopImport(path, &advised{err: errors.New("expected plain UTF-8 text"), do: fixUTF8})
 		}
 		if name == formAnswersFile {

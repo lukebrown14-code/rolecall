@@ -26,10 +26,11 @@ func (e *importStop) Error() string {
 
 func (e *importStop) Unwrap() error { return e.err }
 
-// advised is an error that knows what the Owner does about it, and the line at fault when
-// err does not name one.
+// advised is an error that knows what the Owner does about it, the line at fault when err
+// does not name one, and the file at fault when it is not the one being imported.
 type advised struct {
 	err  error
+	path string
 	do   string
 	line int
 }
@@ -43,6 +44,8 @@ const (
 	fixFile     = "Correct that file in a text editor"
 	fixNewer    = "Update Rolecall"
 	fixUTF8     = "Save it as UTF-8 text"
+	fixNUL      = "Put back a plain-text copy of it, or remove its NUL characters"
+	fixHistory  = "Add the Statuses it had, one to a line under status_log:, such as \"  - {status: Applied, at: 2026-01-31}\""
 	fixLineEnds = "Save it as UTF-8 text with Unix (LF) line endings and a newline at the end"
 	fixNested   = "Delete the extra field from that line"
 	fixLink     = "Replace the link with an ordinary copy of what it points to, or move it out of the Workspace folder"
@@ -72,6 +75,9 @@ func stopImport(path string, err error) error {
 	var known *advised
 	if errors.As(err, &known) {
 		stop.do = known.do
+		if known.path != "" {
+			stop.path = known.path
+		}
 		if known.line != 0 {
 			stop.line = known.line
 		}

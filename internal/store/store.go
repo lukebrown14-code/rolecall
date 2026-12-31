@@ -317,6 +317,11 @@ func (s *Store) allApplicationRows() ([]*applicationColumnsRow, map[int64]docume
 	if err = loadChildren(tx, "", nil, func(id int64) *applicationColumnsRow { return byID[id] }); err != nil {
 		return nil, nil, err
 	}
+	for _, r := range records {
+		if err = r.checkNoHistory(tx); err != nil {
+			return nil, nil, err
+		}
+	}
 	sources, err := allDocumentSources(tx)
 	return records, sources, err
 }

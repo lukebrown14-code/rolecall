@@ -523,7 +523,27 @@ const contactsSelect = "SELECT application_id,name,role,email,url FROM applicati
 const historySelect = "SELECT application_id,seq,status,at,approx FROM status_history"
 
 func (r *applicationColumnsRow) loadChildren(tx *sql.Tx) error {
-	return loadChildren(tx, " WHERE application_id=?", []any{r.id}, func(int64) *applicationColumnsRow { return r })
+	if err := loadChildren(tx, " WHERE application_id=?", []any{r.id}, func(int64) *applicationColumnsRow { return r }); err != nil {
+		return err
+	}
+	return r.checkNoHistory(tx)
+}
+
+// checkNoHistory marks a record with submitted files and no Status history as broken: the
+// history was lost. Read as a Lead, it would look as if nothing had been sent. A browser
+// submission still open has no indexed files, so it is not one of these.
+func (r *applicationColumnsRow) checkNoHistory(tx *sql.Tx) error {
+	if r.broken != nil || len(r.history) != 0 {
+		return nil
+	}
+	var sent bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM application_sent_files WHERE application_id=?)", r.id).Scan(&sent); err != nil {
+		return err
+	}
+	if sent {
+		r.broken = fmt.Errorf("missing %w", errBrokenHistory)
+	}
+	return nil
 }
 
 // loadChildren reads the contacts and Status history of the rows find returns, in order.
@@ -640,7 +660,15 @@ func (s *Store) insertApplication(tx *sql.Tx, folder string, data []byte) error 
 	if !reflect.DeepEqual(got, want) {
 		return errors.New("Application verification failed")
 	}
-	return nil
+	if len(want.StatusLog) != 0 {
+		return nil
+	}
+	// The sent files are indexed only now, so read the record again with them.
+	_, err = s.loadApplication(tx, folder)
+	if errors.Is(err, errBrokenHistory) {
+		return &advised{err: errors.New("missing Status history, but the Application has submitted files in sent/"), do: fixHistory}
+	}
+	return err
 }
 
 // insertRow adds row as folder's record, with its contacts, Status history, Documents and
