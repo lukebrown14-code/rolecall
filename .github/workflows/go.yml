@@ -60,9 +60,14 @@ jobs:
       - name: Scan dependencies for known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...
 
+  # Every test with the race detector, split over three machines (scripts/ci-packages.sh).
   go:
     needs: changes
     if: needs.changes.outputs.app == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [screens, store, other]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -73,13 +78,17 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/go-build
-          key: gocache-race-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          key: gocache-race-${{ runner.os }}-${{ matrix.group }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: |
+            gocache-race-${{ runner.os }}-${{ matrix.group }}-
             gocache-race-${{ runner.os }}-
       - name: Install GTK4 and WebKitGTK 6.0 development libraries
         run: sudo apt-get update && sudo apt-get install -y pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
-      # On a slow runner the largest packages come close to Go's 10-minute default.
-      - run: go test -timeout 20m -race ./...
+      # On a slow runner the largest packages go past Go's 10-minute default.
+      - name: Test the ${{ matrix.group }} packages
+        run: |
+          packages=$(scripts/ci-packages.sh ${{ matrix.group }})
+          go test -timeout 30m -race $packages
 
   # Tests pin their own environment (internal/testenv); a developer shell with these
   # set must not change a result. Running in parallel with `go` keeps statement coverage
