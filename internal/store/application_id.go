@@ -146,7 +146,7 @@ func resolveInJobs(root, path string) (string, error) {
 }
 
 func resolveUnder(dir, path, outside string) (string, error) {
-	resolved, err := filepath.EvalSymlinks(path)
+	resolved, err := orAfterTrade(path, filepath.EvalSymlinks)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return "", &PathError{Problem: PathMissing, Path: path, Reason: "does not exist"}

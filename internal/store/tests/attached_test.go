@@ -292,10 +292,22 @@ func (f attachFS) CreateTemp(d, p string) (store.AtomicFile, error) {
 	return brokenFile{file, f.step}, err
 }
 func (f attachFS) Rename(a, b string) error {
+	if strings.Contains(b, ".rolecall-saving-") { // on its way: only a name in use counts
+		return os.Rename(a, b)
+	}
+	return f.place(a, b, os.Rename)
+}
+
+func (f attachFS) RenameNew(a, b string) error { return f.place(a, b, store.OSFiles{}.RenameNew) }
+
+func (f attachFS) Swap(a, b string) error { return f.place(a, b, store.OSFiles{}.Swap) }
+
+// place gives a file a name that is in use.
+func (f attachFS) place(a, b string, rename func(string, string) error) error {
 	if f.step == "rename" {
 		return errInjected
 	}
-	return os.Rename(a, b)
+	return rename(a, b)
 }
 func (f attachFS) Remove(p string) error {
 	if f.step == "remove" && filepath.Base(p) == "Old.pdf" {

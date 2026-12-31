@@ -54,7 +54,7 @@ func (s *Store) docInfo(path string, info os.FileInfo) (hasText bool, digest [sh
 			return entry.hasText, entry.digest, nil
 		}
 	}
-	b, err := os.ReadFile(path)
+	b, err := orAfterTrade(path, os.ReadFile)
 	if err != nil {
 		return false, digest, err
 	}
@@ -77,7 +77,7 @@ func (s *Store) docInfo(path string, info os.FileInfo) (hasText bool, digest [sh
 // cachedFitGaps reads and parses a fit.md file's gaps, reusing the parsed list when the
 // file's stat metadata has not changed.
 func (s *Store) cachedFitGaps(path string) ([]string, error) {
-	info, err := os.Lstat(path)
+	info, err := orAfterTrade(path, os.Lstat)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func (s *Store) cachedFitGaps(path string) ([]string, error) {
 			return entry.gaps, nil
 		}
 	}
-	b, err := os.ReadFile(path)
+	b, err := orAfterTrade(path, os.ReadFile)
 	if err != nil {
 		return nil, err
 	}

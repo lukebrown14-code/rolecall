@@ -155,11 +155,23 @@ type stepFS struct {
 }
 
 func (f stepFS) Rename(a, b string) error {
+	if strings.Contains(b, ".rolecall-saving-") { // on its way: only a name in use counts
+		return os.Rename(a, b)
+	}
+	return f.place(a, b, os.Rename)
+}
+
+func (f stepFS) RenameNew(a, b string) error { return f.place(a, b, store.OSFiles{}.RenameNew) }
+
+func (f stepFS) Swap(a, b string) error { return f.place(a, b, store.OSFiles{}.Swap) }
+
+// place gives a file a name that is in use.
+func (f stepFS) place(a, b string, rename func(string, string) error) error {
 	*f.renames++
 	if f.fail(*f.renames) {
 		return errors.New("disk full")
 	}
-	return os.Rename(a, b)
+	return rename(a, b)
 }
 
 // failure is one way a write can fail: file number step from then on or only once, or the

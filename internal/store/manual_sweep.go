@@ -20,7 +20,7 @@ var ErrManualSweepTooBig = fmt.Errorf("a run of manual searches takes at most %d
 // WriteManualSweep saves one run of manual searches as a new file jobs/manual-sweeps/<name>,
 // private to the Owner, and returns where it is. ManualSweeps reads them back. It never
 // replaces a file, and refuses (ErrLinked) to write through a symlinked jobs/ or
-// manual-sweeps/.
+// manual-sweeps/. The path is returned with an UnfinishedError too, as the file is then there.
 func (s *Store) WriteManualSweep(name string, data []byte) (string, error) {
 	if name != filepath.Base(name) || strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") {
 		return "", fmt.Errorf("invalid manual search file name %q", name)
@@ -40,19 +40,17 @@ func (s *Store) addManualSweep(name string, data []byte) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, name)
-	// Looked at again just before the rename, as the file took time to write.
-	err := atomicWriteIf(s.files, path, data, privateFileMode, func(string) error {
-		if err := s.unlinked(path); err != nil {
-			return err
-		}
-		exists, err := lexists(path)
-		if err == nil && exists {
-			err = &os.PathError{Op: opWrite, Path: path, Err: errors.New("is already there")}
-		}
-		return err
-	})
-	if err != nil {
+	if err := s.unlinked(path); err != nil {
 		return "", err
 	}
-	return path, nil
+	if exists, err := lexists(path); err != nil {
+		return "", err
+	} else if exists {
+		return "", &os.PathError{Op: opWrite, Path: path, Err: errors.New("is already there")}
+	}
+	err := s.exchange(path, data, privateFileMode, nil, "", nil)
+	if err != nil && !Made(err) {
+		return "", err
+	}
+	return path, err
 }

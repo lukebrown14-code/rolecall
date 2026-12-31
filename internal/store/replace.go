@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,14 +50,15 @@ func confirmFolders(files FileSystem, dirs ...string) (confirmed bool, err error
 	return confirmed, nil
 }
 
-// confirm flushes every folder from the one path is in up to the Workspace, so that a file there
-// is found after a power cut. A flush that fails is ErrNotDurable.
-func (s *Store) confirm(path string) error {
+// confirm flushes the folders first, and then every folder from the one path is in up to the
+// Workspace, so that a file there is found after a power cut. A flush that fails is ErrNotDurable.
+func (s *Store) confirm(path string, first ...string) error {
 	root := filepath.Clean(s.root)
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
-		if _, err := confirmFolders(s.files, dir); err != nil {
+		if _, err := confirmFolders(s.files, append(first, dir)...); err != nil {
 			return &os.PathError{Op: opWrite, Path: path, Err: fmt.Errorf("%w: %w", ErrNotDurable, err)}
 		}
+		first = nil
 		if rel, err := filepath.Rel(root, dir); err != nil || rel == "." || !filepath.IsLocal(rel) {
 			return nil
 		}
@@ -103,7 +105,8 @@ func (f *stagedFile) drop() {
 	}
 }
 
-// publishFile writes data to path whole, and confirms it. prepare is asked just before the file
+// publishFile writes data to path whole, and confirms it. It is for the copies that Rolecall keeps:
+// it replaces whatever has the name, and exchange does not. prepare is asked just before the file
 // gets its name, and given the temporary one. ErrNotDurable is a file that is in place but not
 // confirmed. After any other error, path is as it was.
 func (s *Store) publishFile(path string, data []byte, mode os.FileMode, prepare func(temp string) error) error {
@@ -146,20 +149,90 @@ func readEarlier(path string) (*earlierFile, error) {
 	return &earlierFile{path: path, data: data, at: info.ModTime(), mode: info.Mode().Perm()}, nil
 }
 
-// exchange publishes data at path in place of old, which the caller has confirmed a copy of. When
-// the disk does not confirm the new file, old is put back as it was, or with no old the new file
-// is taken away, and the error is ErrNotDurable. When that fails too the error is an
+// exchange publishes data at path in place of old, which the caller has confirmed a copy of, or as a
+// new file with no old. prepare is asked just before, and given the temporary file. A file that
+// another program made meanwhile where there was none is left, and nothing is changed. One that it
+// saved over old is kept in .previous/kept/, and the error is an UnfinishedError that says so: the change
+// is made.
+//
+// When the disk does not confirm the new file, what it replaced is put back as it was, or with no old
+// the new file is taken away, and the error is ErrNotDurable. When that fails too the error is an
 // UnfinishedError: the new file is in use, and kept says where the old one is.
 func (s *Store) exchange(path string, data []byte, mode os.FileMode, old *earlierFile, kept string, prepare func(temp string) error) error {
-	err := s.publishFile(path, data, mode, prepare)
-	if !errors.Is(err, ErrNotDurable) {
+	h, err := s.newHandover(path)
+	if err != nil {
 		return err
 	}
-	if back := s.putFileBack(path, data, old); back != nil {
-		if old == nil {
-			kept = ""
+	defer h.closeHold()
+	staged, err := stageFile(s.files, h.at, data, mode)
+	if err != nil {
+		return err
+	}
+	if err := staged.place(); err != nil {
+		staged.drop()
+		return err
+	}
+	check := func() error {
+		if prepare == nil {
+			return nil
 		}
-		return &UnfinishedError{InUse: filepath.Base(path), Kept: kept, Cause: errors.Join(err, back)}
+		return prepare(h.at)
+	}
+	if err := check(); err != nil {
+		h.dropOut()
+		return err
+	}
+	if old == nil {
+		return h.giveNewName(data, check)
+	}
+	err = h.trade()
+	switch {
+	case errors.Is(err, errNameTaken):
+		_ = s.fs().Remove(h.spare)
+		if h.isOne(old.data) {
+			h.dropOut()
+			return changedSince(path, check)
+		}
+		return h.savedTwice()
+	case unfinished(err):
+		return err
+	case errors.Is(err, fs.ErrNotExist): // another program has just deleted the old one
+		h.dropOut()
+		return changedSince(path, check)
+	case err != nil:
+		h.dropOut()
+		return err
+	}
+	if refused, err := h.refuseEntry(data); refused {
+		return err
+	}
+	err = s.confirm(path, h.dir)
+	if err == nil {
+		return h.compareOut(kept, old.data, data)
+	}
+	undone, back := h.tradeBack(data, old.data)
+	if undone {
+		return cmp.Or(back, err)
+	}
+	left := h.notTakenBack(kept, err, back)
+	return withOther(left, h.compareOut(kept, old.data, data))
+}
+
+// giveNewName gives the file at h.at its name, which nothing has, and confirms it.
+func (h *handover) giveNewName(data []byte, check func() error) error {
+	if err := h.s.fs().RenameNew(h.at, h.path); errors.Is(err, fs.ErrExist) {
+		h.dropOut()
+		return changedSince(h.path, check)
+	} else if err != nil {
+		h.dropOut()
+		return err
+	}
+	err := h.s.confirm(h.path)
+	if err == nil {
+		return nil
+	}
+	if back := h.s.takeAway(h.path, "", holding(data), nil); back != nil && !errors.Is(back, fs.ErrNotExist) {
+		return h.notTakenBack("", err, back)
 	}
 	return err
 }
@@ -195,34 +268,22 @@ func (s *Store) confirmDeleted(path, kept string) error {
 }
 
 // putFileBack undoes the publishing of data at path, unless another program has changed the file
-// since.
+// since. An UnfinishedError is one that is back, with a warning, when Made says so.
 func (s *Store) putFileBack(path string, data []byte, old *earlierFile) error {
-	ours := func() error {
+	if old == nil {
+		if err := s.takeAway(path, "", holding(data), nil); !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	ours := &earlierFile{path: path, data: data}
+	return s.exchange(old.path, old.data, old.mode, ours, "", func(temp string) error {
 		now, err := readIfPresent(path)
 		if err == nil && !bytes.Equal(now, data) {
 			err = &os.PathError{Op: opWrite, Path: path, Err: ErrReplacedChanged}
 		}
-		return err
-	}
-	if old == nil {
-		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		if err := ours(); err != nil {
-			return err
-		}
-		return s.fs().Remove(path)
-	}
-	err := s.publishFile(old.path, old.data, old.mode, func(temp string) error {
-		if err := ours(); err != nil {
-			return err
-		}
-		return dateFile(temp, old.at)
+		return cmp.Or(err, dateFile(temp, old.at))
 	})
-	if errors.Is(err, ErrNotDurable) {
-		return nil // it is in place, and a copy of it was confirmed
-	}
-	return err
 }
 
 // dateFile gives a file about to be published the time it had before.
@@ -232,23 +293,12 @@ func dateFile(temp string, at time.Time) error { return os.Chtimes(temp, at, at)
 // history. The name has part of the contents' digest. One that is taken by anything else, such as a
 // copy that was edited since, is left, and the new copy gets another.
 func (s *Store) keepBeside(old *earlierFile) error {
-	const longestStem, digestBytes = 200, 6
 	dir, err := realDir(filepath.Dir(old.path), s.fs(), previousDir)
 	if err != nil {
 		return err
 	}
-	ext := filepath.Ext(old.path)
-	stem := strings.TrimSuffix(filepath.Base(old.path), ext)
-	if len(stem) > longestStem {
-		stem = strings.ToValidUTF8(stem[:longestStem], "")
-	}
-	sum := sha256.Sum256(old.data)
-	name := fmt.Sprintf("%s-%x", stem, sum[:digestBytes])
 	for n := 1; ; n++ {
-		path := filepath.Join(dir, name+ext)
-		if n > 1 {
-			path = filepath.Join(dir, fmt.Sprintf("%s-%d%s", name, n, ext))
-		}
+		path := filepath.Join(dir, besideName(old.path, old.data, n))
 		// Written anew when the same copy is there: an earlier try may have left it unconfirmed.
 		if free, err := freeOrSame(path, old.data); err != nil {
 			return err
@@ -264,6 +314,22 @@ func (s *Store) keepBeside(old *earlierFile) error {
 	}
 }
 
+// besideName is the nth name to try for the copy in .previous/ of the file at path that holds data.
+func besideName(path string, data []byte, n int) string {
+	const longestStem, digestBytes = 200, 6
+	ext := filepath.Ext(path)
+	stem := strings.TrimSuffix(filepath.Base(path), ext)
+	if len(stem) > longestStem {
+		stem = strings.ToValidUTF8(stem[:longestStem], "")
+	}
+	sum := sha256.Sum256(data)
+	name := fmt.Sprintf("%s-%x", stem, sum[:digestBytes])
+	if n > 1 {
+		name = fmt.Sprintf("%s-%d", name, n)
+	}
+	return name + ext
+}
+
 // freeOrSame reports whether nothing is at path, or a file that holds exactly data.
 func freeOrSame(path string, data []byte) (bool, error) {
 	info, err := os.Lstat(path)
@@ -275,6 +341,24 @@ func freeOrSame(path string, data []byte) (bool, error) {
 	}
 	now, err := readRegular(path)
 	return err == nil && bytes.Equal(now, data), err
+}
+
+// keptBoth reports a change that was made in full, while another program's save of the same file was
+// kept beside it. What is left of the change goes on, and then ends with err.
+func keptBoth(err error) bool {
+	left, ok := errors.AsType[*UnfinishedError](err)
+	return ok && Made(err) && left.Other != "" && left.Cause == ErrReplacedChanged
+}
+
+// withOther adds to left where err, of the same change, says that another program's file is.
+func withOther(left *UnfinishedError, err error) *UnfinishedError {
+	if was, ok := errors.AsType[*UnfinishedError](err); ok && was.Other != "" {
+		if left.Other != "" {
+			left.Other += " and "
+		}
+		left.Other += was.Other
+	}
+	return left
 }
 
 // unfinished reports a change that was made while a step after it failed.

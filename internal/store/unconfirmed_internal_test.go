@@ -274,7 +274,18 @@ type failsOnce struct {
 }
 
 func (f failsOnce) Rename(from, to string) error {
-	err := f.watchedDisk.Rename(from, to)
+	return f.placed(to, f.watchedDisk.Rename(from, to))
+}
+
+func (f failsOnce) RenameNew(from, to string) error {
+	return f.placed(to, f.watchedDisk.RenameNew(from, to))
+}
+
+func (f failsOnce) Swap(from, to string) error {
+	return f.placed(to, f.watchedDisk.Swap(from, to))
+}
+
+func (f failsOnce) placed(to string, err error) error {
 	if err == nil && to == f.path {
 		f.failAt, f.lasting = f.step+1, true
 	}
@@ -334,6 +345,20 @@ func (replacedAfter) CreateTemp(dir, pattern string) (AtomicFile, error) {
 
 func (r replacedAfter) Rename(from, to string) error {
 	err := osFiles{}.Rename(from, to)
+	if err == nil && to == r.path {
+		err = r.then()
+	}
+	return err
+}
+func (r replacedAfter) RenameNew(from, to string) error {
+	err := osFiles{}.RenameNew(from, to)
+	if err == nil && to == r.path {
+		err = r.then()
+	}
+	return err
+}
+func (r replacedAfter) Swap(from, to string) error {
+	err := osFiles{}.Swap(from, to)
 	if err == nil && to == r.path {
 		err = r.then()
 	}
@@ -598,6 +623,22 @@ type hookedFiles struct {
 
 func (h *hookedFiles) Rename(from, to string) error {
 	err := h.osFiles.Rename(from, to)
+	if err == nil && h.renamed != nil {
+		h.renamed(to)
+	}
+	return err
+}
+
+func (h *hookedFiles) RenameNew(from, to string) error {
+	err := h.osFiles.RenameNew(from, to)
+	if err == nil && h.renamed != nil {
+		h.renamed(to)
+	}
+	return err
+}
+
+func (h *hookedFiles) Swap(from, to string) error {
+	err := h.osFiles.Swap(from, to)
 	if err == nil && h.renamed != nil {
 		h.renamed(to)
 	}

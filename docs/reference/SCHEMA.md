@@ -247,6 +247,7 @@ first 61 characters hold no `-`, the cut keeps the first 60. When nothing is lef
 | `out/*.pdf` | — | `build_documents` | built documents, upload-ready names |
 | `attached/<document>/<file>` | — | desktop app | a file the Owner attached to send ([Attached files](#attached-files)). `<document>` is `resume` or `cover-letter`, and each holds at most one file, under its own name. A current valid PDF counts toward Ready |
 | `.previous/<file>` | — | MCP server | `resume.md`, `jd.md`, `fit.md` or another file as it was before an MCP client last replaced it: one copy of each, private (`0700`, the file `0600`). A server's rewrite of its own text keeps the older copy. Not a Document: never read, listed or frozen into `sent/`. The Owner may copy a file back, or delete the folder |
+| `.previous/kept/<name>-<12 hex digits><ext>` | — | the store | a version that was in conflict with another program's save, or that a stopped change left (see **When another program saves the same file at the same moment**). Not read. The portable export leaves it out |
 | `.submission-<attempt>/` | — | `browser_submission` | Private staging for the selected Resume and optional Cover letter PDFs. SQLite pins their digests and tracks the attempt. Keep this folder until reconciliation. Confirmation copies the PDFs the reviewed form record lists to `sent/`, under the names the Owner reviewed, with the form record and the manifest, then removes this folder. It copies no unrelated drafts or attachments. An attempt approved before form records existed sends every prepared PDF. When the Owner submitted the form themselves (`owner_submitted`), only the PDFs the employer received are copied to `sent/`, with the form record, and this folder is removed once the Application is Applied. Until then an empty `owner-submitted/` folder in it stops the form being submitted again. |
 | `sent/` | — | every manual move to Applied: the Desktop app and the MCP server | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, the newest built PDF per Document, `form-record.md` when the Application has a [form record](#form-records), any other unclassified `out/*.pdf` files and `attached/`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it when it has the same documents and no application ID is given, and otherwise renames it to `sent.earlier-*` first and says so |
 | `sent.tmp-*/` | — | as `sent/` | `sent/` while it is being copied. Only a crash leaves one; never read, safe to delete |
@@ -1212,6 +1213,61 @@ and an Undo of that kind is used up. A change of several files that stopped part
 finished**: the message says what is done, what is left, which copy has all of it and what to do
 next. Deleting a CV again after that goes on with the same deleted item. Restoring one says for each
 file whether it is back, not confirmed, not saved, or left because something else has its name.
+
+### When another program saves the same file at the same moment
+
+An Editor or a sync program does not take the Workspace lock, so it can save a file just as Rolecall
+replaces or deletes it. Rolecall keeps the file that really had the name and compares it with the one
+it expected. `internal/store/outside_save.go` does this for notes, job ads, Documents, attached files,
+CVs, built PDFs and the Undo of each.
+
+| Rolecall was | If the file is not the one expected |
+| --- | --- |
+| Replacing it | Rolecall saves its version. The other one goes to `.previous/kept/` beside it, as `<name>-<12 hex digits><ext>`. The change is done, with a warning that says so and gives that path. If a later step of the change fails, the message gives the path too. |
+| Replacing it, and it is now a link or a folder | It is put back, and nothing is changed. The message says so. A link is never moved, as it could lead elsewhere from another folder. |
+| Deleting it | It is put back, and nothing is deleted. The message says that the file changed. |
+| Making a new file, and one of that name appears | That file stays, and nothing is changed. For a new Application, Rolecall takes away only what it had made, and names the folder if that stays. |
+
+While this goes on, a folder `.rolecall-saving-<number>/` beside the file holds one of the versions,
+under its own name. If Rolecall stops there, the next opening of the Workspace, or the next change in
+that folder, clears it up:
+
+- **It deletes no file.**
+- **A file gets its name back** only when the folder shows that Rolecall had taken the name and not yet
+  filled it: the new file is still in `incoming/` there, and the name is free.
+- **Every other file goes to `.previous/kept/`.** That can be the older version, another program's, one
+  that was being deleted, or one that Rolecall had not finished saving. A notice names the folder: in
+  the app and to an AI client, as for privacy (above). Only the program that did it says so, until it closes.
+- **Anything else stays as it is.** Rolecall acts only on a folder with exactly the name and layout that
+  it makes, at a place and for a file name that it manages. If only the name is as Rolecall gives it, the
+  notice names the folder.
+
+Nothing else is put in `.previous/kept/`, so no CV, Document or older copy takes the place of a file
+there. The portable export leaves out `.previous/`, and so these copies too. They can be the only copy
+of what another program saved, so look there before you rely on an export.
+
+What the system does not give:
+
+- **A program that keeps the file open.** If it writes into the open file after Rolecall has compared
+  it, that text goes with the old file. Windows refuses to move a file that is open, unless the
+  program allows it.
+- **A later save.** All this is for the file that Rolecall replaces or deletes. Once Rolecall's file has
+  its name, a save by another program is an ordinary later save: it is in use, and Rolecall says nothing.
+  Only when the disk did not confirm Rolecall's file, so that it is to be taken back, does Rolecall look
+  again. It then leaves the later save, and says so. A save in the instant between that look and the
+  taking back goes to `.previous/kept/`, and the message gives the path.
+- **Windows, and disks that cannot swap two files.** Linux and macOS swap the two versions in one step
+  on their usual disks. Elsewhere there are two steps, and between them the name has no file. Rolecall's
+  own readers of that file wait for up to 3 seconds. Another program that looks then finds none. After a stop it
+  stays so until Rolecall clears up.
+- **Disks without locks.** Another computer may be at work there, so Rolecall leaves a
+  `.rolecall-saving-<number>/` folder alone until it is one hour old. Until then a file can be missing,
+  also after the Workspace is opened or the folder is changed.
+- **Disks with neither links nor a rename that never replaces,** such as exFAT on some systems.
+  Rolecall looks whether the name is free and then takes it. A file that another program makes between
+  the two is replaced, also by a new file of Rolecall's.
+- **Rolecall's own files.** The copies in `.previous/` and `.versions/`, the Sweep report and the logs
+  are written without this.
 
 ## `templates/` (optional document Template overrides)
 
