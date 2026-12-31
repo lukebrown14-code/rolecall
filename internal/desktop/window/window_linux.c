@@ -603,7 +603,6 @@ typedef struct {
     char *title;
     char *initial;
     uint64_t req_id;
-    GCancellable *cancellable;
 } rolecall_pick_req;
 
 typedef struct {
@@ -615,9 +614,6 @@ static void pick_req_free(gpointer data) {
     rolecall_pick_req *req = (rolecall_pick_req *)data;
     g_free(req->title);
     g_free(req->initial);
-    if (req->cancellable != NULL) {
-        g_object_unref(req->cancellable);
-    }
     rolecall_state_unref(req->state);
     g_free(req);
 }
@@ -706,7 +702,9 @@ static gboolean pick_folder_idle(gpointer data) {
     cb->state = req->state;
     cb->req_id = req->req_id;
 
-    gtk_file_dialog_select_folder(dialog, win, req->cancellable, on_pick_folder_done, cb);
+    /* No GCancellable: GTK's portal chooser crashes if it is closed before it has
+     * finished opening, and nothing says when it has. */
+    gtk_file_dialog_select_folder(dialog, win, NULL, on_pick_folder_done, cb);
     g_object_unref(dialog);
 #else
     rolecallPickFolderDone(handle, req->req_id, NULL, 0, "folder picker requires GTK 4.10 or newer");
@@ -715,26 +713,24 @@ static gboolean pick_folder_idle(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
-void *rolecall_pick_folder(rolecall_app_state *state, const char *title, const char *initial, uint64_t req_id) {
+int rolecall_pick_folder(rolecall_app_state *state, const char *title, const char *initial, uint64_t req_id) {
     if (state == NULL) {
-        return NULL;
+        return 0;
     }
     g_mutex_lock(&state->mu);
     if (!state->running) {
         g_mutex_unlock(&state->mu);
-        return NULL;
+        return 0;
     }
-    GCancellable *cancellable = g_cancellable_new();
     rolecall_pick_req *req = g_new0(rolecall_pick_req, 1);
     rolecall_state_ref(state);
     req->state = state;
     req->title = g_strdup(title != NULL ? title : "");
     req->initial = g_strdup(initial != NULL ? initial : "");
     req->req_id = req_id;
-    req->cancellable = G_CANCELLABLE(g_object_ref(cancellable));
     g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, pick_folder_idle, req, pick_req_free);
     g_mutex_unlock(&state->mu);
-    return cancellable;
+    return 1;
 }
 
 typedef struct {
@@ -857,12 +853,12 @@ static gboolean cancel_pick_idle(gpointer data) {
 }
 
 /* GTK closes a dialog from the "cancelled" signal, which runs on the thread that cancels,
- * so the cancel goes to the main loop. Its priority is below the idle that opens the dialog
- * and the callbacks GTK opens it with, so it also reaches a dialog that is not open yet.
- * The portal folder picker crashes if it is closed before it has finished opening. */
+ * so the cancel goes to the main loop. Queued after the idle that opens the message, at the
+ * same priority, it also reaches a message that is not open yet. Only for dialogs that are
+ * open once that idle has run, as a message is. */
 void rolecall_cancel_pick(void *cancellable) {
     if (cancellable != NULL) {
-        g_idle_add_full(G_PRIORITY_LOW, cancel_pick_idle,
+        g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, cancel_pick_idle,
                         g_object_ref(G_CANCELLABLE(cancellable)), g_object_unref);
     }
 }

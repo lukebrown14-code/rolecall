@@ -9,22 +9,14 @@ package gtkloop
 typedef struct {
     GCancellable *cancellable;
     GThread *loop;
-    gboolean opened;
     gboolean heard;
-    gboolean after_open;
     gboolean on_loop;
 } gtkloop_dialog;
 
 static void gtkloop_cancelled(GCancellable *cancellable, gpointer data) {
     gtkloop_dialog *d = data;
     d->heard = TRUE;
-    d->after_open = d->opened;
     d->on_loop = g_thread_self() == d->loop;
-}
-
-static gboolean gtkloop_finish_opening(gpointer data) {
-    ((gtkloop_dialog *)data)->opened = TRUE;
-    return G_SOURCE_REMOVE;
 }
 
 // Like GTK's dialogs, this connects rather than using g_cancellable_connect, so a
@@ -32,9 +24,6 @@ static gboolean gtkloop_finish_opening(gpointer data) {
 static gboolean gtkloop_open(gpointer data) {
     gtkloop_dialog *d = data;
     g_signal_connect(d->cancellable, "cancelled", G_CALLBACK(gtkloop_cancelled), d);
-    // GTK's portal chooser finishes opening in a later callback, and crashes if it is
-    // closed before that.
-    g_idle_add_full(G_PRIORITY_DEFAULT, gtkloop_finish_opening, d, NULL);
     return G_SOURCE_REMOVE;
 }
 
@@ -73,15 +62,8 @@ func (d Dialog) Cancellable() unsafe.Pointer { return unsafe.Pointer(d.d.cancell
 // Run runs the main loop on this thread until it has no more work.
 func (d Dialog) Run() { C.gtkloop_run(d.d) }
 
-// Cancel is what the dialog saw of a cancel.
-type Cancel struct {
-	Heard, OnLoop, AfterOpen bool // AfterOpen: the dialog had finished opening
-}
-
-// Cancelled reports what the dialog saw.
-func (d Dialog) Cancelled() Cancel {
-	return Cancel{d.d.heard != 0, d.d.on_loop != 0, d.d.after_open != 0}
-}
+// Cancelled reports whether the dialog heard a cancel, and on the main loop's thread.
+func (d Dialog) Cancelled() (heard, onLoop bool) { return d.d.heard != 0, d.d.on_loop != 0 }
 
 // Close frees the dialog.
 func (d Dialog) Close() { C.gtkloop_free(d.d) }

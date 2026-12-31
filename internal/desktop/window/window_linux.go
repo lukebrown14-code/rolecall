@@ -172,14 +172,15 @@ func (w *Window) Run(ctx context.Context, opts Options) error {
 }
 
 // PickFolder opens a native GTK4 folder dialog modal to the window and returns the chosen
-// local folder path. ok is false with a nil error when the Owner cancels the dialog.
+// local folder path. ok is false with a nil error when the Owner cancels the dialog. A
+// cancelled ctx returns at once but leaves the dialog for the Owner to close.
 func (w *Window) PickFolder(ctx context.Context, title, initial string) (string, bool, error) {
 	cTitle := C.CString(title)
 	defer C.free(unsafe.Pointer(cTitle))
 	cInitial := C.CString(initial)
 	defer C.free(unsafe.Pointer(cInitial))
-	res, err := w.await(ctx, func(state *C.rolecall_app_state, id C.uint64_t) unsafe.Pointer {
-		return C.rolecall_pick_folder(state, cTitle, cInitial, id)
+	res, err := w.await(ctx, func(state *C.rolecall_app_state, id C.uint64_t) (unsafe.Pointer, bool) {
+		return nil, C.rolecall_pick_folder(state, cTitle, cInitial, id) != 0
 	})
 	return res.path, res.ok, err
 }
@@ -192,15 +193,16 @@ func (w *Window) confirm(ctx context.Context, q question) (bool, error) {
 	defer C.free(unsafe.Pointer(cDetail))
 	cAccept := C.CString(q.accept)
 	defer C.free(unsafe.Pointer(cAccept))
-	res, err := w.await(ctx, func(state *C.rolecall_app_state, id C.uint64_t) unsafe.Pointer {
-		return C.rolecall_confirm(state, cMessage, cDetail, cAccept, id)
+	res, err := w.await(ctx, func(state *C.rolecall_app_state, id C.uint64_t) (unsafe.Pointer, bool) {
+		cancellable := C.rolecall_confirm(state, cMessage, cDetail, cAccept, id)
+		return cancellable, cancellable != nil
 	})
 	return res.ok, err
 }
 
-// await opens a native dialog and waits for its answer. open returns the dialog's
-// GCancellable, or nil when the window is not running. A cancelled ctx closes the dialog.
-func (w *Window) await(ctx context.Context, open func(*C.rolecall_app_state, C.uint64_t) unsafe.Pointer) (pickResult, error) {
+// await opens a native dialog and waits for its answer. open reports false when the window
+// is not running. A cancelled ctx closes the dialog if open returned its GCancellable.
+func (w *Window) await(ctx context.Context, open func(*C.rolecall_app_state, C.uint64_t) (unsafe.Pointer, bool)) (pickResult, error) {
 	if err := ctx.Err(); err != nil {
 		return pickResult{}, err
 	}
@@ -217,8 +219,8 @@ func (w *Window) await(ctx context.Context, open func(*C.rolecall_app_state, C.u
 	}
 	w.picks[id] = ch
 	runDone := w.runDone
-	cancellable := open(w.state, C.uint64_t(id))
-	if cancellable == nil {
+	cancellable, ok := open(w.state, C.uint64_t(id))
+	if !ok {
 		delete(w.picks, id)
 		w.mu.Unlock()
 		return pickResult{}, ErrWindowNotRunning
