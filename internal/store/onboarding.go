@@ -257,7 +257,7 @@ func (s *Store) stageResume(tx *sql.Tx, c OnboardingChange) (int64, string, erro
 				return 0, "", err
 			}
 		}
-	case ".txt", ".md", ".markdown":
+	case textExt, ".md", ".markdown":
 		if !utf8.Valid(c.Original) || strings.ContainsRune(string(c.Original), 0) {
 			return 0, "", errInvalidFact
 		}

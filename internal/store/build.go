@@ -215,7 +215,7 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 			continue
 		}
 		if err := s.fs().Remove(old); err != nil {
-			if runtime.GOOS == "windows" {
+			if runtime.GOOS == windowsOS {
 				return path, err
 			}
 			return "", err

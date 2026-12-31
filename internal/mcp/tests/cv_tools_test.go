@@ -209,3 +209,17 @@ func TestBuildCVPublishesNothingAfterWriteCV(t *testing.T) {
 	}
 	nothingIn(t, root, "cv/out")
 }
+
+// Where the disk ignores case, "general" would open General.md, which is another name.
+func TestReadCVNeedsItsOwnSpelling(t *testing.T) {
+	t.Parallel()
+	session, root := workspaceCopy(t)
+	if err := os.RemoveAll(inCV(root)); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, inCV(root, "General.md"), "The Owner's own.\n")
+	got := refuses(t, session, root, "read_cv", map[string]any{"name": "general"}, mcp.Refused)
+	if !strings.Contains(got.Message, "use the name General") {
+		t.Errorf("refusal = %q", got.Message)
+	}
+}

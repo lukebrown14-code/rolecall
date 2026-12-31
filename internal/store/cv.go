@@ -124,6 +124,26 @@ type CVSpellingError struct {
 
 func (e *CVSpellingError) Error() string { return "the CV is spelled " + e.Name }
 
+// CheckCVSpelling returns a *CVSpellingError when cv/ spells cv/<name>.md in other
+// capitals. Where the disk ignores case, reading or writing the name would reach that file.
+// Everything that opens a CV by a name it was given asks first.
+func (s *Store) CheckCVSpelling(name string) error {
+	entries, err := os.ReadDir(filepath.Join(s.root, cvDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	file := name + documentExt
+	for _, entry := range entries {
+		if entry.Name() != file && strings.EqualFold(entry.Name(), file) {
+			return &CVSpellingError{Name: strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))}
+		}
+	}
+	return nil
+}
+
 // WriteCV writes cv/<name>.md, private to the Owner, and reports whether it replaced one.
 // cv/ also holds what the Owner wrote or imported, so a file already there is replaced
 // only when replace is set, and only a regular file is. No other file in cv/ is touched
@@ -144,14 +164,8 @@ func (s *Store) writeCV(name string, data []byte, replace bool) (replaced bool, 
 		return false, err
 	}
 	file := name + ".md"
-	entries, err := os.ReadDir(dir)
-	if err != nil {
+	if err := s.CheckCVSpelling(name); err != nil {
 		return false, err
-	}
-	for _, entry := range entries {
-		if entry.Name() != file && strings.EqualFold(entry.Name(), file) {
-			return false, &CVSpellingError{Name: strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))}
-		}
 	}
 	path := filepath.Join(dir, file)
 	// A client's replacement keeps every CV it replaces; .previous/ holds only one.

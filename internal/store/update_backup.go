@@ -179,7 +179,7 @@ func isUpdateBackup(id, path, original string, handedOver bool) bool {
 			}
 		}
 	}
-	_, err = list.checkCopy(path, "")
+	_, err = list.checkCopy(path, "", nil)
 	return err == nil
 }
 

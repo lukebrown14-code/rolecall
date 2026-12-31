@@ -36,7 +36,7 @@ var attachedDocuments = []string{AttachedResume, AttachedCoverLetter}
 const MaxAttachedSize = 20 << 20
 
 // AttachedTypes are the file name endings that can be attached, in any case.
-var AttachedTypes = []string{pdfExt, ".doc", docxExt, ".odt", ".rtf", ".txt", ".md", ".markdown"}
+var AttachedTypes = []string{pdfExt, ".doc", docxExt, ".odt", ".rtf", textExt, ".md", ".markdown"}
 
 // Why a file was not attached or removed. Nothing was changed.
 var (

@@ -308,7 +308,7 @@ func (s *Store) ActiveRoleCatalogue() ([]byte, string, error) {
 }
 
 func (s *Store) roleCatalogue(activeOnly bool) (data []byte, path string, err error) {
-	path = filepath.Join(s.root, "jobs", "roles.json")
+	path = filepath.Join(s.root, "jobs", rolesFile)
 	if s.Imported() {
 		tx, e := s.db.Begin()
 		if e != nil {

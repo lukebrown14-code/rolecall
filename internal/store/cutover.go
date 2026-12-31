@@ -53,6 +53,10 @@ func OpenWorkspace(root string) (*Store, error) { return OpenWorkspaceReporting(
 // writing, when it is not nil, is called once: after the checks and the wait for the lock,
 // before anything in the Workspace can change. A program that is ending may never return from it.
 func OpenWorkspaceReporting(root string, report func(ImportProgress), writing func()) (*Store, error) {
+	// First, so that nothing else looks into the folder.
+	if err := RefuseWSL(root); err != nil {
+		return nil, err
+	}
 	if _, err := os.Lstat(filepath.Join(root, backupSeal)); !errors.Is(err, os.ErrNotExist) {
 		if err != nil {
 			return nil, err
@@ -824,13 +828,19 @@ func workspaceFiles(root, dest string, extra ...string) (map[string][sha256.Size
 
 // workspaceNames are the parts of the Workspace contract at its root.
 func workspaceNames() []string {
-	return []string{legacyWorkspaceFile, profileDir, jobsSegment, cvDir, "templates", "brand.typ", gitignoreFile}
+	return []string{legacyWorkspaceFile, profileDir, jobsSegment, cvDir, templatesDir, brandFile, gitignoreFile}
 }
 
 // selectedWorkspaceFiles hashes the named parts of the Workspace at root, and copies them
 // under dest unless dest is "". Every copy is durable when it returns: the copies are
 // written first and synced together, which costs far less than a sync after each.
 func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha256.Size]byte, error) {
+	return copyWorkspaceFiles(root, dest, func(rel string) string { return rel }, names...)
+}
+
+// copyWorkspaceFiles is selectedWorkspaceFiles writing each file at to(its path) under dest.
+// What it gives stays keyed by the path under root.
+func copyWorkspaceFiles(root, dest string, to func(string) string, names ...string) (map[string][sha256.Size]byte, error) {
 	const copyBufSize = 32 << 10
 	copyBuf := make([]byte, copyBufSize)
 	files := make(map[string][sha256.Size]byte)
@@ -848,7 +858,7 @@ func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha
 			if err != nil {
 				return err
 			}
-			target := filepath.Join(dest, rel)
+			target := filepath.Join(dest, to(rel))
 			if entry.IsDir() {
 				files[rel+string(filepath.Separator)] = [sha256.Size]byte{}
 				if dest != "" {
@@ -859,7 +869,7 @@ func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha
 				return nil
 			}
 			if !entry.Type().IsRegular() {
-				return fmt.Errorf("%s: expected regular Workspace file", rel)
+				return stopImport(path, &advised{err: errors.New("expected regular Workspace file"), do: fixLink})
 			}
 			input, err := os.Open(path)
 			if err != nil {

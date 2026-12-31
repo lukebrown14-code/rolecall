@@ -25,7 +25,7 @@ func (s *Store) indexSent(tx *sql.Tx, folder string, id int64) error {
 		return err
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("%s is not a sent folder", dir)
+		return &advised{err: errors.New("sent is not a folder"), path: dir, do: "Move that file out of the Application's folder"}
 	}
 	sizes := map[string]int{}
 	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -51,23 +51,27 @@ func (s *Store) indexSent(tx *sql.Tx, folder string, id int64) error {
 	if _, ok := sizes[sentManifest]; !ok {
 		return nil
 	}
-	data, err := readRegular(filepath.Join(dir, sentManifest))
+	manifest := filepath.Join(dir, sentManifest)
+	data, err := readRegular(manifest)
 	if err != nil {
 		return err
 	}
-	for line := range strings.SplitSeq(string(data), "\n") {
+	for n, line := range strings.Split(string(data), "\n") {
 		raw, ok := strings.CutPrefix(line, "  - ")
 		if !ok {
 			continue
 		}
 		entry, _, err := parseFlow(raw)
 		if err != nil {
-			return err
+			return &advised{err: err, path: manifest, line: n + 1, do: fixLine}
 		}
 		size, ok := wholeNumber(entry["bytes"])
-		actual, found := sizes[entry["path"]]
-		if !ok || !found || size != actual {
-			return fmt.Errorf("missing or incomplete sent file %q", entry["path"])
+		if !ok || entry["path"] == "" {
+			return &advised{err: errors.New("a sent file needs a path and its size in bytes"), path: manifest, line: n + 1, do: fixLine}
+		}
+		if actual, found := sizes[entry["path"]]; !found || size != actual {
+			return &advised{err: fmt.Errorf("missing or incomplete sent file %q", entry["path"]), path: manifest, line: n + 1,
+				do: "Put that file back in sent/ as it was sent, from a copy or a backup"}
 		}
 	}
 	return nil

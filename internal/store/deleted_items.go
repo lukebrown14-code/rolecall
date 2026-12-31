@@ -556,17 +556,10 @@ func (s *Store) cvPath(name string, files FileSystem) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
+	if err := s.CheckCVSpelling(name); err != nil {
 		return "", err
 	}
-	file := name + ".md"
-	for _, entry := range entries {
-		if entry.Name() != file && strings.EqualFold(entry.Name(), file) {
-			return "", &CVSpellingError{Name: strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))}
-		}
-	}
-	return filepath.Join(dir, file), nil
+	return filepath.Join(dir, name+documentExt), nil
 }
 
 // keepReplacedCV keeps cv/<name>.md before data replaces it, and returns what it kept, or

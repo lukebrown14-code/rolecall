@@ -26,11 +26,20 @@ const fixtures = "../../../../fixtures"
 const (
 	fullDatabase = "v0.11.2, every place filled"
 	fullFiles    = "before the database, every place filled"
+	// Made from v0.7.4's, with Applications added that kept no Status history.
+	emptyHistories = "before the database, an empty Status history"
 )
 
 // collected are the Workspaces old releases left, by name. #523 collected the releases'.
 func collected() map[string]func(testing.TB) string {
 	found := testenv.ExistingWorkspaces(fixtures)
+	// v0.7.4 read a record with no Status history as a Lead (#617).
+	found[emptyHistories] = func(t testing.TB) string {
+		t.Helper()
+		root := testenv.EmptyHistoryWorkspace(t, fixtures)
+		fixTimes(t, root)
+		return root
+	}
 	for name, folder := range map[string]string{
 		"v0.7.4":     "old-releases/v0.7.4",
 		"v0.8.0":     "old-releases/v0.8.0",
