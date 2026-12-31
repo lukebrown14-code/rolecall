@@ -22,6 +22,7 @@ exercise the whole flow.
 | Workspace creation, migration or backup | [Setup](store/workspace_init.go), [migration](store/cutover.go) and [backup](store/backup.go) | [Recovery screen](desktop/screens/recovery.go) |
 | Proof that an upgrade loses nothing | [Comparison](testenv/upgrade/compare.go) | [Old Workspaces](../fixtures/old-releases/README.md) |
 | Live refresh | [Filesystem watcher](watch/watch.go) | [Server events](desktop/screens/live_refresh.go) and [browser updates](desktop/screens/static/live-refresh.js) |
+| How a release is signed and trusted | [Release signature](releasesig/releasesig.go) | [Signer](../cmd/rolecall-update-signer/main.go), [update check](desktop/screens/update_prepare.go) and [release workflow](../.github/workflows/release.yml) |
 | AI tools | [MCP tool registration](mcp/tools.go) | [Plugin workflows](../plugin/skills/rolecall/) and [tool reference](../docs/reference/mcp.md) |
 
 ## Naming and tests
