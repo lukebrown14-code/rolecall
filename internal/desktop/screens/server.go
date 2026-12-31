@@ -60,9 +60,11 @@ type Server struct {
 	// added only under mu while active is set, so none starts once stop has cleared it.
 	changes sync.WaitGroup
 
-	stopping sync.Once
-	close    sync.Once
-	updates  *updateChecks
+	stopping      sync.Once
+	close         sync.Once
+	updates       *updateChecks
+	updateContext context.Context
+	cancelUpdates context.CancelFunc
 }
 
 // Option tunes a Server before it serves. Production uses the defaults; tests use it to
@@ -135,6 +137,7 @@ func newServer(options ...Option) (*Server, error) {
 	g := newGate(listener.Addr().String())
 	g.native = cfg.host != nil
 	s := &Server{listener: listener, gate: g, cfg: cfg, updates: cfg.updates}
+	s.updateContext, s.cancelUpdates = context.WithCancel(context.Background())
 	s.restoreUpdateOffer()
 	s.handler = g.protect(http.HandlerFunc(s.serveActive))
 	return s, nil
@@ -319,6 +322,9 @@ func (s *Server) serveActive(w http.ResponseWriter, r *http.Request) {
 // BrowserFile wrote. The Workspace stays open for the requests in progress.
 func (s *Server) stop() {
 	s.stopping.Do(func() {
+		if s.cancelUpdates != nil {
+			s.cancelUpdates()
+		}
 		s.gate.dropLinks()
 		s.mu.Lock()
 		s.closed = true
@@ -390,6 +396,8 @@ func (s *Server) httpServer() *http.Server {
 // Stopping always ends: a write waits for the Workspace lock for a limited time, and one that
 // already holds the lock is waited for until it is done, however long, such as a backup.
 func (s *Server) Serve(ctx context.Context) error {
+	stopUpdates := context.AfterFunc(ctx, s.cancelUpdates)
+	defer stopUpdates()
 	if s.updates != nil && ctx.Err() == nil && s.reserveUpdateCheck() {
 		checkCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
