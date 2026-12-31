@@ -278,9 +278,23 @@ func TestWindowsRefusalNamesTheFileItCannotStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	parent := t.TempDir()
-	undo := store.SimulateWindowsNames()
-	_, err = store.RestoreBackupReport(done.Backup, filepath.Join(parent, "restored"))
-	undo()
+	refusal := func(backup string) error {
+		defer store.SimulateWindowsNames()()
+		_, err := store.RestoreBackupReport(backup, filepath.Join(parent, "restored"))
+		return err
+	}
+	// Damage to files before and after the missing one must still be told as damage.
+	for _, name := range []string{"certificates/vibration.pdf", "templates/brand.typ"} {
+		damaged := filepath.Join(t.TempDir(), "backup")
+		copyFolder(t, done.Backup, damaged)
+		if err := os.WriteFile(filepath.Join(damaged, filepath.FromSlash(name)), []byte("damaged"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := refusal(damaged); err == nil || !strings.Contains(err.Error(), "damaged") || !strings.Contains(err.Error(), name) {
+			t.Errorf("refusal with %s damaged = %v", name, err)
+		}
+	}
+	err = refusal(done.Backup)
 	if err == nil || !strings.Contains(err.Error(), `"notes/q?.md"`) || !strings.Contains(err.Error(), "computer that made it") || strings.Contains(err.Error(), "damaged") {
 		t.Errorf("refusal = %v", err)
 	}

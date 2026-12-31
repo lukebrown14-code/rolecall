@@ -106,9 +106,10 @@ func actedDifferences(original Original, root string) []string {
 }
 
 // editedAndUndone edits every Application on a disposable copy, as the Desktop Edit does, then
-// puts each edit back as its Undo does. What Rolecall shows afterwards must be what it showed
-// before. The edit's own entry in an Application's history is the one change allowed: it is
-// kept on purpose, and Undo never removes it.
+// puts each edit back as its Undo does: first without a new job ad and then with one, as Undo
+// has a way of its own for each. After the edits V1 must show what the edits say and nothing else
+// changed, and after the Undos what it showed before. An edit's own entry in an Application's
+// history is allowed in both: it is kept on purpose, and Undo never removes it.
 func editedAndUndone(root string) (found []string) {
 	dir, err := os.MkdirTemp("", "rolecall-edited-*")
 	if err != nil {
@@ -123,72 +124,125 @@ func editedAndUndone(root string) (found []string) {
 	if err != nil {
 		return []string{"V1 cannot read a copy of the Workspace: " + err.Error()}
 	}
-	s, err := store.OpenWorkspace(dest)
-	if err != nil {
-		return []string{"V1 cannot open a copy of the Workspace: " + err.Error()}
-	}
-	apps, err := s.Scan()
-	if err != nil {
-		return append(found, errors.Join(err, s.Close()).Error())
-	}
-	for _, a := range apps {
-		rel, _ := filepathRel(s.Root(), a.Folder)
-		for _, ad := range []bool{false, true} {
-			if err := editAndUndo(s, a.Folder, rel, ad); err != nil {
-				found = append(found, fmt.Sprintf("an edit of %s and its Undo, new job ad %v: %v", rel, ad, err))
+	for _, ad := range []bool{false, true} {
+		var edits []oneEdit
+		problems, err := onEach(dest, func(s *store.Store, folder, rel string) error {
+			done, err := edited(s, folder, rel, ad)
+			if err == nil {
+				edits = append(edits, done)
 			}
+			return err
+		})
+		found = append(found, problems...)
+		if err != nil {
+			return append(found, err.Error())
 		}
-	}
-	if err := s.Close(); err != nil {
-		return append(found, err.Error())
-	}
-	now, err := shownFacts(dest)
-	if err != nil {
-		return append(found, "V1 cannot read the copy after the round trip: "+err.Error())
-	}
-	for _, name := range slices.Sorted(maps.Keys(merged(was, now))) {
-		a, b := was[name], now[name]
-		if a == b || (kind(name) == "history" && strings.HasPrefix(b, a)) {
-			continue
+		want := maps.Clone(was)
+		for _, e := range edits {
+			maps.Copy(want, e.shows)
 		}
-		found = append(found, fmt.Sprintf("after an edit and its Undo, V1 shows %s as %s, was %s", name, shortened(b, a), shortened(a, b)))
+		found = append(found, changed(dest, "an edit", want)...)
+
+		problems, err = onEach(dest, func(s *store.Store, folder, rel string) error {
+			at := slices.IndexFunc(edits, func(e oneEdit) bool { return e.rel == rel })
+			if at < 0 {
+				return nil // its edit failed, and is reported
+			}
+			return undone(s, folder, edits[at], ad)
+		})
+		found = append(found, problems...)
+		if err != nil {
+			return append(found, err.Error())
+		}
+		found = append(found, changed(dest, "an edit and its Undo", was)...)
 	}
 	return found
 }
 
-// editAndUndo makes one edit of the Application in folder and takes it back. As the Desktop
-// does, it reads jd.md only when the edit replaces the ad: Undo has a way of its own for each.
-func editAndUndo(s *store.Store, folder, rel string, ad bool) error {
-	before, err := s.ReadEditFiles(folder, ad)
+// oneEdit is an edit of the Application at rel: its files before and after, and the facts it asked for.
+type oneEdit struct {
+	rel           string
+	before, after store.EditFiles
+	shows         facts
+}
+
+// onEach calls act with every Application of the Workspace at root, and returns what failed.
+func onEach(root string, act func(s *store.Store, folder, rel string) error) (found []string, err error) {
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("V1 cannot open a copy of the Workspace: %w", err)
 	}
-	edit := store.ApplicationEdit{Fields: map[string]string{"location": "Edited and undone, " + rel}}
-	if _, err := s.EditApplication(folder, edit, "round trip"); err != nil {
-		return err
+	defer func() { err = errors.Join(err, s.Close()) }()
+	apps, err := s.Scan()
+	if err != nil {
+		return nil, err
 	}
-	if ad {
-		if err := s.ReplaceJD(folder, "A fictional job ad, edited and undone.", "full"); err != nil {
-			return err
+	for _, a := range apps {
+		rel, err := filepathRel(s.Root(), a.Folder)
+		if err != nil {
+			return found, err
+		}
+		if err := act(s, a.Folder, rel); err != nil {
+			found = append(found, fmt.Sprintf("an edit of %s and its Undo: %v", rel, err))
 		}
 	}
-	after, err := s.ReadEditFiles(folder, ad)
+	return found, nil
+}
+
+// changed is what V1 shows of the Workspace at root that is not as want has it.
+func changed(root, after string, want facts) (found []string) {
+	now, err := shownFacts(root)
 	if err != nil {
-		return err
+		return []string{"V1 cannot read the copy after " + after + ": " + err.Error()}
 	}
-	sameMeta := store.EditFiles{Meta: after.Meta}.Same(store.EditFiles{Meta: before.Meta})
-	sameAd := store.EditFiles{JD: after.JD, HasJD: true}.Same(store.EditFiles{JD: before.JD, HasJD: true})
-	if sameMeta || ad && sameAd {
-		return errors.New("the edit changed nothing, so the round trip shows nothing")
+	for _, name := range slices.Sorted(maps.Keys(merged(want, now))) {
+		a, b := want[name], now[name]
+		if a == b || (kind(name) == "history" && strings.HasPrefix(b, a)) {
+			continue
+		}
+		found = append(found, fmt.Sprintf("after %s, V1 shows %s as %s, not %s", after, name, shortened(b, a), shortened(a, b)))
 	}
-	if err := s.PutEditBack(folder, before, after); err != nil {
+	return found
+}
+
+const (
+	editedAd           = "A fictional job ad, edited and undone."
+	editedCompleteness = "full"
+)
+
+// edited makes one edit of the Application in folder. As the Desktop does, it reads jd.md only
+// when the edit replaces the ad.
+func edited(s *store.Store, folder, rel string, ad bool) (e oneEdit, err error) {
+	e = oneEdit{rel: rel, shows: facts{}}
+	if e.before, err = s.ReadEditFiles(folder, ad); err != nil {
+		return e, err
+	}
+	location := "Edited and undone, " + rel
+	if _, err = s.EditApplication(folder, store.ApplicationEdit{Fields: map[string]string{"location": location}}, "round trip"); err != nil {
+		return e, err
+	}
+	e.shows.set(location, "application", rel, "location")
+	if ad {
+		if err = s.ReplaceJD(folder, editedAd, editedCompleteness); err != nil {
+			return e, err
+		}
+		e.shows.set(editedCompleteness, "application", rel, "jd_completeness")
+		e.shows.set(sum([]byte(editedAd+"\n")), "document", rel, "jd.md")
+	}
+	e.after, err = s.ReadEditFiles(folder, ad)
+	return e, err
+}
+
+// undone takes the edit back, and is an error unless its files are as they were.
+func undone(s *store.Store, folder string, e oneEdit, ad bool) error {
+	if err := s.PutEditBack(folder, e.before, e.after); err != nil {
 		return err
 	}
 	now, err := s.ReadEditFiles(folder, ad)
 	if err != nil {
 		return err
 	}
-	if !now.Same(before) {
+	if !now.Same(e.before) {
 		return errors.New("the files are not as they were")
 	}
 	return nil
