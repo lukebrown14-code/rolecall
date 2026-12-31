@@ -29,4 +29,6 @@ Moving an Application to **Applied** requires **Ready** PDFs (unless you explici
 
 When your AI client assists with a live employer form (`browser_submission`), Rolecall stages your current PDFs in `.submission-<attempt>/` and never clicks **Submit** itself—your Harness pauses for explicit final approval on that one Application (`approve` → `submit_once`). While an approved attempt awaits confirmation (`verify`), conflicting Status moves are locked until you confirm receipt (`confirm`, which renames the staged PDFs to `sent/` and logs `Applied`) or abort (`not_received`).
 
+Your AI client keeps a **form record** of each form it fills: the address, every question and answer, blanks and why, consents ticked or not, and the files attached. Sensitive answers (visa, health, convictions) are recorded only as answered, unless you chose to save them. It can fill several forms in one request, then list which are ready for approval and which need your answers. You still approve and submit one Application at a time, and a changed answer or file needs a new approval. The record is kept in `sent/form-record.md`, backups and the portable export.
+
 If you finish a prepared form and submit it yourself, tell your AI client which files the employer received. It records that in one step (`owner_submitted`), saves only those files in `sent/` and logs `Applied`.

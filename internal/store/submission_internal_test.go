@@ -43,7 +43,7 @@ func TestBrowserSubmissionInterruptedConfirmation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); err != nil {
+	if _, err = s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: reviewedForm(t, s, folder)}); err != nil {
 		t.Fatal(err)
 	}
 	confirm := SubmissionRequest{Action: "confirm", Attempt: packet.Attempt, Confirmed: true, Receipt: "SIM-42"}
@@ -108,7 +108,7 @@ func TestBrowserSubmissionStatusFollowsEachStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	state(SubmissionPrepared)
-	if _, err = s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); err != nil {
+	if _, err = s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: reviewedForm(t, s, folder)}); err != nil {
 		t.Fatal(err)
 	}
 	state(SubmissionVerify)
@@ -151,7 +151,7 @@ func TestBrowserSubmissionRefusesOutOfTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err = s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); err != nil {
+	if _, err = s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: reviewedForm(t, s, folder)}); err != nil {
 		t.Fatal(err)
 	}
 	refused("cancel after approve", SubmissionRequest{Action: "cancel", Attempt: packet.Attempt})
@@ -221,7 +221,7 @@ func TestBrowserSubmissionAcceptsEarlierStagedNames(t *testing.T) {
 func submitPacket(t *testing.T, s *Store, folder, attempt string) {
 	t.Helper()
 	for _, in := range []SubmissionRequest{
-		{Action: "approve", Attempt: attempt, Approved: true},
+		{Action: "approve", Attempt: attempt, Approved: true, FormRevision: reviewedForm(t, s, folder)},
 		{Action: "confirm", Attempt: attempt, Confirmed: true},
 	} {
 		if _, err := s.BrowserSubmission(folder, in); err != nil {
@@ -318,7 +318,7 @@ func TestBrowserSubmissionRefusesARepeatedResume(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(filepath.Dir(packet.Resume), "Resume 2.pdf"), data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); !errors.Is(err, ErrSubmission) {
+	if _, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: reviewedForm(t, s, folder)}); !errors.Is(err, ErrSubmission) {
 		t.Errorf("approve = %v, want ErrSubmission", err)
 	}
 }

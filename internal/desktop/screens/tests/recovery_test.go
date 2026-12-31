@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func TestRecoveryBrowserAttempt(t *testing.T) {
@@ -27,7 +28,7 @@ func TestRecoveryBrowserAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	approve := store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}
+	approve := store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: testenv.ReviewedForm(t, ws, folder)}
 	if _, err = ws.BrowserSubmission(folder, approve); err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +213,7 @@ func TestRecoveryPublishedBrowserAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = ws.BrowserSubmission(folder, store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); err != nil {
+	if _, err = ws.BrowserSubmission(folder, store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: testenv.ReviewedForm(t, ws, folder)}); err != nil {
 		t.Fatal(err)
 	}
 	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))

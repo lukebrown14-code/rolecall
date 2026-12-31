@@ -142,10 +142,10 @@ func TestOwnerSubmittedRefusals(t *testing.T) {
 	twoLines := ownerSent(packet.Attempt, AttachedResume)
 	twoLines.Receipt = "a\nb"
 	refused("receipt on two lines", twoLines)
-	refused("sent with approve", SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, Sent: []string{AttachedResume}})
+	refused("sent with approve", SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: reviewedForm(t, s, folder), Sent: []string{AttachedResume}})
 	wantPrepared(t, s, folder, packet.Attempt)
 
-	if _, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); err != nil {
+	if _, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: reviewedForm(t, s, folder)}); err != nil {
 		t.Fatal(err)
 	}
 	refused("an attempt to verify", ownerSent(packet.Attempt, AttachedResume))
@@ -215,6 +215,7 @@ func TestOwnerSubmittedKilledAtAnyStep(t *testing.T) {
 	s, folder := submissionBench(t)
 	rel := s.relativePath(folder)
 	packet := preparePacket(t, s, folder)
+	reviewedForm(t, s, folder)
 	kills := t.TempDir()
 	var steps []string
 	s.files = steppedFiles{before: func(op, path string) error {
@@ -275,6 +276,7 @@ func TestOwnerSubmittedFailsWhole(t *testing.T) {
 	for fail := 0; ; fail++ {
 		s, folder := submissionBench(t)
 		packet := preparePacket(t, s, folder)
+		reviewedForm(t, s, folder)
 		n := 0
 		s.files = steppedFiles{before: func(string, string) error {
 			n++
@@ -350,7 +352,7 @@ func TestOwnerSubmittedKeepsAnotherSentFolder(t *testing.T) {
 // wantNoApproval checks that a form the Owner said they sent cannot be submitted again.
 func wantNoApproval(t *testing.T, s *Store, folder, attempt string) {
 	t.Helper()
-	approve := SubmissionRequest{Action: "approve", Attempt: attempt, Approved: true}
+	approve := SubmissionRequest{Action: "approve", Attempt: attempt, Approved: true, FormRevision: reviewedForm(t, s, folder)}
 	if got, err := s.BrowserSubmission(folder, approve); !errors.Is(err, ErrSubmission) {
 		t.Errorf("approve = %+v, %v; want ErrSubmission", got, err)
 	}
@@ -361,6 +363,7 @@ func interruptPublished(t *testing.T) (s *Store, folder, attempt string) {
 	t.Helper()
 	live, folder := submissionBench(t)
 	packet := preparePacket(t, live, folder)
+	reviewedForm(t, live, folder)
 	root := filepath.Join(t.TempDir(), "killed")
 	live.files = steppedFiles{before: func(op, path string) error {
 		if op == "sync" && path == folder {
@@ -481,6 +484,7 @@ func TestOwnerSubmittedBlocksApprovalWhenTheDatabaseFails(t *testing.T) {
 			t.Parallel()
 			s, folder := submissionBench(t)
 			packet := preparePacket(t, s, folder)
+			reviewedForm(t, s, folder)
 			if _, err := s.db.Exec("CREATE TRIGGER refuse BEFORE UPDATE ON browser_submissions BEGIN SELECT RAISE(ABORT,'refused'); END"); err != nil {
 				t.Fatal(err)
 			}
@@ -515,6 +519,7 @@ func TestOwnerSubmittedBlocksApprovalWhenStagedFilesFail(t *testing.T) {
 	t.Parallel()
 	s, folder := submissionBench(t)
 	packet := preparePacket(t, s, folder)
+	reviewedForm(t, s, folder)
 	whole, err := os.ReadFile(packet.Letter)
 	if err != nil {
 		t.Fatal(err)
@@ -546,7 +551,7 @@ func TestSentIsRefusedWithAnyOtherAction(t *testing.T) {
 	refused("idle", "", "status", "prepare")
 	packet := preparePacket(t, s, folder)
 	refused("prepared", packet.Attempt, "status", "approve", "cancel")
-	if _, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); err != nil {
+	if _, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: reviewedForm(t, s, folder)}); err != nil {
 		t.Fatal(err)
 	}
 	refused("verify", packet.Attempt, "status", "confirm", "not_received")

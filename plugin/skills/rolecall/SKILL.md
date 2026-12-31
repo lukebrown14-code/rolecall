@@ -36,7 +36,7 @@ Ask a focused question if the intended action or Application is ambiguous.
 | “Tailor my Resume for Acme and build a PDF.” or “Use larger text in my Template.” | [Prepare Documents](references/prepare-documents.md) |
 | “Help me answer these application form questions” or “Record the salary I gave Acme.” | [Draft answers](references/answer-questions.md) |
 | “Ask me the questions application forms always ask.” | [Common form questions](references/common-questions.md) |
-| “Apply for this role in my browser.” | [Browser submission](references/submit.md) |
+| “Apply for this role in my browser.” or “Which forms are waiting for me?” | [Browser submission](references/submit.md) |
 | “Help me prepare for tomorrow’s interview.” | [Prepare for an interview](references/interview-prep.md) |
 | “Draft a follow-up to Acme about my application.” | [Draft a follow-up](references/draft-follow-up.md) |
 | “Where do I see overdue follow-ups in Rolecall?” | [Get help](references/help.md) |

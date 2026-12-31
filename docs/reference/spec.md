@@ -228,7 +228,7 @@ The Plugin exposes the Rolecall skill (`plugin/skills/rolecall/SKILL.md`), which
 | `assess-fit` | saves structured Fit and predicted Interest via `set_role_assessment` (or legacy `set_fit`) |
 | `prepare-documents` | writes `resume.md`, `gaps.md` and `cover-letter.md` (or `cv/<name>.md`), adjusts Template presets and builds PDFs via `build_documents` / `build_cv` |
 | `answer-questions` | drafts `answers.md` from `jd.md`, Profile and `form-answers.yml`, and records stated salary expectations |
-| `submit` | coordinates an Owner-approved browser submission attempt via `browser_submission` (`prepare` → `approve` → `confirm` / `not_received`), or records one the Owner submitted themselves (`owner_submitted`) |
+| `submit` | coordinates an Owner-approved browser submission attempt via `browser_submission` (`prepare` → `approve` → `confirm` / `not_received`), or records one the Owner submitted themselves (`owner_submitted`). Keeps a record of each form for review (`save_form_record`, `list_form_records`) |
 | `interview-prep` | saves private per-event interview or assessment practice via `save_interview_preparation` (preserving any legacy `prep.md` intact) |
 | `draft-follow-up` | writes `follow-up.md` for the Owner to send (never sets `followed_up`, which records the Owner's own action) |
 | `help` / `app` | read-only help on Rolecall screens, CLI commands and setup |

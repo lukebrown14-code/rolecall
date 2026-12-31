@@ -252,7 +252,7 @@ calls.
 - **Everyday work** has no Guardrail: `capture_lead`, `discover_lead`, `import_applications`,
   `update_jd`, `set_fit`, `set_role_assessment`, `write_document`, `write_cv`, `build_documents`,
   `build_cv`, `run_sweep`, `check_listings`, `fetch_ad`, `record_manual_search`,
-  `save_interview_preparation`, `record_feedback`, `export_pdf`, which changes nothing in the
+  `save_interview_preparation`, `save_form_record`, `record_feedback`, `export_pdf`, which changes nothing in the
   Workspace, and `document_history`, which only records versions of files changed outside Rolecall.
 - **Its own approval:** `browser_submission` keeps it in every mode.
 - **Read-only tools** and `profile_onboarding` with `status` are never guarded.
@@ -912,11 +912,13 @@ clicks Submit. See the [Harness procedure](../../plugin/skills/rolecall/referenc
 Pass the Application `id` and `action`. Use `status` to recover an attempt.
 `prepare` returns private local PDF paths for browser upload only and an `attempt`.
 Every subsequent change requires that attempt. `cancel` discards a prepared review.
-`approve` requires `approved: true` and durably marks the attempt `verify` before
+`approve` requires `approved: true` and `form_revision`, the revision of the
+[form record](#form-records) the Owner reviewed. It is refused unless that is the current
+revision and the record is `ready_for_approval`. It durably marks the attempt `verify` before
 returning `submit_once`. While unresolved, `get_application.submission_state` shows
 `verify` and conflicting Status moves are refused. Only `confirm` or `not_received`
 with `confirmed: true` resolve it. Confirmation saves just the staged PDFs and optional
-receipt in the sent packet and records Applied.
+receipt, with the form record as text, in the sent packet and records Applied.
 
 `owner_submitted` records that the Owner submitted a `prepared` attempt themselves. It
 closes the attempt and moves the Application to Applied in one call.
@@ -943,6 +945,39 @@ refused and changes nothing.
 
 Manual submissions retain their
 existing Desktop route when no attempt is outstanding.
+
+### Form records
+
+What a client entered in an employer's form, for the Owner to review before saying yes and to
+look back on ([ADR 0027](../adr/0027-keep-a-record-of-each-browser-form.md)). Each Application
+has at most one. A client may fill several forms, but each approval and submission is of one
+Application.
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `save_form_record` | `id`, `revision`, `url`, `questions`, `consents`, `files`, `blocked?` | the record, as `read_form_record` | everyday work. Replaces the whole record at the revision read, `0` for a new one |
+| `read_form_record` | `id` | `id`, `revision`, `state`, `reason?`, `filled_at`, `url`, `blocked?`, `questions`, `consents`, `files` | read-only. `not_found` when there is none |
+| `list_form_records` | `state?` | `forms`: `id`, `title`, `company`, `state`, `reason?`, `url`, `filled_at`, `revision`, `needs_answers` | read-only. Without `state`, every form not submitted. `needs_answers` lists the questions that wait. It returns no answers |
+
+| Input | Shape |
+|---|---|
+| `questions` | `question`, `sensitive`, `key?` and one of `answer`, `blank` (why) and `not_kept`. `needs_answer` goes with `blank` |
+| `consents` | `text`, `sensitive`, `key?` and one of `ticked` and `not_kept`. `needs_answer` goes with `ticked: false` |
+| `files` | `resume` and/or `cover-letter`: prepared files attached to the form. Rolecall records their names and digests |
+
+- **State** is worked out on each read. `blocked` says why in `reason`: what the client reported,
+  no prepared or current PDFs, or an approved attempt that is not settled. `needs_answers` has a
+  question or consent with `needs_answer`. `ready_for_approval` means `approve` would go ahead.
+  `submitted` is final.
+- **A change is a new revision**, so an approval of the earlier one is refused. Saving the same
+  record again only updates `filled_at`. Once approved, the record cannot change: use
+  `not_received` if Submit was certainly never clicked, then prepare, save and approve again.
+- **Sensitive answers** follow [SCHEMA.md](SCHEMA.md#form-records). `not_kept` says that the
+  item was answered and the answer is not saved. An `answer` that is not kept always makes a
+  new revision, because Rolecall cannot tell whether it changed.
+- At most 300 questions and consents and 256 KiB.
+
+### Browser submission smoke test
 
 For an interactive smoke test, run these commands from the repository root.
 

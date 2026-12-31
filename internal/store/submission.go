@@ -16,6 +16,7 @@ import (
 const (
 	submissionConfirm  = "confirm"
 	submissionCancel   = "cancel"
+	submissionApprove  = "approve"
 	ownerSubmitted     = "owner_submitted"
 	SubmissionPrepared = "prepared"
 	SubmissionVerify   = "verify"
@@ -42,6 +43,7 @@ type SubmissionRequest struct {
 	Action         string   `json:"action" jsonschema:"status, prepare, cancel, approve, confirm, not_received or owner_submitted"`
 	Attempt        string   `json:"attempt,omitempty"`
 	Approved       bool     `json:"approved,omitempty" jsonschema:"Owner explicitly approved this exact final form and uploads"`
+	FormRevision   int64    `json:"form_revision,omitempty" jsonschema:"approve only and required there: the revision of the form record the Owner reviewed"`
 	Confirmed      bool     `json:"confirmed,omitempty" jsonschema:"verified the employer outcome for confirm or not_received, or the Owner said they submitted it for owner_submitted"`
 	Sent           []string `json:"sent,omitempty" jsonschema:"owner_submitted only and required there: each prepared file the employer received, resume and/or cover-letter"`
 	Receipt        string   `json:"receipt,omitempty"`
@@ -125,12 +127,9 @@ func checkAttempt(folder string, in SubmissionRequest, cur pendingSubmission) er
 	if in.Attempt == "" || in.Attempt != cur.Attempt || filepath.Base(cur.Attempt) != cur.Attempt {
 		return ErrSubmission
 	}
-	blocked := cur.manifest != nil
-	if !blocked {
-		var err error
-		if blocked, err = lexists(filepath.Join(folder, submissionPrefix+cur.Attempt, ownerSubmittedMark)); err != nil {
-			return err
-		}
+	blocked, err := ownerSubmittedBegun(folder, cur)
+	if err != nil {
+		return err
 	}
 	if blocked {
 		finish := []string{submissionConfirm}
@@ -145,6 +144,15 @@ func checkAttempt(folder string, in SubmissionRequest, cur pendingSubmission) er
 		return ErrSubmission
 	}
 	return nil
+}
+
+// ownerSubmittedBegun reports that the packet was recorded, or that the Owner said they
+// submitted the attempt.
+func ownerSubmittedBegun(folder string, cur pendingSubmission) (bool, error) {
+	if cur.manifest != nil {
+		return true, nil
+	}
+	return lexists(filepath.Join(folder, submissionPrefix+cur.Attempt, ownerSubmittedMark))
 }
 
 // advanceSubmission takes the pending attempt one step: approve grants the single click,
@@ -173,11 +181,11 @@ func (s *Store) advanceSubmission(folder string, r applicationRecordRow, in Subm
 		if cur.State != SubmissionVerify || !in.Confirmed {
 			return cur.Submission, ErrSubmission
 		}
-	case "approve":
+	case submissionApprove:
 		if cur.State != SubmissionPrepared || !in.Approved || cur.revision != r.revision {
 			return cur.Submission, ErrSubmission
 		}
-		return s.approveSubmission(dir, r, cur)
+		return s.approveSubmission(folder, r, cur, in.FormRevision)
 	case submissionConfirm:
 		if cur.State != SubmissionVerify || !in.Confirmed || !validReceipt(in.Receipt) {
 			return cur.Submission, ErrSubmission
@@ -196,13 +204,22 @@ func validReceipt(receipt string) bool {
 	return len(receipt) <= receiptLimit && !strings.ContainsAny(receipt, "\r\n\x00")
 }
 
-// approveSubmission checks the PDFs are still the prepared ones and records verify before
-// the browser may click once.
-func (s *Store) approveSubmission(dir string, r applicationRecordRow, cur pendingSubmission) (Submission, error) {
-	if err := s.checkSubmissionSources(r.app, cur.resume, cur.letter); err != nil {
+// checkPrepared refuses an attempt whose PDFs are no longer the prepared ones, staged in dir.
+func (s *Store) checkPrepared(dir string, a Application, cur pendingSubmission) error {
+	if err := s.checkSubmissionSources(a, cur.resume, cur.letter); err != nil {
+		return err
+	}
+	_, err := submissionCopies(dir, cur.resume, cur.letter)
+	return err
+}
+
+// approveSubmission checks the PDFs are still the prepared ones and the form record is the
+// one the Owner reviewed, and records verify before the browser may click once.
+func (s *Store) approveSubmission(folder string, r applicationRecordRow, cur pendingSubmission, form int64) (Submission, error) {
+	if err := s.checkPrepared(filepath.Join(folder, submissionPrefix+cur.Attempt), r.app, cur); err != nil {
 		return cur.Submission, err
 	}
-	if _, err := submissionCopies(dir, cur.resume, cur.letter); err != nil {
+	if err := s.checkFormApproval(folder, r, cur, form); err != nil {
 		return cur.Submission, err
 	}
 	_, err := s.db.Exec("UPDATE browser_submissions SET state='verify' WHERE application_id=?", r.id)
@@ -310,7 +327,7 @@ func submissionCopies(dir string, resume, letter []byte) ([]sentCopy, error) {
 		if entry.Name() == ownerSubmittedMark && entry.IsDir() {
 			continue
 		}
-		if entry.Name() != outDir && (entry.Name() != sentManifest || !entry.Type().IsRegular()) {
+		if entry.Name() != outDir && (entry.Name() != sentManifest && entry.Name() != formRecordFile || !entry.Type().IsRegular()) {
 			return nil, ErrSubmission
 		}
 	}
@@ -361,7 +378,11 @@ func (s *Store) confirmSubmission(folder, dir string, in SubmissionRequest, resu
 	}
 	path := filepath.Join(dir, sentManifest)
 	if manifest == nil {
-		if err = s.writeManifest(folder, dir, at, in.Receipt, copies); err != nil {
+		form, err := s.addSentForm(folder, dir)
+		if err != nil {
+			return err
+		}
+		if err = s.writeManifest(folder, dir, at, in.Receipt, append(copies, form...)); err != nil {
 			return err
 		}
 	}
@@ -414,7 +435,15 @@ func (s *Store) recordOwnerSubmitted(folder, dir string, in SubmissionRequest, c
 		return err
 	}
 	at := time.Now()
-	manifest, err := s.manifestText(folder, at, in.Receipt, in.Attempt, copies)
+	form, err := s.sentForm(folder)
+	if err != nil {
+		return err
+	}
+	listed := copies
+	if form != nil {
+		listed = append(slices.Clone(copies), sentCopy{formRecordFile, len(form)})
+	}
+	manifest, err := s.manifestText(folder, at, in.Receipt, in.Attempt, listed)
 	if err != nil {
 		return err
 	}
@@ -436,6 +465,11 @@ func (s *Store) recordOwnerSubmitted(folder, dir string, in SubmissionRequest, c
 	}()
 	if err := s.copyStaged(dir, staging, copies, cur); err != nil {
 		return err
+	}
+	if form != nil {
+		if err := s.atomicWrite(filepath.Join(staging, formRecordFile), form, privateFileMode); err != nil {
+			return err
+		}
 	}
 	if err := s.atomicWrite(filepath.Join(staging, sentManifest), manifest, privateFileMode); err != nil {
 		return err

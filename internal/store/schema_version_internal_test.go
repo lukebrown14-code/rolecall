@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -64,21 +65,21 @@ func hasTable(t *testing.T, root, name string) bool {
 // The shapes a version-1 database has had, each older one built on the one after it.
 var (
 	// f10a597, the first release with the shared database: today's tables, version 1.
-	shapeF10a597 = []string{oldSkipShape, "DROP TABLE deleted_items", "PRAGMA user_version=1"}
+	shapeF10a597 = slices.Concat(newFormTables, []string{oldSkipShape, "DROP TABLE deleted_items", "PRAGMA user_version=1"})
 	// Before onboarding and Track settings.
-	shapeBeforeSettings = append(shapeF10a597,
+	shapeBeforeSettings = append(slices.Clip(shapeF10a597),
 		"DROP TABLE interview_answers", "DROP TABLE onboarding", "DROP TABLE resume_sources",
 		"DROP TABLE paused_tracks", "DROP TABLE track_positioning", "DROP TABLE search_preferences",
 		"DROP TABLE skipped_ads", "DROP TABLE discovery_thresholds")
 	// Before events, assessments, submissions, attachments and the cover letter rule.
-	shapeBeforeEvents = append(shapeBeforeSettings,
+	shapeBeforeEvents = append(slices.Clip(shapeBeforeSettings),
 		"DROP TABLE browser_submissions", "DROP TABLE application_assessments",
 		"DROP TABLE interview_preparation", "DROP TABLE application_event_revisions",
 		"DROP TABLE application_events",
 		"ALTER TABLE document_versions DROP COLUMN attachment_name",
 		"ALTER TABLE applications DROP COLUMN cover_letter_requirement")
 	// Before Shortlisted and Accepted were Statuses.
-	shapeNarrowHistory = append(shapeBeforeEvents,
+	shapeNarrowHistory = append(slices.Clip(shapeBeforeEvents),
 		"DROP TRIGGER immutable_update", "DROP TRIGGER immutable_delete",
 		"ALTER TABLE status_history RENAME TO wide_history",
 		strings.NewReplacer("'Shortlisted',", "", "'Accepted',", "").Replace(applicationHistorySchema),
@@ -128,7 +129,7 @@ func TestEveryPriorShapeUpgrades(t *testing.T) {
 func TestAFailedUpgradeStepChangesNothing(t *testing.T) {
 	t.Parallel()
 	root := currentDatabase(t)
-	execAll(t, root, append(shapeBeforeEvents, "UPDATE applications SET folder='../outside/x/y'")...)
+	execAll(t, root, append(slices.Clip(shapeBeforeEvents), "UPDATE applications SET folder='../outside/x/y'")...)
 	if s, err := OpenWorkspace(root); err == nil {
 		_ = s.Close()
 		t.Fatal("upgraded a database with an invalid Application path")
@@ -260,7 +261,7 @@ func TestInspectionRefusesAnOlderDatabase(t *testing.T) {
 func TestSkippedAdsUpgradeFromVersion3(t *testing.T) {
 	t.Parallel()
 	root := populated(t)
-	execAll(t, root, oldSkipShape, "PRAGMA user_version=3")
+	execAll(t, root, append(slices.Clone(newFormTables), oldSkipShape, "PRAGMA user_version=3")...)
 	before, files := databaseContents(t, root), ownerFiles(t, root)
 	s, err := OpenWorkspace(root)
 	if err != nil {
@@ -288,7 +289,7 @@ func TestSkippedAdsUpgradeFromVersion3(t *testing.T) {
 	if versionOf(t, restored) != 3 || !maps.Equal(before, databaseContents(t, restored)) {
 		t.Fatal("backup did not restore version 3 intact")
 	}
-	execAll(t, root, oldSkipShape)
+	execAll(t, root, append(slices.Clone(newFormTables), oldSkipShape)...)
 	if !maps.Equal(before, databaseContents(t, root)) {
 		t.Fatal("upgrade changed existing data or definitions")
 	}

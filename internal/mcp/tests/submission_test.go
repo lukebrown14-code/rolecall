@@ -69,8 +69,11 @@ func TestBrowserSubmission(t *testing.T) {
 	packet = run("prepare", true)
 	args["attempt"] = packet["attempt"]
 	args["approved"] = true
+	run("approve", false)
+	args["form_revision"] = testenv.ReviewedForm(t, s, folder)
 	run("approve", true)
 	delete(args, "approved")
+	delete(args, "form_revision")
 	run("approve", false)
 	run("prepare", false)
 	run("cancel", false)
@@ -107,7 +110,7 @@ func TestBrowserSubmissionTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	approve := store.SubmissionRequest{Attempt: packet.Attempt, Action: "approve", Approved: true}
+	approve := store.SubmissionRequest{Attempt: packet.Attempt, Action: "approve", Approved: true, FormRevision: testenv.ReviewedForm(t, s, folder)}
 	if _, err = s.BrowserSubmission(folder, approve); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +164,7 @@ func TestBrowserSubmissionRejectsUnexpectedFiles(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(filepath.Dir(packet.Resume), "private.pdf"), []byte("unrelated"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.BrowserSubmission(folder, store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); err == nil {
+	if _, err = s.BrowserSubmission(folder, store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: testenv.ReviewedForm(t, s, folder)}); err == nil {
 		t.Fatal("accepted an unreviewed file")
 	}
 }
