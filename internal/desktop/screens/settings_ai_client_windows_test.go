@@ -18,13 +18,12 @@ import (
 //
 //   - A stand-in for a program named claude, codex, gemini, opencode or node records its arguments
 //     to the file in recordFileEnv. That needs the file set and a name in standInNames.
-//   - Run from trapDirEnv's folder, the same copy writes ran-<name>.txt and fails. A test
-//     that finds one has run a program from the current folder.
-//
-// The copies run from their own folders, so a trap run is told apart by where the copy sits.
+//   - A copy with a file named trapFile beside it writes ran-<name>.txt and fails. A test
+//     that finds one has run a program from the current folder. Paths are not compared: Windows
+//     can give one folder a short name and a long one.
 const (
 	recordFileEnv = "ROLECALL_TEST_CLIENT_ARGS"
-	trapDirEnv    = "ROLECALL_TEST_TRAP_DIR"
+	trapFile      = "this-folder-is-a-trap"
 	// envPrefix is the part of the command that stops cmd.exe searching the current folder.
 	envPrefix = "$env:NoDefaultCurrentDirectoryInExePath = 1; "
 )
@@ -41,7 +40,7 @@ func init() {
 		return
 	}
 	dir := filepath.Dir(self)
-	if trap := os.Getenv(trapDirEnv); trap != "" && strings.EqualFold(filepath.Clean(dir), filepath.Clean(trap)) {
+	if _, err := os.Stat(filepath.Join(dir, trapFile)); err == nil {
 		_ = os.WriteFile(filepath.Join(dir, "ran-"+name+".txt"), nil, 0o600)
 		os.Exit(1)
 	}
@@ -96,6 +95,17 @@ func runShell(t *testing.T, sh shell, dir, script string) ([]byte, error) {
 	return cmd.CombinedOutput()
 }
 
+// withoutTheVariable has the shell start without the variable, as an Owner's does: whatever runs the
+// tests may have set it, and then the command's own setting would prove nothing.
+func withoutTheVariable(t *testing.T) {
+	t.Helper()
+	const name = "NoDefaultCurrentDirectoryInExePath"
+	t.Setenv(name, "")
+	if err := os.Unsetenv(name); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func writeFile(t *testing.T, dir, name, content string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o700); err != nil {
@@ -140,6 +150,7 @@ func newFixture(t *testing.T, id string) fixture {
 	}
 	writeFile(t, f.cmdDir, id+".cmd", npmStyleCmd)
 	writeFile(t, f.cmdDir, "claude-cli.js", "")
+	writeFile(t, f.dir, trapFile, "")
 	writeFile(t, f.dir, id+".cmd", "@ECHO off\r\n>\"%~dp0ran-"+id+".cmd.txt\" ECHO ran\r\nEXIT /B 1\r\n")
 	return f
 }
@@ -166,7 +177,7 @@ func (f fixture) launch(t *testing.T, sh shell, launcher, script string) (receiv
 		pathDirs = f.cmdDir + string(os.PathListSeparator) + f.exeDir
 	}
 	t.Setenv(recordFileEnv, file)
-	t.Setenv(trapDirEnv, f.dir)
+	withoutTheVariable(t)
 	t.Setenv("PATH", pathDirs+string(os.PathListSeparator)+os.Getenv("PATH"))
 	out, err := runShell(t, sh, f.dir, script)
 	data, readErr := os.ReadFile(file)
@@ -249,11 +260,17 @@ func TestWindowsWithoutTheVariableTheCurrentFolderWins(t *testing.T) {
 			for _, sh := range shells(t) {
 				t.Run(sh.name, func(t *testing.T) {
 					t.Setenv(recordFileEnv, filepath.Join(t.TempDir(), "args.json"))
-					t.Setenv(trapDirEnv, f.dir)
+					withoutTheVariable(t)
 					t.Setenv("PATH", f.exeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-					_, _ = runShell(t, sh, f.dir, command)
-					if len(f.markers(t)) == 0 {
-						t.Errorf("the stand-in in the folder did not run without the variable; the trap cannot prove the variable works")
+					out, err := runShell(t, sh, f.dir, command)
+					markers := f.markers(t)
+					if len(markers) == 0 {
+						t.Errorf("the stand-in in the folder did not run without the variable; the trap cannot prove the variable works\ncommand: %s\nerror: %v\noutput: %s", command, err, out)
+					}
+					for _, marker := range markers { // the next shell must leave its own
+						if err := os.Remove(marker); err != nil {
+							t.Fatal(err)
+						}
 					}
 				})
 			}
