@@ -312,7 +312,8 @@ parse.
 | `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | open-world and not read-only; saves nothing. Refuses, as `invalid` with kind `too_long`, a `url` over 2,000 characters or with a query string over 1,024, before any request. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
 | `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | roles to assess with favourable signals come first, then those in `search_area.preferred_place`, then by title; sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
-| `lookup_discovery` | capture fields directly | decision, optional id, reason or previous_skip | read before rating. Checks saved duplicates first, then excluded titles, then remembered Track skips. Assess only `assess` results unless the Owner requests another look. Manual capture remains available |
+| `lookup_discovery` | capture fields directly | decision, optional id, reason or previous_skip | read before rating. Checks saved duplicates first. Reassess stale skips before applying current title exclusions. Assess only `assess` results unless the Owner requests another look. Manual capture remains available |
+| `list_skipped_ads` | `track` | `ads` | Skipped ads for one Track, newest first. Older entries have only the Track, ad key and reason |
 | `discover_lead` | `ad` (capture fields), `assessment` (role assessment fields without id), `listing_status?`, `preferences_revision?`, `required?`, `deal_breaker?`, `one_off?`, `remember_skip?` | decision, optional id, reason, listing_status and previous_skip | automatic discovery in a migrated Workspace. Only saved creates a Lead. Duplicate returns its existing id. Review, excluded and skipped create no Application |
 | `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `cover_letter_requirement?`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap, or whose title matches an excluded word. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again, `previous` | `destructiveHint`; replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
@@ -374,8 +375,7 @@ One bad result refuses them all, as `invalid`, naming its place in the list. Tex
 one line, without control or hidden characters. The file is new each time and private, and
 nothing is written when `jobs/` or `jobs/manual-sweeps/` is a symlink.
 
-**Saving a refused ad.** When the Owner asks for an ad to be saved anyway, and only then,
-Automatic discovery reads the Track’s `get_search_preferences` revision. For free-text
+**Automatic discovery.** Read the Track’s `get_search_preferences` revision. For free-text
 hard criteria pass that revision as `preferences_revision`, `required` as met, unmet or
 unknown and `deal_breaker` as present, absent or unknown. Missing or stale checks need
 review. Automatic capture ignores both manual overrides. Hard rules always apply.
@@ -383,9 +383,19 @@ review. Automatic capture ignores both manual overrides. Hard rules always apply
 The `thresholds` category in `save_search_preferences` and `resolve_temporary_search`
 takes `minimum_fit` (default Medium) and optional `minimum_interest` (default unrestricted).
 Each rating is High, Medium or Low. A Track replaces the entire category until reset.
-A requested `one_off` uses the same shape for one call. With Owner opt-in,
-`remember_skip` stores a Track-scoped identity digest and reason for excluded or skipped
-ads. A previous skip is informational and never prevents a fresh decision.
+A requested `one_off` uses the same shape for one call.
+
+**Skipped ads.** By default `discover_lead` records `excluded` and `skipped` results.
+Explicit `remember_skip: false` opts out for that call. A repeat updates the same
+Track entry with the title, company, URL, reason, date and preferences revision.
+No ad text is kept. A `review` or `duplicate` creates no entry.
+`lookup_discovery` returns `assess` with `previous_skip` after a one-off threshold,
+when the revision is unknown or when preferences (including inherited values)
+or Search rules change. The Owner can open Settings → Tracks, choose a Track
+and use **Save as Lead** once the job details are known. This removes the skip
+and protects the Lead from Search rules.
+
+**Saving a refused ad.** Use overrides only when the Owner asks to save the ad anyway.
 
 Manual `capture_lead` takes two options, both `false` by default. They are options of the call, never
 `meta.yml` keys, and each overrides only its own refusal. Validation still applies.
@@ -694,7 +704,7 @@ read, and refuses any other.
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
-| `delete_track` | `name`, `revision`, `confirmed` | `deleted_item` | `destructiveHint`. Only when the Owner asks for that Track by name, with `confirmed: true`. Refused while any Application uses it. Takes its role families, positioning, pause state, search preferences and remembered skips |
+| `delete_track` | `name`, `revision`, `confirmed` | `deleted_item` | `destructiveHint`. Only when the Owner asks for that Track by name, with `confirmed: true`. Refused while any Application uses it. Takes its role families, positioning, pause state, search preferences and Skipped ads |
 | `delete_target_role` | `id`, `revision` | `deleted_item` | `destructiveHint` |
 | `delete_cv` | `name`, `revision` | `deleted_item` | `destructiveHint`. Removes `cv/<name>.md` and the PDF and DOCX files in `cv/out/<name>/` |
 | `read_general_cv_file` | — | `name?`, `size?`, `version` | read-only. `version` is `""` when nothing is attached. It does not return the file |

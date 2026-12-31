@@ -1,7 +1,7 @@
 # Workspace schema
 
 Desktop and MCP share `rolecall.sqlite`. Its schema version is SQLite's
-`user_version`, currently 3; [ADR 0018](../adr/0018-schema-version-ladder.md)
+`user_version`, currently 4. [ADR 0018](../adr/0018-schema-version-ladder.md)
 describes the upgrade steps and what an older or newer build does with it.
 It owns Applications, append-only Status history, sent-file references,
 Tracks, settings, Profile records and reusable answers. Managed Documents,
@@ -41,6 +41,17 @@ with what was built from it, or the general CV's attached file. It also holds ea
 `edit_source` removed, so that one can come back without undoing later changes to the others. Each row has its kind, name,
 contents, who removed it and when. Rows are never removed. Backups carry them; the portable
 export does not.
+
+Version 4 extends `skipped_ads`. Each Track and ad digest identifies one row.
+A new skip replaces the reason, title, company, URL, local date and search
+preferences revision. Older rows keep their key and reason. Missing fields
+stay blank until the client records the ad again. Rolecall keeps no ad text
+and creates no Application or folder for a skip.
+
+Backups include these rows. The portable export lists them in `skipped-ads.json`.
+Deleting and restoring a Track takes its Skipped ads with it. Saving a matching
+Lead removes the row. **Save as Lead** on the Track page sets `filter_overruled`
+so Search rules leave that Lead alone.
 
 ## Legacy import and field names
 

@@ -187,7 +187,7 @@ type trackSnapshot struct {
 	Positioning *TrackPositioning `json:"positioning,omitempty"`
 	Preferences []keptPreference  `json:"preferences,omitempty"`
 	Thresholds  *keptThresholds   `json:"thresholds,omitempty"`
-	Skips       []keptSkip        `json:"skips,omitempty"`
+	Skips       []SkippedAd       `json:"skips,omitempty"`
 	Roles       []keptRole        `json:"roles,omitempty"`
 }
 
@@ -201,11 +201,6 @@ type keptThresholds struct {
 	MinimumFit      *string `json:"minimum_fit"`
 	MinimumInterest string  `json:"minimum_interest"`
 	Revision        int64   `json:"revision"`
-}
-
-type keptSkip struct {
-	AdKey  string `json:"ad_key"`
-	Reason string `json:"reason"`
 }
 
 type keptRole struct {
@@ -289,13 +284,13 @@ func readTrack(tx *sql.Tx, name string) (id int64, t trackSnapshot, err error) {
 		return id, t, err
 	}
 	if err = queried(tx, func(rows *sql.Rows) error {
-		var v keptSkip
-		if err := rows.Scan(&v.AdKey, &v.Reason); err != nil {
+		var v SkippedAd
+		if err := v.scan(rows); err != nil {
 			return err
 		}
 		t.Skips = append(t.Skips, v)
 		return nil
-	}, "SELECT ad_key,reason FROM skipped_ads WHERE track_id=? ORDER BY ad_key", id); err != nil {
+	}, "SELECT "+skipColumns+" FROM skipped_ads WHERE track_id=? ORDER BY ad_key", id); err != nil {
 		return id, t, err
 	}
 	t.Roles, err = readRoles(tx, "r.track_id=?", id)
@@ -436,7 +431,7 @@ func restoreTrack(tx *sql.Tx, t trackSnapshot) error {
 		}
 	}
 	for _, v := range t.Skips {
-		if _, err := tx.Exec("INSERT INTO skipped_ads(track_id,ad_key,reason) VALUES(?,?,?)", id, v.AdKey, v.Reason); err != nil {
+		if _, err := tx.Exec("INSERT INTO skipped_ads(track_id,"+skipColumns+") VALUES(?,?,?,?,?,?,?,?)", id, v.AdKey, v.Reason, v.Title, v.Company, v.URL, v.Date, v.PreferencesRevision); err != nil {
 			return err
 		}
 	}

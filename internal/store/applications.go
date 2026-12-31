@@ -693,14 +693,20 @@ func checkFlowFields(raw string, allowed ...string) error {
 	return nil
 }
 
-func (s *Store) createApplication(folder string, row *applicationColumnsRow, a *RoleAssessment) error {
+func (s *Store) createApplication(folder string, row *applicationColumnsRow, a *RoleAssessment, skippedKey string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err = s.insertRow(tx, folder, row); err != nil {
+	app, err := s.insertRow(tx, folder, row)
+	if err != nil {
 		return err
+	}
+	if skippedKey != "" {
+		if _, err = tx.Exec("DELETE FROM skipped_ads WHERE track_id=(SELECT id FROM tracks WHERE name=?) AND ad_key=?", app.Track, skippedKey); err != nil {
+			return err
+		}
 	}
 	if a != nil {
 		if _, err = tx.Exec(`INSERT INTO application_assessments(application_id,fit_level,fit_evidence,transferable_skills,gaps,uncertainty,predicted_interest,interest_reasoning)

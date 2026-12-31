@@ -294,7 +294,7 @@ var undoRows = map[string]struct {
 	},
 	"Track removed": {
 		first: each(tracks("SWE", "Data", "Platform"), pause("Data", true), salary("Data", "AUD 90,000"), func(s *store.Store) error {
-			_, err := s.DiscoverySkip("Data", "https://example.test/jobs/1", "Example", "Analyst", "", "Too junior")
+			_, err := s.DiscoverySkip(store.SkippedAd{Track: "Data", URL: "https://example.test/jobs/1", Company: "Example", Title: "Analyst", Reason: "Too junior"}, "")
 			return err
 		}, func(s *store.Store) error {
 			return s.SaveTrackPositioning("Data", store.TrackPositioning{Emphasis: "Reporting"})
@@ -424,7 +424,7 @@ func allSettings(t *testing.T, s *store.Store) string {
 			p, err := s.TrackPositioning(track)
 			must(t, err)
 			p.Revision = 0
-			reason, err := s.DiscoverySkip(track, "https://example.test/jobs/1", "Example", "Analyst", "", "")
+			reason, err := s.DiscoverySkip(store.SkippedAd{Track: track, URL: "https://example.test/jobs/1", Company: "Example", Title: "Analyst", Reason: ""}, "")
 			must(t, err)
 			all = append(all, p, reason)
 		}

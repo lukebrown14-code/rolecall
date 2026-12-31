@@ -107,6 +107,12 @@ func only[T any](_ T, err error) error { return err }
 
 // writers call each exported method that writes in the Workspace, with a change to make.
 var writers = map[string]func(s *Store, folder string) error{
+	"DiscoverySkip": func(s *Store, _ string) error {
+		return only(s.DiscoverySkip(SkippedAd{Track: "SWE", Company: "Birch", Title: "Tester", Reason: "Minimum Fit is Medium"}, "# Tester"))
+	},
+	"SaveSkippedAd": func(s *Store, _ string) error {
+		return s.SaveSkippedAd("SWE", skipKey("", "Birch", "Tester", "# Tester"), lockDay)
+	},
 	"Create": func(s *Store, _ string) error {
 		return only(s.Create(CreateFields{Title: "Tester", Company: "Birch", Track: "SWE"}, lockDay))
 	},
@@ -319,6 +325,10 @@ func prepare(t *testing.T, s *Store, name, folder string) {
 		}
 	}
 	switch name {
+	case "SaveSkippedAd":
+		if err := writers["DiscoverySkip"](s, folder); err != nil {
+			t.Fatal(err)
+		}
 	case "DeleteTargetRole":
 		if err := s.SaveTargetRole(TargetRole{ID: "sre", Track: "SWE", Category: "Operations", Priority: "primary",
 			Titles: []string{"SRE"}, SearchTerms: []string{"SRE"}, Evidence: "On call", Gaps: "None"}); err != nil {

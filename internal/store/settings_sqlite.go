@@ -74,7 +74,8 @@ func (s *Store) importSettings() error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.Exec(settingsSchema + trackSettingsSchema); err != nil {
+	// Create the current table before the version-1 IF NOT EXISTS definition.
+	if _, err = tx.Exec(settingsSchema + skippedAdsSchema + trackSettingsSchema); err != nil {
 		return err
 	}
 	if w.Raw != nil {

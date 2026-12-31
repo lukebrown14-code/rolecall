@@ -1,12 +1,11 @@
 package store
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 const discoverySchema = `
@@ -49,26 +48,125 @@ func (d DiscoveryThresholds) BelowMinimum(a RoleAssessment) (string, error) {
 	return "", nil
 }
 
-// DiscoverySkip returns the prior reason and optionally remembers a new one.
-// Keep only an identity digest and the decision, never a synthetic Application.
-func (s *Store) DiscoverySkip(track, address, company, title, jd, reason string) (string, error) {
+const skippedAdsSchema = `
+CREATE TABLE skipped_ads (
+ track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+ ad_key TEXT NOT NULL,
+ reason TEXT NOT NULL CHECK(length(reason)>0),
+ title TEXT NOT NULL DEFAULT '',
+ company TEXT NOT NULL DEFAULT '',
+ url TEXT NOT NULL DEFAULT '',
+ skipped_on TEXT NOT NULL DEFAULT '',
+ preferences_revision TEXT NOT NULL DEFAULT '',
+ PRIMARY KEY(track_id,ad_key)
+) STRICT;
+`
+
+func (*Store) upgradeSkippedAds(tx *sql.Tx) error {
+	_, err := tx.Exec(`ALTER TABLE skipped_ads RENAME TO old_skips;` + skippedAdsSchema + `
+ INSERT INTO skipped_ads(track_id,ad_key,reason) SELECT track_id,ad_key,reason FROM old_skips;
+ DROP TABLE old_skips;`)
+	return err
+}
+
+type SkippedAd struct {
+	Track               string   `json:"track,omitempty"`
+	AdKey               string   `json:"ad_key"`
+	Reason              string   `json:"reason"`
+	Title               string   `json:"title,omitempty"`
+	Company             string   `json:"company,omitempty"`
+	URL                 string   `json:"url,omitempty"`
+	Date                string   `json:"date,omitempty"`
+	PreferencesRevision Revision `json:"preferences_revision,omitempty"`
+}
+
+func skipKey(address, company, title, jd string) string {
 	identity := URLKey(address)
 	if identity == "" || IsSearchURL(address) {
 		identity = company + "\x00" + title + "\x00" + strings.Join(strings.Fields(jd), " ")
 	}
-	key := fmt.Sprintf("%x", sha256.Sum256([]byte(identity)))
-	var previous string
-	err := s.db.QueryRow(`SELECT reason FROM skipped_ads JOIN tracks ON tracks.id=track_id WHERE name=? AND ad_key=?`, track, key).Scan(&previous)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
+	return string(revisionOf([]byte(identity)))
+}
+
+const skipColumns = "ad_key,reason,title,company,url,skipped_on,preferences_revision"
+
+func (v *SkippedAd) scan(row interface{ Scan(...any) error }) error {
+	return row.Scan(&v.AdKey, &v.Reason, &v.Title, &v.Company, &v.URL, &v.Date, &v.PreferencesRevision)
+}
+
+func (s *Store) SkippedAds(track string) ([]SkippedAd, error) {
+	if !s.Imported() {
+		return nil, ErrNotImported
 	}
-	if reason == "" || reason == previous {
+	rows, err := s.db.Query("SELECT "+skipColumns+" FROM skipped_ads JOIN tracks ON tracks.id=track_id WHERE name=? ORDER BY skipped_on DESC,company,title,ad_key", track)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	ads := []SkippedAd{}
+	for rows.Next() {
+		v := SkippedAd{Track: track}
+		if err := v.scan(rows); err != nil {
+			return nil, err
+		}
+		ads = append(ads, v)
+	}
+	return ads, rows.Err()
+}
+
+func (s *Store) skippedAd(track, key string) (SkippedAd, error) {
+	v := SkippedAd{Track: track}
+	err := v.scan(s.db.QueryRow("SELECT "+skipColumns+" FROM skipped_ads JOIN tracks ON tracks.id=track_id WHERE name=? AND ad_key=?", track, key))
+	return v, err
+}
+
+// DiscoverySkip reads the prior decision. A nonempty reason replaces it even
+// when only the date or preferences have changed. Never persist the ad text.
+func (s *Store) DiscoverySkip(ad SkippedAd, jd string) (SkippedAd, error) {
+	if !s.Imported() {
+		return SkippedAd{}, ErrNotImported
+	}
+	ad.AdKey = skipKey(ad.URL, ad.Company, ad.Title, jd)
+	previous, err := s.skippedAd(ad.Track, ad.AdKey)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return previous, err
+	}
+	if ad.Reason == "" {
 		return previous, nil
 	}
+	ad.Date = Today(time.Now()).Format(time.DateOnly)
 	err = s.exclusively(func(s *Store) error {
-		_, err := s.db.Exec(`INSERT INTO skipped_ads(track_id,ad_key,reason)
- VALUES((SELECT id FROM tracks WHERE name=?),?,?) ON CONFLICT(track_id,ad_key) DO UPDATE SET reason=excluded.reason`, track, key, reason)
+		_, err := s.db.Exec(`INSERT INTO skipped_ads(track_id,`+skipColumns+`)
+ VALUES((SELECT id FROM tracks WHERE name=?),?,?,?,?,?,?,?)
+ ON CONFLICT(track_id,ad_key) DO UPDATE SET reason=excluded.reason,title=excluded.title,
+ company=excluded.company,url=excluded.url,skipped_on=excluded.skipped_on,preferences_revision=excluded.preferences_revision`,
+			ad.Track, ad.AdKey, ad.Reason, ad.Title, ad.Company, ad.URL, ad.Date, ad.PreferencesRevision)
 		return err
 	})
 	return previous, err
+}
+
+func (s *Store) SaveSkippedAd(track, key string, now time.Time) error {
+	return s.exclusively(func(s *Store) error {
+		ad, err := s.skippedAd(track, key)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errors.New("this ad is no longer on the list")
+		}
+		if err != nil {
+			return err
+		}
+		if ad.Title == "" || ad.Company == "" {
+			return errors.New("Job details weren’t kept")
+		}
+		keys := map[string]string{keyTrack: track, keyCompany: ad.Company, keyTitle: ad.Title, keyURL: ad.URL, keyAddedBy: AddedByOwner, keyFilterOverruled: "true"}
+		duplicate, err := s.DuplicateCheck().Find(keys, "")
+		if err != nil {
+			return err
+		}
+		if duplicate != nil {
+			return errors.New("a similar Application is already saved")
+		}
+		_, err = s.create(keys, nil, now, nil, key)
+		return err
+	})
 }

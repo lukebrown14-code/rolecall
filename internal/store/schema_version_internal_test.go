@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -75,7 +76,7 @@ func hasTable(t *testing.T, root, name string) bool {
 // The shapes a version-1 database has had, each older one built on the one after it.
 var (
 	// f10a597, the first release with the shared database: today's tables, version 1.
-	shapeF10a597 = []string{"DROP TABLE deleted_items", "PRAGMA user_version=1"}
+	shapeF10a597 = []string{oldSkipShape, "DROP TABLE deleted_items", "PRAGMA user_version=1"}
 	// Before onboarding and Track settings.
 	shapeBeforeSettings = append(shapeF10a597,
 		"DROP TABLE interview_answers", "DROP TABLE onboarding", "DROP TABLE resume_sources",
@@ -258,5 +259,41 @@ func TestInspectionRefusesAnOlderDatabase(t *testing.T) {
 	}
 	if v := versionOf(t, root); v != 1 {
 		t.Errorf("version changed to %d", v)
+	}
+}
+
+func TestSkippedAdsUpgradeFromVersion3(t *testing.T) {
+	root := populated(t)
+	execAll(t, root, oldSkipShape, "PRAGMA user_version=3")
+	before, files := databaseContents(t, root), ownerFiles(t, root)
+	s, err := OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ad := SkippedAd{Track: "SWE", URL: "https://example.test/jobs/1", Company: "Fern", Title: "Engineer"}
+	got, err := s.DiscoverySkip(ad, "An ad.")
+	if err != nil || got != (SkippedAd{Track: "SWE", AdKey: skipKey(ad.URL, "", "", ""), Reason: "too junior"}) {
+		t.Fatalf("legacy skip = %+v, %v", got, err)
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if versionOf(t, root) != schemaVersion || !maps.Equal(files, ownerFiles(t, root)) {
+		t.Fatal("upgrade failed or changed files")
+	}
+	backups := backupsOf(t, root)
+	if len(backups) != 1 {
+		t.Fatalf("backups = %v", backups)
+	}
+	restored := filepath.Join(t.TempDir(), "restored")
+	if err = RestoreBackup(backups[0], restored); err != nil {
+		t.Fatal(err)
+	}
+	if versionOf(t, restored) != 3 || !maps.Equal(before, databaseContents(t, restored)) {
+		t.Fatal("backup did not restore version 3 intact")
+	}
+	execAll(t, root, oldSkipShape)
+	if !maps.Equal(before, databaseContents(t, root)) {
+		t.Fatal("upgrade changed existing data or definitions")
 	}
 }
