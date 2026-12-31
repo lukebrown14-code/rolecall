@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/url"
 	"strings"
+
+	"github.com/lukebrown14-code/rolecall/internal/reveal"
 )
 
 const (
@@ -43,7 +45,7 @@ var (
 	ErrNoDisplay = errors.New("cannot open the Desktop app window: no display is available (log in to a desktop session, on Linux set WAYLAND_DISPLAY or DISPLAY, or run `rolecall --browser`)")
 
 	// ErrNoRevealPaths reports that RevealPaths was called with no file paths.
-	ErrNoRevealPaths = errors.New("desktop: no paths to reveal")
+	ErrNoRevealPaths = reveal.ErrNoPaths
 
 	// ErrUnsupported reports that the native window shell is not implemented on this platform.
 	ErrUnsupported = errors.New("the native Desktop app window is not available on this platform yet; run `rolecall --browser`")

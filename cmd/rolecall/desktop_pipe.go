@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/desktop/pipe"
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
 )
@@ -79,6 +80,11 @@ func desktopPipeCommand(args []string, stdin, stdout *os.File) error {
 	}
 	if err != nil {
 		return err
+	}
+	// Set the saved theme before the parent creates the main window. Until this
+	// request is answered, Electron and its starting notice follow the system.
+	if cfg, loadErr := config.Load(home, *dir); loadErr == nil {
+		_ = shell.SetAppearance(cfg.Theme)
 	}
 	if err := shell.Ready(server.WindowURL); err != nil {
 		server.Close()

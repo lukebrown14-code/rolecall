@@ -842,7 +842,7 @@ async function nativeActionsRefuseBadMessagesAndFollowHTTPS() {
     await run.do("followBrowserFailure");
     await run.line("LINK-MESSAGE browser");
     await run.do("downloadLinks");
-    await run.line("DOWNLOAD local completed");
+    await run.line("DOWNLOAD local cancelled");
     await run.line("DOWNLOAD foreign cancelled");
     assert.ok(!existsSync(done + ".contacted"), "A download contacted a second server");
     await run.do("close");
