@@ -44,7 +44,7 @@ func mcpCommand(args []string, stderr io.Writer) error {
 	defer func() { _ = s.Close() }()
 	// The writing rules come from the Plugin, located as config.Load does; the store
 	// serves every read of the Workspace.
-	server := mcp.NewServer(version, mcp.Tools(s, followUpDays(home, s.Root(), cfg.FollowUpDays), mcp.WithVersion(version)))
+	server := mcp.NewServer(version, mcp.Tools(s, followUpDays(home, s.Root(), cfg.FollowUpDays), mcp.WithVersion(version), mcp.WithDownloads(downloadsFolder(home, s.Root()))))
 	mcp.AddResources(server, mcp.Resources(s, cfg.Plugin))
 	// The build tools also need the Plugin's Templates.
 	mcp.AddTools(server, mcp.BuildTools(s, cfg.Plugin))
@@ -53,6 +53,18 @@ func mcpCommand(args []string, stderr io.Writer) error {
 	ctx, stop := untilStopped()
 	defer stop()
 	return mcp.Serve(ctx, server, &sdk.StdioTransport{})
+}
+
+// downloadsFolder reads the Downloads folder as the Desktop app does, from config.toml on
+// each use.
+func downloadsFolder(home, workspace string) func() (string, error) {
+	return func() (string, error) {
+		c, err := config.Load(home, workspace)
+		if err != nil {
+			return "", err
+		}
+		return c.Downloads, nil
+	}
 }
 
 // followUpDays reads follow_up_days as the Desktop app does: from config.toml, again on each use so

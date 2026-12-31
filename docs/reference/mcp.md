@@ -252,8 +252,8 @@ calls.
 - **Everyday work** has no Guardrail: `capture_lead`, `discover_lead`, `import_applications`,
   `update_jd`, `set_fit`, `set_role_assessment`, `write_document`, `write_cv`, `build_documents`,
   `build_cv`, `run_sweep`, `check_listings`, `fetch_ad`, `record_manual_search`,
-  `save_interview_preparation`, `record_feedback`, and `document_history`, which only records
-  versions of files changed outside Rolecall.
+  `save_interview_preparation`, `record_feedback`, `export_pdf`, which changes nothing in the
+  Workspace, and `document_history`, which only records versions of files changed outside Rolecall.
 - **Its own approval:** `browser_submission` keeps it in every mode.
 - **Read-only tools** and `profile_onboarding` with `status` are never guarded.
 - **Onboarding:** `profile_onboarding` goes ahead in every mode until `profile/master-profile.md`
@@ -587,6 +587,25 @@ Until a structured Fit is saved, `fit_level` reflects the legacy verdict.
 
 Ranking many roles is the client calling `list_applications` then `set_fit` per role; the
 server keeps no ranking of its own beyond Fit.
+
+### Export
+
+`export_pdf` copies a PDF out of the Workspace so the Owner can check what an employer
+receives. A migrated Workspace only.
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `export_pdf` | `id`, `document`: `resume` · `cover-letter`, `source?`: `build` (default) · `prepared` · `sent` | `paths` of the new files, `out_of_date`, `warning` | writes into the Downloads folder of `config.toml` (`~/Downloads` by default) and nowhere else |
+
+- The call names no destination or filename, and no tool sets the Downloads folder.
+- It never replaces a file, a symlink included: a taken name becomes `name (2).pdf`, up to 100.
+- `build` is the last built PDF, not an attached one. `prepared` is the file staged for a
+  prepared submission. `sent` is what the sent manifest records of that Document: the attached
+  PDF when there was one, else every built PDF. A recorded file that is missing is `not_found`.
+  If one copy fails, the call removes the ones it made.
+- A PDF that does not exist is `not_found`. A `build` older than its Document, or a `prepared`
+  file that no longer matches it, sets `out_of_date` and `warning`. `sent` files are history
+  and are not checked for age.
 
 ### Profile onboarding
 
