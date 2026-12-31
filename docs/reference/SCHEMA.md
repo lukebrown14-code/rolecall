@@ -1230,7 +1230,9 @@ made itself, and nothing is replaced that this open did not make.** Just before 
   gives no change time, so there it is always read twice.
 - The database is the same file, and no other program has written in it.
 
-If any of these changed, opening starts again. After three tries it stops, unmarked. An import never
+If any of these changed, opening starts again. It starts again too when the only trouble with the
+backup is that files of Rolecall's changed while it was being saved, such as an Editor's temporary
+file that went. After three tries it stops, unmarked. An import never
 replaces a database, folder or backup that another program made meanwhile: it starts again or stops.
 It also stops at a `rolecall.sqlite-wal` or `-journal` without its database. One that appears as the
 database is published stops it too: the database goes back to `.rolecall-original`, and both stay.
@@ -1276,7 +1278,7 @@ one consistent copy and two files more:
   even one that was moved or removed meanwhile; such a line may be under a name the backup holds as
   no folder, or not at all. If it is Rolecall's, the backup is not saved. Only these go unnamed, by
   their exact names and where Rolecall makes them: `.meta-<digits>` files at the root and in its
-  folders, `sent.tmp-<8 hex>` folders in an Application folder and `.rolecall-import-`, `-versions-`
+  folders, `sent.tmp-<8 hex>` folders directly in an Application folder and `.rolecall-import-`, `-versions-`
   or `-db-<digits>` folders at the root, each with what is in it, and what every backup leaves out
   (below).
   Rolecall does not open a folder with a `rolecall-backup.sha256` at its root, so restore gives an

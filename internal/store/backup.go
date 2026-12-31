@@ -577,21 +577,20 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 // name, or "".
 func keepSealNameFree(stage string) (string, error) {
 	path := filepath.Join(stage, backupSeal)
-	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+	seal, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
-	} else if err != nil {
+	}
+	if err != nil {
 		return "", err
 	}
 	name, err := (&wholeCopy{root: stage}).freeName(backupSeal + ".yours")
 	if err != nil {
 		return "", err
 	}
-	if err := os.Rename(path, filepath.Join(stage, name)); err != nil {
-		return "", err
-	}
-	// A link that led to it follows, as one to another renamed file does.
-	to := map[string]string{backupSeal: name}
-	return name, filepath.WalkDir(stage, func(at string, entry fs.DirEntry, err error) error {
+	// A link that led to it follows. Each is read before the file has its new name.
+	moved := map[string]string{}
+	if err := filepath.WalkDir(stage, func(at string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.Type()&fs.ModeSymlink == 0 {
 			return err
 		}
@@ -599,19 +598,47 @@ func keepSealNameFree(stage string) (string, error) {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(stage, at)
-		if err != nil {
-			return err
+		if renamed := linkAfterRename(at, link, seal, name); renamed != link {
+			moved[at] = renamed
 		}
-		moved := movedLink(filepath.ToSlash(rel), link, to)
-		if moved == link {
-			return nil
+		return nil
+	}); err != nil {
+		return "", err
+	}
+	if err := os.Rename(path, filepath.Join(stage, name)); err != nil {
+		return "", err
+	}
+	for at, link := range moved {
+		if err := errors.Join(os.Remove(at), os.Symlink(link, at)); err != nil {
+			return "", err
 		}
-		if err := os.Remove(at); err != nil {
-			return err
+	}
+	return name, nil
+}
+
+// linkAfterRename is what the link at must say once file, which has the name of the backup's
+// seal, has name. Each step of link is looked up as the system takes it, through other links.
+func linkAfterRename(at, link string, file fs.FileInfo, name string) string {
+	if filepath.IsAbs(link) {
+		return link
+	}
+	const sep = string(filepath.Separator)
+	parts := strings.Split(filepath.FromSlash(link), sep)
+	changed := false
+	for i, part := range parts {
+		if !strings.EqualFold(part, backupSeal) {
+			continue
 		}
-		return os.Symlink(moved, at)
-	})
+		// Not filepath.Join, which would take ".." before it follows a link.
+		is, err := os.Lstat(filepath.Dir(at) + sep + strings.Join(strings.Split(filepath.FromSlash(link), sep)[:i+1], sep))
+		if err == nil && os.SameFile(is, file) {
+			parts[i], changed = name, true
+		}
+	}
+	if !changed {
+		return link
+	}
+	return strings.Join(parts, sep)
 }
 
 // publishedCopy is what is known of a new folder that publishCopy made.

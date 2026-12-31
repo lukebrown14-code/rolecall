@@ -436,3 +436,21 @@ func TestTheBackupScreensFoldAwayVeryManyNames(t *testing.T) {
 	check(desktop.post("/settings/backup", url.Values{"destination": {backup}}), "Backup saved")
 	check(desktop.post("/settings/restore", url.Values{"source": {backup}, "destination": {filepath.Join(t.TempDir(), "restored")}}), "Restored")
 }
+
+// A name is drawn as it is: with one space where it has two, it would be another file's.
+func TestTheBackupScreensKeepEverySpaceOfAName(t *testing.T) {
+	t.Parallel()
+	root := restartWorkspace(t)
+	s := openProduction(t, root)
+	m := signedInMover(t, startWithStore(t, s), root)
+	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "First  Aid.pdf")); err != nil {
+		t.Skip("no links on this system", err)
+	}
+	backup := filepath.Join(t.TempDir(), "backup")
+	says(t, desktop.post("/settings/backup", url.Values{"destination": {backup}}), `<p class="exact">`, "First  Aid.pdf (")
+	says(t, desktop.post("/settings/restore", url.Values{"source": {backup}, "destination": {filepath.Join(t.TempDir(), "restored")}}),
+		`<p class="exact">`, "First  Aid.pdf (")
+	// What keeps the spaces, here and in the notices of the first open and of privacy.
+	says(t, read(t, "../static/app.css"), ".exact,\n.exact li,\n.first-backup code,\n.first-backup li {\n  white-space: pre-wrap;\n}")
+}

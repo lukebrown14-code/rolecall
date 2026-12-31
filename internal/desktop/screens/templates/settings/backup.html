@@ -36,7 +36,7 @@
 {{define "settings-privacy"}}
 <section class="setting">
 <h3 class="setting-label">Who can read your files, and sent copies to check</h3>
-{{range .}}<p class="setting-why">{{.}}</p>
+{{range .}}<p class="setting-why exact">{{.}}</p>
 {{end -}}
 </section>
 {{end}}
@@ -62,10 +62,10 @@
 <span{{if not .Field}} class="error-text"{{end}}>{{.Message}}</span>
 {{end}}
 
-{{define "backup-result"}}<p>{{.Says}}</p>
+{{define "backup-result"}}<p class="exact">{{.Says}}</p>
 {{range .Folded}}<details>
 <summary>{{.Says}}: {{len .Names}} names</summary>
-<ul>{{range .Names}}<li>{{.}}</li>{{end}}</ul>
+<ul class="exact">{{range .Names}}<li>{{.}}</li>{{end}}</ul>
 </details>
 {{end}}{{end}}
 

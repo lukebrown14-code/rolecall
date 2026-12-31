@@ -1,6 +1,6 @@
 {{define "privacy-notice"}}
 <div id="privacy-notice" class="update-notice" role="status">
-{{range .}}<p>{{.}}</p>
+{{range .}}<p class="exact">{{.}}</p>
 {{end -}}
 <form class="cluster cluster-wrap" hx-post="{{path "/privacy-notice/dismiss"}}" hx-target="#privacy-notice" hx-swap="outerHTML">
 <button type="submit" class="button-outline">Got it</button>

@@ -159,8 +159,11 @@ type wholeCopy struct {
 }
 
 // seenEntry is a name, with slashes, and what was there: heldFile, heldFolder, heldLink, or
-// notHeld for anything else.
-type seenEntry struct{ name, kind string }
+// notHeld for anything else. written is set for a lock file with something in it.
+type seenEntry struct {
+	name, kind string
+	written    bool
+}
 
 func kindOf(mode fs.FileMode) string {
 	switch {
@@ -174,11 +177,16 @@ func kindOf(mode fs.FileMode) string {
 	return notHeld
 }
 
-func (w *wholeCopy) note(name string, mode fs.FileMode) {
+func (w *wholeCopy) note(name string, entry fs.DirEntry) {
 	if w.seen == nil {
 		w.seen = map[seenEntry]bool{}
 	}
-	w.seen[seenEntry{name, kindOf(mode)}] = true
+	s := seenEntry{name: name, kind: kindOf(entry.Type())}
+	if name == lockFile || name == updateUseFile {
+		info, err := entry.Info()
+		s.written = err != nil || info.Size() > 0
+	}
+	w.seen[s] = true
 }
 
 // look notes what is in the folder without reading a file. A backup takes it before anything is
@@ -196,7 +204,7 @@ func (w *wholeCopy) look() error {
 			return nil // a folder that cannot be read, noted already
 		}
 		name := filepath.ToSlash(rel)
-		w.note(name, entry.Type())
+		w.note(name, entry)
 		if w.partsOnly && entry.IsDir() && !workspacePart(name) {
 			return fs.SkipDir
 		}
@@ -234,12 +242,12 @@ func leftover(s seenEntry) bool {
 	if stageNames.MatchString(top) && (folder || last > 0) {
 		return true
 	}
-	// sent/ while it is built in an Application folder, jobs/<Track>/<name>, and what is in it.
+	// sent/ while it is built directly in an Application folder, jobs/<Track>/<name>, and what
+	// is in it.
 	const inApplication = 3
-	for i := inApplication; top == jobsSegment && i <= last; i++ {
-		if stagingName.MatchString(parts[i]) && (folder || i < last) {
-			return true
-		}
+	if top == jobsSegment && last >= inApplication && stagingName.MatchString(parts[inApplication]) &&
+		(folder || last > inApplication) {
+		return true
 	}
 	switch {
 	case !file:
@@ -249,7 +257,8 @@ func leftover(s seenEntry) bool {
 	case slices.Contains(databaseFiles[1:], base):
 		return last == 0 || last == 1 && top == originalDir
 	}
-	return last == 0 && slices.Contains([]string{lockFile, updateUseFile, updateWorkspaceID, privacySeenFile}, base)
+	// Rolecall writes nothing in a lock file, so one with text in it is not left out as its own.
+	return last == 0 && !s.written && slices.Contains([]string{lockFile, updateUseFile, updateWorkspaceID, privacySeenFile}, base)
 }
 
 func newWholeCopy(root string, extraReserved ...string) (*wholeCopy, error) {
@@ -323,7 +332,7 @@ func (w *wholeCopy) copyListed(stage string) (map[string]backupEntry, error) {
 		}
 		name := filepath.ToSlash(rel)
 		if walkErr == nil {
-			w.note(name, entry.Type())
+			w.note(name, entry)
 		}
 		if walkErr != nil {
 			// A folder, listed and made a moment ago.
@@ -467,6 +476,7 @@ func emptyBut(dir string, keep []string) error {
 // the Owner can do about each.
 func (w *wholeCopy) gaps(list backupList) error {
 	var found []string
+	passing := true // every gap is from a change that may not come again
 	for _, name := range slices.Sorted(maps.Keys(list.entries)) {
 		e := list.entries[name]
 		if !managed(name) {
@@ -477,6 +487,7 @@ func (w *wholeCopy) gaps(list backupList) error {
 		}
 		if e.why != "" {
 			found = append(found, DisplayText(name+": "+e.why+". "+e.fix()))
+			passing = passing && e.changing()
 		}
 	}
 	if len(found) == 0 {
@@ -485,13 +496,28 @@ func (w *wholeCopy) gaps(list backupList) error {
 	if more := len(found) - noticeNames; more > 0 {
 		found = append(found[:noticeNames], fmt.Sprintf("There are %d more.", more))
 	}
-	return errors.New("the backup must hold every file Rolecall manages in full. " + strings.Join(found, " "))
+	err := errors.New("the backup must hold every file Rolecall manages in full. " + strings.Join(found, " "))
+	if passing {
+		return changedMeanwhile{err}
+	}
+	return err
+}
+
+// changedMeanwhile is an error from another program's changes. errors.Is takes it for
+// errChanged, so a first open starts again, and its text stays as it is.
+type changedMeanwhile struct{ error }
+
+func (changedMeanwhile) Is(target error) bool { return target == errChanged }
+
+// changing reports an entry that is not held because it changed during the backup.
+func (e backupEntry) changing() bool {
+	return slices.Contains([]string{keptChanging, appearedLate, movedAway, changedKind}, e.why)
 }
 
 // fix is what the Owner can do about an entry that is not held in full.
 func (e backupEntry) fix() string {
 	switch {
-	case slices.Contains([]string{keptChanging, appearedLate, movedAway, changedKind}, e.why):
+	case e.changing():
 		return "Close the program that is changing it."
 	case e.kind == heldLink:
 		return "Put the file or folder it leads to in its place."

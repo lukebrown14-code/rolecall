@@ -169,7 +169,7 @@ func newBackupChild(parent, stem string, protected ...string) (string, error) {
 func (a *app) saveBackup(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		note, err := a.workspace.BackupReport(r.PostFormValue("destination"))
-		backupResult(w, t, err, "Backup saved. "+note.Rest+" ", note.Lists, "")
+		backupResult(w, t, err, saidOf("Backup saved.", note.Rest), note.Lists, "")
 	}
 }
 
@@ -191,6 +191,17 @@ type backupMessage struct {
 	Folded []store.FileList
 }
 
+// saidOf is each of parts that says something, with a space after it.
+func saidOf(parts ...string) string {
+	var said strings.Builder
+	for _, part := range parts {
+		if part != "" {
+			said.WriteString(strings.TrimSuffix(part, " ") + " ")
+		}
+	}
+	return said.String()
+}
+
 // backupResult writes before, lists and after, or err. Of a list with very many names, the
 // sentences say how many and what to do, and the names are folded away.
 func backupResult(w http.ResponseWriter, t *template.Template, err error, before string, lists []store.FileList, after string) {
@@ -207,7 +218,8 @@ func backupResult(w http.ResponseWriter, t *template.Template, err error, before
 		says += fmt.Sprintf("%s: %d files or folders. %s ", l.Says, len(l.Names), l.Then)
 		message.Folded = append(message.Folded, l)
 	}
-	message.Says = strings.Join(strings.Fields(says+after), " ")
+	// Not a space within is taken out: a name may have two in a row.
+	message.Says = strings.TrimSpace(says + after)
 	draw(w, t, "backup-result", message)
 }
 
@@ -287,7 +299,7 @@ func (a *app) copyToDefault(t *template.Template) http.HandlerFunc {
 			return
 		}
 		report, err := store.RestoreBackupReport(backup, dest, a.workspace.Root())
-		backupResult(w, t, err, "Verified a copy at "+dest+". "+note.Rest+" "+report.Rest(),
+		backupResult(w, t, err, saidOf("Verified a copy at "+dest+".", note.Rest, report.Rest()),
 			slices.Concat(note.Lists, report.Lists()), "Use Folders and editor → Switch Workspace to open it, then restart AI clients.")
 	}
 }

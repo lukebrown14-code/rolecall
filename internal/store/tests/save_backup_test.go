@@ -334,3 +334,33 @@ func TestALinkFollowsTheOwnersFileThatRestoreRenames(t *testing.T) {
 		}
 	}
 }
+
+// The link reaches the Owner's file through a link to the folder it is in.
+func TestALinkThroughALinkedFolderFollowsTheFileThatRestoreRenames(t *testing.T) {
+	root := copyOf(t, lastRelease)
+	s := openAndClose(t, root)
+	putText(t, filepath.Join(root, "rolecall-backup.sha256"), "mine")
+	putText(t, filepath.Join(root, "docs", "rolecall-backup.sha256"), "another")
+	links := map[string]string{
+		"docs/parent": "..", "docs/via-parent": "parent/rolecall-backup.sha256", "docs/twice": "via-parent",
+		"docs/there-and-back": "parent/docs/parent/rolecall-backup.sha256", "docs/beside": "parent/docs/rolecall-backup.sha256",
+	}
+	for link, target := range links {
+		if err := os.Symlink(filepath.FromSlash(target), filepath.Join(root, filepath.FromSlash(link))); err != nil {
+			t.Skip("no links on this system", err)
+		}
+	}
+	backup := filepath.Join(t.TempDir(), "saved")
+	if err := s.Backup(backup); err != nil {
+		t.Fatal(err)
+	}
+	restored := filepath.Join(t.TempDir(), "restored")
+	if err := store.RestoreBackup(backup, restored); err != nil {
+		t.Fatal(err)
+	}
+	for link, want := range map[string]string{"via-parent": "mine", "twice": "mine", "there-and-back": "mine", "beside": "another"} {
+		if got := fileText(t, filepath.Join(restored, "docs", link)); got != want {
+			t.Errorf("docs/%s = %q, want %q", link, got, want)
+		}
+	}
+}

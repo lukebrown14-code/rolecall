@@ -344,6 +344,8 @@ func TestOnlyRolecallsOwnLeftoversGoUnmentioned(t *testing.T) {
 		{"jobs/SWE/fern/sent.tmp-photos", heldFolder, false},
 		{"jobs/SWE/fern/sent.tmp-0a1b2c3d", heldFile, false},
 		{"sent.tmp-0a1b2c3d/certificate.pdf", heldFile, false},
+		{"jobs/SWE/fern/photos/sent.tmp-0a1b2c3d", heldFolder, false},
+		{"jobs/SWE/fern/photos/sent.tmp-0a1b2c3d/me.jpg", heldFile, false},
 		{".rolecall-import-42", heldFolder, true},
 		{".rolecall-import-42/workspace.json", heldFile, true},
 		{".rolecall-import-mine", heldFolder, false},
@@ -354,7 +356,7 @@ func TestOnlyRolecallsOwnLeftoversGoUnmentioned(t *testing.T) {
 		{ActivityFile, heldFile, false},
 		{FeedbackFile, heldFile, false},
 	} {
-		if got := leftover(seenEntry{c.name, c.kind}); got != c.want {
+		if got := leftover(seenEntry{name: c.name, kind: c.kind}); got != c.want {
 			t.Errorf("leftover(%q, %s) = %v", c.name, c.kind, got)
 		}
 	}
@@ -451,5 +453,83 @@ func TestAnEarlierBackupIsNotReusedWhenAFileWasMovedAside(t *testing.T) {
 	}
 	if got := s.FirstOpenBackup().NotHeld; len(got) != 1 || got[0].Path != "certificate.pdf" {
 		t.Errorf("not held = %+v", got)
+	}
+}
+
+// Rolecall writes nothing in a lock file.
+func TestALockWithTextInItIsNotLeftOutSilently(t *testing.T) {
+	for _, lock := range []string{lockFile, updateUseFile} {
+		t.Run(lock, func(t *testing.T) {
+			s, _ := sqliteFern(t)
+			move, back := aside(t, s.root, lock)
+			_, _, err := savedWhile(t, s, &backupListed, []string{lock}, move, back)
+			if err == nil || !strings.Contains(err.Error(), lock+": it was moved") {
+				t.Errorf("err = %v, want one that names %s", err, lock)
+			}
+		})
+	}
+}
+
+// A first open with an Editor's or a sync program's temporary file, which is gone before it is
+// copied, starts again, as it does for another change.
+func TestAFirstOpenStartsAgainWhenATemporaryFileVanishes(t *testing.T) {
+	for name, c := range map[string]struct {
+		fixture, temporary string
+		every              bool
+	}{
+		"in the Profile":    {"v0.11-workspace", "profile/.4913", false},
+		"in an Application": {"v0.11-workspace", "jobs/SWE/fern/resume.md~", false},
+		"in cv, at import":  {"old-releases/v0.7.4", "cv/.sync-0.tmp", false},
+		// Rolecall builds sent/ only directly in an Application's folder.
+		"like sent.tmp, deeper": {"v0.11-workspace", "jobs/SWE/fern/photos/sent.tmp-0a1b2c3d/me.jpg", false},
+		"and another always":    {"v0.11-workspace", "profile/.4913", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			beside, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := filepath.Join(beside, "workspace")
+			if err := os.CopyFS(root, os.DirFS(filepath.Join("..", "..", "fixtures", filepath.FromSlash(c.fixture)))); err != nil {
+				t.Fatal(err)
+			}
+			temporary := filepath.Join(root, filepath.FromSlash(c.temporary))
+			write := func(path string) error {
+				return errors.Join(os.MkdirAll(filepath.Dir(path), privateDirMode), os.WriteFile(path, []byte("swap"), privateFileMode))
+			}
+			if err := write(temporary); err != nil {
+				t.Fatal(err)
+			}
+			tries := 0
+			HookOpening(beside, OpeningHooks{Step: func(_, at string) error {
+				if at != stepDatabase {
+					return nil
+				}
+				tries++
+				switch {
+				case c.every:
+					was := temporary
+					temporary += "~"
+					return errors.Join(os.Remove(was), write(temporary))
+				case tries == 1:
+					return os.Remove(temporary)
+				}
+				return nil
+			}})
+			s, err := OpenWorkspace(root)
+			if c.every {
+				if err == nil || !strings.Contains(err.Error(), "profile/.4913") || !strings.Contains(err.Error(), "Close the program") || tries != copyTries {
+					t.Fatalf("tries = %d, err = %v", tries, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = s.Close() }()
+			if told := s.FirstOpenBackup(); tries != 2 || len(told.NotHeld) != 0 {
+				t.Errorf("tries = %d, not held = %+v", tries, told.NotHeld)
+			}
+		})
 	}
 }
