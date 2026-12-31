@@ -25,10 +25,10 @@ go test -json -coverpkg=./... -coverprofile=cover.out ./... > test.json; python3
 go tool cover -func=cover.out | tail -1
 ```
 
-CI (`.github/workflows/go.yml`) runs these on every push to `main` and pull request (cancelling
+CI (`.github/workflows/go.yml`) runs these on every push to `main` or `v1` and pull request (cancelling
 superseded pull request runs), with golangci-lint v2.15.0 in a parallel `lint` job. In parallel, it runs `go test ./...` with hostile Editor, Plugin, locale and timezone settings (reporting coverage and skipped tests), builds and tests the `nogui` MCP-only variant (checking that it has no dynamic link to GTK or WebKit), runs the real `typst`/`pandoc` PDF build tests, runs `go vet` and `go test` for the `nogui` build on Windows (a test of something Windows cannot do yet skips and says why), and runs a macOS job on Intel
 (`scripts/check-go.sh`, the window build for Intel and Apple Silicon, `go test ./...`, and the `nogui` build and tests). Nothing in CI runs the Apple Silicon build, because GitHub
-often has no such runner free (#562). The race, Windows and macOS tests are split over three machines each (`scripts/ci-packages.sh`). A pull request that changes only `docs/`, `design/` or a Markdown file at the root runs just `lint` and `python`; `docs/reference/SCHEMA.md` counts as code, because tests read it. Go tests pin their own environment through
+often has no such runner free (#562). Pull requests skip the macOS job. It runs after a merge, in a release, and on request with `gh workflow run go.yml --ref <branch>`; request it before merging a change to macOS code. Draft pull requests also skip Windows. The race, Windows and macOS tests are split over three machines each (`scripts/ci-packages.sh`). A pull request that changes only `docs/`, `design/` or a Markdown file at the root runs just `lint` and `python`; `docs/reference/SCHEMA.md` counts as code, because tests read it. Go tests pin their own environment through
 `internal/testenv`: a test package that renders, resolves an Editor or launches Rolecall calls
 `testenv.Main` from its `TestMain`, and a test of one of those modes sets the variable itself.
 
