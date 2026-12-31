@@ -166,7 +166,7 @@ func TestBrowserSubmissionRefusesOutOfTurn(t *testing.T) {
 // The employer sees the built PDFs' own names, and sent/ keeps them.
 func TestBrowserSubmissionKeepsPDFNames(t *testing.T) {
 	s, folder := submissionBench(t)
-	const resume, letter = "Alex Quinn - Resume - Fern.pdf", "Alex Quinn - Cover Letter - Fern.pdf"
+	const resume, letter = "resume-fern.pdf", "cover-letter-fern.pdf"
 	for _, name := range []string{resume, letter} {
 		if _, err := s.PublishPDF(folder, name, []byte("%PDF-1.7\n"+name+"\n%%EOF")); err != nil {
 			t.Fatal(err)
@@ -222,8 +222,10 @@ func submitPacket(t *testing.T, s *Store, folder, attempt string) {
 
 func TestUploadName(t *testing.T) {
 	for _, c := range []struct{ name, document, want string }{
-		{"Alex Quinn - Resume - Acme.pdf", AttachedResume, "Alex Quinn - Resume - Acme.pdf"},
-		{"Alex Quinn - Cover Letter - Acme.pdf", AttachedCoverLetter, "Alex Quinn - Cover Letter - Acme.pdf"},
+		{"resume-acme.pdf", AttachedResume, "resume-acme.pdf"},
+		{"cover-letter-acme.pdf", AttachedCoverLetter, "cover-letter-acme.pdf"},
+		{"resume-cover-letter-co.pdf", AttachedResume, "resume-cover-letter-co.pdf"},
+		{"Alex Quinn Resume Acme.pdf", AttachedResume, "Alex Quinn Resume Acme.pdf"},
 		{"final v2.pdf", AttachedResume, "fallback.pdf"},
 		{"Resume and Cover Letter.pdf", AttachedResume, "fallback.pdf"},
 		{"Resume.pdf", AttachedCoverLetter, "fallback.pdf"},
@@ -237,7 +239,7 @@ func TestUploadName(t *testing.T) {
 // A backup needs both staged PDFs whole, whatever they are called.
 func TestBackupChecksStagedPDFs(t *testing.T) {
 	s, folder := submissionBench(t)
-	const letter = "Alex Quinn - Cover Letter - Fern.pdf"
+	const letter = "cover-letter-fern.pdf"
 	if _, err := s.PublishPDF(folder, letter, []byte("%PDF-1.7\nletter\n%%EOF")); err != nil {
 		t.Fatal(err)
 	}

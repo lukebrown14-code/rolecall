@@ -483,8 +483,8 @@ func (r *run) chooseDocuments(in applicationInputs, label string) ([]document, e
 	}
 	var documents []document
 	for _, d := range []document{
-		{resumeName, resumeTemplate, resumePDF(r.contact.Name(), label), in.resume},
-		{letterName, letterTemplate, letterPDF(r.contact.Name(), label), in.letter},
+		{resumeName, resumeTemplate, resumePDF(label), in.resume},
+		{letterName, letterTemplate, letterPDF(label), in.letter},
 	} {
 		if skip := skipReason(d, a); skip != "" {
 			r.note(skip)

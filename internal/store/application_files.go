@@ -107,13 +107,14 @@ func (a Application) BuiltPDFs(document string) []string {
 	return names
 }
 
-// pdfOf reports that a PDF's name says it is that Document's.
+// pdfOf reports that a PDF's name says it is that Document's: "resume-acme.pdf", or "Resume"
+// anywhere in the name, as earlier builds and the Owner's own files have it.
 func pdfOf(name, document string) bool {
 	switch document {
 	case AttachedResume:
-		return strings.Contains(name, "Resume")
+		return strings.HasPrefix(name, "resume-") || strings.Contains(name, "Resume")
 	case AttachedCoverLetter:
-		return strings.Contains(name, "Cover Letter")
+		return strings.HasPrefix(name, "cover-letter-") || strings.Contains(name, "Cover Letter")
 	}
 	return false
 }

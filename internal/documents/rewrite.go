@@ -160,15 +160,18 @@ func liftSubject(typst string) (subject, body string) {
 	return strip(first), rest
 }
 
-// The PDF names, which readers classify by "Resume" and "Cover Letter" (SCHEMA.md).
-// An employer receives these, so the Owner's name comes first.
+// The PDF names, which readers classify by how they start (SCHEMA.md). An employer
+// receives these, so they hold only characters that every upload form accepts.
 
-func resumePDF(owner, label string) string { return applicationPDF(owner, "Resume", label) }
+func resumePDF(label string) string { return applicationPDF("resume", label) }
 
-func letterPDF(owner, label string) string { return applicationPDF(owner, "Cover Letter", label) }
+func letterPDF(label string) string { return applicationPDF("cover-letter", label) }
 
-func applicationPDF(owner, document, label string) string {
-	return owner + " - " + document + " - " + label + ".pdf"
+// notInPDFName keeps "/" and NUL, so compile still refuses a name that could steer a path.
+var notInPDFName = regexp.MustCompile(`[^\p{L}\p{M}\p{N}/\x00]+`)
+
+func applicationPDF(document, label string) string {
+	return strings.Trim(document+"-"+notInPDFName.ReplaceAllString(lower(label), "-"), "-") + ".pdf"
 }
 
 // generalCV is the CV whose PDF carries no name of its own.

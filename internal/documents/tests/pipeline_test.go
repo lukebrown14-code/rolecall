@@ -92,8 +92,8 @@ Alex Quinn
 `
 
 const (
-	resumeFile = "Alex Quinn - Resume - Acme.pdf"
-	letterFile = "Alex Quinn - Cover Letter - Acme.pdf"
+	resumeFile = "resume-acme.pdf"
+	letterFile = "cover-letter-acme.pdf"
 )
 
 // workspace is a Workspace with one Lead whose Documents pass every gate.
@@ -532,7 +532,7 @@ func TestBuildFailuresPublishNothing(t *testing.T) {
 		}, documents.GateFailed, []string{"contact gate: profile/master-profile.md has no Email"}},
 		{"pandoc fails", func(w *workspace) { w.tools.Fail("pandoc", "bad input") },
 			documents.ExternalFailed, []string{"pandoc failed on resume.md:", "bad input"}},
-		{"typst fails on the second Document", func(w *workspace) { w.tools.FailOn("typst", "Cover Letter", "boom") },
+		{"typst fails on the second Document", func(w *workspace) { w.tools.FailOn("typst", "cover-letter-acme.pdf", "boom") },
 			documents.ExternalFailed, []string{"typst failed on cover-letter.md:", "boom"}},
 		{"typst wants a package", func(w *workspace) { w.tools.Fail("typst", "failed to download package") },
 			documents.ExternalFailed, []string{"A build loads no Typst packages."}},
@@ -547,7 +547,7 @@ func TestBuildFailuresPublishNothing(t *testing.T) {
 			w.write("jobs/SWE/other/meta.yml", w.read("jobs/SWE/acme-developer/meta.yml"))
 			w.write("jobs/SWE/other/jd.md", "Another ad.\n")
 			w.meta("DevOps/Platform", "Acme", store.StatusLead, "")
-		}, documents.GateFailed, []string{"the PDF name 'Alex Quinn - Resume - Acme DevOps/Platform.pdf' is not a file name"}},
+		}, documents.GateFailed, []string{"the PDF name 'resume-acme-devops/platform.pdf' is not a file name"}},
 		{"a company that climbs out", func(w *workspace) {
 			w.meta("Developer", "../../x", store.StatusLead, "resume_only: true\n")
 			w.doc("cover-letter.md", "")
@@ -1024,6 +1024,19 @@ func TestBuildCVFailures(t *testing.T) {
 	}
 }
 
+// The names hold only letters, digits and hyphens, which upload forms accept.
+func TestPDFNamesAreSafeToUpload(t *testing.T) {
+	w := newWorkspace(t)
+	w.meta("Developer", "7-Acme | Élan (AU)", store.StatusLead, "resume_only: true\n")
+	w.doc("cover-letter.md", "")
+	if _, err := w.application(t.Context(), documents.Options{SkipURLCheck: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := w.pdfs("jobs/SWE/acme-developer/out"), []string{"resume-7-acme-élan-au.pdf"}; !slices.Equal(got, want) {
+		t.Errorf("PDFs = %q, want %q", got, want)
+	}
+}
+
 // The company names the PDFs. The role is added only when another Application past Lead is
 // to the same company.
 func TestPDFNamesAddTheRoleForASecondApplicationToACompany(t *testing.T) {
@@ -1035,7 +1048,7 @@ func TestPDFNamesAddTheRoleForASecondApplicationToACompany(t *testing.T) {
 		{"another Lead", "ACME", "Developer", store.StatusLead, []string{letterFile, resumeFile}},
 		{"another company", "Fern", "Developer", store.StatusApplied, []string{letterFile, resumeFile}},
 		{"same company", "acme", "Developer", store.StatusApplied, []string{
-			"Alex Quinn - Cover Letter - Acme Developer.pdf", "Alex Quinn - Resume - Acme Developer.pdf"}},
+			"cover-letter-acme-developer.pdf", "resume-acme-developer.pdf"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorkspace(t)
