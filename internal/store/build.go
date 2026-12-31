@@ -196,7 +196,7 @@ func (s *Store) PublishCVPDF(cv, name string, data []byte) (string, error) {
 type builtPDF struct {
 	path string
 	info os.FileInfo
-	data []byte
+	was  *earlierFile
 }
 
 func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
@@ -219,9 +219,7 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 		if i < 0 {
 			return "", &os.PathError{Op: opWrite, Path: path, Err: errNoCopy}
 		}
-		if before, err = readEarlier(olds[i].path); err != nil {
-			return "", err
-		}
+		before = olds[i].was // which has a copy. What is there now may not
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
@@ -296,7 +294,7 @@ func (s *Store) keepBuiltPDFs(dir string) ([]builtPDF, error) {
 		if err := s.keepBeside(old); err != nil {
 			return nil, err
 		}
-		olds = append(olds, builtPDF{path, info, old.data})
+		olds = append(olds, builtPDF{path, info, old})
 	}
 	return olds, nil
 }
@@ -317,7 +315,7 @@ func (s *Store) removeBuiltPDFs(olds []builtPDF, written os.FileInfo) error {
 		if os.SameFile(now, written) || !os.SameFile(now, old.info) || now.Size() != old.info.Size() || !now.ModTime().Equal(old.info.ModTime()) {
 			continue
 		}
-		if err := s.takeAway(old.path, keptBeside, holding(old.data), nil); err != nil {
+		if err := s.takeAway(old.path, keptBeside, holding(old.was.data), nil); err != nil {
 			return err
 		}
 		unconfirmed = cmp.Or(unconfirmed, s.confirmDeleted(old.path, keptBeside))

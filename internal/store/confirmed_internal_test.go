@@ -877,6 +877,9 @@ func (c guardedChange) failsAt(t *testing.T, prepared string, at int, lasting, n
 	default:
 		c.checkDone(complain, after)
 	}
+	if told && strings.Contains(left.Next, keptDir) {
+		return true // the file is out of the way, and stays with the copies: there is nothing to delete again
+	}
 	c.retry(t, s, disk, complain, err == nil || Made(err))
 	return true
 }

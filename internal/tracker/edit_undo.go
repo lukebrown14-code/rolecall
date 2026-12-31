@@ -35,6 +35,15 @@ func (s *Session) SaveEdit(ctx context.Context, folder string, decide func(tx *s
 			// What was written cannot be told, so it is not offered to undo.
 			return errors.Join(applied, err)
 		}
+		if jd {
+			// Undo holds only what Rolecall wrote. What jd.md has now can be another program's.
+			ad := plan.adBytes()
+			if applied == nil || store.Made(applied) || after.Same(after.WithJD(ad)) {
+				after = after.WithJD(ad)
+			} else {
+				before, after = before.WithoutJD(), after.WithoutJD()
+			}
+		}
 		if !after.Same(before) {
 			wrote = true
 			s.pushKeeping(undoEntry{folder: folder, edit: &editUndo{before: before, after: after}})

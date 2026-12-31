@@ -1,9 +1,11 @@
 package tracker_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
@@ -164,4 +166,73 @@ func (b *moveBench) text(path string) string {
 		b.t.Fatal(err)
 	}
 	return string(data)
+}
+
+// adMadeMeanwhile is a disk that cannot swap, on which another program makes jd.md while the name has no
+// file.
+type adMadeMeanwhile struct {
+	store.OSFiles
+	path, text string
+}
+
+func (adMadeMeanwhile) Swap(string, string) error { return errors.ErrUnsupported }
+
+func (d adMadeMeanwhile) Rename(from, to string) error {
+	err := d.OSFiles.Rename(from, to)
+	if err == nil && from == d.path {
+		err = os.WriteFile(from, []byte(d.text), 0o600)
+	}
+	return err
+}
+
+// reopenWith starts a new Session over the Workspace on files.
+func (b *moveBench) reopenWith(files store.FileSystem) {
+	b.t.Helper()
+	if err := b.store.Close(); err != nil {
+		b.t.Fatal(err)
+	}
+	s, err := store.OpenWithFileSystem(b.root, files)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	b.t.Cleanup(func() { _ = s.Close() })
+	b.store, b.Session = s, tracker.NewSession(s, func() time.Time { return b.now })
+}
+
+// Undo holds only what the Edit wrote, and never another program's ad.
+func TestARefusedAdIsNotUndone(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		patch tracker.EditPatch
+		undo  int
+	}{
+		"only the ad":      {undo: 0},
+		"another part too": {patch: tracker.EditPatch{Scalars: map[string]string{"title": "Staff Engineer"}}, undo: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			const theirs = "Another program's ad.\n"
+			b := newMoveBench(t)
+			b.add("role", store.StatusApplied, editExtra, "jd.md")
+			jd := filepath.Join(b.root, "jobs", "SWE", "role", "jd.md")
+			b.write(jd, "Old ad.\n")
+			meta := b.meta("role")
+			b.reopenWith(adMadeMeanwhile{path: jd, text: theirs})
+			wrote, err := b.saveEdit("role", &tracker.EditPlan{Patch: c.patch, Ad: &tracker.AdSave{Text: "New ad.", Completeness: "full"}})
+			if err == nil || store.Made(err) || wrote != (c.undo > 0) || b.UndoCount() != c.undo {
+				t.Fatalf("SaveEdit = %v, %v with %d to undo, want %d", wrote, err, b.UndoCount(), c.undo)
+			}
+			if c.undo > 0 {
+				if u := b.undo1(); !u.Wrote || u.Changed {
+					t.Errorf("Undone = %+v", u)
+				}
+			}
+			if got := b.meta("role"); got != meta {
+				t.Errorf("meta.yml is\n%s\nwant\n%s", got, meta)
+			}
+			if got, err := os.ReadFile(jd); err != nil || string(got) != theirs {
+				t.Errorf("jd.md is %q, %v; want the other program's", got, err)
+			}
+		})
+	}
 }

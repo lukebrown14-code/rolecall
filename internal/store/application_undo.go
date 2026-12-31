@@ -36,6 +36,15 @@ func (e EditFiles) Same(f EditFiles) bool {
 	return e.HasJD == f.HasJD && e.Meta.same(f.Meta) && (!e.HasJD || e.JD.same(f.JD))
 }
 
+// WithJD is e as an Edit left it that wrote data to jd.md.
+func (e EditFiles) WithJD(data []byte) EditFiles {
+	e.JD, e.HasJD = FileBytes{data: data, has: true}, true
+	return e
+}
+
+// WithoutJD is e for an Edit that did not write jd.md.
+func (e EditFiles) WithoutJD() EditFiles { return EditFiles{Meta: e.Meta} }
+
 // EditChangedError refuses the Undo of an Edit because File holds something other than what
 // the Edit left. Nothing was written.
 type EditChangedError struct{ File string }

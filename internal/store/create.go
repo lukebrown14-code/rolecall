@@ -3,6 +3,8 @@ package store
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -125,7 +127,8 @@ func (s *Store) ImportApplication(fields CreateFields, status string, applied ti
 }
 
 // makeFolder makes the first free folder named slug, or slug-2 and so on, on track, with
-// record and jd in it. A failure leaves no folder.
+// record and jd in it. A failure takes away what this made, and the folder unless another program
+// has put a file there.
 func (s *Store) makeFolder(track, slug string, record *applicationColumnsRow, jd []byte, notes string, assessment *RoleAssessment, skippedKey string) (folder string, err error) {
 	parent := filepath.Join(s.root, "jobs", TrackFolder(track))
 	if err = s.fs().MkdirAll(parent, privateDirMode); err != nil {
@@ -146,24 +149,57 @@ func (s *Store) makeFolder(track, slug string, record *applicationColumnsRow, jd
 		}
 		break
 	}
-	created := folder
+	created, made := folder, map[string][]byte{}
 	defer func() {
 		if err != nil {
-			_ = s.fs().RemoveAll(created)
+			err = s.unmakeFolder(created, made, err)
 		}
 	}()
-	if err = s.atomicWrite(filepath.Join(folder, jdFile), jd, privateFileMode); err != nil {
-		return "", err
-	}
+	files := map[string][]byte{jdFile: jd}
 	if notes != "" {
-		if err = s.atomicWrite(filepath.Join(folder, "notes.md"), []byte(notes), privateFileMode); err != nil {
+		files[notesFile] = []byte(notes)
+	}
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		path := filepath.Join(folder, name)
+		if err = s.writeNewFile(path, files[name]); err != nil {
 			return "", err
 		}
+		made[path] = files[name]
 	}
 	if err = s.createApplication(folder, record, assessment, skippedKey); err != nil {
 		return "", err
 	}
 	return folder, nil
+}
+
+// writeNewFile writes a file of a new Application. One that another program has just made there stays,
+// and is fs.ErrExist.
+func (s *Store) writeNewFile(path string, data []byte) error {
+	staged, err := stageFile(s.files, path, data, privateFileMode)
+	if err != nil {
+		return err
+	}
+	defer staged.drop()
+	if err := s.fs().RenameNew(staged.temp, path); errors.Is(err, fs.ErrExist) {
+		return &os.PathError{Op: opWrite, Path: path, Err: fs.ErrExist}
+	} else if err != nil {
+		return err
+	}
+	_, _ = confirmFolders(s.files, filepath.Dir(path)) // best effort, as nothing was replaced
+	return nil
+}
+
+// unmakeFolder takes away the files of made that still hold what was written, and the folder when
+// nothing else is in it. It returns why, with where the folder is if it stays.
+func (s *Store) unmakeFolder(folder string, made map[string][]byte, why error) error {
+	for path, data := range made {
+		_ = s.takeAway(path, "", holding(data), nil)
+	}
+	_ = s.fs().Remove(folder)
+	if there, err := lexists(folder); err == nil && !there {
+		return why
+	}
+	return fmt.Errorf("the Application was not saved: %w. Its folder %s is not empty, so it was left", why, s.shownPath(folder))
 }
 
 var slugSeparators = regexp.MustCompile("[^a-z0-9]+")

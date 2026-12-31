@@ -291,7 +291,7 @@ func TestASaveInTheGapIsKeptAndTold(t *testing.T) {
 }
 
 // A program that stops at any step leaves both versions where they can be found. The next opening
-// puts a file back under a name that has none.
+// puts a file back under a name that Rolecall had taken from it.
 func TestAStopInTheGapLosesNeitherVersion(t *testing.T) {
 	t.Parallel()
 	for name, c := range gapChanges() {
@@ -405,7 +405,7 @@ func TestAFileMadeWhileTheNameIsFreeStays(t *testing.T) {
 			holdsText(t, path, latest)
 			if c.gap == 1 {
 				kept := filesHolding(t, s.root, outsideText)
-				if len(kept) != 1 || err == nil || !strings.Contains(err.Error(), fernFolder+"/"+previousDir+"/"+filepath.Base(kept[0])) {
+				if len(kept) != 1 || err == nil || !strings.Contains(err.Error(), fernFolder+"/"+previousDir+"/"+keptDir+"/"+filepath.Base(kept[0])) {
 					t.Errorf("%v, and the first save is in %v", err, kept)
 				}
 			}
@@ -462,43 +462,41 @@ func TestARecentHoldIsLeftWhereThereAreNoLocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.settleHolds(folder)
-	holdsText(t, filepath.Join(folder, resumeFile), outsideText)
+	holdsText(t, filepath.Join(folder, previousDir, keptDir, besideName(resumeFile, []byte(outsideText), 1)), outsideText)
 	if left := holdsLeft(t, folder); len(left) > 0 {
 		t.Errorf("left %v", left)
 	}
 }
 
-// An entry that is no file, such as a link, is kept as it is.
-func TestALinkSavedInTheGapIsKept(t *testing.T) {
+// A link that another program puts there stays where it leads to the same file, and nothing is changed.
+func TestALinkSavedInTheGapStays(t *testing.T) {
 	t.Parallel()
-	s, folder := sqliteFern(t)
-	if err := writeResume("old resume")(t, s, folder); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(folder, resumeFile)
-	h, err := s.newHandover(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.closeHold()
-	s.files = &linkedMeanwhile{path: path}
-	err = writeResume("new resume")(t, s, folder)
-	if errors.Is(err, errNoLinks) {
-		t.Skip("this system makes no links")
-	}
-	if !Made(err) || err == nil {
-		t.Fatalf("WriteDocument = %v, want it made with a warning", err)
-	}
-	holdsText(t, path, "new resume")
-	links := 0
-	entries, _ := os.ReadDir(filepath.Join(folder, previousDir))
-	for _, entry := range entries {
-		if entry.Type()&fs.ModeSymlink != 0 && strings.Contains(err.Error(), entry.Name()) {
-			links++
-		}
-	}
-	if links != 1 {
-		t.Errorf("%v, and .previous/ holds %v", err, entries)
+	for name, noSwap := range map[string]bool{"swap": false, "two renames": true} {
+		t.Run(name, func(t *testing.T) {
+			s, folder := sqliteFern(t)
+			if err := writeResume("old resume")(t, s, folder); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(folder, resumeFile)
+			if err := os.WriteFile(filepath.Join(folder, "other.txt"), []byte("the target"), privateFileMode); err != nil {
+				t.Fatal(err)
+			}
+			s.files = &linkedMeanwhile{path: path, noSwap: noSwap}
+			err := writeResume("new resume")(t, s, folder)
+			if errors.Is(err, errNoLinks) {
+				t.Skip("this system makes no links")
+			}
+			if !errors.Is(err, ErrReplacedChanged) || Made(err) || !strings.Contains(err.Error(), "resume.md: is now a link") {
+				t.Errorf("WriteDocument = %v, want it refused for the link", err)
+			}
+			if to, err := os.Readlink(path); err != nil || to != "other.txt" {
+				t.Errorf("resume.md leads to %q, %v", to, err)
+			}
+			holdsText(t, path, "the target")
+			if left := holdsLeft(t, s.root); len(left) > 0 {
+				t.Errorf("left %v", left)
+			}
+		})
 	}
 }
 
@@ -506,8 +504,8 @@ var errNoLinks = errors.New("no links here")
 
 type linkedMeanwhile struct {
 	osFiles
-	path string
-	done bool
+	path         string
+	done, noSwap bool
 }
 
 func (l *linkedMeanwhile) link() error {
@@ -515,7 +513,7 @@ func (l *linkedMeanwhile) link() error {
 		return nil
 	}
 	l.done = true
-	if err := errors.Join(os.Remove(l.path), os.Symlink("nowhere", l.path)); err != nil {
+	if err := errors.Join(os.Remove(l.path), os.Symlink("other.txt", l.path)); err != nil {
 		return errNoLinks
 	}
 	return nil
@@ -531,6 +529,9 @@ func (l *linkedMeanwhile) Rename(from, to string) error {
 }
 
 func (l *linkedMeanwhile) Swap(a, b string) error {
+	if l.noSwap {
+		return errNoSwap
+	}
 	if err := l.link(); err != nil {
 		return err
 	}
@@ -547,7 +548,7 @@ func TestWhatTheOwnerReadsOfASaveInTheGap(t *testing.T) {
 	s.files = &gapDisk{t: t, gap: 1}
 	before, wrote, err := s.AddNote(folder, "1 Jan 2027", "a note", string(RevisionOf([]byte("old notes"))))
 	// The start of what sha256sum gives of outsideText.
-	const kept = fernFolder + "/.previous/notes-1aacbe4435b3.md"
+	const kept = fernFolder + "/.previous/kept/notes-1aacbe4435b3.md"
 	const want = "done, but another program saved notes.md at the same moment, and both versions are kept. Its version is now " + kept +
 		". In use now: notes.md, as Rolecall saved it"
 	if err == nil || err.Error() != want {
@@ -640,4 +641,215 @@ func (r refusesDeletion) Remove(path string) error {
 		return &os.PathError{Op: "remove", Path: path, Err: fs.ErrPermission}
 	}
 	return r.osFiles.Remove(path)
+}
+
+// changedAfter is a disk where another program changes the file at path just after Rolecall gave it
+// that name.
+type changedAfter struct {
+	osFiles
+	path      string
+	then      func() error
+	failFlush bool
+	done      bool
+}
+
+func (c *changedAfter) after(to string, err error) error {
+	if err != nil || to != c.path || c.done {
+		return err
+	}
+	c.done = true
+	return c.then()
+}
+
+func (c *changedAfter) Swap(a, b string) error      { return c.after(b, c.osFiles.Swap(a, b)) }
+func (c *changedAfter) RenameNew(a, b string) error { return c.after(b, c.osFiles.RenameNew(a, b)) }
+
+func (c *changedAfter) SyncDir(path string) error {
+	if c.done && c.failFlush {
+		return errDiskFailed
+	}
+	return c.osFiles.SyncDir(path)
+}
+
+// Another program can change the file between Rolecall's save and its last look. What Rolecall saved is
+// then kept, and the answer does not say that it is in use.
+func TestASaveJustAfterRolecallsIsTold(t *testing.T) {
+	t.Parallel()
+	const note = "## 1 Jan 2027\n\na note\n"
+	for name, c := range map[string]struct {
+		old             string
+		gone, failFlush bool
+	}{
+		"a new file":                           {},
+		"in place of an old one":               {old: "old notes\n"},
+		"deleted":                              {old: "old notes\n", gone: true},
+		"the disk confirms nothing":            {old: "old notes\n", failFlush: true},
+		"a new file, and nothing is confirmed": {failFlush: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, folder := sqliteFern(t)
+			path := filepath.Join(folder, notesFile)
+			was, want := "", note
+			if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				t.Fatal(err)
+			}
+			if c.old != "" {
+				if err := os.WriteFile(path, []byte(c.old), privateFileMode); err != nil {
+					t.Fatal(err)
+				}
+				was, want = string(RevisionOf([]byte(c.old))), c.old+"\n"+note
+			}
+			s.files = &changedAfter{path: path, failFlush: c.failFlush, then: func() error {
+				if c.gone {
+					return os.Remove(path)
+				}
+				return os.WriteFile(path, []byte(outsideText), privateFileMode)
+			}}
+			_, _, err := s.AddNote(folder, "1 Jan 2027", "a note", was)
+			if !c.gone {
+				holdsText(t, path, outsideText)
+			}
+			kept := fernFolder + "/.previous/kept/" + besideName(notesFile, []byte(want), 1)
+			holdsText(t, filepath.Join(s.root, filepath.FromSlash(kept)), want)
+			told := "another program changed notes.md just after Rolecall saved it, so it is not Rolecall's version. What Rolecall saved is now " + kept
+			if err == nil || !Made(err) || !strings.Contains(err.Error(), told) || strings.Contains(err.Error(), "In use now") {
+				t.Errorf("AddNote = %v, want it to say %q", err, told)
+			}
+		})
+	}
+}
+
+// An attached file that is changed at once is another program's, so it is not given to an Undo.
+func TestAnAttachmentChangedAtOnceIsNotRolecalls(t *testing.T) {
+	t.Parallel()
+	s, folder := sqliteFern(t)
+	slot, err := ApplicationSlot(folder, AttachedResume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	was, err := s.Attached(slot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := ReadUpload("Mine.pdf", strings.NewReader("my file"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(folder, attachedDir, AttachedResume, "Mine.pdf")
+	s.files = &changedAfter{path: path, then: func() error { return os.WriteFile(path, []byte(outsideText), privateFileMode) }}
+	_, now, err := s.Attach(slot, u, was.Version())
+	if now != nil || err == nil || Made(err) || !strings.Contains(err.Error(), "attached/resume/.previous/kept/Mine-") {
+		t.Errorf("Attach = %v, %v; want it not made, and where the file is", now, err)
+	}
+	holdsText(t, path, outsideText)
+	if len(filesHolding(t, folder, "my file")) != 1 {
+		t.Error("the file to attach is gone")
+	}
+}
+
+// A rebuild expects the PDF it made a copy of, and not what another program saves after that.
+func TestARebuildExpectsThePDFItCopied(t *testing.T) {
+	t.Parallel()
+	s, _ := sqliteFern(t)
+	path, err := s.PublishCVPDF("general", "CV.pdf", []byte("first build"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.files = &savedAfterCopy{path: path}
+	if _, err := s.PublishCVPDF("general", "CV.pdf", []byte("second build")); !errors.Is(err, ErrReplacedChanged) {
+		t.Errorf("PublishCVPDF = %v, want ErrReplacedChanged", err)
+	}
+	holdsText(t, path, outsideText)
+}
+
+// savedAfterCopy saves the file at path in place once Rolecall has a copy of it.
+type savedAfterCopy struct {
+	osFiles
+	path string
+}
+
+func (d *savedAfterCopy) Rename(from, to string) error {
+	err := d.osFiles.Rename(from, to)
+	if err == nil && filepath.Base(filepath.Dir(to)) == previousDir {
+		err = os.WriteFile(d.path, []byte(outsideText), privateFileMode)
+	}
+	return err
+}
+
+// A new Application takes the place of no file that another program makes in its folder, and one that
+// could not be made leaves that file.
+func TestANewApplicationReplacesNothing(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{jdFile, notesFile} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := sqliteFern(t)
+			disk := &savedBefore{name: name}
+			s.files = disk
+			fields := CreateFields{Title: "Baker", Company: "Example Bakery", Track: "SWE"}
+			folder, err := s.ImportApplication(fields, StatusLead, time.Time{}, "imported notes", time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC))
+			if disk.path == "" {
+				t.Fatal("the file was never made")
+			}
+			holdsText(t, disk.path, outsideText)
+			rel := s.shownPath(filepath.Dir(disk.path))
+			if folder != "" || !errors.Is(err, fs.ErrExist) || !strings.Contains(err.Error(), rel+" is not empty") {
+				t.Errorf("ImportApplication = %q, %v; want it refused, with the folder that is left", folder, err)
+			}
+			if entries, err := os.ReadDir(filepath.Dir(disk.path)); err != nil || len(entries) != 1 {
+				t.Errorf("the folder has %v, %v; want only the other program's file", entries, err)
+			}
+		})
+	}
+}
+
+// savedBefore makes a file called name just before Rolecall gives one that name.
+type savedBefore struct {
+	osFiles
+	name, path string
+}
+
+func (d *savedBefore) save(to string) error {
+	if filepath.Base(to) != d.name || d.path != "" || inHold(to) {
+		return nil
+	}
+	d.path = to
+	return os.WriteFile(to, []byte(outsideText), privateFileMode)
+}
+
+func (d *savedBefore) Rename(from, to string) error {
+	return errors.Join(d.save(to), d.osFiles.Rename(from, to))
+}
+
+func (d *savedBefore) RenameNew(from, to string) error {
+	if err := d.save(to); err != nil {
+		return err
+	}
+	return d.osFiles.RenameNew(from, to)
+}
+
+// A CV can have any name, but none takes the place of a version that was kept in a conflict.
+func TestNoCVTakesTheNameOfAKeptVersion(t *testing.T) {
+	t.Parallel()
+	s, _ := sqliteFern(t)
+	write := func(name, text string) error {
+		_, err := s.KeepingPrevious(nil).WriteCV(name, []byte(text), true)
+		return err
+	}
+	if err := write("general", "old CV"); err != nil {
+		t.Fatal(err)
+	}
+	s.files = &gapDisk{t: t, gap: 1}
+	if err := write("general", "new CV"); err == nil || !Made(err) {
+		t.Fatalf("WriteCV = %v, want it made with a warning", err)
+	}
+	s.files = nil
+	kept := filesHolding(t, s.root, outsideText)
+	if len(kept) != 1 {
+		t.Fatalf("the other version is in %v", kept)
+	}
+	twin := strings.TrimSuffix(filepath.Base(kept[0]), documentExt)
+	if err := errors.Join(write(twin, "another CV"), write(twin, "another CV, again")); err != nil {
+		t.Fatal(err)
+	}
+	holdsText(t, kept[0], outsideText)
 }

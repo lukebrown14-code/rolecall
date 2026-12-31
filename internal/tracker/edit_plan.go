@@ -253,11 +253,19 @@ func (p EditPlan) Apply(s *store.Store, folder string) error {
 	case p.Ad.Completeness != "":
 		return s.ReplaceJD(folder, p.Ad.Text, p.Ad.Completeness)
 	}
-	var data []byte
-	if p.Ad.Text != "" {
-		data = []byte(p.Ad.Text + "\n")
+	return s.WriteDocument(folder, "jd.md", p.adBytes())
+}
+
+// adBytes is the ad as Apply writes it to jd.md. ReplaceJD trims the text itself.
+func (p EditPlan) adBytes() []byte {
+	text := p.Ad.Text
+	if p.Ad.Completeness != "" {
+		text = strings.TrimSpace(text)
 	}
-	return s.WriteDocument(folder, "jd.md", data)
+	if text == "" {
+		return nil
+	}
+	return []byte(text + "\n")
 }
 
 // ErrAdChanged refuses new ad text when jd.md changed since the form opened.

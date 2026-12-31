@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 
 	"golang.org/x/sys/unix"
 )
@@ -77,8 +78,9 @@ func renameWithALook(from, to string) error {
 		return err
 	} else if info.Mode().IsRegular() { // a link would be followed on some systems
 		if err := os.Link(from, to); err == nil {
-			return os.Remove(from)
-		} else if errors.Is(err, fs.ErrExist) {
+			_ = os.Remove(from) // the file has its new name, whatever becomes of the old one
+			return nil
+		} else if !noLinks(err) {
 			return err
 		}
 	}
@@ -86,6 +88,11 @@ func renameWithALook(from, to string) error {
 		return errors.Join(err, renameError(from, to, fs.ErrExist))
 	}
 	return os.Rename(from, to)
+}
+
+// noLinks reports the failure to link of a disk that has no links. Linux gives EPERM for that.
+func noLinks(err error) bool {
+	return slices.ContainsFunc([]error{unix.EPERM, unix.ENOTSUP, unix.EOPNOTSUPP, unix.ENOSYS}, func(e error) bool { return errors.Is(err, e) })
 }
 
 func renameError(from, to string, err error) error {
