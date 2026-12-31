@@ -73,6 +73,9 @@ func InitializeStarterWorkspace(root string) error {
 	if err = errors.Join((&Store{db: db}).markOpened(FirstOpen{}), db.Close()); err != nil {
 		return err
 	}
+	if err = finishStagedDatabase(stage); err != nil {
+		return err
+	}
 	if err = atomicWrite(nil, filepath.Join(root, gitignoreFile), []byte(newGitignore()), privateFileMode); err != nil {
 		return err
 	}

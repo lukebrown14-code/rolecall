@@ -90,3 +90,22 @@ func harmDatabase(t *testing.T, root string, statements ...string) {
 		}
 	}
 }
+
+func TestUpgradeReusesBackupWithAnEmptyJournal(t *testing.T) {
+	t.Parallel()
+	root := fixtureCopy(t, "v0.11-workspace")
+	if err := store.BackupAsFound(root); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, "rolecall.sqlite-journal"), "")
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if backups := testenv.BackupsBeside(t, root); len(backups) != 1 {
+		t.Errorf("backups = %v, want the earlier one alone", backups)
+	}
+}
