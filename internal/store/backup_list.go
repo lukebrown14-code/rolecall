@@ -123,12 +123,13 @@ func parseBackupList(data []byte) (backupList, error) {
 }
 
 // safe refuses a list that would read or write outside the backup and the restored folder.
+// What is not held is neither, and may be under what the list holds as no folder, or not at all.
 func (l backupList) safe() error {
 	for name, e := range l.entries {
 		if !localName(name) || !localName(e.stored) {
 			return errBackupList
 		}
-		if parent := path.Dir(name); parent != "." && l.entries[parent].kind != heldFolder {
+		if parent := path.Dir(name); e.kind != notHeld && parent != "." && l.entries[parent].kind != heldFolder {
 			return errBackupList
 		}
 	}

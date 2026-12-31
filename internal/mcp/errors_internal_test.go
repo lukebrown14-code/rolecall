@@ -29,6 +29,19 @@ func TestAConflictDoesNotNameMetaYML(t *testing.T) {
 	}
 }
 
+// A file that changed under a write is a conflict, whether or not the error names the file.
+func TestAFileThatChangedUnderAWriteIsRefused(t *testing.T) {
+	for path, err := range map[string]error{
+		"":                   store.ErrReplacedChanged,
+		"/workspace/cv/a.md": &fs.PathError{Op: "write", Path: "/workspace/cv/a.md", Err: store.ErrReplacedChanged},
+	} {
+		e := toError(fmt.Errorf("save: %w", err))
+		if e.Code != Refused || e.Path != path || e.Reason != store.ErrReplacedChanged.Error() {
+			t.Errorf("%+v", e)
+		}
+	}
+}
+
 // A path under the Workspace is named relative to it, one elsewhere under home from ~, and
 // a folder that only starts with the same name is left as it is.
 func TestShownFromHidesPrivatePaths(t *testing.T) {

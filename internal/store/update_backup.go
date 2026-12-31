@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -165,10 +166,14 @@ func isUpdateBackup(id, path, original string, handedOver bool) bool {
 	if err != nil || !slices.Equal(extra, []string{updateBackupMarker}) {
 		return false
 	}
-	for _, entry := range list.entries {
+	for name, entry := range list.entries {
 		stored := filepath.Join(path, filepath.FromSlash(entry.stored))
 		switch entry.kind {
 		case notHeld:
+			// Under what the backup holds as no folder, there is nothing to look for.
+			if i := strings.LastIndex(name, "/"); i > 0 && list.entries[name[:i]].kind != heldFolder {
+				continue
+			}
 			if _, err := os.Lstat(stored); !errors.Is(err, os.ErrNotExist) {
 				return false
 			}
@@ -188,8 +193,23 @@ func isUpdateBackup(id, path, original string, handedOver bool) bool {
 	return err == nil
 }
 
+const updateBackupMarkHead = "Rolecall update backup v"
+
+// updateBackupMarkForm is the whole of what updateBackupMark writes.
+var updateBackupMarkForm = regexp.MustCompile(`\A` + updateBackupMarkHead + `2\n[A-Z2-7]+\n(?:[0-9a-f]{64}\n){3}(?:true|false)\n\z`)
+
+// isUpdateMark reports that name, in the backup at source, is an update backup's mark, not a file
+// of that name that someone else put there.
+func isUpdateMark(source, name string) bool {
+	if name != updateBackupMarker {
+		return false
+	}
+	data, err := readRegular(filepath.Join(source, name))
+	return err == nil && updateBackupMarkForm.Match(data)
+}
+
 func updateBackupMark(id, dest string, list, seal []byte, handedOver bool) []byte {
-	return fmt.Appendf(nil, "Rolecall update backup v2\n%s\n%x\n%x\n%x\n%t\n", id, sha256.Sum256([]byte(dest)), sha256.Sum256(list), sha256.Sum256(seal), handedOver)
+	return fmt.Appendf(nil, updateBackupMarkHead+"2\n%s\n%x\n%x\n%x\n%t\n", id, sha256.Sum256([]byte(dest)), sha256.Sum256(list), sha256.Sum256(seal), handedOver)
 }
 
 func (b UpdateBackup) retireOne(path string, handedOver bool) {

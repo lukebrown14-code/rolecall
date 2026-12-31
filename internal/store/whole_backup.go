@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -23,8 +24,8 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-// A whole backup is the one saved before this Rolecall first opens a Workspace (ADR-0025).
-// It holds the Workspace folder as it was found: Rolecall's files and the Owner's own, right
+// A whole backup is what Save backup, an update and the first open of a Workspace by this
+// Rolecall (ADR-0025) save. It holds the Workspace folder as it was found: Rolecall's files and the Owner's own, right
 // or wrong. What it cannot hold it names, in backupListName, with the reason.
 
 // wholeSeal is backupSeal's text in a whole backup that a release from before the list would
@@ -43,9 +44,14 @@ const copyTries = 3
 const (
 	keptChanging = "it kept changing, so the backup holds one reading of it"
 	appearedLate = "it appeared while the backup was being saved"
+	movedAway    = "it was moved or removed while the backup was being saved"
+	changedKind  = "it changed between a file, a folder and a link while the backup was being saved"
 	noFile       = "it is not a file, folder or link"
 	notRolecalls = "it is not one of Rolecall's files"
 )
+
+// stagedPrefix starts the name of a file that replace.go writes and then renames.
+const stagedPrefix = ".meta-"
 
 // workspacePart reports a path in one of the parts Rolecall reads or writes. Every other
 // file is the Owner's own.
@@ -59,7 +65,7 @@ func workspacePart(rel string) bool {
 // as some disks do.
 func managed(rel string) bool {
 	part, _, _ := strings.Cut(strings.ToLower(filepath.ToSlash(rel)), "/")
-	return workspacePart(part) || slices.ContainsFunc([]string{"rolecall", ".rolecall", previousDir, ".meta-"},
+	return workspacePart(part) || slices.ContainsFunc([]string{"rolecall", ".rolecall", previousDir, stagedPrefix},
 		func(start string) bool { return strings.HasPrefix(part, start) })
 }
 
@@ -148,6 +154,111 @@ type wholeCopy struct {
 	// aliases are names in the backup for what at the folder's root has the name of a file
 	// of the backup's own.
 	aliases map[string]string
+	// seen is every name and kind that a look at the folder had.
+	seen map[seenEntry]bool
+}
+
+// seenEntry is a name, with slashes, and what was there: heldFile, heldFolder, heldLink, or
+// notHeld for anything else. written is set for a lock file with something in it.
+type seenEntry struct {
+	name, kind string
+	written    bool
+}
+
+func kindOf(mode fs.FileMode) string {
+	switch {
+	case mode.IsDir():
+		return heldFolder
+	case mode.IsRegular():
+		return heldFile
+	case mode&fs.ModeSymlink != 0:
+		return heldLink
+	}
+	return notHeld
+}
+
+func (w *wholeCopy) note(name string, entry fs.DirEntry) {
+	if w.seen == nil {
+		w.seen = map[seenEntry]bool{}
+	}
+	s := seenEntry{name: name, kind: kindOf(entry.Type())}
+	if name == lockFile || name == updateUseFile {
+		info, err := entry.Info()
+		s.written = err != nil || info.Size() > 0
+	}
+	w.seen[s] = true
+}
+
+// look notes what is in the folder without reading a file. A backup takes it before anything is
+// copied, so that account can name what is gone by the time it is.
+func (w *wholeCopy) look() error {
+	return filepath.WalkDir(w.root, func(path string, entry fs.DirEntry, walkErr error) error {
+		rel, err := filepath.Rel(w.root, path)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return walkErr
+		}
+		if walkErr != nil {
+			return nil // a folder that cannot be read, noted already
+		}
+		name := filepath.ToSlash(rel)
+		w.note(name, entry)
+		if w.partsOnly && entry.IsDir() && !workspacePart(name) {
+			return fs.SkipDir
+		}
+		return nil
+	})
+}
+
+// account makes held, what a backup holds, name everything that a look had and it does not hold
+// as that kind of thing.
+func (w *wholeCopy) account(held map[string]backupEntry) {
+	for _, s := range slices.SortedFunc(maps.Keys(w.seen), func(a, b seenEntry) int {
+		return cmp.Or(strings.Compare(a.name, b.name), strings.Compare(a.kind, b.kind))
+	}) {
+		e, ok := held[s.name]
+		switch {
+		case !ok && !leftover(s):
+			held[s.name] = backupEntry{kind: notHeld, stored: w.stored(filepath.FromSlash(s.name)), why: movedAway}
+		case ok && e.why == "" && e.kind != s.kind:
+			e.why = changedKind
+			held[s.name] = e
+		}
+	}
+}
+
+// stagingName is what mkdirStaging calls the folder that sent/ is built in.
+var stagingName = regexp.MustCompile("^" + regexp.QuoteMeta(sentStagingPrefix) + "[0-9a-f]{8}$")
+
+// leftover reports what Rolecall makes only to rename or remove, or leaves out on purpose: by the
+// exact name it gives it, in a place where it makes it.
+func leftover(s seenEntry) bool {
+	parts := strings.Split(s.name, "/")
+	top, base, last := parts[0], parts[len(parts)-1], len(parts)-1
+	file, folder := s.kind == heldFile, s.kind == heldFolder
+	// A temporary folder of an import, and what is in it.
+	if stageNames.MatchString(top) && (folder || last > 0) {
+		return true
+	}
+	// sent/ while it is built directly in an Application folder, jobs/<Track>/<name>, and what
+	// is in it.
+	const inApplication = 3
+	if top == jobsSegment && last >= inApplication && stagingName.MatchString(parts[inApplication]) &&
+		(folder || last > inApplication) {
+		return true
+	}
+	switch {
+	case !file:
+		return false
+	case tempNames.MatchString(base):
+		return last == 0 || rolecallKeeps(top)
+	case slices.Contains(databaseFiles[1:], base):
+		return last == 0 || last == 1 && top == originalDir
+	}
+	// Rolecall writes nothing in a lock file, so one with text in it is not left out as its own.
+	return last == 0 && !s.written && slices.Contains([]string{lockFile, updateUseFile, updateWorkspaceID, privacySeenFile}, base)
 }
 
 func newWholeCopy(root string, extraReserved ...string) (*wholeCopy, error) {
@@ -220,6 +331,9 @@ func (w *wholeCopy) copyListed(stage string) (map[string]backupEntry, error) {
 			return walkErr
 		}
 		name := filepath.ToSlash(rel)
+		if walkErr == nil {
+			w.note(name, entry)
+		}
 		if walkErr != nil {
 			// A folder, listed and made a moment ago.
 			e := found[name]
@@ -306,6 +420,9 @@ func (w *wholeCopy) leadsOut(path, link string) bool {
 	return err != nil || !filepath.IsLocal(rel)
 }
 
+// backupListed, when a test sets it, runs once the folder is copied and before it is listed again.
+var backupListed func()
+
 // copyTo copies the folder to stage, and starts again when files change meanwhile: an Editor
 // or another program does not take the Workspace lock. keep names what is in stage already.
 func (w *wholeCopy) copyTo(stage string, keep []string) (map[string]backupEntry, error) {
@@ -313,6 +430,9 @@ func (w *wholeCopy) copyTo(stage string, keep []string) (map[string]backupEntry,
 		held, err := w.copyListed(stage)
 		if err != nil {
 			return nil, err
+		}
+		if backupListed != nil {
+			backupListed()
 		}
 		now, err := w.copyListed("")
 		if err != nil || maps.Equal(held, now) {
@@ -329,22 +449,12 @@ func (w *wholeCopy) copyTo(stage string, keep []string) (map[string]backupEntry,
 					held[name] = was
 				}
 			}
-			return withFolders(held), nil
+			return held, nil
 		}
 		if err := emptyBut(stage, keep); err != nil {
 			return nil, err
 		}
 	}
-}
-
-// withFolders drops what appeared in a folder that is not held: the folder's own line says so.
-func withFolders(held map[string]backupEntry) map[string]backupEntry {
-	for _, name := range slices.Sorted(maps.Keys(held)) {
-		if i := strings.LastIndex(name, "/"); i > 0 && held[name[:i]].kind != heldFolder {
-			delete(held, name)
-		}
-	}
-	return held
 }
 
 func emptyBut(dir string, keep []string) error {
@@ -366,6 +476,7 @@ func emptyBut(dir string, keep []string) error {
 // the Owner can do about each.
 func (w *wholeCopy) gaps(list backupList) error {
 	var found []string
+	passing := true // every gap is from a change that may not come again
 	for _, name := range slices.Sorted(maps.Keys(list.entries)) {
 		e := list.entries[name]
 		if !managed(name) {
@@ -376,6 +487,7 @@ func (w *wholeCopy) gaps(list backupList) error {
 		}
 		if e.why != "" {
 			found = append(found, DisplayText(name+": "+e.why+". "+e.fix()))
+			passing = passing && e.changing()
 		}
 	}
 	if len(found) == 0 {
@@ -384,16 +496,31 @@ func (w *wholeCopy) gaps(list backupList) error {
 	if more := len(found) - noticeNames; more > 0 {
 		found = append(found[:noticeNames], fmt.Sprintf("There are %d more.", more))
 	}
-	return errors.New("the backup must hold every file Rolecall manages in full. " + strings.Join(found, " "))
+	err := errors.New("the backup must hold every file Rolecall manages in full. " + strings.Join(found, " "))
+	if passing {
+		return changedMeanwhile{err}
+	}
+	return err
+}
+
+// changedMeanwhile is an error from another program's changes. errors.Is takes it for
+// errChanged, so a first open starts again, and its text stays as it is.
+type changedMeanwhile struct{ error }
+
+func (changedMeanwhile) Is(target error) bool { return target == errChanged }
+
+// changing reports an entry that is not held because it changed during the backup.
+func (e backupEntry) changing() bool {
+	return slices.Contains([]string{keptChanging, appearedLate, movedAway, changedKind}, e.why)
 }
 
 // fix is what the Owner can do about an entry that is not held in full.
 func (e backupEntry) fix() string {
 	switch {
+	case e.changing():
+		return "Close the program that is changing it."
 	case e.kind == heldLink:
 		return "Put the file or folder it leads to in its place."
-	case e.why == keptChanging || e.why == appearedLate:
-		return "Close the program that is changing it."
 	case e.why == noFile:
 		return "Move it out of the Workspace folder."
 	}
@@ -533,9 +660,11 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading, reuse bool,
 		}
 		var sqlite, keep []string
 		database := map[string]backupEntry{} // rolecall.sqlite, when it is copied apart
-		if s.db == nil {
-			w.partsOnly = !knownWorkspace(root)
-		} else {
+		w.partsOnly = s.db == nil && !knownWorkspace(root)
+		if err := w.look(); err != nil {
+			return err
+		}
+		if s.db != nil {
 			sum, err := copyDatabase(s.db, stage, true)
 			if err != nil {
 				return err
@@ -591,6 +720,7 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading, reuse bool,
 			return err
 		}
 		maps.Copy(saved.list.entries, database)
+		w.account(saved.list.entries)
 		if err := errors.Join(w.gaps(saved.list), atStep(w.root, stepCopied)); err != nil {
 			return err
 		}
@@ -599,11 +729,8 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading, reuse bool,
 				return err
 			}
 		}
-		if err := sealWhole(stage, saved.list); err != nil {
-			return err
-		}
-		list := saved.list.bytes()
-		if err := writeNew(filepath.Join(stage, backupListName), list); err != nil {
+		list, err := writeList(stage, saved.list)
+		if err != nil {
 			return err
 		}
 		if forUpdate {
@@ -853,7 +980,7 @@ func (s *Store) nameBackup(version int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return backupPrefix(root, version) + time.Now().Format("20060102-150405.000"), nil
+	return backupPrefix(root, version) + time.Now().Format(savedAt), nil
 }
 
 // backupPrefix is how the name of each backup of root at version starts. A very long folder
@@ -873,9 +1000,8 @@ func backupPrefix(root string, version int) string {
 func copyDatabase(db *sql.DB, stage string, verify bool) (string, error) {
 	path := filepath.Join(stage, databaseName)
 	if err := snapshotDatabase(db, path); err != nil {
-		var sqliteErr *sqlite.Error
-		if !errors.As(err, &sqliteErr) || sqliteErr.Code()&0xff == sqlite3.SQLITE_IOERR {
-			return "", err
+		if failed := notDamage(err); failed != nil {
+			return "", failed
 		}
 		return "", emptyBut(stage, nil)
 	}
@@ -886,14 +1012,13 @@ func copyDatabase(db *sql.DB, stage string, verify bool) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		integrity := checkIntegrity(copyDB)
+		integrity := checkCopiedDatabase(copyDB)
 		if err := copyDB.Close(); err != nil {
 			return "", err
 		}
 		if integrity != nil {
-			var sqliteErr *sqlite.Error
-			if errors.As(integrity, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_IOERR {
-				return "", integrity
+			if failed := notDamage(integrity); failed != nil {
+				return "", failed
 			}
 			return "", emptyBut(stage, nil)
 		}
@@ -906,6 +1031,32 @@ func copyDatabase(db *sql.DB, stage string, verify bool) (string, error) {
 		return "", err
 	}
 	return copyHashed(path, "", nil)
+}
+
+// checkCopiedDatabase is checkIntegrity; a test stands in for one that the computer fails.
+var checkCopiedDatabase = checkIntegrity
+
+// notDamage is what to report for err, from copying or checking a database, when it says nothing
+// against the database, such as a full disk. It is nil for what a damaged database gives.
+func notDamage(err error) error {
+	if errors.Is(err, errDiskFull) {
+		return err
+	}
+	var sqliteErr *sqlite.Error
+	if !errors.As(err, &sqliteErr) {
+		// SQLite's own report that the database did not pass is not an *sqlite.Error.
+		if errors.Is(err, errDatabaseCheck) {
+			return nil
+		}
+		return err
+	}
+	switch sqliteErr.Code() & 0xff {
+	case sqlite3.SQLITE_FULL:
+		return errDiskFull
+	case sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_NOMEM:
+		return err
+	}
+	return nil
 }
 
 // earlier is a whole backup at version, saved beside the Workspace before dest, that still
@@ -921,7 +1072,10 @@ func (w *wholeCopy) earlier(dest string, version int, database map[string]backup
 	same := func(list backupList) (bool, error) {
 		now, err := w.copyListed("")
 		maps.Copy(now, database)
-		return maps.Equal(now, list.entries), err
+		// Nor may anything have been there since this save started that the backup does not name.
+		accounted := maps.Clone(list.entries)
+		w.account(accounted)
+		return maps.Equal(now, list.entries) && maps.Equal(accounted, list.entries), err
 	}
 	for _, sibling := range slices.Backward(siblings) {
 		if !sibling.IsDir() || !strings.HasPrefix(sibling.Name(), prefix) {
@@ -1011,6 +1165,15 @@ func disagreements(stage string, list backupList, copied, upgrading bool) ([]str
 	return slices.Compact(found), nil
 }
 
+// writeList seals the whole backup at stage and writes its list, which it returns.
+func writeList(stage string, list backupList) ([]byte, error) {
+	if err := sealWhole(stage, list); err != nil {
+		return nil, err
+	}
+	data := list.bytes()
+	return data, writeNew(filepath.Join(stage, backupListName), data)
+}
+
 // sealWhole writes the seal that a release from before the list checks, when that release
 // would restore everything in the list, and otherwise wholeSeal.
 func sealWhole(stage string, list backupList) error {
@@ -1067,7 +1230,7 @@ func checkWhole(source, stage string, seal, data []byte, to map[string]string) (
 	// Unlocked and unchanging, so that SQLite makes no files beside it.
 	at, options := source, "&immutable=1"
 	if stage != "" {
-		at, options = stage, ""
+		at, options = stage, "&_pragma=journal_mode(TRUNCATE)"
 	}
 	db, err := openWorkspaceDB(at, options)
 	if err != nil {
@@ -1131,6 +1294,17 @@ func restoreWhole(source, stage string, seal, data []byte, folds bool, report *R
 		return plan, fmt.Errorf("backup is damaged or incomplete: %w", err)
 	}
 	report.NotHeld = append(list.notHeld(), unmade...)
-	report.Unlisted, err = list.unlisted(source)
+	for _, name := range list.differs {
+		switch {
+		case list.lacks(name): // NotHeld says it
+		case list.entries[name].kind == heldFile:
+			report.Changed = append(report.Changed, name)
+		default:
+			report.Missing = append(report.Missing, name)
+		}
+	}
+	unlisted, err := list.unlisted(source)
+	// The update backup's own mark is no file of the Workspace, and so none that is missed.
+	report.Unlisted = slices.DeleteFunc(unlisted, func(name string) bool { return isUpdateMark(source, name) })
 	return plan, err
 }
