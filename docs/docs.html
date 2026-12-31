@@ -592,13 +592,13 @@ go run ./cmd/rolecall --dir "$demo"</code></pre>
 <li><code>internal/desktop/screens/application_move.go</code> (<code>move</code>) reads the role again. If its Status changed since the dialog opened, nothing is written and the message says so.</li>
 <li><code>internal/tracker/move.go</code> (<code>Move</code>) applies the rules. A role without Ready PDFs is refused until the Owner ticks a box to continue anyway.</li>
 <li><code>internal/store/sent.go</code> copies the Documents to a temporary folder, writes a manifest and renames it to <code>sent/</code>. An existing <code>sent/</code> is kept, and the message says so.</li>
-<li>The store adds the Applied entry in one database transaction. If that fails, a <code>sent/</code> folder made by this move is removed.</li>
+<li>The store adds the Applied entry in one database transaction. If that fails, a <code>sent/</code> folder made by this move is removed. If Rolecall stops in between, the next open sets that folder aside as <code>sent.unfinished-</code> plus the date (<code>internal/store/sent_recovery.go</code>).</li>
 <li>The page shows the result and an Undo button, and other open tabs refresh.</li>
 </ol>
 </section>
 <section id="undo">
 <h3>How Undo works</h3>
-<p>Undo adds the earlier Status as a new entry. It restores the close reason and next step, and renames <code>sent/</code> to <code>sent.undone-</code> plus the date. It refuses if the role has changed since (<code>internal/tracker/undo.go</code>).</p>
+<p>Undo adds the earlier Status as a new entry and, in the same step, renames <code>sent/</code> to <code>sent.undone-</code> plus the date. It then restores the close reason and next step. It refuses if the role has changed since (<code>internal/tracker/undo.go</code>).</p>
 <p>Undo history lasts until the app closes. Stats ignores a move that was reversed within 15 minutes, because the log alone cannot tell a slip from a decision (<code>internal/reporting/report.go</code>, <code>EffectiveLog</code>).</p>
 </section>
 <section id="bulk">

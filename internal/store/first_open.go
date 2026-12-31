@@ -255,6 +255,9 @@ func (s *Store) backupBeforeOpening(watch *databaseWatch) (first *savedBackup, e
 	if !upgrading {
 		return nil, nil, nil
 	}
+	// The backup is refused while a sent copy is not where the database says.
+	s.keepPrivate()
+	s.settleAllSent()
 	dest, err := s.nameBackup(version)
 	if err != nil {
 		return nil, nil, err

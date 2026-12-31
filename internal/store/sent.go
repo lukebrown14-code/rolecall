@@ -28,10 +28,11 @@ type MoveResult struct {
 var ErrNoNewSent = errors.New("the application ID cannot be recorded: this move makes no new sent/, and an existing one is never rewritten")
 
 // Move changes an Application’s Status for the Desktop app and MCP. Moving to Applied
-// first freezes sent/ (when there is none), then appends the entry, so a failed copy
-// moves nothing and a retry starts clean; if the append then fails, the sent/ this move
-// made is removed again. An Application already at status is left as it is, sent/ and
-// all: an Applied one without sent/ (imported, say) is not frozen from today's files.
+// first settles what an earlier move left part way (settleSent), then freezes sent/ (when
+// there is none), then appends the entry, so a failed copy moves nothing and a retry starts
+// clean; if the append then fails, the sent/ this move made is removed again. An Application
+// already at status is left as it is, sent/ and all: an Applied one without sent/ (imported,
+// say) is not frozen from today's files.
 // The append keeps AppendStatus's guard against a record changed by another writer;
 // if that writer moved it to status first, the sent/ made here is removed too.
 func (s *Store) Move(folder, status string, at time.Time) (MoveResult, error) {
@@ -53,6 +54,12 @@ func (s *Store) move(folder, status string, at time.Time, applicationID string) 
 	a, err := s.writableApplication(folder)
 	if err != nil {
 		return r, err
+	}
+	if status == StatusApplied && a.Status != status && a.SubmissionState == "" {
+		// A sent/ from a move that stopped is not what this one sends.
+		if err := s.settleSent(folder); err != nil {
+			return r, err
+		}
 	}
 	if applicationID != "" {
 		kept, err := lexists(filepath.Join(folder, sentDir))
@@ -79,7 +86,7 @@ func (s *Store) move(folder, status string, at time.Time, applicationID string) 
 	wrote, err := s.AppendStatus(folder, status, at)
 	if err != nil || !wrote {
 		if r.MadeSent {
-			_ = s.fs().RemoveAll(filepath.Join(folder, sentDir))
+			s.dropSent(folder)
 		}
 		return MoveResult{}, err
 	}
@@ -102,10 +109,13 @@ func (s *Store) RecordSent(folder string) error {
 			// Submitted files with no Status history are a broken record.
 			return errors.New("this Application has no Status history: move it to Applied, which also records what was sent")
 		}
+		if err := s.settleSent(folder); err != nil {
+			return err
+		}
 		made, err := s.recordSent(folder, time.Now(), "")
 		if made {
 			if err = s.registerSent(folder); err != nil {
-				_ = s.fs().RemoveAll(filepath.Join(folder, sentDir))
+				s.dropSent(folder)
 			}
 		}
 		return err
@@ -264,25 +274,7 @@ func (s *Store) SetAsideSent(folder string, at time.Time) (string, error) {
 		if err := s.applicationRecord(folder); err != nil {
 			return "", err
 		}
-		base := "sent.undone-" + at.Format("2006-01-02")
-		name := base
-		for n := 2; ; n++ {
-			if _, err := os.Lstat(filepath.Join(folder, name)); errors.Is(err, os.ErrNotExist) {
-				break
-			} else if err != nil {
-				return "", err
-			}
-			name = fmt.Sprintf("%s-%d", base, n)
-		}
-		if err := s.fs().Rename(filepath.Join(folder, sentDir), filepath.Join(folder, name)); err != nil {
-			return "", err
-		}
-		old := s.relativePath(filepath.Join(folder, sentDir)) + "/"
-		next := s.relativePath(filepath.Join(folder, name)) + "/"
-		if _, err := s.db.Exec("UPDATE application_sent_files SET path=?||substr(path,length(?)+1) WHERE instr(path,?)=1", next, old, old); err != nil {
-			return "", errors.Join(err, s.fs().Rename(filepath.Join(folder, name), filepath.Join(folder, sentDir)))
-		}
-		return name, nil
+		return s.setAside(folder, sentUndonePrefix, at)
 	})
 }
 

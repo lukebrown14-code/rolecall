@@ -336,9 +336,6 @@ func TestUndoCanBeTriedAgainFromTheStepThatFailed(t *testing.T) {
 		fail                  func(b *moveBench)
 		restored              func(b *moveBench, u tracker.Undone) bool
 	}{
-		{"sent/", store.StatusDraft, "", store.StatusApplied,
-			func(b *moveBench) { b.failAfter(0, "role", "sent.undone-2026-10-01") },
-			func(b *moveBench, u tracker.Undone) bool { return u.SentSetAside && !b.exists("role", "sent") }},
 		{"close reason", store.StatusRejected, "close_reason: salary\n", store.StatusInterviewing,
 			func(b *moveBench) { b.failAfter(1, "role", "meta.yml") },
 			func(b *moveBench, u tracker.Undone) bool {
@@ -377,6 +374,28 @@ func TestUndoCanBeTriedAgainFromTheStepThatFailed(t *testing.T) {
 	}
 }
 
+// The Status goes back and sent/ is set aside together or not at all, so no Draft keeps the
+// sent/ of an undone move.
+func TestUndoThatCannotSetSentAsideUndoesNothing(t *testing.T) {
+	t.Parallel()
+	b := newMoveBench(t)
+	b.move(b.add("role", store.StatusDraft, "", ready...), store.StatusApplied)
+	b.failOn("role", "sent.undone-2026-10-01")
+	before := b.tree()
+	for range 2 {
+		res, err := b.Undo()
+		if !diskFull(err) || res.Items[0].Wrote || res.Items[0].SentSetAside || b.tree() != before || b.UndoCount() != 1 {
+			t.Fatalf("%+v %v, %d left", res, err, b.UndoCount())
+		}
+		b.wantStatus("role", store.StatusApplied)
+	}
+	b.heal()
+	if u := b.undo1(); !u.Wrote || !u.SentSetAside || b.exists("role", "sent") {
+		t.Fatalf("%+v", u)
+	}
+	b.wantStatus("role", store.StatusDraft)
+}
+
 // Trying again leaves alone what changed after the try that failed: another Status, a
 // newer close reason, or a sent/ no longer there to set aside.
 func TestUndoTriedAgainOverwritesNothingNewer(t *testing.T) {
@@ -392,9 +411,9 @@ func TestUndoTriedAgainOverwritesNothingNewer(t *testing.T) {
 		b.heal()
 	}
 	apply("applied-again")
-	b.setStatus("applied-again", store.StatusApplied)
+	b.setStatus("applied-again", store.StatusInterviewing)
 	if res, err := b.Undo(); err != nil || !res.Items[0].Changed || !b.exists("applied-again", "sent") || b.UndoCount() != 0 {
-		t.Errorf("the sent/ of an Applied Application was set aside: %+v %v", res, err)
+		t.Errorf("the sent/ of an Application that moved on was set aside: %+v %v", res, err)
 	}
 
 	apply("sent-deleted")

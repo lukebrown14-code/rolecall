@@ -227,6 +227,7 @@ first 61 characters hold no `-`, the cut keeps the first 60. When nothing is lef
 | `sent/` | — | every manual move to Applied: the Desktop app and the MCP server | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, `out/*.pdf` and `attached/`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it and warns |
 | `sent.tmp-*/` | — | as `sent/` | `sent/` while it is being copied. Only a crash leaves one; never read, safe to delete |
 | `sent.undone-<YYYY-MM-DD>/` | — | desktop app (undo of → Applied) | a `sent/` renamed aside when the move that made it is undone, so the next real Applied freezes a fresh `sent/`. `-2`, `-3`… when taken. Not read |
+| `sent.unfinished-<YYYY-MM-DD>/` | — | opening the Workspace, a move to Applied, or `browser_submission` | a `sent/` that no finished move owns, set aside whole when Rolecall stopped part way through a move to Applied or its undo (below). `-2`, `-3`… when taken. Not read. The Owner is told, and may delete it |
 
 `jd.md` has no front matter. Older folders may still have it, and readers ignore it.
 
@@ -278,6 +279,19 @@ files:
 `at` is the time of the `Applied` entry. `url`, `source` and the `salary_*` lines are
 `meta.yml`'s values at that moment, and `application_id` is the employer's reference supplied in Desktop or through MCP. A value that is not known has no line. `files` lists every
 copied file by its path in `sent/` with its size; with none it is `files: []`.
+
+### A move that stopped
+
+A move to Applied and its undo change a folder and the database. The folder is renamed first, and
+the database commit decides. Opening the Workspace, a move to Applied and preparing a browser
+submission put right what a stop between the two left:
+
+- A `sent/` with no recorded files that no `Applied` entry owns becomes `sent.unfinished-<date>/`.
+- Recorded files whose folder has another name than the database says are matched by their digests.
+  The folder or the record is renamed, whichever finishes or reverses the stopped step.
+- A `sent/` whose `Applied` entry is followed by a return to the Lead, Shortlisted or Draft it left,
+  with nothing sent since, becomes `sent.unfinished-<date>/`. An undo that an earlier Rolecall
+  stopped in and a move back by hand look the same in the history, so the Owner is told.
 
 ### Documents state
 

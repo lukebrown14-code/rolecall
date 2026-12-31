@@ -206,10 +206,14 @@ var writers = map[string]func(s *Store, folder string) error{
 	"MoveWithID":     func(s *Store, f string) error { return only(s.MoveWithID(f, "Applied", lockDay, "REQ-1")) },
 	"RecordSent":     func(s *Store, f string) error { return s.RecordSent(sibling(f, "sent")) },
 	"SetAsideSent":   func(s *Store, f string) error { return setAside(s, f) },
-	"WriteDocument":  func(s *Store, f string) error { return s.WriteDocument(f, "resume.md", []byte("New.\n")) },
-	"ReplaceJD":      func(s *Store, f string) error { return s.ReplaceJD(f, "# New\n", "full") },
-	"ReplaceFit":     func(s *Store, f string) error { return s.ReplaceFit(f, []byte("Fits.\n"), "Good") },
-	"EnsureNotes":    func(s *Store, f string) error { return s.EnsureNotes(f) },
+	"UndoMove": func(s *Store, f string) error {
+		_, _, err := s.UndoMove(f, "Draft", lockDay, true)
+		return err
+	},
+	"WriteDocument": func(s *Store, f string) error { return s.WriteDocument(f, "resume.md", []byte("New.\n")) },
+	"ReplaceJD":     func(s *Store, f string) error { return s.ReplaceJD(f, "# New\n", "full") },
+	"ReplaceFit":    func(s *Store, f string) error { return s.ReplaceFit(f, []byte("Fits.\n"), "Good") },
+	"EnsureNotes":   func(s *Store, f string) error { return s.EnsureNotes(f) },
 	"EditApplication": func(s *Store, f string) error {
 		return only(s.EditApplication(f, ApplicationEdit{Fields: map[string]string{"closes": "2026-12-01"}}, "test"))
 	},

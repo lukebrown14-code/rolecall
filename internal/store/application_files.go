@@ -219,7 +219,12 @@ func (s *Store) sentAt(folder string) time.Time {
 	if err != nil {
 		return time.Time{}
 	}
-	for line := range strings.Lines(string(b)) {
+	return manifestAt(string(b))
+}
+
+// manifestAt is the time a manifest gives, or zero.
+func manifestAt(manifest string) time.Time {
+	for line := range strings.Lines(manifest) {
 		if value, ok := strings.CutPrefix(line, "at: "); ok {
 			at, _ := time.Parse(time.RFC3339, strings.Trim(strings.TrimSpace(value), `"`))
 			return at

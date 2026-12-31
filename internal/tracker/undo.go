@@ -204,12 +204,13 @@ func (s *Session) undoMove(tx *store.Store, e *undoEntry, now store.Application)
 	// A reason set since an earlier try failed is the Owner's newer one, and is kept.
 	newerReason := e.statusBack && now.CloseReason != e.reasonThen
 	if !e.statusBack {
-		// Only an append: a move back to Applied freezes nothing new.
-		wrote, err := tx.AppendStatus(e.folder, e.status, s.now())
+		// A move back to Applied freezes nothing new. The sent/ this move made is set aside in
+		// the same step, so that a later real Applied freezes what is really sent.
+		wrote, setAside, err := tx.UndoMove(e.folder, e.status, s.now(), e.madeSent)
 		if err != nil {
 			return *u, err
 		}
-		u.Wrote, e.statusBack, e.reasonThen = wrote, true, now.CloseReason
+		u.Wrote, u.SentSetAside, e.statusBack, e.reasonThen = wrote, setAside, true, now.CloseReason
 	}
 	if e.filterReason != "" && !u.FilterRestored {
 		if err := tx.SetFilter(e.folder, e.filterReason, e.filterNote); err != nil {
@@ -228,14 +229,6 @@ func (s *Session) undoMove(tx *store.Store, e *undoEntry, now store.Application)
 			return *u, err
 		}
 		u.NextStepRestored = true
-	}
-	// A sent/ deleted by hand since needs no setting aside.
-	if e.madeSent && now.HasSent {
-		// A later real Applied then freezes what is really sent.
-		if _, err := tx.SetAsideSent(e.folder, s.now()); err != nil {
-			return *u, err
-		}
-		u.SentSetAside = true
 	}
 	return *u, nil
 }

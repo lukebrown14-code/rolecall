@@ -110,7 +110,8 @@ func (s *Store) noteLeftovers(names, keys []string) {
 }
 
 // PrivacyNotes are what an AI client is told on asking: every note, dismissed or not, but for the
-// one about leftovers, which follows the Owner's choice. They name no file of the Owner's.
+// one about leftovers, which follows the Owner's choice. They name no
+// file of the Owner's, only the Application whose sent copy was set aside.
 func (s *Store) PrivacyNotes() []string {
 	return s.privacyTexts(func(n privacyNote, seen seenPrivacy, readable bool) (string, bool) {
 		return n.text, n.left == nil || !n.hidden(seen, readable)

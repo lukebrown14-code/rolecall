@@ -75,6 +75,9 @@ func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submissi
 			return cur.Submission, ErrSubmission
 		}
 		if in.Action == "prepare" && cur.State == submissionIdle && in.Attempt == "" {
+			if err := s.settleSent(folder); err != nil {
+				return cur.Submission, err
+			}
 			return s.prepareSubmission(r, in)
 		}
 		if err := checkAttempt(folder, in, cur); err != nil {
