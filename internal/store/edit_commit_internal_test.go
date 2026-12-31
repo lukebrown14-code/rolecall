@@ -19,6 +19,7 @@ func commits(t *testing.T, s *Store) uint32 {
 }
 
 func TestAnEditAndTheVersionItReplacesAreOneTransaction(t *testing.T) {
+	t.Parallel()
 	s, folder := lockBench(t)
 	edit := ApplicationEdit{Fields: map[string]string{"title": "Principal Engineer"}}
 	before := commits(t, s)
@@ -48,6 +49,7 @@ func TestAnEditAndTheVersionItReplacesAreOneTransaction(t *testing.T) {
 // An edit of the record and of the Interest, or of the Interest alone, is all made or not
 // at all.
 func TestAnInterestThatCannotBeSavedLeavesNothingOfTheEdit(t *testing.T) {
+	t.Parallel()
 	s, folder := lockBench(t)
 	high := RatingHigh
 	for name, edit := range map[string]ApplicationEdit{

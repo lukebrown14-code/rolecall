@@ -22,6 +22,7 @@ func (b *moveBench) at(name, path string, at time.Time) store.Application {
 
 // A move to Applied never freezes new text beside a PDF of the old unasked.
 func TestAMoveToAppliedRefusesAnOutOfDatePDF(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	written := b.now.Add(-time.Hour)
 	add := func(name, extra string) {

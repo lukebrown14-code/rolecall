@@ -260,6 +260,7 @@ func (newFileKeeper) NewFile(path string) (*os.File, error, error) {
 
 // The list is beside the Workspace, so it is made private itself and says when it could not be.
 func TestTheListOfRenamesIsMadePrivate(t *testing.T) {
+	t.Parallel()
 	defer func(was private.Keeper) { private.Windows = was }(private.Windows)
 	private.Windows = newFileKeeper{}
 	at, exposed, err := writeRenamedList(filepath.Join(t.TempDir(), "restored"), []Renamed{{Path: "a:b", As: "a-b"}})
@@ -306,6 +307,7 @@ func firstOpened(t *testing.T, add func(root string)) (string, string) {
 }
 
 func TestRestoreReadsOnlyInsideTheBackup(t *testing.T) {
+	t.Parallel()
 	for _, held := range []string{"held", "empty"} {
 		backup := firstBackup(t, func(root string) {
 			at := filepath.Join(root, "profile", "sub")
@@ -380,6 +382,7 @@ func TestRestoreToADiskThatFoldsCase(t *testing.T) {
 }
 
 func TestRestoreNamesAFileLostInCopying(t *testing.T) {
+	t.Parallel()
 	needsCaseSensitiveDisk(t)
 	root := filepath.Join(t.TempDir(), "ws")
 	if err := InitializeStarterWorkspace(root); err != nil {
@@ -594,6 +597,7 @@ func TestRestoreChecksFoldersBeforeReading(t *testing.T) {
 
 // A Mac takes two forms of one accented letter for one name. A link stands for that on other disks.
 func TestRestoreNamesBothFilesADiskTakesForOne(t *testing.T) {
+	t.Parallel()
 	stage := t.TempDir()
 	composed, apart := "profile-café.md", "profile-café.md"
 	if err := os.WriteFile(filepath.Join(stage, composed), nil, 0o600); err != nil {

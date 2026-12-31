@@ -279,7 +279,8 @@ var cachedBinary = sync.OnceValues(func() (string, error) {
 	}
 	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
 	path := filepath.Join(dir, testenv.Exe("rolecall"))
-	if out, err := exec.Command("go", "build", "-o", path, "../../../cmd/rolecall").CombinedOutput(); err != nil {
+	args := append(append([]string{"build"}, testenv.BuildTagArgs()...), "-o", path, "../../../cmd/rolecall")
+	if out, err := exec.Command("go", args...).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build: %w\n%s", err, out)
 	}
 	return path, nil

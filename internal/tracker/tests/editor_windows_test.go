@@ -8,6 +8,7 @@ import (
 )
 
 func TestWindowsEditorKeepsBackslashesAndQuotedArguments(t *testing.T) {
+	t.Parallel()
 	const editor = `C:\Program Files\Editor\Code.exe`
 	const file = `D:\Résumé 履歴書 & notes\fit.md`
 	got := tracker.EditFile(`"`+editor+`" --profile "Work profile"`, file, 7)

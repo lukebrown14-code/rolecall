@@ -10,6 +10,7 @@ import (
 
 // Only a file system that has no way to flush a folder is let off. A disk that fails is not.
 func TestOnlyAFolderThatCannotBeFlushedAtAllIsLetOff(t *testing.T) {
+	t.Parallel()
 	for err, want := range map[syscall.Errno]bool{
 		syscall.EINVAL: true, syscall.ENOTSUP: true, syscall.ENOTTY: false,
 		syscall.EIO: false, syscall.ENOSPC: false, syscall.EDQUOT: false, syscall.EACCES: false, syscall.ENOENT: false,

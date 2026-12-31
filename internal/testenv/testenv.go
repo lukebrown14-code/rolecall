@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"modernc.org/sqlite"
 )
 
@@ -66,6 +67,9 @@ func Main(m *testing.M) {
 	fakeWindowsTool()
 	Hermetic()
 	skipDatabaseSyncs()
+	if os.Getenv("ROLECALL_UNSYNCED_TEST_FS") == "1" {
+		store.SetUnsyncedForTest(true)
+	}
 	code := m.Run()
 	runCleanups()
 	os.Exit(code)

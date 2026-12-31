@@ -30,6 +30,7 @@ func modesOf(t *testing.T, s *Store) map[Guardrail]GuardrailMode {
 }
 
 func TestAnUnreadableGuardrailIsBlock(t *testing.T) {
+	t.Parallel()
 	s, _ := sqliteFern(t)
 	if got := modesOf(t, s)[GuardrailProfile]; got != guardrailUnset {
 		t.Errorf("a mode never set = %q, want %q", got, guardrailUnset)
@@ -63,6 +64,7 @@ func TestAnUnreadableGuardrailIsBlock(t *testing.T) {
 
 // Changing one Guardrail of a damaged value must not open the others.
 func TestSettingOneGuardrailKeepsTheOthersInForce(t *testing.T) {
+	t.Parallel()
 	s, _ := sqliteFern(t)
 	storeGuardrails(t, s, `[]`)
 	if err := s.SetGuardrailModes(map[Guardrail]GuardrailMode{GuardrailTracks: GuardrailAllow}); err != nil {
@@ -86,6 +88,7 @@ func TestSettingOneGuardrailKeepsTheOthersInForce(t *testing.T) {
 }
 
 func TestSetGuardrailModes(t *testing.T) {
+	t.Parallel()
 	s, _ := sqliteFern(t)
 	block := map[Guardrail]GuardrailMode{GuardrailProfile: GuardrailBlock, GuardrailTracks: GuardrailBlock}
 	for name, client := range map[string]*Store{"AsHarness": s.AsHarness(), "KeepingPrevious": s.KeepingPrevious(nil)} {
@@ -140,6 +143,7 @@ func TestSetGuardrailModes(t *testing.T) {
 }
 
 func TestStricter(t *testing.T) {
+	t.Parallel()
 	for _, tc := range [][3]GuardrailMode{
 		{GuardrailBlock, GuardrailAllow, GuardrailBlock}, {GuardrailAllow, GuardrailAsk, GuardrailAsk},
 		{GuardrailAsk, GuardrailBlock, GuardrailBlock}, {GuardrailAllow, GuardrailAllow, GuardrailAllow}, {GuardrailAllow, "open", GuardrailBlock},
