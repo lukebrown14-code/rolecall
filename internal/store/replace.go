@@ -215,13 +215,7 @@ func (s *Store) exchange(path string, data []byte, mode os.FileMode, old *earlie
 		return cmp.Or(back, err)
 	}
 	left := h.notTakenBack(kept, err, back)
-	if other, ok := errors.AsType[*UnfinishedError](h.compareOut(kept, old.data, data)); ok {
-		left.Other = other.Other
-		if left.Detail != "" {
-			left.Detail += ". A version that it saved before that is now " + left.Other
-		}
-	}
-	return left
+	return withOther(left, h.compareOut(kept, old.data, data))
 }
 
 // giveNewName gives the file at h.at its name, which nothing has, and confirms it.
@@ -356,12 +350,13 @@ func keptBoth(err error) bool {
 	return ok && Made(err) && left.Other != "" && left.Cause == ErrReplacedChanged
 }
 
-// withOther adds what a keptBoth error says to left, a later failure of the same change.
-func withOther(left *UnfinishedError, both error) *UnfinishedError {
-	if keptBoth(both) {
-		if was, ok := errors.AsType[*UnfinishedError](both); ok {
-			left.Other = was.Other
+// withOther adds to left where err, of the same change, says that another program's file is.
+func withOther(left *UnfinishedError, err error) *UnfinishedError {
+	if was, ok := errors.AsType[*UnfinishedError](err); ok && was.Other != "" {
+		if left.Other != "" {
+			left.Other += " and "
 		}
+		left.Other += was.Other
 	}
 	return left
 }

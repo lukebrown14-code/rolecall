@@ -1223,7 +1223,7 @@ CVs, built PDFs and the Undo of each.
 
 | Rolecall was | If the file is not the one expected |
 | --- | --- |
-| Replacing it | Rolecall's version is in use. The other one goes to `.previous/kept/` beside it, as `<name>-<12 hex digits><ext>`. The change is done, with a warning that gives that path. |
+| Replacing it | Rolecall saves its version. The other one goes to `.previous/kept/` beside it, as `<name>-<12 hex digits><ext>`. The change is done, with a warning that says so and gives that path. If a later step of the change fails, the message gives the path too. |
 | Replacing it, and it is now a link or a folder | It is put back, and nothing is changed. The message says so. A link is never moved, as it could lead elsewhere from another folder. |
 | Deleting it | It is put back, and nothing is deleted. The message says that the file changed. |
 | Making a new file, and one of that name appears | That file stays, and nothing is changed. For a new Application, Rolecall takes away only what it had made, and names the folder if that stays. |
@@ -1254,7 +1254,8 @@ What the system does not give:
 - **A later save.** All this is for the file that Rolecall replaces or deletes. Once Rolecall's file has
   its name, a save by another program is an ordinary later save: it is in use, and Rolecall says nothing.
   Only when the disk did not confirm Rolecall's file, so that it is to be taken back, does Rolecall look
-  again. It then leaves the later save, and says so.
+  again. It then leaves the later save, and says so. A save in the instant between that look and the
+  taking back goes to `.previous/kept/`, and the message gives the path.
 - **Windows, and disks that cannot swap two files.** Linux and macOS swap the two versions in one step
   on their usual disks. Elsewhere there are two steps, and between them the name has no file. Rolecall's
   own readers of that file wait for up to 3 seconds. Another program that looks then finds none. After a stop it

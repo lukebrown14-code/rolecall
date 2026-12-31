@@ -26,6 +26,12 @@ func (s *Store) ReadDocument(folder, name string) ([]byte, error) {
 
 // WriteDocument replaces one file of an Application folder.
 func (s *Store) WriteDocument(folder, name string, data []byte) error {
+	return s.writeOver(folder, name, data, nil)
+}
+
+// writeOver is WriteDocument over a file that has to hold expected, or with nil over any. Another is
+// ErrReplacedChanged.
+func (s *Store) writeOver(folder, name string, data, expected []byte) error {
 	if attachmentDocument(name) != "" {
 		return ErrNoSlot
 	}
@@ -45,6 +51,9 @@ func (s *Store) WriteDocument(folder, name string, data []byte) error {
 		// A retry after recovery may already have published this edit.
 		if d.before != nil && slices.Equal(d.before, data) {
 			return s.alreadySaved(path, keptInHistory)
+		}
+		if expected != nil && !slices.Equal(d.before, expected) {
+			return &os.PathError{Op: opWrite, Path: path, Err: ErrReplacedChanged}
 		}
 		return d.publish(data, s.versionActor(), "Edited", mode)
 	})
@@ -124,34 +133,44 @@ func (s *Store) replaceDescribed(folder, file string, data []byte, key, was, val
 	if missing {
 		restored = s.takeAway(path, keptInHistory, holding(data), nil)
 	} else {
-		restored = s.WriteDocument(folder, file, before)
+		restored = s.writeOver(folder, file, before, data)
 	}
+	// told is what is left to do, with where each version is that another program saved meanwhile.
+	told := func(left *UnfinishedError) *UnfinishedError { return withOther(withOther(left, both), restored) }
+	const notMade = "The change was not made. Make it again"
+	stuck, _ := errors.AsType[*UnfinishedError](restored)
 	switch {
-	case keptBoth(restored):
-		if was != "" {
-			err = errors.Join(err, mark(was))
+	case errors.Is(restored, ErrReplacedChanged), missing && errors.Is(restored, os.ErrNotExist),
+		stuck != nil && (stuck.laterSave || stuck.Next != "" && stuck.Cause == ErrReplacedChanged):
+		// Another program's text is there now, or none, so the key stays unset.
+		kept := keptInHistory
+		if missing {
+			kept = ""
 		}
-		return withOther(&UnfinishedError{InUse: file, Kept: keptInHistory, Cause: err, Next: "The change was not made. Make it again"}, restored)
-	case Made(restored):
+		return told(&UnfinishedError{InUse: file, Detail: savedSince(file, kept), Next: "Read it. " + saveAgain(key), Cause: errors.Join(err, restored)})
+	case Made(restored) && !keptBoth(restored):
 		// It is back, but the disk did not confirm it. The record stays as it is.
-		return errors.Join(err, &os.PathError{Op: opWrite, Path: path, Err: ErrNotDurable})
-	case restored != nil:
+		err = errors.Join(err, &os.PathError{Op: opWrite, Path: path, Err: ErrNotDurable})
+	case restored != nil && !keptBoth(restored):
 		left := &UnfinishedError{InUse: file, Kept: keptInHistory, Next: saveAgain(key), Saved: true, Cause: errors.Join(err, restored)}
 		if missing {
 			left.Kept = ""
 		}
-		if stuck, ok := errors.AsType[*UnfinishedError](restored); ok && stuck.Detail != "" {
+		if stuck != nil && stuck.Detail != "" {
 			// Neither text has the name.
 			left.InUse, left.Saved, left.Detail, left.Next = "", false, stuck.Detail, stuck.Next+". "+left.Next
 			if left.Kept != "" {
 				left.Detail += ". A copy of the older one is in " + left.Kept
 			}
 		}
-		return withOther(left, both)
+		return told(left)
 	case was != "":
-		restored = mark(was)
+		err = errors.Join(err, mark(was))
 	}
-	return errors.Join(err, restored)
+	if left := told(&UnfinishedError{InUse: file, Kept: keptInHistory, Cause: err, Next: notMade}); left.Other != "" {
+		return left
+	}
+	return err
 }
 
 // saveAgain is what is left to do when a file was saved and its key was not.

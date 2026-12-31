@@ -549,8 +549,7 @@ func TestWhatTheOwnerReadsOfASaveInTheGap(t *testing.T) {
 	before, wrote, err := s.AddNote(folder, "1 Jan 2027", "a note", string(RevisionOf([]byte("old notes"))))
 	// The start of what sha256sum gives of outsideText.
 	const kept = fernFolder + "/.previous/kept/notes-1aacbe4435b3.md"
-	const want = "done, but another program saved notes.md at the same moment, and both versions are kept. Its version is now " + kept +
-		". In use now: notes.md, as Rolecall saved it"
+	const want = "Rolecall saved notes.md. Another program had saved it at the same moment, and that version is in " + kept
 	if err == nil || err.Error() != want {
 		t.Errorf("AddNote says\n%v, want\n%s", err, want)
 	}
@@ -804,4 +803,218 @@ func TestNoCVTakesTheNameOfAKeptVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	holdsText(t, kept[0], outsideText)
+}
+
+// around is a disk on which something happens just before Rolecall's file at path gets that name (before),
+// just after it did (after), and just before it is taken back (back). With failFlush it does not confirm
+// that file.
+func around(path string, noSwap, failFlush bool, before, after, back func()) brokenDisk {
+	placed, done := false, false
+	run := func(f func()) {
+		if f != nil {
+			f()
+		}
+	}
+	return brokenDisk{noSwap: noSwap, says: func(step, at string) error {
+		mine := at == path
+		switch {
+		case step == "renamed" && mine && !placed:
+			placed = true
+			run(after)
+		case mine && !placed && before != nil && (step == "rename" || step == "away"):
+			before()
+			before = nil
+		case mine && placed && !done && (step == "rename" || step == "away"):
+			done = true
+			run(back)
+		case step == "flush" && failFlush && placed && !done:
+			return errDiskFailed
+		}
+		return nil
+	}}
+}
+
+// withAndWithoutSwap runs test on both ways to replace a file.
+func withAndWithoutSwap(t *testing.T, test func(t *testing.T, noSwap bool)) {
+	t.Helper()
+	for name, noSwap := range map[string]bool{"swap": false, "two renames": true} {
+		t.Run(name, func(t *testing.T) { test(t, noSwap) })
+	}
+}
+
+// keptOutside is where the outside text is in .previous/kept/ under dir, as the Owner is told it.
+func keptOutside(t *testing.T, s *Store, dir string) string {
+	t.Helper()
+	for _, path := range filesHolding(t, dir, outsideText) {
+		if strings.Contains(filepath.ToSlash(path), "/"+previousDir+"/"+keptDir+"/") {
+			return s.shownPath(path)
+		}
+	}
+	t.Fatal("the outside text is not kept")
+	return ""
+}
+
+// A step that fails after the save is told as that step, and not as a disk that did not confirm it.
+func TestTheStepThatFailedIsNamed(t *testing.T) {
+	t.Parallel()
+	s, folder := sqliteFern(t)
+	path := filepath.Join(folder, fitFile)
+	if err := s.WriteDocument(folder, fitFile, []byte("old")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("CREATE TRIGGER no_finish BEFORE UPDATE ON document_versions WHEN NEW.pending=0 BEGIN SELECT RAISE(ABORT,'injected'); END"); err != nil {
+		t.Fatal(err)
+	}
+	s.files = around(path, false, false, func() { saveOutside(t, path, outsideText, false) }, nil, nil)
+	err := s.WriteDocument(folder, fitFile, []byte("new"))
+	says(t, err, "Rolecall saved fit.md", keptOutside(t, s, folder), "The version history was not updated")
+	if !Made(err) || strings.Contains(err.Error(), "disk") {
+		t.Errorf("WriteDocument = %v, but the disk confirmed the save", err)
+	}
+	holdsText(t, path, "new")
+}
+
+// When the record cannot be saved, the file goes back, and the Owner is still told where another
+// program's version is.
+func TestAFailedRecordStillNamesTheKeptVersion(t *testing.T) {
+	t.Parallel()
+	withAndWithoutSwap(t, func(t *testing.T, noSwap bool) {
+		s, folder := sqliteFern(t)
+		if err := s.ReplaceFit(folder, []byte("old reasons"), "Good"); err != nil {
+			t.Fatal(err)
+		}
+		refuseFit(t, s, "Poor")
+		path := filepath.Join(folder, fitFile)
+		s.files = around(path, noSwap, false, func() { saveOutside(t, path, outsideText, false) }, nil, nil)
+		err := s.ReplaceFit(folder, []byte("new reasons"), "Poor")
+		says(t, err, "not finished", keptOutside(t, s, folder), "The change was not made")
+		holdsText(t, path, "old reasons")
+		if a, err := s.Rescan(folder); err != nil || a.Fit != "Good" {
+			t.Errorf("fit = %q, %v", a.Fit, err)
+		}
+	})
+}
+
+// An Undo that put the ad back, but not the record, names the version too.
+func TestAnUnfinishedUndoStillNamesTheKeptVersion(t *testing.T) {
+	t.Parallel()
+	s, folder := sqliteFern(t)
+	path := filepath.Join(folder, jdFile)
+	if err := s.ReplaceJD(folder, "old ad", "summary"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.ReadEditFiles(folder, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReplaceJD(folder, "new ad", "full"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.ReadEditFiles(folder, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("CREATE TRIGGER no_jd BEFORE UPDATE ON applications WHEN NEW.jd_completeness='summary' BEGIN SELECT RAISE(ABORT,'injected'); END"); err != nil {
+		t.Fatal(err)
+	}
+	s.files = around(path, false, false, func() { saveOutside(t, path, outsideText, false) }, nil, nil)
+	err = s.PutEditBack(folder, before, after)
+	says(t, err, "not finished", keptOutside(t, s, folder), "Undo again")
+	holdsText(t, path, "old ad\n")
+	if _, err := s.db.Exec("DROP TRIGGER no_jd"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutEditBack(folder, before, after); err != nil {
+		t.Error("the Undo again:", err)
+	}
+}
+
+// What another program saved after Rolecall is not taken back when the record fails: it stays, and the
+// record says nothing of it.
+func TestAFailedRecordLeavesALaterSave(t *testing.T) {
+	t.Parallel()
+	for name, old := range map[string]string{"a new file": "", "in place of an old one": "old reasons"} {
+		t.Run(name, func(t *testing.T) {
+			withAndWithoutSwap(t, func(t *testing.T, noSwap bool) {
+				s, folder := sqliteFern(t)
+				path := filepath.Join(folder, fitFile)
+				if err := s.ReplaceFit(folder, []byte("old reasons"), "Good"); err != nil {
+					t.Fatal(err)
+				}
+				if old == "" {
+					if err := os.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+				}
+				refuseFit(t, s, "Poor")
+				s.files = around(path, noSwap, false, nil, func() { saveOutside(t, path, outsideText, true) }, nil)
+				err := s.ReplaceFit(folder, []byte("new reasons"), "Poor")
+				says(t, err, "another program changed or deleted fit.md just after Rolecall saved it", "Its fit was not recorded")
+				if Made(err) || Saved(err) {
+					t.Errorf("%v counts as saved", err)
+				}
+				holdsText(t, path, outsideText)
+				if a, err := s.Rescan(folder); err != nil || a.Fit != "" {
+					t.Errorf("fit = %q, %v; want none", a.Fit, err)
+				}
+			})
+		})
+	}
+}
+
+// A save in the instant between the look before a rollback and the rollback is kept, and the Owner is
+// told where.
+func TestASaveDuringARollbackIsNamed(t *testing.T) {
+	t.Parallel()
+	withAndWithoutSwap(t, func(t *testing.T, noSwap bool) {
+		s, folder := sqliteFern(t)
+		path := filepath.Join(folder, notesFile)
+		if err := os.WriteFile(path, []byte("old notes"), privateFileMode); err != nil {
+			t.Fatal(err)
+		}
+		s.files = around(path, noSwap, true, nil, nil, func() { saveOutside(t, path, outsideText, false) })
+		_, _, err := s.AddNote(folder, "1 Jan 2027", "a note", string(RevisionOf([]byte("old notes"))))
+		says(t, err, "not finished", "another program had saved notes.md", keptOutside(t, s, folder))
+		holdsText(t, path, "old notes")
+	})
+}
+
+// A file that another program changed before the disk refused to confirm it is not Rolecall's any more, so
+// it is not told as attached or put back.
+func TestAChangedFileIsNotToldAsRolecalls(t *testing.T) {
+	t.Parallel()
+	withAndWithoutSwap(t, func(t *testing.T, noSwap bool) {
+		s, folder := sqliteFern(t)
+		later := func(path string) brokenDisk {
+			return around(path, noSwap, true, nil, func() { saveOutside(t, path, outsideText, true) }, nil)
+		}
+		if err := attachTo(slotForResume, "Mine.pdf", "old file")(t, s, folder); err != nil {
+			t.Fatal(err)
+		}
+		attached := filepath.Join(folder, attachedDir, AttachedResume, "Mine.pdf")
+		s.files = later(attached)
+		err := attachTo(slotForResume, "Mine.pdf", "new file")(t, s, folder)
+		says(t, err, "another program changed or deleted Mine.pdf", "The new file was not attached")
+		if Made(err) {
+			t.Errorf("%v counts as made", err)
+		}
+		holdsText(t, attached, outsideText)
+
+		s.files = nil
+		cv := filepath.Join(s.root, cvDir, "second.md")
+		if _, err := s.WriteCV("second", []byte("my CV"), false); err != nil {
+			t.Fatal(err)
+		}
+		item, err := s.DeleteCV("second", revisionOf([]byte("my CV")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.files = later(cv)
+		_, err = s.RestoreDeleted(item, "")
+		says(t, err, "another program changed or deleted it just after Rolecall saved it: second.md")
+		if strings.Contains(err.Error(), "Back: ") || strings.Contains(err.Error(), "the disk did not") {
+			t.Errorf("RestoreDeleted = %v, but the CV is not back", err)
+		}
+		holdsText(t, cv, outsideText)
+	})
 }

@@ -128,7 +128,11 @@ func (s *Store) PutEditBack(folder string, before, after EditFiles) error {
 			}
 			now.Meta = blank
 		}
-		return cmp.Or(s.putBack(folder, metaFile, before.Meta, now.Meta), left)
+		err = s.putBack(folder, metaFile, before.Meta, now.Meta)
+		if err != nil && keptBoth(left) {
+			return withOther(&UnfinishedError{InUse: jdFile, Saved: true, Cause: err, Next: "The other fields are not back yet. Undo again"}, left)
+		}
+		return cmp.Or(err, left)
 	})
 }
 

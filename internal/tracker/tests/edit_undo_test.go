@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -236,5 +237,52 @@ func TestARefusedAdIsNotUndone(t *testing.T) {
 				t.Errorf("jd.md is %q, %v; want the other program's", got, err)
 			}
 		})
+	}
+}
+
+// changedAttachment is a disk on which another program writes in the file at path just after Rolecall
+// saved it, and which then confirms nothing.
+type changedAttachment struct {
+	store.OSFiles
+	path    string
+	changed *bool
+}
+
+func (d changedAttachment) after(to string, err error) error {
+	if err == nil && to == d.path && !*d.changed {
+		*d.changed = true
+		return os.WriteFile(to, []byte("another program's"), 0o600)
+	}
+	return err
+}
+
+func (d changedAttachment) Swap(a, b string) error      { return d.after(b, d.OSFiles.Swap(a, b)) }
+func (d changedAttachment) RenameNew(a, b string) error { return d.after(b, d.OSFiles.RenameNew(a, b)) }
+
+func (d changedAttachment) SyncDir(path string) error {
+	if *d.changed {
+		return errors.New("injected disk failure")
+	}
+	return d.OSFiles.SyncDir(path)
+}
+
+// An attachment that another program changed at once is not Rolecall's to undo.
+func TestAChangedAttachmentIsNotUndone(t *testing.T) {
+	t.Parallel()
+	b := newMoveBench(t)
+	b.add("role", store.StatusApplied, editExtra, "jd.md")
+	folder := filepath.Join(b.root, "jobs", "SWE", "role")
+	slot, err := store.ApplicationSlot(folder, store.AttachedResume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(folder, "attached", "resume", "Mine.pdf")
+	b.reopenWith(changedAttachment{path: path, changed: new(bool)})
+	_, err = b.Attach(slot, "Mine.pdf", strings.NewReader("my file"), "")
+	if err == nil || store.Made(err) || !strings.Contains(err.Error(), "another program changed") || b.UndoCount() != 0 {
+		t.Errorf("Attach = %v with %d to undo, want an error and none", err, b.UndoCount())
+	}
+	if got := b.text(path); got != "another program's" {
+		t.Errorf("Mine.pdf holds %q", got)
 	}
 }

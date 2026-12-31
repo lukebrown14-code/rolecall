@@ -152,3 +152,22 @@ func TestAReaderOfAnotherFileDoesNotWait(t *testing.T) {
 		}
 	}
 }
+
+// Nor does a replacement of one CV hold up a reader that asks for another by name.
+func TestAReaderOfAnotherCVDoesNotWait(t *testing.T) {
+	t.Parallel()
+	s, _ := sqliteFern(t)
+	for _, name := range []string{"general", "other"} {
+		if _, err := s.WriteCV(name, []byte("my CV"), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeUnder(t, filepath.Join(s.root, cvDir), map[string]string{holdPrefix + "7/incoming/general.md": "new"})
+	began := time.Now()
+	if err := s.CheckCVSpelling("other"); err != nil {
+		t.Error(err)
+	}
+	if took := time.Since(began); took > longestTrade/2 {
+		t.Errorf("the reader waited %v", took)
+	}
+}

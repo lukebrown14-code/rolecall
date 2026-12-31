@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -39,11 +40,22 @@ func (b brokenDisk) RenameNew(from, to string) error {
 }
 
 func (b brokenDisk) Swap(from, to string) error {
-	if b.noSwap || runtime.GOOS == windowsOS {
+	if b.noSwap || !canSwap() {
 		return errNoSwap // before it counts as a step
 	}
 	return b.place(to, func() error { return b.osFiles.Swap(from, to) })
 }
+
+// canSwap reports whether two files can swap names in the folder that tests use.
+var canSwap = sync.OnceValue(func() bool {
+	dir, err := os.MkdirTemp("", "swap")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	return errors.Join(os.WriteFile(a, nil, privateFileMode), os.WriteFile(b, nil, privateFileMode), osFiles{}.Swap(a, b)) == nil
+})
 
 func (b brokenDisk) place(to string, rename func() error) error {
 	if err := b.says("rename", to); err != nil {

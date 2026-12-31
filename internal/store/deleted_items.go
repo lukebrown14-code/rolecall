@@ -827,6 +827,7 @@ type cvRestore struct {
 	blocked     []string // a link or a folder has its name
 	missing     []string // the disk did not save it
 	unread      []string // a file has its name, but cannot be read and so compared
+	changed     []string // another program changed it again before the disk refused to confirm it
 	saved       string   // where the text is that another program saved at the same moment
 	cause       error
 }
@@ -840,13 +841,17 @@ func (r *cvRestore) placed(name string, err error) {
 		r.back = append(r.back, name)
 		return
 	}
+	if left, ok := errors.AsType[*UnfinishedError](err); ok && left.laterSave {
+		r.changed, r.cause = append(r.changed, name), err
+		return
+	}
 	r.unconfirmed, r.cause = append(r.unconfirmed, name), err
 }
 
 // result is nil when every file is back and confirmed. text is the CV's own file, back from the
 // item id, over other text when replaced is set.
 func (r *cvRestore) result(text string, id int64, replaced bool) error {
-	if len(r.unconfirmed)+len(r.other)+len(r.blocked)+len(r.missing)+len(r.unread) == 0 && r.saved == "" {
+	if len(r.unconfirmed)+len(r.changed)+len(r.other)+len(r.blocked)+len(r.missing)+len(r.unread) == 0 && r.saved == "" {
 		return nil
 	}
 	var say []string
@@ -856,6 +861,7 @@ func (r *cvRestore) result(text string, id int64, replaced bool) error {
 	}{
 		{"Back: ", r.back},
 		{"Back, but the disk did not confirm it, so a power cut may undo it: ", r.unconfirmed},
+		{"Not back, because another program changed or deleted it just after Rolecall saved it: ", r.changed},
 		{"Not put back, because another file is there, such as a newer build: ", r.other},
 		{"Not put back, because a link or a folder has its place: ", r.blocked},
 		{"Not back, because the disk did not save it: ", r.missing},
@@ -867,7 +873,7 @@ func (r *cvRestore) result(text string, id int64, replaced bool) error {
 	}
 	say = append(say, fmt.Sprintf("Deleted item %d still has all of it", id))
 	if r.saved != "" {
-		say = append(say, "Another program saved "+text+" at the same moment, and both versions are kept. Its version is now "+r.saved)
+		say = append(say, "Another program had saved "+text+" at the same moment, and that version is in "+r.saved)
 	}
 	if replaced {
 		say = append(say, "The text that was there is in "+keptDeleted)
@@ -881,6 +887,9 @@ func (r *cvRestore) result(text string, id int64, replaced bool) error {
 	}
 	if len(r.unread) > 0 {
 		next += "Make " + strings.Join(r.unread, ", ") + " readable. "
+	}
+	if len(r.changed) > 0 {
+		next += "Look at " + strings.Join(r.changed, ", ") + " first. "
 	}
 	if next != "" {
 		next += fmt.Sprintf("Then read the CV again and restore item %d once more, with the revision the CV has now", id)

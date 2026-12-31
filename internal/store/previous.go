@@ -102,7 +102,7 @@ func (s *Store) replace(path string, data []byte, mode os.FileMode, kept string,
 			err = s.confirm(staged.path)
 		}
 		if err != nil {
-			return withOther(&UnfinishedError{InUse: filepath.Base(path), Kept: kept, Cause: err}, both)
+			return withOther(&UnfinishedError{InUse: filepath.Base(path), Kept: kept, step: "The copy in " + previousDir + " was not replaced", Cause: err}, both)
 		}
 	}
 	if s.keepsPrevious {

@@ -76,6 +76,10 @@ type UnfinishedError struct {
 	Deleted string
 	// Detail, when set, says what happened in place of the rest.
 	Detail string
+	// step is the step after the save that failed, as a sentence, or "". laterSave is true when another
+	// program had changed the file again before the disk refused to confirm it, so that it stayed.
+	step      string
+	laterSave bool
 	// Next is what is left to do, as a sentence, or "" when all of the change was made.
 	Next string
 	// Saved is true when the file was put in place, though Next says that more is to be done.
@@ -100,8 +104,8 @@ func (e *UnfinishedError) Error() string {
 	if e.Next != "" {
 		return "not finished: " + e.what() + ". " + e.Next
 	}
-	if e.Other != "" && e.Detail == "" && e.Cause == ErrReplacedChanged {
-		return "done, but " + e.what()
+	if keptBoth(e) {
+		return e.what()
 	}
 	return "done, but not finished: " + e.what()
 }
@@ -115,19 +119,18 @@ func (e *UnfinishedError) what() string {
 	if e.Kept != "" {
 		copied = ". A copy of the older one is in " + e.Kept
 	}
-	other := ""
+	name, other, also := cmp.Or(e.InUse, "the file"), "", ""
 	if e.Other != "" {
-		other = "another program saved " + e.InUse + " at the same moment, and both versions are kept. Its version is now " + e.Other
+		where := " at the same moment, and that version is in " + e.Other
+		other, also = "another program had saved "+name+where, ". Another program had saved it"+where
 	}
 	switch {
 	case e.Detail != "":
-		return e.Detail
+		return e.Detail + also
 	case other != "" && e.Next != "":
-		return other + ". " + inUse
-	case other != "" && e.Cause == ErrReplacedChanged:
-		return other + ". " + inUse + ", as Rolecall saved it"
+		return other
 	case other != "":
-		return other + ". The disk did not confirm the save. " + inUse + copied
+		return "Rolecall saved " + name + also + e.failed(copied)
 	case e.Deleted != "":
 		text := "the disk did not confirm the deletion of " + e.Deleted + ", so a power cut may undo it"
 		if e.InUse != "" {
@@ -143,6 +146,19 @@ func (e *UnfinishedError) what() string {
 		return "the new file is in place, but a later step failed. " + inUse + ". The one it replaces is in " + e.Kept
 	}
 	return "the file was saved, but a later step failed. " + inUse
+}
+
+// failed says which step failed after a save that another program's was in conflict with, if any did.
+func (e *UnfinishedError) failed(copied string) string {
+	switch {
+	case e.Cause == ErrReplacedChanged:
+		return ""
+	case errors.Is(e.Cause, ErrNotDurable):
+		return ". The disk did not confirm the save" + copied
+	case e.Both:
+		return ". The one it replaces could not be checked or removed, so both may be there" + copied
+	}
+	return ". " + cmp.Or(e.step, "A later step failed") + copied
 }
 
 // partlyDeleted is a deletion that stopped at the file left, with those of gone deleted.
@@ -416,6 +432,10 @@ func (s *Store) attach(slot Slot, u Upload, was string, copied []*Attached) (bef
 		written, err = stamp(temp, u, newest(held))
 		return err
 	})
+	if left, ok := errors.AsType[*UnfinishedError](err); ok && left.laterSave {
+		// What is there is not what was to be attached, so there is nothing to undo.
+		left.Next = lookAgain
+	}
 	if err != nil && !Made(err) {
 		return nil, nil, err
 	}
@@ -442,7 +462,7 @@ func (s *Store) attach(slot Slot, u Upload, was string, copied []*Attached) (bef
 				if len(gone) > 0 {
 					err = partlyDeleted(gone, held[0].Name, kept, "The new file was not attached. Attach it again", err)
 				}
-				return nil, nil, notMadeAfterAll(err, back)
+				return nil, nil, notMadeAfterAll(err, saved, back)
 			}
 			// A file that is not identified is left, and so is another one the Slot had.
 			for _, a := range held[1:] {
@@ -459,8 +479,9 @@ func (s *Store) attach(slot Slot, u Upload, was string, copied []*Attached) (bef
 			}
 		}
 	}
+	step := ""
 	notFinished := func(inUse string, cause error) *UnfinishedError {
-		return withOther(&UnfinishedError{InUse: inUse, Kept: kept, Both: both, Deleted: deleted, Cause: cause}, saved)
+		return withOther(&UnfinishedError{InUse: inUse, Kept: kept, Both: both, Deleted: deleted, step: step, Cause: cause}, saved)
 	}
 	// The folder is listed because the disk may spell the name otherwise: one that ignores
 	// case can keep the capitals of the file replaced.
@@ -470,8 +491,9 @@ func (s *Store) attach(slot Slot, u Upload, was string, copied []*Attached) (bef
 		// settles it by what the Slot then holds.
 		info, lookErr := os.Lstat(path)
 		if lookErr != nil && !both {
-			return nil, nil, err
+			return nil, nil, notMadeAfterAll(err, saved)
 		}
+		step = "Its folder could not be read"
 		left := notFinished("", errors.Join(stopped, err))
 		if both {
 			// The older file may still be the one that counts.
@@ -493,7 +515,7 @@ func (s *Store) attach(slot Slot, u Upload, was string, copied []*Attached) (bef
 	}
 	if history != nil {
 		// A version left pending is settled by the next look at the history.
-		stopped = errors.Join(stopped, history.finish(version, true))
+		stopped, step = errors.Join(stopped, history.finish(version, true)), historyBehind
 	}
 	if stopped != nil {
 		return before, files[i], notFinished(files[i].Name, stopped)
@@ -501,15 +523,23 @@ func (s *Store) attach(slot Slot, u Upload, was string, copied []*Attached) (bef
 	return before, files[i], saved
 }
 
-// notMadeAfterAll is why a file is not attached, with what warning, which may be nil, says of another
-// program's file that was kept on the way.
-func notMadeAfterAll(why, warning error) error {
-	left, ok := errors.AsType[*UnfinishedError](warning)
-	if !ok || left.Other == "" {
+// lookAgain is what is left to do when another program's save came in the way of an attachment.
+const lookAgain = "The new file was not attached. Look at the attached file, then attach yours again if it is still wanted"
+
+// notMadeAfterAll is why a file is not attached, with what the warnings, which may be nil, say of
+// another program's files that were kept on the way.
+func notMadeAfterAll(why error, warnings ...error) error {
+	left := &UnfinishedError{Cause: why, Next: lookAgain}
+	for _, warning := range warnings {
+		if was, ok := errors.AsType[*UnfinishedError](warning); ok && was.Other != "" {
+			left.InUse, left.Deleted = was.InUse, was.Deleted
+			left = withOther(left, warning)
+		}
+	}
+	if left.Other == "" {
 		return why
 	}
-	return &UnfinishedError{Deleted: left.Deleted, InUse: left.InUse, Other: left.Other, Cause: why,
-		Next: "The new file was not attached. Look at the attached file, then attach yours again if it is still wanted"}
+	return withOther(left, why)
 }
 
 // displaced is the file of held that a new one at path takes the place of, or nil. Anything else
@@ -758,7 +788,7 @@ func realDir(dir string, files FileSystem, names ...string) (string, error) {
 // process can replace a file between its name being listed and its being looked at.
 func attachedFiles(dir string) ([]*Attached, error) {
 	return listAttached(dir, func(dir string) ([]string, error) {
-		return listBetweenTrades(dir, fileNames, slices.Clone[[]string])
+		return listBetweenTrades(dir, "", fileNames, slices.Clone[[]string])
 	})
 }
 

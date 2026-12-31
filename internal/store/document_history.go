@@ -238,6 +238,9 @@ func (d *managedDocument) keepOlderCopy() error {
 	return older.keep(data, "Copy in "+previousDir)
 }
 
+// historyBehind is the step of a save that finish does.
+const historyBehind = "The version history was not updated"
+
 // publish replaces the file with data. The history has a confirmed copy of both first.
 func (d *managedDocument) publish(data []byte, actor, reason string, mode os.FileMode) error {
 	if d.s.keepsPrevious {
@@ -267,7 +270,7 @@ func (d *managedDocument) publish(data []byte, actor, reason string, mode os.Fil
 	}
 	if finish := d.finish(id, true); finish != nil && (err == nil || keptBoth(err)) {
 		// The next look at the history settles the pending version.
-		return withOther(&UnfinishedError{InUse: filepath.Base(d.file), Kept: keptInHistory, Cause: finish}, err)
+		return withOther(&UnfinishedError{InUse: filepath.Base(d.file), Kept: keptInHistory, step: historyBehind, Cause: finish}, err)
 	}
 	return err
 }

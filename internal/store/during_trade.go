@@ -38,9 +38,9 @@ func trading(folder string, names []string, name string) bool {
 	})
 }
 
-// listBetweenTrades is what list says is in folder, at a moment when no trade is under way there. names
-// are the names in a listing.
-func listBetweenTrades[T any](folder string, list func(string) (T, error), names func(T) []string) (T, error) {
+// listBetweenTrades is what list says is in folder, at a moment when no trade of the file name is under
+// way there, or with "" of any. names are the names in a listing.
+func listBetweenTrades[T any](folder, name string, list func(string) (T, error), names func(T) []string) (T, error) {
 	var last []string
 	for end := time.Now().Add(longestTrade); ; time.Sleep(tradePause) {
 		listed, err := list(folder)
@@ -52,7 +52,7 @@ func listBetweenTrades[T any](folder string, list func(string) (T, error), names
 			return listed, nil
 		}
 		// A trade can end between the listing and this look, so two listings have to agree.
-		busy := trading(folder, now, "")
+		busy := trading(folder, now, name)
 		now = slices.DeleteFunc(now, isHold)
 		if !busy && last != nil && slices.Equal(now, last) || time.Now().After(end) {
 			return listed, nil
@@ -62,8 +62,11 @@ func listBetweenTrades[T any](folder string, list func(string) (T, error), names
 }
 
 // readDir is os.ReadDir for a folder with files of the Owner's.
-func readDir(folder string) ([]os.DirEntry, error) {
-	return listBetweenTrades(folder, os.ReadDir, func(entries []os.DirEntry) []string {
+func readDir(folder string) ([]os.DirEntry, error) { return readDirFor(folder, "") }
+
+// readDirFor is readDir for a reader that looks for one name, in any capitals.
+func readDirFor(folder, name string) ([]os.DirEntry, error) {
+	return listBetweenTrades(folder, name, os.ReadDir, func(entries []os.DirEntry) []string {
 		names := make([]string, len(entries))
 		for i, entry := range entries {
 			names[i] = entry.Name()

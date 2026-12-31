@@ -277,12 +277,18 @@ func (h *handover) refuseEntry(data []byte) (refused bool, err error) {
 func (h *handover) notTakenBack(kept string, err, back error) *UnfinishedError {
 	left := &UnfinishedError{InUse: filepath.Base(h.path), Kept: kept, Cause: errors.Join(err, back)}
 	if errors.Is(back, ErrReplacedChanged) {
-		left.Detail = "another program changed or deleted " + left.InUse + " just after Rolecall saved it, so Rolecall left that as it is"
-		if kept != "" {
-			left.Detail += ". A copy of the one before is in " + kept
-		}
+		left.laterSave, left.Detail = true, savedSince(left.InUse, kept)
 	}
 	return left
+}
+
+// savedSince says that Rolecall's file is not to be taken back, as it is not Rolecall's any more.
+func savedSince(name, kept string) string {
+	text := "another program changed or deleted " + name + " just after Rolecall saved it, so Rolecall left that as it is"
+	if kept != "" {
+		text += ". A copy of the one before is in " + kept
+	}
+	return text
 }
 
 // changedSince is the answer when another program's file has the name, so that nothing was changed. check
