@@ -10,6 +10,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -193,7 +194,7 @@ func TestABuildSucceedsAtBlock(t *testing.T) {
 
 func TestBrowserSubmissionKeepsItsOwnApprovalAtBlock(t *testing.T) {
 	t.Parallel()
-	s, _ := browserWorkspace(t)
+	s, folder := browserWorkspace(t)
 	setModes(t, s, store.GuardrailBlock, store.Guardrails...)
 	session := connect(t, mcp.Tools(s, defaultDays))
 	in := args{"id": "SWE/fern", "action": "prepare"}
@@ -205,7 +206,7 @@ func TestBrowserSubmissionKeepsItsOwnApprovalAtBlock(t *testing.T) {
 	if got := failureOf(t, callTool(t, session, "browser_submission", in)); strings.Contains(got.Message, "guardrail") {
 		t.Errorf("approve without approval = %+v, want its own refusal", got)
 	}
-	in["approved"] = true
+	in["approved"], in["form_revision"] = true, testenv.ReviewedForm(t, s, folder)
 	if result := callTool(t, session, "browser_submission", in); result.IsError {
 		t.Errorf("approve with approval: %s", errorText(t, result))
 	}

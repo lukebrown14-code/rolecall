@@ -11,7 +11,7 @@ import (
 
 // appearsFS has the Owner save cv/general.md while it is being written.
 type appearsFS struct {
-	store.FileSystem
+	store.OSFiles
 	path string
 }
 
@@ -21,10 +21,7 @@ func (f appearsFS) CreateTemp(dir, pattern string) (store.AtomicFile, error) {
 	}
 	return os.CreateTemp(dir, pattern)
 }
-func (appearsFS) Rename(a, b string) error                  { return os.Rename(a, b) }
-func (appearsFS) Remove(p string) error                     { return os.Remove(p) }
-func (appearsFS) MkdirAll(p string, mode os.FileMode) error { return os.MkdirAll(p, mode) }
-func (appearsFS) SyncDir(string) error                      { return nil }
+func (appearsFS) SyncDir(string) error { return nil }
 
 func TestWriteCVKeepsAFileThatAppearedMeanwhile(t *testing.T) {
 	t.Parallel()

@@ -351,6 +351,21 @@ func TestMoveToAppliedAsksThenRecordsWhatWasSent(t *testing.T) {
 	}
 }
 
+func TestSentPreviewUsesNewestBuiltPDF(t *testing.T) {
+	t.Parallel()
+	m := moveStart(t, moveRecord{slug: "ready", company: "Acme", status: "Draft",
+		lines: []string{"cover_letter_requirement: omitted"}, files: []string{
+			"out/Ada Resume Role.pdf", "out/resume-acme.pdf",
+		}})
+	old := moveNow.Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(m.root, "jobs", "SWE", "ready", "out", "Ada Resume Role.pdf"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	page := m.get("/move?app=SWE%2Fready")
+	says(t, page, "resume-acme.pdf · built PDF")
+	silent(t, page, "Ada Resume Role.pdf")
+}
+
 func TestSentPreviewIncludesOptionalAndOtherPDFs(t *testing.T) {
 	t.Parallel()
 	m := moveStart(t, moveRecord{slug: "ready", company: "Hooli", status: "Draft",

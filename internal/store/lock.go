@@ -120,6 +120,7 @@ type workspaceLock struct {
 	// waited is set once the write whose turn it is has had to wait for another program, and
 	// yieldUntil is when this Store next asks. Only the writer whose turn it is reads or sets them.
 	waited     bool
+	noLocks    bool // the disk has none, as the last writer found
 	yieldUntil time.Time
 	// looked, which only tests set, runs in open between the look at the path and the open.
 	looked func()
@@ -296,6 +297,7 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 		<-l.turn
 		return nil, err
 	}
+	l.noLocks = noLocks
 	release = func() {
 		if !noLocks {
 			// Looked at while the lock is still had, so whoever is in line is still there.

@@ -15,6 +15,7 @@ type recordManualSearchOutput struct {
 	Path     string `json:"path" jsonschema:"the file written, relative to the Workspace"`
 	Date     string `json:"date" jsonschema:"the day the searched Sources now count as last swept"`
 	Recorded int    `json:"recorded" jsonschema:"how many results were saved"`
+	warned
 }
 
 // recordManualSearch is docs/reference/mcp.md's record_manual_search. It takes its turn with the
@@ -27,9 +28,10 @@ func recordManualSearch(w *writer) Tool {
 		func(w *writer, in recordManualSearchInput) (recordManualSearchOutput, error) {
 			var out recordManualSearchOutput
 			run, err := sweep.RecordManual(w.store, in.Results, time.Now())
-			if err != nil {
+			if err = out.made(err); err != nil {
 				return out, sweepError(err)
 			}
-			return recordManualSearchOutput{Path: "jobs/manual-sweeps/" + filepath.Base(run.Path), Date: run.Date, Recorded: len(in.Results)}, nil
+			out.Path, out.Date, out.Recorded = "jobs/manual-sweeps/"+filepath.Base(run.Path), run.Date, len(in.Results)
+			return out, nil
 		})
 }

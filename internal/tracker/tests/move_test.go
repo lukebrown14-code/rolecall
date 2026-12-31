@@ -34,10 +34,22 @@ func (f moveFS) CreateTemp(dir, pattern string) (store.AtomicFile, error) {
 	return os.CreateTemp(dir, pattern)
 }
 func (f moveFS) Rename(from, to string) error {
+	if strings.Contains(to, ".rolecall-saving-") { // on its way: only a name in use counts
+		return os.Rename(from, to)
+	}
+	return f.place(from, to, os.Rename)
+}
+
+func (f moveFS) RenameNew(from, to string) error { return f.place(from, to, store.OSFiles{}.RenameNew) }
+
+func (f moveFS) Swap(from, to string) error { return f.place(from, to, store.OSFiles{}.Swap) }
+
+// place gives a file a name that is in use.
+func (f moveFS) place(from, to string, rename func(string, string) error) error {
 	if err := f.fail(to); err != nil {
 		return err
 	}
-	return os.Rename(from, to)
+	return rename(from, to)
 }
 func (f moveFS) Remove(p string) error {
 	err := os.Remove(p)

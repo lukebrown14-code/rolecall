@@ -166,8 +166,8 @@ func TestTemplatesReadBackAsText(t *testing.T) {
 	if _, err := builder.Application(t.Context(), folder, documents.Options{}); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	resumePDF := filepath.Join(folder, "out", "Alex Quinn Resume Acme Developer.pdf")
-	letterPDF := filepath.Join(folder, "out", "Alex Quinn Acme Developer Cover Letter.pdf")
+	resumePDF := filepath.Join(folder, "out", "resume-acme.pdf")
+	letterPDF := filepath.Join(folder, "out", "cover-letter-acme.pdf")
 	resume := pdfLines(t, resumePDF)
 	letter := pdfLines(t, letterPDF)
 

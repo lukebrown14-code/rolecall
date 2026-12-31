@@ -43,7 +43,24 @@ func (f *brokenFS) Rename(from, to string) error {
 	if f.failing.Load() {
 		return errBroken
 	}
-	err := os.Rename(from, to)
+	if strings.Contains(to, ".rolecall-saving-") { // on its way: only a name in use counts
+		return os.Rename(from, to)
+	}
+	return f.place(from, to, os.Rename)
+}
+
+func (f *brokenFS) RenameNew(from, to string) error {
+	return f.place(from, to, store.OSFiles{}.RenameNew)
+}
+
+func (f *brokenFS) Swap(from, to string) error { return f.place(from, to, store.OSFiles{}.Swap) }
+
+// place gives a file a name that is in use.
+func (f *brokenFS) place(from, to string, rename func(string, string) error) error {
+	if f.failing.Load() {
+		return errBroken
+	}
+	err := rename(from, to)
 	if err == nil && is(&f.unconfirmed, to) {
 		f.failing.Store(true)
 	}
@@ -227,5 +244,57 @@ func TestAMadeChangeWithoutItsVersionIsAWarning(t *testing.T) {
 	out := decode[map[string]any](t, result)
 	if warning, _ := out["warning"].(string); !strings.Contains(warning, "document_history") || disk.swapped != "" {
 		t.Errorf("restore_document_version = %v", out)
+	}
+}
+
+// brokenLog is a disk that confirms and deletes nothing once a file is in manual-sweeps/.
+type brokenLog struct {
+	store.OSFiles
+	broken *atomic.Bool
+}
+
+func (d brokenLog) RenameNew(from, to string) error {
+	err := d.OSFiles.RenameNew(from, to)
+	if err == nil && filepath.Base(filepath.Dir(to)) == "manual-sweeps" {
+		d.broken.Store(true)
+	}
+	return err
+}
+
+func (d brokenLog) Rename(from, to string) error {
+	if d.broken.Load() {
+		return errBroken
+	}
+	return d.OSFiles.Rename(from, to)
+}
+
+func (d brokenLog) SyncDir(path string) error {
+	if d.broken.Load() {
+		return errBroken
+	}
+	return d.OSFiles.SyncDir(path)
+}
+
+// A record that is there has its path in the result, so a client does not record the searches again.
+func TestARecordedManualSearchIsNotAnError(t *testing.T) {
+	t.Parallel()
+	_, root := manualWorkspace(t)
+	broken := &atomic.Bool{}
+	s, err := store.OpenWithFileSystem(root, brokenLog{broken: broken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	result := callTool(t, connect(t, mcp.SweepTools(s, pluginDir(t))), "record_manual_search", map[string]any{"results": []any{searched(nil)}})
+	if !broken.Load() || result.IsError {
+		t.Fatalf("record_manual_search = %s, want a result", errorText(t, result))
+	}
+	out := decode[map[string]any](t, result)
+	path, _ := out["path"].(string)
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(path))); err != nil || path == "" {
+		t.Errorf("path = %q, %v; want the file", path, err)
+	}
+	if warning, _ := out["warning"].(string); !strings.Contains(warning, "done, but") {
+		t.Errorf("warning = %q", warning)
 	}
 }

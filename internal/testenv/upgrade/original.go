@@ -33,6 +33,8 @@ type deleted struct {
 type submission struct {
 	folder, state, attempt string
 	files                  map[string]string
+	// form is whether the client saved a record of the employer's form.
+	form bool
 }
 
 // skippedAd is an ad the fixtures skipped. The database keeps only a digest of its address,
@@ -169,7 +171,10 @@ func (r *reader) readiness(rel string, sources map[string]source) {
 				}
 			}
 		}
-		built := r.latest(rel+"/out", func(name string) bool { return path.Ext(name) == ".pdf" && strings.Contains(name, word) })
+		built := r.latest(rel+"/out", func(name string) bool {
+			// v0.12 starts a PDF's name with its Document. Before, the name held these words.
+			return path.Ext(name) == ".pdf" && (strings.HasPrefix(name, slot+"-") || strings.Contains(name, word))
+		})
 		if built == "" {
 			continue
 		}

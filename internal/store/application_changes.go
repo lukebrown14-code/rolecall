@@ -212,7 +212,7 @@ func (s *Store) EditNotes(folder string, data []byte, was, reason string) (versi
 		now = after.Revision()
 		return s.writeNotes(folder, after, was, keptInHistory)
 	})
-	if err != nil && !unfinished(err) {
+	if err != nil && !Made(err) {
 		return 0, "", err
 	}
 	return version, now, err

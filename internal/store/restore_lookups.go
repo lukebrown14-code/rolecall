@@ -54,7 +54,7 @@ func applicationLookups() []string {
 
 // sentLookups are the names looked up in sent/, or in the folder that becomes it.
 func sentLookups() []string {
-	names := append([]string{sentManifest}, sentFiles...)
+	names := append([]string{sentManifest, formRecordFile, ownerSubmittedMark}, sentFiles...)
 	for _, name := range builtPDFs {
 		names = append(names, path.Join(outDir, name))
 	}

@@ -49,7 +49,7 @@ var guardedTools = map[string]Guardrail{
 
 var everydayTools = []string{"capture_lead", "discover_lead", "import_applications", "update_jd", "set_fit", "set_role_assessment",
 	"write_document", "write_cv", "build_documents", "build_cv", "run_sweep", "check_listings", "fetch_ad", "record_manual_search",
-	"save_interview_preparation", "record_feedback"}
+	"save_interview_preparation", "save_form_record", "record_feedback"}
 
 func TestEachWritingToolHasTheGuardingIssue492Gives(t *testing.T) {
 	s, _ := servedTools(t)

@@ -52,7 +52,7 @@ func TestAFailedLookupDeletesNothing(t *testing.T) {
 	real := identify
 	t.Cleanup(func() { identify = real })
 	identify = func(string) (os.FileInfo, error) { return nil, refused }
-	if _, err := s.clear(dir, []*Attached{{Name: "Old.pdf", info: info}}); !errors.Is(err, refused) {
+	if _, err := s.clear(dir, []*Attached{{Name: "Old.pdf", info: info}}, nil); !errors.Is(err, refused) {
 		t.Errorf("clear = %v, want the lookup's failure", err)
 	}
 	if _, err := os.Stat(path); err != nil {
@@ -125,7 +125,7 @@ func TestAnOldFileThatCannotBeIdentifiedIsLeftBehind(t *testing.T) {
 					looks++
 					return lasting || looks <= 2
 				})
-				before, now, err := s.attach(CVSlot(), u, old.Version(), "")
+				before, now, err := s.attach(CVSlot(), u, old.Version(), nil)
 				return before, now, show, err
 			}
 			want := func(name string) string {
@@ -142,7 +142,7 @@ func TestAnOldFileThatCannotBeIdentifiedIsLeftBehind(t *testing.T) {
 					}
 				}
 			}
-			_, old, err := s.attach(CVSlot(), testUpload(t, "Old.pdf"), "", "")
+			_, old, err := s.attach(CVSlot(), testUpload(t, "Old.pdf"), "", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -174,7 +174,7 @@ func TestAnOldFileThatCannotBeIdentifiedIsLeftBehind(t *testing.T) {
 			serves(t, s, "New.pdf")
 
 			// Undone again, it is finished.
-			if _, _, err := s.attach(CVSlot(), *before, now.Version(), ""); err != nil {
+			if _, _, err := s.attach(CVSlot(), *before, now.Version(), nil); err != nil {
 				t.Fatal(err)
 			}
 			serves(t, s, "Old.pdf")

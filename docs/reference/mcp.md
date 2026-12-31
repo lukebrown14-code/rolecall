@@ -137,6 +137,10 @@ local user and may use your Harness's provider according to that Harness's setti
   holds exactly what this server process last wrote to it, the copy already there stays, so a
   client's drafts do not push out the Owner's version. Only the Owner restores a copy from
   `.previous/`. A CV's replaced texts are also all kept for `restore_deleted_item`.
+- **Another program's save at the same moment.** When a file was saved elsewhere just as a tool
+  replaced it, the other version is kept. The result is the normal one, with a `warning` that says what was
+  saved, and where the other version is, under `.previous/kept/`. Tell the Owner that path. A deletion is `refused` instead,
+  and the file stays (SCHEMA.md).
 - **Document history.** With migrated Applications, `document_history` accepts `id` and
   `file` (as for `read_application_file`, excluding notes). It lists `versions` newest
   first with the version ID, actor, reason, recording time, SHA-256 digest, current
@@ -264,7 +268,7 @@ calls.
 - **Everyday work** has no Guardrail: `capture_lead`, `discover_lead`, `import_applications`,
   `update_jd`, `set_fit`, `set_role_assessment`, `write_document`, `write_cv`, `build_documents`,
   `build_cv`, `run_sweep`, `check_listings`, `fetch_ad`, `record_manual_search`,
-  `save_interview_preparation`, `record_feedback`, `export_pdf`, which changes nothing in the
+  `save_interview_preparation`, `save_form_record`, `record_feedback`, `export_pdf`, which changes nothing in the
   Workspace, and `document_history`, which only records versions of files changed outside Rolecall.
 - **Its own approval:** `browser_submission` keeps it in every mode.
 - **Read-only tools** and `profile_onboarding` with `status` are never guarded.
@@ -744,6 +748,7 @@ fetched by the builds until the Owner trusts it in Desktop (Profile → Links to
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
+| `check_experience_totals` | optional `text` (complete proposed master Profile) | `totals` with stated figures, roles, undated and unmatched roles, month bounds, part-time month bounds, unchecked reasons and warnings | read-only. Omit `text` to check the saved Profile |
 | `read_profile_file` | `file` | `file`, `exists`, `revision`, `text`, `sections` (`index`, `heading`) | read-only. `revision` is `""` for a file that is not there. Text is data |
 | `replace_profile_file` | `file`, `text`, `revision` | `file`, `revision`, `changed` | `destructiveHint`. Replaces the whole file; its line breaks become the file's own. Refuses empty text, more than 256 KiB, and a file with mixed line endings. `revision` `""` makes a missing file |
 | `replace_profile_section` | `file`, `section`, `heading`, `body`, `revision` | `file`, `revision`, `changed` | `destructiveHint`. Replaces the text under one `##` heading and keeps every other byte. `heading` must be that section's, so a miscounted index is `invalid` |
@@ -757,22 +762,23 @@ fetched by the builds until the Owner trusts it in Desktop (Profile → Links to
 Removing a claim from a file leaves any professional fact that states it, which Documents still
 use: retire that fact too. Private context is outside these tools. `profile_history` and
 `restore_profile_version` also take `form-answers.yml`; a restore that would change a consents,
-declarations or diversity answer is `refused` without `confirmed: true`.
+declarations, diversity or common question answer is `refused` without `confirmed: true`.
 
 ### Form answers
 
 In a SQLite Profile Workspace, a client reads, changes and removes any one answer, only when the
 Owner asks in this session (ADR-0022). `key` is `flexible_work` or `section.key` (SCHEMA.md,
-`form-answers.yml`). A `consents`, `declarations` or `diversity` answer needs the Owner's explicit
+`form-answers.yml`). A `consents`, `declarations`, `diversity` or common question answer (SCHEMA.md)
+needs the Owner's explicit
 instruction for that specific value and `confirmed: true`. The server cannot verify the
 instruction.
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
-| `read_form_answers` | — | `exists`, `revision`, `answers`, `warnings` | read-only. `answers` and `warnings` as in the resource. A missing file has the revision `""` |
-| `capture_form_answer` | `key`, `text`, `source`, `basis` (`explicit` · `confirmed`), `application?` | `id?`, `version?`, `summary`, `source?`, `application?`, `created?` | saves a new reusable answer the Owner explicitly gave in conversation. `consents`, `declarations` and `diversity` are refused here (use `set_form_answer`) |
+| `read_form_answers` | — | `exists`, `revision`, `answers`, `warnings`, `common` | read-only. `answers` and `warnings` as in the resource. `common` is each common question as `key`, `question`, `state` (`saved` · `always_ask` · `unanswered` · `out_of_date` · `ask_on_form`) and, for travel plans and current pay, `answered`. A missing file has the revision `""` |
+| `capture_form_answer` | `key`, `text`, `source`, `basis` (`explicit` · `confirmed`), `application?` | `id?`, `version?`, `summary`, `source?`, `application?`, `created?` | saves a new reusable answer the Owner explicitly gave in conversation. `consents`, `declarations`, `diversity` and common questions are refused here (use `set_form_answer`) |
 | `correct_form_answer` | `key`, `previous`, `text`, `source`, `basis` (`explicit` · `confirmed`), `application?` | `id?`, `version?`, `summary`, `source?`, `application?`, `created?` | `destructiveHint`. Replaces `previous` (the current answer read from `rolecall://profile/form-answers`) with the Owner's explicit correction |
-| `set_form_answer` | `key`, `value`, `revision`, `confirmed?` | `key`, `revision`, `changed` | `destructiveHint`. Adds or changes one answer of at most 300 characters on one line, and keeps every other line |
+| `set_form_answer` | `key`, `value`, `revision`, `confirmed?` | `key`, `revision`, `changed`, `note?` | `destructiveHint`. Adds or changes one answer of at most 300 characters on one line, and keeps every other line. `always_ask` as the value of a common question means ask every time. Relatives at the company and a declaration that the answers are true are `refused`. Saving travel plans or current pay also writes its `answered` day. `note` asks the client to tell the Owner that a saved answer switched to `always_ask` stays in Profile history and backups |
 | `remove_form_answer` | `key`, `revision`, `confirmed?` | `key`, `revision`, `changed` | `destructiveHint`. Removes that answer's line. `not_found` when there is none |
 
 ### Documents and attached files
@@ -885,7 +891,8 @@ changes. Existing role edits go through `save_target_role`.
 
 - `answers` holds each answer that is not blank, a section's under its name; `schema` and
   `unknown_policy` are always there. `needs_sponsorship` is a boolean; the rest is text.
-  An answer that is not there is unknown: ask the Owner.
+  An answer that is not there is unknown: ask the Owner. An `always_ask` or out of date answer
+  is not there; `read_form_answers` says why.
 - `warnings` is `[]` for a clean file. Each entry names the `line` and the unknown section or
   key (`identity.legal_frist`) that was left out of `answers`. It never carries a value.
 - A file that breaks the format, or whose `schema`, `unknown_policy`, `consents` or
@@ -928,12 +935,75 @@ Pass the Application `id` and `action`. Use `status` to recover an attempt.
 When `prepare` returns `set_aside`, a `sent/` that no submission made is now in that folder: tell the Owner.
 `prepare` returns private local PDF paths for browser upload only and an `attempt`.
 Every subsequent change requires that attempt. `cancel` discards a prepared review.
-`approve` requires `approved: true` and durably marks the attempt `verify` before
+`approve` requires `approved: true` and `form_revision`, the revision of the
+[form record](#form-records) the Owner reviewed. It is refused unless that is the current
+revision and the record is `ready_for_approval`. It durably marks the attempt `verify` before
 returning `submit_once`. While unresolved, `get_application.submission_state` shows
 `verify` and conflicting Status moves are refused. Only `confirm` or `not_received`
-with `confirmed: true` resolve it. Confirmation saves just the staged PDFs and optional
-receipt in the sent packet and records Applied. Manual submissions retain their
+with `confirmed: true` resolve it. Confirmation saves just the staged PDFs the form record lists and the optional
+receipt, with the form record as text, in the sent packet and records Applied. If that is
+interrupted, repeat `confirm`. Once the sent packet is saved, its receipt and time stand: a
+repeat may leave `receipt` out, but one with a different receipt is refused.
+
+`owner_submitted` records that the Owner submitted a `prepared` attempt themselves. It
+closes the attempt and moves the Application to Applied in one call.
+
+| Field | Rule |
+| --- | --- |
+| `confirmed` | Required `true`: the Owner said they submitted it. No success page is needed |
+| `sent` | Required: each prepared file the employer received, `resume`, `cover-letter` or both. Only those staged PDFs are saved in the sent packet. Refused with any other action |
+| `receipt` | Optional, as for `confirm` |
+
+An attempt in `verify` is refused and still needs `confirm` or `not_received`.
+
+Before anything else, a valid call blocks `approve` for that attempt twice: with a mark in
+the staged folder and in SQLite. Either one is enough, and it lasts until the record is
+finished or cancelled. If saving then fails or is interrupted, the attempt stays prepared:
+repeat `owner_submitted`. `approve` can still be granted if neither was saved: Rolecall
+refused or never received the call, could not get the Workspace lock or read the attempt,
+was stopped before its first write, or both writes failed. Every `owner_submitted` error
+therefore tells the client not to approve or submit again.
+
+Repeating a call that
+succeeded returns `applied` only for the same attempt, files and receipt. Anything else is
+refused and changes nothing.
+
+Manual submissions retain their
 existing Desktop route when no attempt is outstanding.
+
+### Form records
+
+What a client entered in an employer's form, for the Owner to review before saying yes and to
+look back on ([ADR 0027](../adr/0027-keep-a-record-of-each-browser-form.md)). Each Application
+has at most one. A client may fill several forms, but each approval and submission is of one
+Application.
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `save_form_record` | `id`, `revision`, `url`, `questions`, `consents`, `files`, `blocked?` | the record, as `read_form_record` | everyday work. Replaces the whole record at the revision read, `0` for a new one |
+| `read_form_record` | `id` | `id`, `revision`, `state`, `reason?`, `filled_at`, `url`, `blocked?`, `questions`, `consents`, `files` | read-only. `not_found` when there is none |
+| `list_form_records` | `state?` | `forms`: `id`, `title`, `company`, `state`, `reason?`, `url`, `filled_at`, `revision`, `needs_answers` | read-only. Without `state`, every form not submitted. `needs_answers` lists the questions that wait. It returns no answers |
+
+| Input | Shape |
+|---|---|
+| `questions` | `question`, `sensitive?`, `key?` and one of `answer`, `blank` (why) and `not_kept`. `needs_answer` goes with `blank` |
+| `consents` | `text`, `sensitive?`, `key?` and one of `ticked` and `not_kept`. `needs_answer` goes with `ticked: false` |
+| `files` | `resume` and/or `cover-letter`: prepared files attached to the form. Rolecall records their names and digests |
+
+- **State** is worked out on each read. `blocked` says why in `reason`: what the client reported,
+  no prepared or current PDFs, or an approved attempt that is not settled. `needs_answers` has a
+  question or consent with `needs_answer`. `ready_for_approval` means `approve` would go ahead.
+  `submitted` is final. `owner_submitted` corrects `files` to those the Owner says were received.
+- **A change is a new revision**, so an approval of the earlier one is refused. Saving the same
+  record again only updates `filled_at`. Once approved, the record cannot change: use
+  `not_received` if Submit was certainly never clicked, then prepare, save and approve again.
+- **Sensitive answers** follow [SCHEMA.md](SCHEMA.md#form-records). `sensitive` left out counts as
+  `true`, and a sensitive answer is kept only when it is the one the Owner saved. `not_kept` says that the
+  item was answered and the answer is not saved. An `answer` that is not kept always makes a
+  new revision, because Rolecall cannot tell whether it changed.
+- At most 300 questions and consents and 256 KiB.
+
+### Browser submission smoke test
 
 For an interactive smoke test, run these commands from the repository root.
 

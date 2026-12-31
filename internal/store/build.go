@@ -60,11 +60,11 @@ func (s *Store) ReadBuildFile(path string) ([]byte, error) {
 			return s.editMetadata(filepath.Join(s.root, filepath.Dir(rel)))
 		}
 	}
-	resolved, err := s.inside(path)
+	resolved, err := orAfterTrade(path, s.inside)
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Stat(resolved)
+	info, err := orAfterTrade(resolved, os.Stat)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func (s *Store) ReadBuildFile(path string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, &os.PathError{Op: opRead, Path: path, Err: errors.New("is not a regular file")}
 	}
-	return os.ReadFile(resolved)
+	return orAfterTrade(resolved, os.ReadFile)
 }
 
 // Absolute is filepath.Abs, but it starts from where the working folder really is, not
@@ -196,6 +196,7 @@ func (s *Store) PublishCVPDF(cv, name string, data []byte) (string, error) {
 type builtPDF struct {
 	path string
 	info os.FileInfo
+	was  *earlierFile
 }
 
 func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
@@ -218,9 +219,7 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 		if i < 0 {
 			return "", &os.PathError{Op: opWrite, Path: path, Err: errNoCopy}
 		}
-		if before, err = readEarlier(olds[i].path); err != nil {
-			return "", err
-		}
+		before = olds[i].was // which has a copy. What is there now may not
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
@@ -239,23 +238,24 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 	if left, ok := errors.AsType[*UnfinishedError](err); ok && before == nil && len(olds) > 0 {
 		left.Kept, left.Both = keptBeside, true // the older one has another name, and is still there
 	}
-	if unfinished(err) {
-		return path, err
-	}
-	if err != nil {
+	if err != nil && !Made(err) {
 		return "", err
 	}
+	if err != nil && !keptBoth(err) {
+		return path, err
+	}
+	both := err
 	if err := s.removeBuiltPDFs(olds, written); err != nil {
 		if left, ok := errors.AsType[*UnfinishedError](err); ok {
 			left.InUse = name
-			return path, left // the build is saved, and the older one is gone
+			return path, withOther(left, both) // the build is saved, and the older one is gone
 		}
 		if runtime.GOOS == windowsOS {
 			return path, err
 		}
-		return path, &UnfinishedError{InUse: name, Kept: keptBeside, Both: true, Cause: err}
+		return path, withOther(&UnfinishedError{InUse: name, Kept: keptBeside, Both: true, Cause: err}, both)
 	}
-	return path, nil
+	return path, both
 }
 
 // errNoCopy refuses to replace what is no file, such as a link or a folder: it has no copy.
@@ -294,7 +294,7 @@ func (s *Store) keepBuiltPDFs(dir string) ([]builtPDF, error) {
 		if err := s.keepBeside(old); err != nil {
 			return nil, err
 		}
-		olds = append(olds, builtPDF{path, info})
+		olds = append(olds, builtPDF{path, info, old})
 	}
 	return olds, nil
 }
@@ -315,7 +315,7 @@ func (s *Store) removeBuiltPDFs(olds []builtPDF, written os.FileInfo) error {
 		if os.SameFile(now, written) || !os.SameFile(now, old.info) || now.Size() != old.info.Size() || !now.ModTime().Equal(old.info.ModTime()) {
 			continue
 		}
-		if err := s.fs().Remove(old.path); err != nil {
+		if err := s.takeAway(old.path, keptBeside, holding(old.was.data), nil); err != nil {
 			return err
 		}
 		unconfirmed = cmp.Or(unconfirmed, s.confirmDeleted(old.path, keptBeside))
@@ -362,7 +362,7 @@ func (s *Store) publishPDF(folder, name string, data []byte) (string, error) {
 		}
 		d.source = sumDocument(source)
 	}
-	if err = d.publish(data, "Rolecall", "Generated PDF", privateFileMode); err != nil && !unfinished(err) {
+	if err = d.publish(data, "Rolecall", "Generated PDF", privateFileMode); err != nil && !Made(err) {
 		return "", err
 	}
 	return filepath.Join(folder, outDir, name), err

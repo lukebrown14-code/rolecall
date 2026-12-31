@@ -33,7 +33,7 @@ func requireNamed(t *testing.T, differences []string, want ...string) {
 }
 
 // write runs statements on the Workspace's database as no release would: with its guards off.
-func write(t *testing.T, root string, statements ...string) {
+func write(t testing.TB, root string, statements ...string) {
 	t.Helper()
 	db, err := dbsql.Open("sqlite", store.DatabaseURL(filepath.ToSlash(filepath.Join(root, "rolecall.sqlite")), "mode=rw"))
 	if err != nil {
@@ -63,6 +63,9 @@ var alterations = map[string]string{
 	"application_contacts":        "name='altered'",
 	"application_event_revisions": "notes='altered'",
 	"application_events":          "application_id=application_id+1",
+	"application_form_files":      "digest=zeroblob(32)",
+	"application_form_items":      "answer='altered'",
+	"application_forms":           "filled_at='altered'",
 	"application_sent_files":      "digest=zeroblob(32)",
 	"applications":                "title='altered'",
 	"browser_submissions":         "state='verify'",
@@ -95,6 +98,9 @@ var shownAs = map[string]string{
 	"application_assessments":     "assessment/",
 	"application_contacts":        "/contacts",
 	"application_event_revisions": "event/",
+	"application_form_files":      "form/",
+	"application_form_items":      "form/",
+	"application_forms":           "form/",
 	"deleted_items":               "deleted/",
 	"discovery_thresholds":        "preference/",
 	"document_versions":           "history/",
@@ -130,7 +136,7 @@ func oneRow(table string) string {
 }
 
 // Every table of the full database loses a row, has one altered and, for a list an Owner
-// reads in order, gains one.
+// reads in order, gains one. The tables that began with v0.12 have rows only in its Workspace.
 func TestComparisonNamesADamagedRecord(t *testing.T) {
 	t.Parallel()
 	u := upgradedOnce(t, fullDatabase)
@@ -138,6 +144,10 @@ func TestComparisonNamesADamagedRecord(t *testing.T) {
 		t.Fatalf("damage is done to %v, want every compared table: %v", got, want)
 	}
 	for _, table := range slices.Sorted(maps.Keys(upgrade.Compared)) {
+		u := u
+		if strings.HasPrefix(table, "application_form") {
+			u = upgradedOnce(t, fullLast)
+		}
 		t.Run(table+" removed", func(t *testing.T) {
 			t.Parallel()
 			root := damaged(t, u)
@@ -162,6 +172,7 @@ func TestComparisonNamesADamagedRecord(t *testing.T) {
 		"a second notice":   {`INSERT INTO preferences VALUES('first_open_backup-9','{}')`, `row added`},
 		"a column dropped":  {"ALTER TABLE onboarding DROP COLUMN draft", "table onboarding [id=int64 1] draft"},
 		"the version moved": {"PRAGMA user_version=2", "schema version 2, was 3"},
+		"a form added":      {"INSERT INTO application_forms VALUES(1,1,'https://jobs.example.test','2030-01-01T00:00:00Z','')", "table application_forms: added"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

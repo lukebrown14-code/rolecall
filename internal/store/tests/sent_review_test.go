@@ -59,6 +59,12 @@ func (f stopFS) CreateTemp(dir, pattern string) (file store.AtomicFile, err erro
 func (f stopFS) Rename(from, to string) error {
 	return f.around("naming "+filepath.Base(to), func() error { return os.Rename(from, to) })
 }
+func (f stopFS) RenameNew(from, to string) error {
+	return f.around("naming "+filepath.Base(to), func() error { return store.OSFiles{}.RenameNew(from, to) })
+}
+func (f stopFS) Swap(a, b string) error {
+	return f.around("swapping "+filepath.Base(b), func() error { return store.OSFiles{}.Swap(a, b) })
+}
 func (f stopFS) Remove(p string) error {
 	return f.around("removing a file", func() error { return os.Remove(p) })
 }
@@ -526,7 +532,11 @@ func TestOpeningLeavesAGenuineSubmissionAlone(t *testing.T) {
 			attachPDFs(t, s, roleIn(root))
 			testenv.AllowGuardrails(t, s)
 			sub, err := s.BrowserSubmission(roleIn(root), store.SubmissionRequest{Action: "prepare", AttachedResume: true, AttachedLetter: true})
-			for _, next := range []store.SubmissionRequest{{Action: "approve", Approved: true}, {Action: "confirm", Confirmed: true, Receipt: "SIM-42"}} {
+			if err != nil {
+				t.Fatal(err)
+			}
+			form := testenv.ReviewedForm(t, s, roleIn(root))
+			for _, next := range []store.SubmissionRequest{{Action: "approve", Approved: true, FormRevision: form}, {Action: "confirm", Confirmed: true, Receipt: "SIM-42"}} {
 				if err == nil {
 					next.Attempt = sub.Attempt
 					_, err = s.BrowserSubmission(roleIn(root), next)

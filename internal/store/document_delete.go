@@ -42,7 +42,7 @@ func (s *Store) DeleteDocument(folder, name string, version int64) error {
 		if !bytes.Equal(now, d.before) {
 			return ErrReplacedChanged
 		}
-		if err := s.fs().Remove(d.file); err != nil {
+		if err := s.takeAway(d.file, keptInHistory, holding(d.before), nil); err != nil {
 			return err
 		}
 		return s.confirmDeleted(d.file, keptInHistory)

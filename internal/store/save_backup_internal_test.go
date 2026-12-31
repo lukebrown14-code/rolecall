@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -155,7 +156,7 @@ func TestAStoppedUpgradeNamesTheBackupFromBeforeIt(t *testing.T) {
 			}
 			defer func() { _ = s.Close() }()
 			told := s.FirstOpenBackup()
-			if !strings.Contains(told.Earlier, c.before) || !strings.Contains(told.Backup, "-backup-v4-") {
+			if !strings.Contains(told.Earlier, c.before) || !strings.Contains(told.Backup, fmt.Sprintf("-backup-v%d-", schemaVersion)) {
 				t.Fatalf("earlier = %q, backup = %q", told.Earlier, told.Backup)
 			}
 			if _, err := os.Stat(filepath.Join(told.Earlier, backupListName)); err != nil {
@@ -308,6 +309,39 @@ func TestWhatIsMovedAsideAfterTheSnapshotIsNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	namedIn(t, note, list, "certificate.pdf", "proof", "proof/cert.pdf")
+}
+
+// What a save at the same moment as another program's left is only in these folders, so a backup
+// has to hold them, at the root too.
+func TestSaveBackupHoldsEveryVersionOfAConflict(t *testing.T) {
+	s, folder := sqliteFern(t)
+	rel, err := filepath.Rel(s.root, folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{
+		filepath.Join(previousDir, keptDir, ".gitignore-0a1b2c3d4e5f"),
+		filepath.Join(rel, previousDir, keptDir, "notes-0a1b2c3d4e5f.md"),
+		filepath.Join(rel, holdPrefix+"43", incomingDir, "notes.md"),
+	}
+	for _, name := range names {
+		path := filepath.Join(s.root, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), privateDirMode), os.WriteFile(path, []byte("theirs"), privateFileMode)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dest, restored := filepath.Join(t.TempDir(), "backup"), filepath.Join(t.TempDir(), "restored")
+	if said, err := s.BackupReport(dest); err != nil || said.String() != "" {
+		t.Fatalf("note = %q, err = %v", said.String(), err)
+	}
+	if err := RestoreBackup(dest, restored); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if data, err := os.ReadFile(filepath.Join(restored, name)); err != nil || string(data) != "theirs" {
+			t.Errorf("restored %s = %q, %v", name, data, err)
+		}
+	}
 }
 
 func TestAnOwnersFileNamedLikeATemporaryOneIsNamed(t *testing.T) {

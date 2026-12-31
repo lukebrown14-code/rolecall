@@ -156,7 +156,7 @@ func TestWriteCVNeverFollowsASymlink(t *testing.T) {
 
 // gateFS holds the first publication until release, closing held when it is there.
 type gateFS struct {
-	store.FileSystem
+	store.OSFiles
 	once          sync.Once
 	held, release chan struct{}
 }
@@ -168,10 +168,7 @@ func (g *gateFS) CreateTemp(dir, pattern string) (store.AtomicFile, error) {
 	})
 	return os.CreateTemp(dir, pattern)
 }
-func (*gateFS) Rename(a, b string) error                  { return os.Rename(a, b) }
-func (*gateFS) Remove(p string) error                     { return os.Remove(p) }
-func (*gateFS) MkdirAll(p string, mode os.FileMode) error { return os.MkdirAll(p, mode) }
-func (*gateFS) SyncDir(string) error                      { return nil }
+func (*gateFS) SyncDir(string) error { return nil }
 
 // write_cv takes its turn on the lock every other writer does.
 func TestWriteCVTakesItsTurn(t *testing.T) {
