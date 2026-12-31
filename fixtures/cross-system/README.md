@@ -5,6 +5,7 @@ Fictional backups that each system restores in CI. The tests are `TestABackupMad
 | Folder | Made on | How it was made | Stored or built |
 | --- | --- | --- | --- |
 | `linux-made/` | Linux | `ROLECALL_MAKE_BACKUP=<new folder> go test -run TestMakeCrossSystemBackup ./internal/testenv/upgrade/tests`. V1 saves this backup when it first opens `old-releases/v0.11.2-full`. | Made by the product, then stored. |
+| `macos-made/` | macOS | The same command, on a GitHub Intel Mac runner. | Made by the product, then stored. |
 | `windows-made/` | Windows | The same command, on a GitHub Windows runner. | Made by the product, then stored. |
 | `linux-made-names/` | Linux | `ROLECALL_MAKE_NAMES_BACKUP=<new folder> go test -run TestMakeCrossSystemNamesBackup ...`. The Workspace holds five names with reserved characters in WSL's form (U+F000 plus the character), which a Windows disk can keep. | Made by the product, then stored. |
 

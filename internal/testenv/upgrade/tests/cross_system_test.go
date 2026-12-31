@@ -27,7 +27,7 @@ func heldBackup(t *testing.T, name string) string {
 
 // TestMakeCrossSystemBackup writes the backup V1 saves when it first opens fullDatabase, on the
 // system it runs on, to the folder named by ROLECALL_MAKE_BACKUP, which must not exist. Normal
-// runs skip it. The committed linux-made and windows-made were written this way on those systems,
+// runs skip it. The committed linux-made, macos-made and windows-made were written this way on those systems,
 // from a clean checkout: Git keeps no empty folder, so a backup that lists one cannot be committed.
 func TestMakeCrossSystemBackup(t *testing.T) {
 	dest := os.Getenv("ROLECALL_MAKE_BACKUP")
@@ -78,7 +78,7 @@ func restoredAndChecked(t *testing.T, original upgrade.Original, backup string, 
 // A backup made on one system restores on every system to the Workspace it was made from.
 func TestABackupMadeOnAnotherSystemRestoresHere(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"linux-made", "windows-made"} {
+	for _, name := range []string{"linux-made", "macos-made", "windows-made"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			failIfSkipped(t)
