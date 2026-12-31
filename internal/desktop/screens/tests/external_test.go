@@ -3,6 +3,7 @@ package screens_test
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -16,6 +17,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
 	"github.com/lukebrown14-code/rolecall/internal/private"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
@@ -458,7 +460,8 @@ func TestEditorRejectsNetworkBeforeLookup(t *testing.T) {
 	var lookups []string
 	ext := screens.External{Lookup: func(name string) bool { lookups = append(lookups, name); return false }}
 	s := startMachineSettingsWith(t, "", screens.WithExternal(ext))
-	for _, command := range []string{`\\server\share\edit.exe`, `"\\?\UNC\server\share\edit.exe" --wait`, `'//server/share/edit' --wait`, `\\.\C:\edit.exe`} {
+	for _, command := range []string{`\\server\share\edit.exe`, `"\\?\UNC\server\share\edit.exe" --wait`, `'//server/share/edit' --wait`, `\\.\C:\edit.exe`,
+		`" \\server\share\edit.exe"`, "\x01//server/share/edit", "file://server/share/edit"} {
 		s.setConfig("editor = " + strconv.Quote(command) + "\n")
 		says(t, s.get("/settings?page=folders-and-editor"), "local Editor")
 		says(t, s.post("/files/edit?kind=config", nil), "local Editor")
@@ -479,10 +482,62 @@ func TestEditorCommandLengthAndSpaces(t *testing.T) {
 	s := startMachineSettingsWith(t, "", screens.WithHost(h), screens.WithExternal(e.external()))
 	t.Setenv("VISUAL", "code"+strings.Repeat(" ", 297))
 	says(t, s.post("/files/edit?kind=config", nil), "300 characters")
+	t.Setenv("VISUAL", "code --wait "+strings.Repeat("\u200b", 100)+" $(fictional)")
+	says(t, s.post("/files/edit?kind=config", nil), "shorter Editor command")
 	t.Setenv("VISUAL", "code   --wait")
 	says(t, s.post("/files/edit?kind=config", nil), "cancelled")
 	if !slices.Equal(h.asked, []string{`"code\x20\x20\x20--wait"`}) {
 		t.Fatal(h.asked)
+	}
+}
+
+// A page that abandons its request while the question is open has still used one up.
+func TestAbandonedEditorQuestionsCount(t *testing.T) {
+	e := &recordingEditor{installed: map[string]bool{"code": true}}
+	h := &abandonedHost{editorHost: &editorHost{fakeHost: &fakeHost{}}}
+	s := startMachineSettingsWith(t, "editor = \"code\"\n", screens.WithHost(h), screens.WithExternal(e.external()))
+	for range 4 {
+		ctx, cancel := context.WithCancel(t.Context())
+		h.onAsk = cancel
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, s.base+"/files/edit?kind=config", nil)
+		req.Host = s.host
+		req.Header.Set("Origin", "http://"+s.host)
+		req.Header.Set(tokenHeader, s.token)
+		req.AddCookie(s.cookie)
+		s.server.Handler().ServeHTTP(httptest.NewRecorder(), req)
+		cancel()
+	}
+	if len(h.asked) != 2 || len(e.started) != 0 {
+		t.Fatalf("asked %d times, want 2; started %d", len(h.asked), len(e.started))
+	}
+}
+
+// abandonedHost answers as the desktop window does once the page has gone.
+type abandonedHost struct{ *editorHost }
+
+func (h *abandonedHost) ConfirmEditor(ctx context.Context, command, id string) (bool, error) {
+	_, _ = h.editorHost.ConfirmEditor(ctx, command, id)
+	return false, ctx.Err()
+}
+
+func TestSwitchingWorkspaceKeepsTheEditorQuestionLimit(t *testing.T) {
+	e := &recordingEditor{installed: map[string]bool{"code": true}}
+	h := &editorHost{fakeHost: &fakeHost{}}
+	s := startMachineSettingsWith(t, "editor = \"code\"\n", screens.WithHost(h), screens.WithExternal(e.external()))
+	edit := func() string { return s.post("/files/edit?kind=config", nil) }
+	says(t, edit(), "cancelled")
+	says(t, edit(), "cancelled")
+	second, err := store.OpenWorkspace(newNamedWorkspace(t, "second", "Beta Labs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = second.Close() })
+	if err := s.server.SwitchWorkspace(second); err != nil {
+		t.Fatal(err)
+	}
+	says(t, edit(), "rolecall approve-editor")
+	if len(h.asked) != 2 || len(e.started) != 0 {
+		t.Fatal("a Workspace switch reset the limit", h.asked)
 	}
 }
 

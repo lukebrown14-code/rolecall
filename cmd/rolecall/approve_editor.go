@@ -15,7 +15,7 @@ func approveEditorCommand(args []string) error {
 		return errors.New("usage: rolecall approve-editor")
 	}
 	if !terminalInput(os.Stdin.Fd()) {
-		return errors.New("Run rolecall approve-editor in a terminal without redirecting input")
+		return errors.New("Run rolecall approve-editor in a terminal, such as PowerShell or Command Prompt on Windows, without redirecting input")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -31,7 +31,7 @@ func approveEditorCommand(args []string) error {
 	if err := config.CheckEditor(editor); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(os.Stdout, "Editor command from %s (escaped)\n%s\nThe app and terminal can have different settings. Approve only if this matches the command shown in the app.\nType yes to approve [no]: ", cfg.EditorSource, config.EditorPrompt(editor)); err != nil {
+	if _, err := fmt.Fprintf(os.Stdout, "Editor command from %s (escaped)\n%s\nApprove only if you recognise this command and chose it yourself. If not, press Enter and change the Editor in Settings.\nIt must also match the command in the app, which can have different settings.\nType yes to approve [no]: ", cfg.EditorSource, config.EditorPrompt(editor)); err != nil {
 		return err
 	}
 	input := bufio.NewScanner(os.Stdin)

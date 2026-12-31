@@ -98,9 +98,9 @@ Restore only reads it and gives one of the two files another name.
 - The first time you open a file after updating, review the whole Editor command. Approve
   only a command you recognise. Rolecall asks again when it changes. Cancel keeps your settings.
 - In Browser mode, in the older desktop window or after two cancellations in one run,
-  run `rolecall approve-editor` in a terminal. Compare the command with the one in the app.
-  Repeated spaces appear as `\x20`. Type `yes` only if the commands match, then open the file again.
-  If they differ, set the Editor in Settings so the app and terminal use the same command.
+  run `rolecall approve-editor` in a terminal. Type `yes` only if you recognise the command and
+  chose it yourself, then open the file again. If not, press Enter and change the Editor in Settings.
+  Repeated spaces appear as `\x20`. If the command differs from the one in the app, set the Editor in Settings so the app and terminal use the same command.
 - The app has no Build button and no keyboard shortcuts. Your AI client builds documents
   (`build_documents`, `build_cv`); the app lists and downloads the PDFs.
 - It updates as files in the Workspace change. **Help**, under More, explains the words and

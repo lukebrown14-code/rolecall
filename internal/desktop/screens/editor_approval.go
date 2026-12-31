@@ -31,7 +31,7 @@ func (a *app) approveEditor(w http.ResponseWriter, r *http.Request, editor strin
 	const limit = 2
 	prompt := configfile.EditorPrompt(editor)
 	if !ok || s.editorRefusals >= limit {
-		return nil, errors.New("Run rolecall approve-editor in a terminal. Approve only if the command matches " + prompt)
+		return nil, errors.New("The Editor is not approved: " + prompt + ". If you chose this command yourself, run rolecall approve-editor in a terminal. If not, change the Editor in Settings")
 	}
 	conn := http.NewResponseController(w)
 	_ = conn.SetWriteDeadline(time.Time{})
