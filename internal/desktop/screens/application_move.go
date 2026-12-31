@@ -125,7 +125,7 @@ type sentFiles struct {
 }
 
 // sentPlan is what a move to Applied would record for one Application. Kept means a sent/
-// is there already and nothing new is copied.
+// is there already: it stays when it has the same files.
 type sentPlan struct {
 	Kept     bool
 	Files    []sentFiles
@@ -135,9 +135,6 @@ type sentPlan struct {
 
 func sentPlanOf(a store.Application) sentPlan {
 	p := sentPlan{Kept: a.HasSent, NotReady: tracker.NeedsForce(a, store.StatusApplied)}
-	if p.Kept {
-		return p
-	}
 	coverage := tracker.CoverageOf(a)
 	p.Missing = missingNames(coverage)
 	documents := coverage.Documents
@@ -249,10 +246,8 @@ func (a *app) moveFormFor(now store.Application, values url.Values, refusal stri
 		f.Actions.Commit = "Mark as applied"
 		plan := sentPlanOf(now)
 		f.Sent = &plan
-		if !plan.Kept {
-			f.ApplicationID = &field{ID: "move-application-id", Name: fieldApplicationID, Label: "Employer’s application ID · optional",
-				Value: values.Get(fieldApplicationID)}
-		}
+		f.ApplicationID = &field{ID: "move-application-id", Name: fieldApplicationID, Label: "Employer’s application ID · optional",
+			Value: values.Get(fieldApplicationID)}
 	}
 	if store.ClosedStatus(target) {
 		reason := values.Get(fieldCloseReason)
@@ -490,7 +485,10 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 
 	message := company + " · Moved to " + to
 	if result.KeptSent {
-		message += " (earlier sent copy kept)"
+		message += " (earlier sent copy kept, as it has the same files)"
+	}
+	if result.SetAside != "" {
+		message += " · the earlier sent copy is now in " + result.SetAside
 	}
 	switch {
 	case err != nil:
@@ -648,7 +646,7 @@ func (a *app) sessionUndo(who string) undoFunc {
 		case u.Changed && u.Edit:
 			return "", lostUndo(who + " · Not undone · " + u.ChangedFile + " changed since you saved it.")
 		case u.Changed:
-			return "", lostUndo(who + " · Not undone · its Status changed since the move.")
+			return "", lostUndo(who + " · Not undone · it was moved, or its sent copy changed, since the move.")
 		case store.Made(err):
 			return "", err
 		case err != nil && u.Wrote:

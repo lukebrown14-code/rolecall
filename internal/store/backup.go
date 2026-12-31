@@ -171,11 +171,11 @@ func archiveBackupJournal(root, stage, name string) (string, error) {
 }
 
 // backup is Backup. archived, when not nil, is set when a left journal was kept.
-func (s *Store) backup(dest string, archived *bool) (publishedCopy, error) {
+func (s *Store) backup(dest string, archived *bool) (made publishedCopy, err error) {
 	if !s.Imported() {
 		return publishedCopy{}, errors.New("open a complete Workspace before backing up")
 	}
-	return publishCopy([]string{s.root}, dest, func(stage string) error {
+	made, err = publishCopy([]string{s.root}, dest, func(stage string) error {
 		var before map[string]fileStamp
 		err := s.exclusively(func(s *Store) error {
 			db := filepath.Join(stage, databaseName)
@@ -230,6 +230,22 @@ func (s *Store) backup(dest string, archived *bool) (publishedCopy, error) {
 		}
 		return writeBackupNames(stage)
 	})
+	if !errors.Is(err, errUnsettledSent) {
+		return made, err
+	}
+	err = s.exclusively(func(s *Store) error {
+		version, err := databaseVersion(s.db)
+		if err != nil {
+			return err
+		}
+		const strict, reuse = true, false
+		saved, err := s.saveWholeBackup(dest, version, strict, reuse, nil, "")
+		if err == nil {
+			made = saved.publishedCopy
+		}
+		return err
+	})
+	return made, err
 }
 
 // copyActivity copies activityNames under root, as they are now, to stage.
@@ -693,27 +709,57 @@ func checkCopied(stage string, files map[string][sha256.Size]byte, seal []byte) 
 	return writeNew(filepath.Join(stage, backupSeal), []byte(digest))
 }
 
+// errUnsettledSent refuses an ordinary backup, which cannot hold a move to Applied that stopped
+// part way. A whole one can.
+var errUnsettledSent = errors.New("a copy of what was sent is not where the database says")
+
 func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
+	unsettled, err := checkSnapshot(db, files)
+	if err == nil && len(unsettled) > 0 {
+		return fmt.Errorf("%w: %s", errUnsettledSent, unsettled[0])
+	}
+	return err
+}
+
+// checkSnapshot refuses files that are not as db records them, but for unsettledSent, whose names it
+// returns.
+func checkSnapshot(db *sql.DB, files map[string][sha256.Size]byte) (found []string, err error) {
 	if err := checkDatabase(db, true); err != nil {
-		return err
+		return nil, err
 	}
 	if err := checkIntegrity(db); err != nil {
-		return err
+		return nil, err
 	}
 	wrong, err := mismatches(db, files)
 	if err != nil || len(wrong) == 0 {
-		return err
+		return nil, err
 	}
-	if wrong[0].browser {
-		return fmt.Errorf("missing or damaged browser submission file: %s", wrong[0].path)
+	unsettled, err := unsettledSent(db, files)
+	if err != nil {
+		return nil, err
 	}
-	return fmt.Errorf("missing or damaged submitted file, Document version or imported Resume: %s", wrong[0].path)
+	for _, m := range wrong {
+		name := filepath.ToSlash(m.path)
+		if !unsettled[name] {
+			return nil, m.refusal()
+		}
+		found = append(found, name)
+	}
+	slices.Sort(found)
+	return found, nil
 }
 
 // mismatch is one file that is not as the database records it.
 type mismatch struct {
 	path    string
 	browser bool
+}
+
+func (m mismatch) refusal() error {
+	if m.browser {
+		return fmt.Errorf("missing or damaged browser submission file: %s", m.path)
+	}
+	return fmt.Errorf("missing or damaged submitted file, Document version or imported Resume: %s", m.path)
 }
 
 // mismatches are every file the database records that files lacks or holds differently.

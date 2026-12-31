@@ -55,6 +55,8 @@ type Submission struct {
 	Attempt string `json:"attempt,omitempty"`
 	Resume  string `json:"resume,omitempty"`
 	Letter  string `json:"letter,omitempty"`
+	// SetAside is the folder that a sent/ no submission made was renamed to.
+	SetAside string `json:"set_aside,omitempty" jsonschema:"an earlier sent/ that no submission made is now in this folder; tell the Owner"`
 }
 
 var ErrSubmission = errors.New("submission refused: check status, current PDFs, attempt and explicit approval or verified outcome before proceeding")
@@ -246,7 +248,11 @@ func (s *Store) prepareSubmission(r applicationRecordRow, in SubmissionRequest) 
 	if err := s.readFolder(&a); err != nil {
 		return out, err
 	}
-	if exists, err := lexists(filepath.Join(a.Folder, sentDir)); err != nil || exists || a.Documents != DocsReady || a.ResumeOnly && in.AttachedLetter {
+	left, err := lexists(filepath.Join(a.Folder, sentDir))
+	if err != nil {
+		return out, err
+	}
+	if a.Documents != DocsReady || a.ResumeOnly && in.AttachedLetter {
 		return out, ErrSubmission
 	}
 	out.Attempt = rand.Text()
@@ -297,6 +303,11 @@ func (s *Store) prepareSubmission(r applicationRecordRow, in SubmissionRequest) 
 		}
 	}
 	out.State = SubmissionPrepared
+	if left {
+		if out.SetAside, err = s.setAsideSent(a.Folder, sentUnfinishedPrefix, time.Now()); err != nil {
+			return out, err
+		}
+	}
 	_, err = s.db.Exec("INSERT INTO browser_submissions(application_id,attempt,revision,state,resume,letter) VALUES(?,?,?,?,?,?)", r.id, out.Attempt, r.revision, out.State, resume, letter)
 	done = err == nil
 	return out, err
@@ -401,7 +412,7 @@ func (s *Store) confirmSubmission(folder, dir string, in SubmissionRequest, cur 
 	if form != nil {
 		documents = form.documents()
 	}
-	return s.publishSent(folder, dir, in, "", documents, form, cur, id)
+	return s.publishAttempt(folder, dir, in, "", documents, form, cur, id)
 }
 
 // finishPublished records Applied for a whole sent/ as it stands, then removes the staged
@@ -475,7 +486,7 @@ func (s *Store) keepManifest(dir, staging string, manifest []byte) error {
 }
 
 // savedReceipt is the receipt an earlier call for the attempt saved, or "". The manifest
-// publishSent leaves in dir is never older than the one in sent/.
+// publishAttempt leaves in dir is never older than the one in sent/.
 func savedReceipt(folder, dir string, cur pendingSubmission) (string, error) {
 	manifest, err := readRegular(filepath.Join(dir, sentManifest))
 	if errors.Is(err, os.ErrNotExist) {
@@ -513,6 +524,17 @@ func (s *Store) sentWhole(folder string, manifest []byte, cur pendingSubmission)
 	return true
 }
 
+// sentAsPublished reports that sent/ is whole and has nothing its manifest does not list.
+func (s *Store) sentAsPublished(folder string, manifest []byte, cur pendingSubmission) bool {
+	sent := filepath.Join(folder, sentDir)
+	files, err := readSent(sent)
+	if err != nil {
+		return false
+	}
+	entries, err := manifestEntries(filepath.Join(sent, sentManifest), manifest)
+	return err == nil && len(files) == len(entries)+1 && s.sentWhole(folder, manifest, cur)
+}
+
 // recordAttemptApplied appends Applied, closes the attempt and indexes sent/, all or nothing.
 func (s *Store) recordAttemptApplied(folder, attempt string, at time.Time) error {
 	_, err := s.editRecord(folder, attempt, func(r *applicationColumnsRow, _ Application) error {
@@ -533,15 +555,15 @@ func (s *Store) recordOwnerSubmitted(folder, dir string, in SubmissionRequest, c
 	if err != nil {
 		return err
 	}
-	return s.publishSent(folder, dir, in, in.Attempt, in.Sent, form, cur, id)
+	return s.publishAttempt(folder, dir, in, in.Attempt, in.Sent, form, cur, id)
 }
 
-// publishSent makes sent/ from the staged PDFs of documents and the form record, and records
+// publishAttempt makes sent/ from the staged PDFs of documents and the form record, and records
 // Applied. sent/ is a copy and dir stays whole until the Application is Applied, so the call
 // can be repeated from any point. The manifest's digest, pinned before sent/ is published,
 // tells the next one which sent/ to take back. A receipt that one recorded is kept when this
 // call has none. attempt goes in the manifest unless "".
-func (s *Store) publishSent(folder, dir string, in SubmissionRequest, attempt string, documents []string, form *FormRecord, cur pendingSubmission, id int64) (err error) {
+func (s *Store) publishAttempt(folder, dir string, in SubmissionRequest, attempt string, documents []string, form *FormRecord, cur pendingSubmission, id int64) (err error) {
 	copies, err := stagedCopies(dir, documents, cur)
 	if err != nil {
 		return err
@@ -596,6 +618,9 @@ func (s *Store) publishSent(folder, dir string, in SubmissionRequest, attempt st
 		}
 	}
 	if err := s.atomicWrite(filepath.Join(staging, sentManifest), manifest, privateFileMode); err != nil {
+		return err
+	}
+	if err := s.confirmSent(staging); err != nil {
 		return err
 	}
 	// The replacement is whole on disk. Its manifest is also kept with the staged PDFs, so that
@@ -698,8 +723,8 @@ func (s *Store) copyStaged(dir, to string, copies []sentCopy, cur pendingSubmiss
 
 // takeBackSent removes the sent/ of an attempt that never reached Applied, once it has
 // checked that the staged PDFs it was copied from are still whole in dir. The pin stays, so
-// approve is still refused. It leaves alone a sent/ the attempt did not make, and does
-// nothing once the attempt is closed.
+// approve is still refused. One that was changed since is set aside, not removed. It leaves
+// alone a sent/ the attempt did not make, and does nothing once the attempt is closed.
 func (s *Store) takeBackSent(folder, dir string, id int64) error {
 	cur, err := s.currentSubmission(id)
 	if err != nil || cur.manifest == nil {
@@ -710,6 +735,10 @@ func (s *Store) takeBackSent(folder, dir string, id int64) error {
 		return err
 	}
 	if _, err := submissionCopies(dir, cur.resume, cur.letter); err != nil {
+		return err
+	}
+	if !s.sentAsPublished(folder, manifest, cur) {
+		_, err := s.setAsideSent(folder, sentUnfinishedPrefix, time.Now())
 		return err
 	}
 	// Renamed first, so that an interrupted removal leaves no part of a sent/.

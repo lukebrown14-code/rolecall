@@ -99,10 +99,10 @@ func TestManifestFailureLeavesNothing(t *testing.T) {
 	noStaging(t, folder)
 }
 
-// An existing sent/ is kept as it is, and the move says so.
+// An existing sent/ with the same documents is kept as it is, and the move says so.
 func TestMoveSaysItKeptAnEarlierSent(t *testing.T) {
 	t.Parallel()
-	root, folder := sentWorkspace(t, map[string]string{"resume.md": "new", "sent/resume.md": "earlier"})
+	root, folder := sentWorkspace(t, map[string]string{"resume.md": "same", "sent/resume.md": "same"})
 	s := openWorkspace(t, root)
 	r, err := s.Move(folder, store.StatusApplied, appliedAt)
 	if err != nil || !r.Wrote || !r.KeptSent || r.MadeSent {
@@ -121,7 +121,6 @@ func TestApplicationIDIsNeverDropped(t *testing.T) {
 		name, status, meta string
 		files              map[string]string
 	}{
-		{"sent already there", store.StatusApplied, sentDraftMeta, map[string]string{"sent/resume.md": "earlier"}},
 		{"already Applied", store.StatusApplied, applied, map[string]string{}},
 		{"another Status", store.StatusInterviewing, sentDraftMeta, map[string]string{}},
 	} {

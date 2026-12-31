@@ -174,7 +174,8 @@ type SentFile struct {
 	Attached   bool
 }
 
-// SentCopy lists sent/, or nil when the Application has none. Only regular files count.
+// SentCopy lists sent/, or nil when the Application has none. Only regular files count, and once
+// the Workspace is imported only those recorded as sent.
 func (s *Store) SentCopy(folder string) (*Sent, error) {
 	if err := s.application(folder); err != nil {
 		return nil, err
@@ -229,6 +230,16 @@ func (s *Store) SentCopy(folder string) (*Sent, error) {
 			sent.Files = append(sent.Files, SentFile{Path: path.Join(sentDir, name), Name: name, Document: documentOf[name]})
 		}
 	}
+	if !s.Imported() {
+		return sent, nil
+	}
+	records, err := sentRecords(s.db, s.relativePath(folder))
+	if err != nil || len(records) != 1 {
+		return nil, errors.Join(err, s.applicationRecord(folder))
+	}
+	sent.Files = slices.DeleteFunc(sent.Files, func(f SentFile) bool {
+		return records[0].digests[sentDir][strings.TrimPrefix(f.Path, sentDir+"/")] == nil
+	})
 	return sent, nil
 }
 

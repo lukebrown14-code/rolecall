@@ -2,11 +2,13 @@ package store
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -17,30 +19,32 @@ var sentFiles = []string{resumeFile, coverLetterFile, jdFile, fitFile, gapsFile,
 // One left behind by a crash is never read and may be deleted.
 const sentStagingPrefix = "sent.tmp-"
 
-// MoveResult says what Move did: Wrote that a Status entry was appended, MadeSent that
-// this move created sent/ (an undo sets aside only a sent/ its move made), KeptSent that
-// a move to Applied found a sent/ already there and left it.
+// MoveResult says what Move did: Wrote that a Status entry was appended, MadeSent that this move
+// created sent/, KeptSent that a move to Applied found a sent/ with the same documents and left
+// it, and SetAside the folder that a different one was renamed to.
 type MoveResult struct {
 	Wrote, MadeSent, KeptSent bool
+	SetAside                  string
+	recorded                  bool // the sent/ kept had no records until this move
 }
 
 // ErrNoNewSent reports an application ID that no sent/ would record.
-var ErrNoNewSent = errors.New("the application ID cannot be recorded: this move makes no new sent/, and an existing one is never rewritten")
+var ErrNoNewSent = errors.New("the application ID cannot be recorded: this move makes no new sent/")
 
-// Move changes an Application’s Status for the Desktop app and MCP. Moving to Applied
-// first freezes sent/ (when there is none), then appends the entry, so a failed copy
-// moves nothing and a retry starts clean; if the append then fails, the sent/ this move
-// made is removed again. An Application already at status is left as it is, sent/ and
-// all: an Applied one without sent/ (imported, say) is not frozen from today's files.
-// The append keeps AppendStatus's guard against a record changed by another writer;
-// if that writer moved it to status first, the sent/ made here is removed too.
+// Move changes an Application’s Status for the Desktop app and MCP. Moving to Applied first
+// freezes sent/, then appends the entry, so a failed copy moves nothing and a retry starts
+// clean. A sent/ already there stays when it has the same documents, and is otherwise renamed to
+// sent.earlier-<date>/ first; if the append then fails it is put back, and the new copy is kept as
+// sent.unfinished-<date>/. An Application already at status is left as it is, sent/ and all: an
+// Applied one without sent/ (imported, say) is not frozen from today's files.
+// The append keeps AppendStatus's guard against a record changed by another writer.
 func (s *Store) Move(folder, status string, at time.Time) (MoveResult, error) {
 	return s.MoveWithID(folder, status, at, "")
 }
 
 // MoveWithID is Move, also recording the employer's application ID in the manifest of the
-// sent/ it makes. Given an ID, a move that would make no sent/ is refused with
-// ErrNoNewSent before anything is written, so the ID is never silently dropped.
+// sent/ it makes. Given an ID, a move to Applied always makes one, and any other move is refused
+// with ErrNoNewSent before anything is written, so the ID is never silently dropped.
 func (s *Store) MoveWithID(folder, status string, at time.Time, applicationID string) (MoveResult, error) {
 	return writing(s, func(s *Store) (MoveResult, error) { return s.move(folder, status, at, applicationID) })
 }
@@ -54,36 +58,41 @@ func (s *Store) move(folder, status string, at time.Time, applicationID string) 
 	if err != nil {
 		return r, err
 	}
-	if applicationID != "" {
-		kept, err := lexists(filepath.Join(folder, sentDir))
-		if err != nil {
-			return r, err
-		}
-		if kept || a.Status == status || status != StatusApplied {
-			return r, ErrNoNewSent
-		}
+	if applicationID != "" && (a.Status == status || status != StatusApplied) {
+		return r, ErrNoNewSent
 	}
 	if a.Status == status {
 		return r, nil
 	}
-	if status == StatusApplied {
-		made, err := s.recordSent(folder, at, applicationID)
-		if err != nil {
-			return r, err
-		}
-		if !made && applicationID != "" {
-			return r, ErrNoNewSent // another writer froze it just now
-		}
-		r.MadeSent, r.KeptSent = made, !made
+	if status != StatusApplied {
+		r.Wrote, err = s.AppendStatus(folder, status, at)
+		return r, err
 	}
-	wrote, err := s.AppendStatus(folder, status, at)
-	if err != nil || !wrote {
-		if r.MadeSent {
-			_ = s.fs().RemoveAll(filepath.Join(folder, sentDir))
-		}
+	r, packet, err := s.publishSent(folder, at, applicationID)
+	if err != nil {
 		return MoveResult{}, err
 	}
-	r.Wrote = true
+	was, err := s.sentStateOf(folder)
+	if err == nil {
+		// Only this and a confirmed submission record what is in sent/ as sent.
+		r.Wrote, err = s.editRecord(folder, "", statusChange(status, at), func(tx *sql.Tx) error {
+			return s.registerPacket(tx, folder, packet)
+		})
+	}
+	if err != nil {
+		moved, unknown := false, error(nil)
+		if was.digests != nil {
+			moved, unknown = s.committed(folder, was.moved(status, packet))
+		}
+		if unknown != nil {
+			// Neither is touched: the next open goes by what the database has.
+			return MoveResult{}, errors.Join(err, unknown)
+		}
+		if !moved {
+			return MoveResult{}, errors.Join(err, s.unpublishSent(folder, r, at))
+		}
+		r.Wrote = true
+	}
 	return r, nil
 }
 
@@ -102,59 +111,135 @@ func (s *Store) RecordSent(folder string) error {
 			// Submitted files with no Status history are a broken record.
 			return errors.New("this Application has no Status history: move it to Applied, which also records what was sent")
 		}
-		made, err := s.recordSent(folder, time.Now(), "")
-		if made {
-			if err = s.registerSent(folder); err != nil {
-				_ = s.fs().RemoveAll(filepath.Join(folder, sentDir))
-			}
+		if there, err := lexists(filepath.Join(folder, sentDir)); err != nil || there {
+			return err
 		}
-		return err
+		at := time.Now()
+		r, packet, err := s.publishSent(folder, at, "")
+		if err != nil {
+			return err
+		}
+		if err := s.registerSent(folder, packet); err != nil {
+			return errors.Join(err, s.unpublishSent(folder, r, at))
+		}
+		return nil
 	})
 }
 
-// recordSent is RecordSent, also reporting whether it created sent/. The copy is built
-// in a sent.tmp-* folder beside it and renamed to sent/ only when whole, so a failure
-// leaves no sent/ (and no staging folder) and the next call starts again. The caller has
+// publishSent makes sent/ from the Application's documents now, or keeps one that has the same. It
+// returns what is to be recorded of it, if anything. The copy is built in a sent.tmp-* folder beside
+// it and renamed to sent/ only when whole, so a failure leaves everything as it was. The caller has
 // the Workspace lock.
-func (s *Store) recordSent(folder string, at time.Time, applicationID string) (bool, error) {
+func (s *Store) publishSent(folder string, at time.Time, applicationID string) (r MoveResult, packet map[string]frozenFile, err error) {
 	a, err := s.writableApplication(folder)
 	if err != nil {
-		return false, err
+		return r, nil, err
 	}
 	if a.SubmissionState != "" {
-		return false, ErrSubmission
+		return r, nil, ErrSubmission
+	}
+	records, err := sentRecords(s.db, s.relativePath(folder))
+	if err != nil || len(records) != 1 {
+		return r, nil, errors.Join(err, s.applicationRecord(folder))
+	}
+	record := records[0]
+	look, err := s.repairSent(record, false)
+	if err != nil {
+		return r, nil, err
 	}
 	sent := filepath.Join(folder, sentDir)
-	if exists, err := lexists(sent); err != nil || exists {
-		return false, err
+	info, err := os.Lstat(sent)
+	there := err == nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return r, nil, err
+	}
+	if there && !info.IsDir() {
+		return r, nil, notSentFolder(sent)
 	}
 	staging, err := s.mkdirStaging(folder)
 	if err != nil {
-		return false, err
+		return r, nil, err
 	}
+	published := false
+	defer func() {
+		if !published {
+			_ = s.fs().RemoveAll(staging)
+		}
+	}()
 	copies, err := s.fillSent(folder, staging)
+	if err != nil {
+		return r, nil, err
+	}
+	if there && applicationID == "" {
+		now, err := readSent(staging)
+		if err != nil {
+			return r, nil, err
+		}
+		if was, err := readSent(sent); err == nil && sameSent(sent, was, now, record.digests[sentDir]) {
+			if record.digests[sentDir] != nil {
+				was = nil // its records stay
+			}
+			return MoveResult{KeptSent: true, recorded: was != nil}, was, nil
+		}
+	}
+	err = s.writeManifest(folder, staging, at, applicationID, copies)
 	if err == nil {
-		err = s.writeManifest(folder, staging, at, applicationID, copies)
+		err = s.confirmSent(staging)
 	}
 	if err != nil {
-		_ = s.fs().RemoveAll(staging)
-		return false, err
+		return r, nil, err
+	}
+	if packet, err = readSent(staging); err != nil {
+		return r, nil, err
+	}
+	if there, err = s.clearSent(folder, record, look, there); err != nil {
+		return r, nil, err
+	}
+	if there {
+		if r.SetAside, err = s.setAsideSent(folder, sentEarlierPrefix, at); err != nil {
+			return r, nil, err
+		}
+		if slices.Contains(look.wrong, sentDir) {
+			s.noteWrong(record.folder, r.SetAside, record.digests[sentDir]) // its files belong there now
+		}
 	}
 	// A rename onto an existing empty folder would replace it, so look once more.
-	if exists, err := lexists(sent); err != nil || exists {
-		_ = s.fs().RemoveAll(staging)
-		return false, err
+	if exists, lost := lexists(sent); lost != nil {
+		err = lost
+	} else if exists {
+		err = &os.PathError{Op: opWrite, Path: sent, Err: os.ErrExist}
+	} else if err = s.fs().Rename(staging, sent); err == nil {
+		published, r.MadeSent = true, true
+		err = s.flushSent(folder)
 	}
-	if err := s.fs().Rename(staging, sent); err != nil {
-		_ = s.fs().RemoveAll(staging)
-		if exists, _ := lexists(sent); exists {
-			return false, nil // another writer froze it first
+	if err != nil {
+		return MoveResult{}, nil, errors.Join(err, s.unpublishSent(folder, r, at))
+	}
+	return r, packet, nil
+}
+
+// clearSent makes sure that no record of sent/ is left where a new copy goes. Records whose files are
+// in another folder that has none move there. Any others go aside with sent/, for which a missing
+// sent/ is made, empty. It reports whether there is a sent/ to set aside.
+func (s *Store) clearSent(folder string, r *sentRecord, look sentLook, there bool) (bool, error) {
+	if r.digests[sentDir] == nil {
+		return there, nil
+	}
+	if to := look.unclear[sentDir]; to != "" && r.looseIn(to) {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return there, err
 		}
-		return false, err
+		defer func() { _ = tx.Rollback() }()
+		if err := s.recordSentAt(tx, folder, sentRename{sentDir, to}); err != nil {
+			return there, err
+		}
+		return there, tx.Commit()
 	}
-	// Best effort: the copy is whole; this only makes the rename durable.
-	_ = s.fs().SyncDir(folder)
-	return true, nil
+	if there {
+		return true, nil
+	}
+	return true, s.fs().Mkdir(filepath.Join(folder, sentDir), privateDirMode)
 }
 
 // fillSent copies the sent files from folder into dir and returns what it copied.
@@ -258,37 +343,6 @@ func lexists(path string) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
-}
-
-// SetAsideSent renames an Application's sent/ to sent.undone-<date>/ (with -2, -3… when
-// that name is taken), for an undone move to Applied whose RecordSent made it: a later
-// real Apply then freezes a fresh sent/, instead of the mistaken move's copy standing as
-// what was sent. Nothing is deleted. It returns the new folder name.
-func (s *Store) SetAsideSent(folder string, at time.Time) (string, error) {
-	return writing(s, func(s *Store) (string, error) {
-		if err := s.applicationRecord(folder); err != nil {
-			return "", err
-		}
-		base := "sent.undone-" + at.Format("2006-01-02")
-		name := base
-		for n := 2; ; n++ {
-			if _, err := os.Lstat(filepath.Join(folder, name)); errors.Is(err, os.ErrNotExist) {
-				break
-			} else if err != nil {
-				return "", err
-			}
-			name = fmt.Sprintf("%s-%d", base, n)
-		}
-		if err := s.fs().Rename(filepath.Join(folder, sentDir), filepath.Join(folder, name)); err != nil {
-			return "", err
-		}
-		old := s.relativePath(filepath.Join(folder, sentDir)) + "/"
-		next := s.relativePath(filepath.Join(folder, name)) + "/"
-		if _, err := s.db.Exec("UPDATE application_sent_files SET path=?||substr(path,length(?)+1) WHERE instr(path,?)=1", next, old, old); err != nil {
-			return "", errors.Join(err, s.fs().Rename(filepath.Join(folder, name), filepath.Join(folder, sentDir)))
-		}
-		return name, nil
-	})
 }
 
 // copyIfPresent copies a regular file byte for byte with its Owner's permission bits,

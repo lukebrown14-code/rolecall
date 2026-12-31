@@ -47,6 +47,10 @@ func killPublished(t *testing.T, approved bool, in SubmissionRequest) (s *Store,
 	if a, err := s.Rescan(folder); err != nil || !a.Unsent() || !a.HasSent {
 		t.Fatalf("not interrupted after publishing: %s, %v", a.Status, err)
 	}
+	// The attempt finishes by itself, so the Owner is not told to look at its sent/.
+	if notes := strings.Join(s.PrivacyNotes(), " "); strings.Contains(notes, "/"+sentDir) {
+		t.Errorf("notes on opening = %s", notes)
+	}
 	return s, folder, in
 }
 
@@ -137,7 +141,7 @@ func TestConfirmKeepsThePublishedManifestAfterAnError(t *testing.T) {
 	}
 }
 
-// A damaged sent/ is made again from the staged files, still with the receipt.
+// A damaged sent/ is made again from the staged files, still with the receipt, and is itself kept.
 func TestConfirmRetryRepairsADamagedCopy(t *testing.T) {
 	t.Parallel()
 	s, folder, in := killPublished(t, true, confirmWith("SIM-42"))
@@ -153,6 +157,13 @@ func TestConfirmRetryRepairsADamagedCopy(t *testing.T) {
 	data, err := os.ReadFile(sent)
 	if err != nil || string(data) == "damaged" || !strings.Contains(readSentManifest(t, folder), "SIM-42") {
 		t.Errorf("sent resume %q, %v; manifest %s", data, err, readSentManifest(t, folder))
+	}
+	kept, err := filepath.Glob(filepath.Join(folder, sentUnfinishedPrefix+"*", outDir, "Resume.pdf"))
+	if err != nil || len(kept) != 1 {
+		t.Fatalf("damaged copies kept = %v, %v", kept, err)
+	}
+	if data, err := os.ReadFile(kept[0]); err != nil || string(data) != "damaged" {
+		t.Errorf("kept copy = %q, %v", data, err)
 	}
 }
 
