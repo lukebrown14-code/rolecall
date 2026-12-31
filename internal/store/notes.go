@@ -57,7 +57,10 @@ func (s *Store) EnsureNotes(folder string) error {
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		return s.atomicWrite(path, nil, privateFileMode)
+		if err := s.exchange(path, nil, privateFileMode, nil, "", nil); !errors.Is(err, ErrReplacedChanged) {
+			return err
+		}
+		return nil // another program has just made it
 	})
 }
 
@@ -102,7 +105,7 @@ func (s *Store) addNote(folder, heading, note, was string) (before Notes, now st
 			return Notes{}, "", err
 		}
 	}
-	if err := s.writeNotes(folder, after, was, keptInHistory); unfinished(err) {
+	if err := s.writeNotes(folder, after, was, keptInHistory); Made(err) {
 		return before, after.Revision(), err
 	} else if err != nil {
 		return Notes{}, "", err
@@ -164,7 +167,8 @@ func (s *Store) writeNotes(folder string, n Notes, was, kept string) error {
 		if err := unchanged(""); err != nil {
 			return err
 		}
-		if err := s.fs().Remove(path); err != nil {
+		same := func(data []byte) bool { return Notes{data: data, has: true}.Revision() == was }
+		if err := s.takeAway(path, kept, same, func() error { return unchanged("") }); err != nil {
 			return err
 		}
 		return s.confirmDeleted(path, kept)

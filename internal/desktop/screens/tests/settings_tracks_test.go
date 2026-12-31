@@ -10,6 +10,7 @@ import (
 )
 
 func TestSettingsTracksList(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	page := s.get("/settings?page=tracks")
 	says(t, page, "Open SWE", "Open Platform", "Move up", "Add a Track", "Searching")
@@ -22,6 +23,7 @@ func TestSettingsTracksList(t *testing.T) {
 
 // Undoing a removal brings back what the Track held of its own, not just its name.
 func TestSettingsTrackRemovalUndoRestoresItsSettings(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	s.post("/settings/track/add", url.Values{"name": {"Data"}})
 	s.post("/settings/track/override", url.Values{"track": {"Data"}, "category": {"salary"}, "mode": {"different"}})
@@ -36,6 +38,7 @@ func TestSettingsTrackRemovalUndoRestoresItsSettings(t *testing.T) {
 }
 
 func TestSettingsTrackAddAdoptReorderRemove(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	// Add a Track, then undo it.
 	out := s.post("/settings/track/add", url.Values{"name": {"Data"}})
@@ -82,6 +85,7 @@ func TestSettingsTrackAddAdoptReorderRemove(t *testing.T) {
 
 // A rename reviews what it will touch, then renames the Track for every Application on it.
 func TestSettingsTrackRenameRewritesMeta(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	form := s.get("/settings/track/rename?name=SWE")
 	if !strings.Contains(form, "New name") {
@@ -119,6 +123,7 @@ func TestSettingsTrackRenameRewritesMeta(t *testing.T) {
 // A change in Settings reaches Stats without a restart: serve reads follow_up_days once,
 // and the page re-reads config.toml on every draw.
 func TestSettingsFollowUpDaysTakeEffectWithoutRestart(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	if page := s.get("/stats"); !strings.Contains(page, "14 day window") {
 		t.Fatalf("Stats does not start on 14 days: %s", page)
@@ -133,6 +138,7 @@ func TestSettingsFollowUpDaysTakeEffectWithoutRestart(t *testing.T) {
 
 // A Track's row says how its count adds up, and the Track in use dialog opens from Remove.
 func TestSettingsTrackRowBreakdownAndTrackInUseDialog(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	row := s.get("/settings?page=tracks&track=SWE")
 	says(t, row, "17 applications: 10 active, 4 closed, 3 dismissed")
@@ -179,6 +185,7 @@ func TestSettingsEmptyTracksAndSourcesSayWhatGoesThere(t *testing.T) {
 // Tracks added at the same moment are each listed, or refused with what to do. None says it
 // was added and then is not there.
 func TestSettingsTracksAddedTogetherAreNotLost(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	const adds = 24
 	answers := make([]string, adds)

@@ -59,6 +59,12 @@ func (f stopFS) CreateTemp(dir, pattern string) (file store.AtomicFile, err erro
 func (f stopFS) Rename(from, to string) error {
 	return f.around("naming "+filepath.Base(to), func() error { return os.Rename(from, to) })
 }
+func (f stopFS) RenameNew(from, to string) error {
+	return f.around("naming "+filepath.Base(to), func() error { return store.OSFiles{}.RenameNew(from, to) })
+}
+func (f stopFS) Swap(a, b string) error {
+	return f.around("swapping "+filepath.Base(b), func() error { return store.OSFiles{}.Swap(a, b) })
+}
 func (f stopFS) Remove(p string) error {
 	return f.around("removing a file", func() error { return os.Remove(p) })
 }

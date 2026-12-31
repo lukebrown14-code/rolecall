@@ -33,7 +33,24 @@ func (f failingFS) Rename(from, to string) error {
 	if f.failed.Load() {
 		return errDisk
 	}
-	err := os.Rename(from, to)
+	if strings.Contains(to, ".rolecall-saving-") { // on its way: only a name in use counts
+		return os.Rename(from, to)
+	}
+	return f.place(from, to, os.Rename)
+}
+
+func (f failingFS) RenameNew(from, to string) error {
+	return f.place(from, to, store.OSFiles{}.RenameNew)
+}
+
+func (f failingFS) Swap(from, to string) error { return f.place(from, to, store.OSFiles{}.Swap) }
+
+// place gives a file a name that is in use.
+func (f failingFS) place(from, to string, rename func(string, string) error) error {
+	if f.failed.Load() {
+		return errDisk
+	}
+	err := rename(from, to)
 	if err == nil && filepath.Base(to) == f.placed {
 		f.failed.Store(true)
 	}

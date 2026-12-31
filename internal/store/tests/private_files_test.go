@@ -179,7 +179,7 @@ func TestNewWorkspacesAndCopiesArePrivateFromTheStart(t *testing.T) {
 	}
 	s := openNoted(t, root)
 	before := len(k.NewFolders)
-	if note, err := s.BackupReport(backup); err != nil || note != "" {
+	if note, err := s.BackupReport(backup); err != nil || note.String() != "" {
 		t.Fatalf("backup: %q, %v", note, err)
 	}
 	report, err := store.RestoreBackupReport(backup, filepath.Join(dir, "restored"))
@@ -191,7 +191,7 @@ func TestNewWorkspacesAndCopiesArePrivateFromTheStart(t *testing.T) {
 	}
 
 	k.Err = private.ErrNoPermissions
-	if note, err := s.BackupReport(filepath.Join(dir, "open")); err != nil || !strings.Contains(note, "This backup") {
+	if note, err := s.BackupReport(filepath.Join(dir, "open")); err != nil || !strings.Contains(note.String(), "This backup") {
 		t.Errorf("backup: %q, %v", note, err)
 	}
 	report, err = store.RestoreBackupReport(backup, filepath.Join(dir, "open-restored"))

@@ -36,6 +36,15 @@ func (e EditFiles) Same(f EditFiles) bool {
 	return e.HasJD == f.HasJD && e.Meta.same(f.Meta) && (!e.HasJD || e.JD.same(f.JD))
 }
 
+// WithJD is e as an Edit left it that wrote data to jd.md.
+func (e EditFiles) WithJD(data []byte) EditFiles {
+	e.JD, e.HasJD = FileBytes{data: data, has: true}, true
+	return e
+}
+
+// WithoutJD is e for an Edit that did not write jd.md.
+func (e EditFiles) WithoutJD() EditFiles { return EditFiles{Meta: e.Meta} }
+
 // EditChangedError refuses the Undo of an Edit because File holds something other than what
 // the Edit left. Nothing was written.
 type EditChangedError struct{ File string }
@@ -114,12 +123,16 @@ func (s *Store) PutEditBack(folder string, before, after EditFiles) error {
 				return err
 			}
 			left = s.putBack(folder, jdFile, before.JD, after.JD)
-			if left != nil && !unfinished(left) {
+			if left != nil && !Made(left) {
 				return left
 			}
 			now.Meta = blank
 		}
-		return cmp.Or(s.putBack(folder, metaFile, before.Meta, now.Meta), left)
+		err = s.putBack(folder, metaFile, before.Meta, now.Meta)
+		if err != nil && keptBoth(left) {
+			return withOther(&UnfinishedError{InUse: jdFile, Saved: true, Cause: err, Next: "The other fields are not back yet. Undo again"}, left)
+		}
+		return cmp.Or(err, left)
 	})
 }
 
@@ -170,7 +183,7 @@ func (s *Store) putBack(folder, name string, to, was FileBytes) error {
 		if err := unchanged(""); err != nil {
 			return err
 		}
-		if err := s.fs().Remove(path); err != nil {
+		if err := s.takeAway(path, keptInHistory, holding(was.data), func() error { return unchanged("") }); err != nil {
 			return err
 		}
 		return s.confirmDeleted(path, keptInHistory)

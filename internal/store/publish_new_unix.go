@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 
 	"golang.org/x/sys/unix"
 )
@@ -56,6 +57,42 @@ func publishWithoutRenameNew(from, to string) error {
 		return renameError(from, to, err)
 	}
 	return nil
+}
+
+// renameFree is publishNew for a save, which has to work on every disk. A disk that can neither
+// rename without replacing nor link, such as exFAT on a Mac, gets a look and then a plain rename: a
+// file that another program makes between the two is replaced there.
+func renameFree(from, to string) error {
+	err := renameNew(from, to)
+	if !errors.Is(err, errNoRenameNew) {
+		if err != nil {
+			return renameError(from, to, err)
+		}
+		return nil
+	}
+	return renameWithALook(from, to)
+}
+
+func renameWithALook(from, to string) error {
+	if info, err := os.Lstat(from); err != nil {
+		return err
+	} else if info.Mode().IsRegular() { // a link would be followed on some systems
+		if err := os.Link(from, to); err == nil {
+			_ = os.Remove(from) // the file has its new name, whatever becomes of the old one
+			return nil
+		} else if !noLinks(err) {
+			return err
+		}
+	}
+	if _, err := os.Lstat(to); !errors.Is(err, fs.ErrNotExist) {
+		return errors.Join(err, renameError(from, to, fs.ErrExist))
+	}
+	return os.Rename(from, to)
+}
+
+// noLinks reports the failure to link of a disk that has no links. Linux gives EPERM for that.
+func noLinks(err error) bool {
+	return slices.ContainsFunc([]error{unix.EPERM, unix.ENOTSUP, unix.EOPNOTSUPP, unix.ENOSYS}, func(e error) bool { return errors.Is(err, e) })
 }
 
 func renameError(from, to string, err error) error {

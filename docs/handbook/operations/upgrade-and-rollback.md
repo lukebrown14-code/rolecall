@@ -23,6 +23,11 @@ the Workspace writable, then open it again. Rolecall tells you where the first b
 notice and under **Settings → Backup and export**. It never removes these backups. Delete old ones
 yourself; keep them as private as the Workspace. A new Workspace needs none.
 
+An open can stop after it has updated the records, for example when the computer shuts down. The
+next open then saves a second backup, which older releases cannot read. The notice names both. Rolecall
+finds the first one by the folder's name, so it cannot tell whether that backup is of this Workspace or
+of another that had the same name: check what is in it before you go back to it.
+
 Some disks, such as some network and removable ones, cannot confirm that a backup was saved. Rolecall
 still opens the Workspace there and says so in the notice; keep a copy of the backup on another disk.
 It does not change the database format there. Copy the Workspace folder to this computer's own disk

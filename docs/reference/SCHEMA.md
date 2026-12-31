@@ -35,7 +35,7 @@ export serves it.
 `.rolecall-fetched/` holds the ads `fetch_ad` read, so `capture_lead` can save one by its
 `ad_ref` ([MCP](mcp.md)): at most 20 private (`0600`) JSON files of up to 2 MiB, each usable
 for an hour. It is a cache: old files that hold just what Rolecall wrote go when the next ad is kept, any other file there stays, deleting it loses nothing
-saved, and backups leave it out, other than the first one ([below](#the-first-backup)). Its own `.gitignore` (`*`) keeps it out of Git, and
+saved, and whole backups carry it with the rest of the folder ([below](#the-first-backup)). Its own `.gitignore` (`*`) keeps it out of Git, and
 `rolecall doctor` checks its permissions.
 
 `.rolecall-feedback.md` holds notes about improving Rolecall
@@ -276,6 +276,7 @@ first 61 characters hold no `-`, the cut keeps the first 60. When nothing is lef
 | `out/*.pdf` | — | `build_documents` | built documents, upload-ready names |
 | `attached/<document>/<file>` | — | desktop app | a file the Owner attached to send ([Attached files](#attached-files)). `<document>` is `resume` or `cover-letter`, and each holds at most one file, under its own name. A current valid PDF counts toward Ready |
 | `.previous/<file>` | — | MCP server | `resume.md`, `jd.md`, `fit.md` or another file as it was before an MCP client last replaced it: one copy of each, private (`0700`, the file `0600`). A server's rewrite of its own text keeps the older copy. Not a Document: never read, listed or frozen into `sent/`. The Owner may copy a file back, or delete the folder |
+| `.previous/kept/<name>-<12 hex digits><ext>` | — | the store | a version that was in conflict with another program's save, or that a stopped change left (see **When another program saves the same file at the same moment**). Not read. The portable export leaves it out |
 | `.submission-<attempt>/` | — | `browser_submission` | Private staging for the selected Resume and optional Cover letter PDFs. SQLite pins their digests and tracks the attempt. Keep this folder until reconciliation. Confirmation copies the PDFs the reviewed form record lists to `sent/`, under the names the Owner reviewed, with the form record and the manifest, then removes this folder. It copies no unrelated drafts or attachments. An attempt approved before form records existed sends every prepared PDF. When the Owner submitted the form themselves (`owner_submitted`), only the PDFs the employer received are copied to `sent/`, with the form record, and this folder is removed once the Application is Applied. Until then an empty `owner-submitted/` folder in it stops the form being submitted again. |
 | `sent/` | — | every manual move to Applied: the Desktop app and the MCP server | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, the newest built PDF per Document, `form-record.md` when the Application has a [form record](#form-records), any other unclassified `out/*.pdf` files and `attached/`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it when it has the same documents and no application ID is given, and otherwise renames it to `sent.earlier-*` first and says so |
 | `sent.tmp-*/` | — | as `sent/` | `sent/` while it is being copied. Only a crash leaves one; never read, safe to delete |
@@ -1242,6 +1243,61 @@ finished**: the message says what is done, what is left, which copy has all of i
 next. Deleting a CV again after that goes on with the same deleted item. Restoring one says for each
 file whether it is back, not confirmed, not saved, or left because something else has its name.
 
+### When another program saves the same file at the same moment
+
+An Editor or a sync program does not take the Workspace lock, so it can save a file just as Rolecall
+replaces or deletes it. Rolecall keeps the file that really had the name and compares it with the one
+it expected. `internal/store/outside_save.go` does this for notes, job ads, Documents, attached files,
+CVs, built PDFs and the Undo of each.
+
+| Rolecall was | If the file is not the one expected |
+| --- | --- |
+| Replacing it | Rolecall saves its version. The other one goes to `.previous/kept/` beside it, as `<name>-<12 hex digits><ext>`. The change is done, with a warning that says so and gives that path. If a later step of the change fails, the message gives the path too. |
+| Replacing it, and it is now a link or a folder | It is put back, and nothing is changed. The message says so. A link is never moved, as it could lead elsewhere from another folder. |
+| Deleting it | It is put back, and nothing is deleted. The message says that the file changed. |
+| Making a new file, and one of that name appears | That file stays, and nothing is changed. For a new Application, Rolecall takes away only what it had made, and names the folder if that stays. |
+
+While this goes on, a folder `.rolecall-saving-<number>/` beside the file holds one of the versions,
+under its own name. If Rolecall stops there, the next opening of the Workspace, or the next change in
+that folder, clears it up:
+
+- **It deletes no file.**
+- **A file gets its name back** only when the folder shows that Rolecall had taken the name and not yet
+  filled it: the new file is still in `incoming/` there, and the name is free.
+- **Every other file goes to `.previous/kept/`.** That can be the older version, another program's, one
+  that was being deleted, or one that Rolecall had not finished saving. A notice names the folder: in
+  the app and to an AI client, as for privacy (above). Only the program that did it says so, until it closes.
+- **Anything else stays as it is.** Rolecall acts only on a folder with exactly the name and layout that
+  it makes, at a place and for a file name that it manages. If only the name is as Rolecall gives it, the
+  notice names the folder.
+
+Nothing else is put in `.previous/kept/`, so no CV, Document or older copy takes the place of a file
+there. The portable export leaves out `.previous/`, and so these copies too. They can be the only copy
+of what another program saved, so look there before you rely on an export.
+
+What the system does not give:
+
+- **A program that keeps the file open.** If it writes into the open file after Rolecall has compared
+  it, that text goes with the old file. Windows refuses to move a file that is open, unless the
+  program allows it.
+- **A later save.** All this is for the file that Rolecall replaces or deletes. Once Rolecall's file has
+  its name, a save by another program is an ordinary later save: it is in use, and Rolecall says nothing.
+  Only when the disk did not confirm Rolecall's file, so that it is to be taken back, does Rolecall look
+  again. It then leaves the later save, and says so. A save in the instant between that look and the
+  taking back goes to `.previous/kept/`, and the message gives the path.
+- **Windows, and disks that cannot swap two files.** Linux and macOS swap the two versions in one step
+  on their usual disks. Elsewhere there are two steps, and between them the name has no file. Rolecall's
+  own readers of that file wait for up to 3 seconds. Another program that looks then finds none. After a stop it
+  stays so until Rolecall clears up.
+- **Disks without locks.** Another computer may be at work there, so Rolecall leaves a
+  `.rolecall-saving-<number>/` folder alone until it is one hour old. Until then a file can be missing,
+  also after the Workspace is opened or the folder is changed.
+- **Disks with neither links nor a rename that never replaces,** such as exFAT on some systems.
+  Rolecall looks whether the name is free and then takes it. A file that another program makes between
+  the two is replaced, also by a new file of Rolecall's.
+- **Rolecall's own files.** The copies in `.previous/` and `.versions/`, the Sweep report and the logs
+  are written without this.
+
 ## `templates/` (optional document Template overrides)
 
 The Plugin's default document Template is three files in `plugin/templates/`: `brand.typ`
@@ -1289,9 +1345,9 @@ letter case. The backup is never written.
 
 A disk that takes names differing only in letter case for one, such as a Mac's, follows the
 same rules for those clashes, and renames nothing else. Restore asks the disk. Two forms of
-one accented letter, which a Mac takes for one name, also stop the restore. A Save backup also
-holds `rolecall-backup-names.txt`, one quoted path to a line, so that restore can name a file
-lost in copying. The seal does not cover it and nothing is restored from it.
+one accented letter, which a Mac takes for one name, also stop the restore. A Save backup of an
+earlier release also holds `rolecall-backup-names.txt`, one quoted path to a line, so that restore
+can name a file lost in copying. The seal does not cover it and nothing is restored from it.
 
 ## Fixtures
 
@@ -1326,6 +1382,9 @@ backup is saved before the mark, so a Workspace restored from it is backed up ag
 The preference that tells the Owner about it is `first_open_backup` for number 1, and
 `first_open_backup-2` and so on for the next ones. The first whose name is free is used, so a
 preference of the Owner's with such a name keeps its value. It has `backup` (where it was saved),
+`earlier` (the newest whole backup from before an import or upgrade beside a folder with the
+Workspace's name, when `backup` was saved after one: nothing proves it is this Workspace's, and the
+notice says so),
 `differs`, `not_held` (each with `path` and `why`), `more` (how many names were left out),
 `unconfirmed` (its disk cannot confirm that it was saved) and `seen` (the notice was dismissed). It means nothing in a database without the mark, and no settings read
 holds it.
@@ -1345,7 +1404,9 @@ made itself, and nothing is replaced that this open did not make.** Just before 
   gives no change time, so there it is always read twice.
 - The database is the same file, and no other program has written in it.
 
-If any of these changed, opening starts again. After three tries it stops, unmarked. An import never
+If any of these changed, opening starts again. It starts again too when the only trouble with the
+backup is that files of Rolecall's changed while it was being saved, such as an Editor's temporary
+file that went. After three tries it stops, unmarked. An import never
 replaces a database, folder or backup that another program made meanwhile: it starts again or stops.
 It also stops at a `rolecall.sqlite-wal` or `-journal` without its database. One that appears as the
 database is published stops it too: the database goes back to `.rolecall-original`, and both stay.
@@ -1377,19 +1438,40 @@ connected. Both update metadata files are ignored by the Workspace’s `.gitigno
 
 ### The first backup
 
-It is the whole Workspace folder, with `rolecall.sqlite` as one consistent copy and two files more:
+It is a whole backup. **Save backup**, the backup before a later upgrade of the database format and an
+update backup are whole backups too: each is the whole Workspace folder, with `rolecall.sqlite` as
+one consistent copy and two files more:
 
 - `rolecall-backup-files.txt` lists every file, folder and link that was there, with its SHA-256 or
   where it leads, and why the backup does not hold it in full, if it does not. Its last line is the
   SHA-256 of the rest. An Owner's file with the name of either of these two is stored under another,
   which its line gives. Restore checks every line, and names what the backup lacks and any file the
   list does not have.
+  A backup lists every name and kind (file, folder, link, other) in the folder before it copies
+  anything, and adds what each later reading sees. Each one it does not hold as that kind it names,
+  even one that was moved or removed meanwhile; such a line may be under a name the backup holds as
+  no folder, or not at all. If it is Rolecall's, the backup is not saved. Only these go unnamed, by
+  their exact names and where Rolecall makes them: `.meta-<digits>` files at the root and in its
+  folders, `sent.tmp-<8 hex>` folders directly in an Application folder and `.rolecall-import-`, `-versions-`
+  or `-db-<digits>` folders at the root, each with what is in it, and what every backup leaves out
+  (below).
+  Rolecall does not open a folder with a `rolecall-backup.sha256` at its root, so restore gives an
+  Owner's file of that name the name `rolecall-backup.sha256.yours`, or one like it that is free, and
+  says so.
 - `rolecall-backup.sha256` holds the seal that every release checks, when an older release would
   restore the backup in full. Otherwise it starts `Rolecall backup v2`: an older release refuses it,
   and restore refuses it without the list.
 
-**This version refuses the first open when the backup cannot hold in full what is Rolecall's**, even
-if v0.12 opens that Workspace. The message names the file, says that nothing was changed and says
+Every whole backup leaves out Rolecall's lock and update-in-use files while they are empty, SQLite's
+working files (a journal that is left is kept as `unapplied-sqlite-journal.bin`, or a name like it
+that is free), `.rolecall-update-id` and `.rolecall-privacy-seen.json`. A Save backup copies the
+activity log and feedback notes after the other files, as they grow while Rolecall runs. It takes the
+database snapshot under the Workspace lock and copies the files without it, and fails when one of
+Rolecall's parts changed meanwhile. It names to the Owner every file it does not hold in full. Restore
+also names the files of the list's `differs` lines, as missing or as changed.
+
+**This version refuses a whole backup, and so the first open, when the backup cannot hold in full
+what is Rolecall's**, even if v0.12 opens that Workspace. The message names the file, says that nothing was changed and says
 what to do. Rolecall's are the parts of the Workspace in this file, and anything at the folder's root
 whose name starts with `.rolecall`, `rolecall`, `.previous` or `.meta-`, ignoring case. What stops it:
 
@@ -1399,7 +1481,8 @@ whose name starts with `.rolecall`, `rolecall`, `.previous` or `.meta-`, ignorin
 - a path that would be too long in the backup
 
 The Owner's other files never stop it: the list says what the backup lacks. Nor does a submitted file
-that is missing or was edited, which the backup keeps as it was found. An upgrade is stricter: a
+that is missing or was edited, when this is the first open, which keeps it as it was found. A Save
+backup and an update backup refuse such a file. An upgrade is stricter: a
 database of version 4 or earlier, so from before v0.12, does not open while such a file differs from
 its record, as in v0.12.
 

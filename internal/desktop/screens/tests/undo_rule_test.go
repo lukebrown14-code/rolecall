@@ -504,6 +504,7 @@ func TestEveryUndoFollowsTheRule(t *testing.T) {
 
 // The other writer is `rolecall mcp`, as an AI client runs it.
 func TestUndoTrackAddAfterAnMCPRename(t *testing.T) {
+	t.Parallel()
 	bin := build(t)
 	s := startMachineSettings(t)
 	other := another(t, s.root)
@@ -532,6 +533,7 @@ func TestUndoTrackAddAfterAnMCPRename(t *testing.T) {
 
 // The form cannot save criteria that are a JSON null, but a Track that holds them holds its own.
 func TestUndoOfTheSamePutsBackNullCriteria(t *testing.T) {
+	t.Parallel()
 	for name, beside := range map[string]func(*store.Store) error{
 		"alone": each(), "beside every Track's": words(func(v *store.SearchCriteria) { v.Avoid = "Travel" }), "beside its own": salary("SWE", "AUD 1"),
 	} {
@@ -558,6 +560,7 @@ func TestUndoOfTheSamePutsBackNullCriteria(t *testing.T) {
 
 // A change to what already holds would have an Undo that only takes back another's change.
 func TestSettingsUnchangedOffersNoUndo(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	other := another(t, s.root)
 	must(t, each(pause("SWE", true), gate(store.GateResumePages, "3"), rule(store.RuleMaxPostingAge, "20"))(other))

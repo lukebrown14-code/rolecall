@@ -14,7 +14,7 @@ type editedFS struct {
 }
 
 func (e editedFS) CreateTemp(dir, pattern string) (AtomicFile, error) {
-	if dir == filepath.Dir(e.path) {
+	if inHold(dir) {
 		if err := os.WriteFile(e.path, []byte(e.text), privateFileMode); err != nil {
 			return nil, err
 		}

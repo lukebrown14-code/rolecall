@@ -43,8 +43,9 @@ func TestRestoreNames(t *testing.T) {
 	}
 }
 
-// linuxBackup is a backup as one saved on Linux and copied to this computer: odd files are
-// added under the names it holds them by, sql runs on its database, and it is sealed again.
+// linuxBackup is a backup as an earlier release saved one on Linux, with a seal and no list, copied
+// to this computer: odd files are added under the names it holds them by, sql runs on its database,
+// and it is sealed again.
 func linuxBackup(t *testing.T, odd map[string]string, sql ...string) string {
 	t.Helper()
 	root, backup := filepath.Join(t.TempDir(), "ws"), filepath.Join(t.TempDir(), "backup")
@@ -56,6 +57,9 @@ func linuxBackup(t *testing.T, odd map[string]string, sql ...string) string {
 		t.Fatal(err)
 	}
 	if err := errors.Join(s.Backup(backup), s.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(backup, backupListName)); err != nil {
 		t.Fatal(err)
 	}
 	db, err := workspaceDB(backup)

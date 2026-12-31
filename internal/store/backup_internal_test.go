@@ -31,7 +31,7 @@ func TestBackupsNameAnUnrecoveredNonemptyJournal(t *testing.T) {
 	}
 	dest := filepath.Join(t.TempDir(), "manual")
 	note, err := s.BackupReport(dest)
-	if err != nil || !strings.Contains(note, archivedJournalName) {
+	if err != nil || !strings.Contains(note.String(), archivedJournalName) {
 		t.Fatalf("manual backup note = %q, error = %v", note, err)
 	}
 	update, err := s.BackupForUpdate(t.Context())
@@ -62,7 +62,7 @@ func TestEveryBackupHoldsAndChecksALeftJournal(t *testing.T) {
 		name, kept string
 		save       func(*testing.T, string) string
 	}{
-		{"manual", archivedJournalName, func(t *testing.T, root string) string {
+		{"manual", freed, func(t *testing.T, root string) string {
 			s, err := OpenWorkspace(root)
 			if err != nil {
 				t.Fatal(err)
