@@ -365,7 +365,7 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 		return err
 	}
 	folder, a := in.folder, in.app
-	company := titlecase(a.Company)
+	company := companyTitlecase(a.Company)
 	omit, err := r.Store.ContactOmit(a.Track)
 	if err != nil {
 		return unusable(err)

@@ -64,7 +64,7 @@ func (g Gates) resume(name, text string, extra []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	facts, err := g.checkFacts(name, text, false, extra)
+	facts, err := g.checkFacts(name, text, false, "", extra)
 	if err != nil {
 		return []string{skills}, err
 	}
@@ -87,7 +87,7 @@ func (g Gates) CheckLetter(text, company string) (notes []string, err error) {
 		return notes, err
 	}
 	notes = append(notes, content)
-	facts, err := g.checkFacts(letterName, text, true, nil)
+	facts, err := g.checkFacts(letterName, text, true, company, nil)
 	if err != nil {
 		return notes, err
 	}

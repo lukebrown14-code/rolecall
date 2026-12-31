@@ -16,8 +16,8 @@ const notAvailableTitle = "Facts that are NOT available"
 // extraForbidden are terms the NOT-available bullets imply but do not spell out.
 var extraForbidden = []string{"certification", "incident response", "threat detection", "security operations"}
 
-func (g Gates) checkFacts(name, text string, letter bool, extra []string) (string, error) {
-	errs := append(extra, g.factErrors(text, letter)...)
+func (g Gates) checkFacts(name, text string, letter bool, company string, extra []string) (string, error) {
+	errs := append(extra, g.factErrors(text, letter, company)...)
 	if len(errs) > 0 {
 		return "", errors.New("\n  " + name + " fails the fact gate:\n    - " +
 			strings.Join(errs, "\n    - ") +
@@ -29,13 +29,14 @@ func (g Gates) checkFacts(name, text string, letter bool, extra []string) (strin
 // FactErrors is every reason a Resume's or Cover letter's text breaks the fact rules,
 // without the other gates, as a drift check reads a Document; none means it is clean.
 func (g Gates) FactErrors(text string, letter bool) []string {
-	return g.factErrors(universalNewlines(text), letter)
+	return g.factErrors(universalNewlines(text), letter, "")
 }
 
-// factErrors is every reason the text breaks the fact rules.
-func (g Gates) factErrors(text string, letter bool) []string {
+// factErrors is every reason the text breaks the fact rules. company is the employer
+// a letter is to: its own digits ("4-Sight") are part of the name, not a claim.
+func (g Gates) factErrors(text string, letter bool, company string) []string {
 	profile := universalNewlines(g.Profile.Master)
-	errs := numberErrors(text, profile+"\n"+universalNewlines(g.Profile.Projects)+"\n"+universalNewlines(g.Profile.Evidence), letter)
+	errs := numberErrors(text, profile+"\n"+universalNewlines(g.Profile.Projects)+"\n"+universalNewlines(g.Profile.Evidence), letter, company)
 	for _, term := range notAvailableTerms(profile) {
 		haystack, starts := findTerm(text, term)
 		disclaimedTo := 0 // the end of the last sentence judged, so each is read once
@@ -69,7 +70,10 @@ func (g Gates) factErrors(text string, letter bool) []string {
 
 var numberPattern = regexp.MustCompile(`\p{Nd}[\p{Nd},]*(?:\.\p{Nd}+)?\+?%?`)
 
-func numberErrors(text, facts string, letter bool) []string {
+// numberErrors is the numbers the text claims and the register has not. The employer's
+// own digits ("4-Sight") are the name, not a claim, so a letter that names them is not
+// inventing a metric.
+func numberErrors(text, facts string, letter bool, company string) []string {
 	if letter {
 		text = dropSubjectLine(text)
 	}
@@ -77,6 +81,9 @@ func numberErrors(text, facts string, letter bool) []string {
 	for _, t := range numericTokens(facts) {
 		allowed[t] = true
 		cores[strings.TrimRight(t, "%+")] = true
+	}
+	for _, t := range numericTokens(company) {
+		allowed[t] = true
 	}
 	var errs []string
 	seen := map[string]bool{}
