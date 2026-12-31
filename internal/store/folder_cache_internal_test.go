@@ -8,6 +8,7 @@ import (
 )
 
 func TestFileCacheDetectsInPlaceRewriteAndCachesSettledFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, jdFile)
 	s, err := openFolder(dir, nil)

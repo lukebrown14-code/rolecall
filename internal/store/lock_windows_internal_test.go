@@ -33,6 +33,7 @@ func takeAlone(t *testing.T, path string) (letGo func()) {
 // A lock file that another program keeps to itself cannot be locked, so a write waits for
 // it as for the lock, and is refused if it is not let go in time.
 func TestAWriteWaitsForALockFileThatIsNotShared(t *testing.T) {
+	t.Parallel()
 	s, folder := lockBench(t)
 	letGo := takeAlone(t, s.lock.path)
 	s.lock.wait = 100 * time.Millisecond
@@ -51,6 +52,7 @@ func TestAWriteWaitsForALockFileThatIsNotShared(t *testing.T) {
 }
 
 func TestTheLockFileCanBeReadWhileItIsHeld(t *testing.T) {
+	t.Parallel()
 	s, _ := lockBench(t)
 	if err := os.WriteFile(s.lock.path, []byte("old"), privateFileMode); err != nil {
 		t.Fatal(err)
@@ -62,6 +64,7 @@ func TestTheLockFileCanBeReadWhileItIsHeld(t *testing.T) {
 }
 
 func TestAReadOnlyLockFileRefusesTheWrite(t *testing.T) {
+	t.Parallel()
 	s, folder := lockBench(t)
 	if err := os.WriteFile(s.lock.path, nil, 0o400); err != nil {
 		t.Fatal(err)
@@ -73,6 +76,7 @@ func TestAReadOnlyLockFileRefusesTheWrite(t *testing.T) {
 }
 
 func TestADiskThatCannotLockIsRefusedInPlainWords(t *testing.T) {
+	t.Parallel()
 	for _, said := range []error{windows.ERROR_NOT_SUPPORTED, windows.ERROR_CALL_NOT_IMPLEMENTED, windows.ERROR_INVALID_FUNCTION} {
 		t.Run(said.Error(), func(t *testing.T) {
 			if got := lockError(said); got != ErrCannotLock {
@@ -92,6 +96,7 @@ func TestADiskThatCannotLockIsRefusedInPlainWords(t *testing.T) {
 }
 
 func TestOtherLockFailuresAreNotTakenForADiskWithoutLocks(t *testing.T) {
+	t.Parallel()
 	if got := lockError(nil); got != nil {
 		t.Errorf("lockError(nil) = %v", got)
 	}

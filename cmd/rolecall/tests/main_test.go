@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/desktop/window"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
@@ -420,7 +421,8 @@ var cachedRolecall = sync.OnceValues(func() (string, error) {
 	}
 	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
 	binary := filepath.Join(dir, testenv.Exe("rolecall"))
-	if out, err := exec.Command("go", "build", "-o", binary, "..").CombinedOutput(); err != nil {
+	args := append(append([]string{"build"}, testenv.BuildTagArgs()...), "-o", binary, "..")
+	if out, err := exec.Command("go", args...).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build: %s %w", out, err)
 	}
 	return binary, nil
@@ -438,7 +440,8 @@ func buildRolecall(t *testing.T) string {
 // `rolecall --version` reports the build version injected with ldflags.
 func TestCLIVersionFlagReportsBuildVersion(t *testing.T) {
 	binary := filepath.Join(t.TempDir(), testenv.Exe("rolecall"))
-	if out, err := exec.Command("go", "build", "-ldflags", "-X main.version=v9.9.9", "-o", binary, "..").CombinedOutput(); err != nil {
+	args := append(append([]string{"build"}, testenv.BuildTagArgs()...), "-ldflags", "-X main.version=v9.9.9", "-o", binary, "..")
+	if out, err := exec.Command("go", args...).CombinedOutput(); err != nil {
 		t.Fatalf("build: %s %v", out, err)
 	}
 	out, err := exec.Command(binary, "--version").CombinedOutput()
@@ -527,6 +530,9 @@ func TestDoctorFailsWhatTheSweepRefuses(t *testing.T) {
 
 func TestCLIFirstRunMakesTheWorkspacePrivateUnderALooseUmask(t *testing.T) {
 	testenv.NeedsPrivateFiles(t)
+	if !window.BuiltWithGUI() {
+		t.Skip("nogui build refuses default window mode before first-run starter setup")
+	}
 	binary := buildRolecall(t)
 	home := t.TempDir()
 	workspace := filepath.Join(home, ".rolecall", "workspace")

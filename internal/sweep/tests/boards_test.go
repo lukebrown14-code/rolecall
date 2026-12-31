@@ -30,6 +30,7 @@ func quietOf(get sweep.Getter) sweep.Quiet {
 }
 
 func TestGreenhouseCompanyFallback(t *testing.T) {
+	t.Parallel()
 	// plugin/tests/test_sweep.py::test_greenhouse_company_fallback
 	payload := `{"jobs": [{"title": "Dev", "location": {"name": "Brisbane, Australia"},` +
 		` "absolute_url": "u", "content": ""}]}`
@@ -43,6 +44,7 @@ func TestGreenhouseCompanyFallback(t *testing.T) {
 }
 
 func TestGreenhouseReadsEveryField(t *testing.T) {
+	t.Parallel()
 	payload := `{"jobs": [{
 		"title": "Senior Engineer",
 		"company_name": "Acme",
@@ -76,6 +78,7 @@ func TestGreenhouseReadsEveryField(t *testing.T) {
 }
 
 func TestGreenhouseFallsBackToUpdatedAt(t *testing.T) {
+	t.Parallel()
 	payload := `{"jobs": [{"title": "Dev", "updated_at": 1700000000000, "content": ""}]}`
 	jobs, err := sweep.FromGreenhouse("acme", getterReturning(payload))
 	if err != nil {
@@ -87,6 +90,7 @@ func TestGreenhouseFallsBackToUpdatedAt(t *testing.T) {
 }
 
 func TestAshbyCompanyIsReadable(t *testing.T) {
+	t.Parallel()
 	// plugin/tests/test_sweep.py::test_ashby_company_is_readable
 	payload := `{"jobs": [{"title": "Dev", "location": "Sydney", "jobUrl": "u",` +
 		` "descriptionHtml": "<p>x</p>"}]}`
@@ -100,6 +104,7 @@ func TestAshbyCompanyIsReadable(t *testing.T) {
 }
 
 func TestAshbyFallsBackToPlainDescription(t *testing.T) {
+	t.Parallel()
 	payload := `{"jobs": [{"title": "Dev", "descriptionHtml": "", "descriptionPlain": "plain text"}]}`
 	jobs, err := sweep.FromAshby("acme", getterReturning(payload))
 	if err != nil {
@@ -111,6 +116,7 @@ func TestAshbyFallsBackToPlainDescription(t *testing.T) {
 }
 
 func TestBadJSONIsAFailure(t *testing.T) {
+	t.Parallel()
 	// plugin/tests/test_sweep.py::test_bad_json_is_failed
 	_, err := sweep.FromAshby("x", getterReturning("<html>not json"))
 	if err == nil || !strings.Contains(err.Error(), "bad JSON") {
@@ -119,6 +125,7 @@ func TestBadJSONIsAFailure(t *testing.T) {
 }
 
 func TestEmptyGreenhouseBoardIsOK(t *testing.T) {
+	t.Parallel()
 	// plugin/tests/test_sweep.py::test_empty_board_is_ok_zero
 	jobs, err := sweep.FromGreenhouse("quiet", getterReturning(`{"jobs": []}`))
 	if err != nil || len(jobs) != 0 {
@@ -127,6 +134,7 @@ func TestEmptyGreenhouseBoardIsOK(t *testing.T) {
 }
 
 func TestLeverErrorObjectIsAFailure(t *testing.T) {
+	t.Parallel()
 	// plugin/tests/test_sweep.py::test_lever_error_object_is_failure
 	_, err := sweep.FromLever("ghost", getterReturning(`{"ok":false,"error":"Document not found"}`))
 	if err == nil || !strings.Contains(err.Error(), "not found") {
@@ -135,6 +143,7 @@ func TestLeverErrorObjectIsAFailure(t *testing.T) {
 }
 
 func TestLeverReadsEveryField(t *testing.T) {
+	t.Parallel()
 	payload := `[{"text": "Engineer", "categories": {"location": "Sydney"},` +
 		` "hostedUrl": "https://jobs.lever.co/acme/9", "createdAt": "2026-02-03",` +
 		` "descriptionPlain": "<p>Build</p>"}]`
@@ -157,6 +166,7 @@ func TestLeverReadsEveryField(t *testing.T) {
 }
 
 func TestSmartRecruitersGetsContentForBlockerScan(t *testing.T) {
+	t.Parallel()
 	// plugin/tests/test_sweep.py::test_smartrecruiters_gets_content_for_blocker_scan
 	listing := `{"content": [
 		{"id": "1", "name": "Software Engineer", "company": {"name": "Wise Co"},
@@ -194,6 +204,7 @@ func TestSmartRecruitersGetsContentForBlockerScan(t *testing.T) {
 }
 
 func TestSmartRecruitersKeepsSectionOrder(t *testing.T) {
+	t.Parallel()
 	listing := `{"content": [{"id": "1", "name": "Engineer", "location": {}}]}`
 	detail := `{"jobAd": {"sections": {"z": {"text": "first"}, "a": {"text": "second"}}}}`
 	get := func(url string) (string, error) {
@@ -212,6 +223,7 @@ func TestSmartRecruitersKeepsSectionOrder(t *testing.T) {
 }
 
 func TestSmartRecruitersSurvivesABadDetail(t *testing.T) {
+	t.Parallel()
 	listing := `{"content": [{"id": "1", "name": "Engineer", "location": {}}]}`
 	get := func(url string) (string, error) {
 		if strings.HasSuffix(url, "/1") {
@@ -229,6 +241,7 @@ func TestSmartRecruitersSurvivesABadDetail(t *testing.T) {
 }
 
 func TestMichaelPageCompanyAndCap(t *testing.T) {
+	t.Parallel()
 	// plugin/tests/test_sweep.py::test_michael_page_company_and_cap
 	var paths strings.Builder
 	for i := 0; i < 30; i++ {
@@ -269,6 +282,7 @@ func TestMichaelPageCompanyAndCap(t *testing.T) {
 }
 
 func TestMichaelPageDedupesAndSortsPaths(t *testing.T) {
+	t.Parallel()
 	page := `<a href="/job-detail/b/ref/2">x</a><a href="/job-detail/a/ref/1">y</a>` +
 		`<a href="/job-detail/a/ref/1">z</a>`
 	get := func(url string) (string, error) {
@@ -291,6 +305,7 @@ func TestMichaelPageDedupesAndSortsPaths(t *testing.T) {
 }
 
 func TestPlatformsRegistryCoversEveryPlatform(t *testing.T) {
+	t.Parallel()
 	platforms := sweep.Platforms(t.Context(), getterReturning("{}"), func(string) string { return "" }, func(string) bool { return false })
 	if len(platforms) != 5 {
 		t.Fatalf("got %d platforms", len(platforms))
@@ -319,6 +334,7 @@ func TestPlatformsRegistryCoversEveryPlatform(t *testing.T) {
 }
 
 func TestPlatformsBindTheCollectors(t *testing.T) {
+	t.Parallel()
 	get := getterReturning(`{"jobs": [{"title": "Dev", "content": ""}]}`)
 	platforms := sweep.Platforms(t.Context(), get, quietOf(get), func(string) bool { return false })
 	var greenhouse sweep.Platform
@@ -334,6 +350,7 @@ func TestPlatformsBindTheCollectors(t *testing.T) {
 }
 
 func TestDisplayName(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"relevance-ai":  "Relevance Ai",
 		"octopusDeploy": "Octopusdeploy",
@@ -348,6 +365,7 @@ func TestDisplayName(t *testing.T) {
 }
 
 func TestPostedDate(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		in   any
 		want string
@@ -369,12 +387,14 @@ func TestPostedDate(t *testing.T) {
 }
 
 func TestPostedDateOutOfRange(t *testing.T) {
+	t.Parallel()
 	if got := sweep.PostedDate(float64(1e18)); got != "" {
 		t.Fatalf("got %q", got)
 	}
 }
 
 func TestStripHTML(t *testing.T) {
+	t.Parallel()
 	in := "<p>Hello &amp; welcome</p><script>bad()</script>&nbsp;world<br>bye &rsquo;now"
 	want := "Hello & welcome\n world\nbye 'now"
 	if got := sweep.StripHTML(in); got != want {
@@ -383,6 +403,7 @@ func TestStripHTML(t *testing.T) {
 }
 
 func TestClassifyAccess(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		status int
 		body   string
@@ -407,6 +428,7 @@ func TestClassifyAccess(t *testing.T) {
 }
 
 func TestGetConvertsFetchErrorsToSourceErrors(t *testing.T) {
+	t.Parallel()
 	// A refused connection has no status: a SourceError with access "error".
 	_, err := guarded.Get(t.Context(), "http://127.0.0.1:1/", time.Second)
 	var sourceErr *sweep.SourceError
@@ -418,6 +440,7 @@ func TestGetConvertsFetchErrorsToSourceErrors(t *testing.T) {
 // A posting id that is a JSON number still makes the posting's own URL, and the ad body is
 // fetched under it: without the id every posting got one URL and the Sweep kept the first.
 func TestSmartRecruitersAcceptsNumericIds(t *testing.T) {
+	t.Parallel()
 	listing := `{"content": [
 		{"id": 7430001, "name": "Software Engineer", "location": {}},
 		{"id": 7430002, "name": "Platform Engineer", "location": {}}

@@ -26,6 +26,9 @@ func publishNew(from, to string) error {
 	return nil
 }
 
+// publishOnce is publishNew: only Windows refuses a rename because a file is open, and tries again.
+func publishOnce(from, to string) error { return publishNew(from, to) }
+
 // publishWithoutRenameNew is publishNew for a disk with no operation for it. A file is linked to
 // its new name, which fails when the name is taken, and then loses the old one. A plain rename
 // of a folder replaces nothing but an empty folder: over a file or a folder with anything in it,

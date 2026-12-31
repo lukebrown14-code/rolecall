@@ -198,7 +198,8 @@ func (b UpdateBackup) retireOne(path string, handedOver bool) {
 	b.owner.noteBackup(exposed)
 	defer func() { _ = os.Remove(pending) }()
 	moved := filepath.Join(pending, filepath.Base(path))
-	if err := publishNew(path, moved); err != nil {
+	// The Workspace is locked, and a later update tries again, so a busy copy is not waited for.
+	if err := publishOnce(path, moved); err != nil {
 		return
 	}
 	// Recheck after the rename in case the Owner put a different backup at path.
