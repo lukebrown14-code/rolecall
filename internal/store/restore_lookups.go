@@ -16,6 +16,7 @@ func lookupNames() []string {
 		legacyWorkspaceFile, brandFile, gitignoreFile, backupSeal,
 		databaseName + "-journal", databaseName + "-wal", databaseName + "-shm",
 		ActivityFile, activityKept, FeedbackFile, lastClientFile,
+		lockFile, updateUseFile, updateWorkspaceID,
 		path.Join(cvDir, attachedDir), path.Join(cvDir, outDir), path.Join(cvDir, previousDir),
 		path.Join(jobsSegment, ArchiveDir), path.Join(jobsSegment, ManualSweepsDir),
 		path.Join(jobsSegment, rolesFile), path.Join(jobsSegment, sweepReportFile),

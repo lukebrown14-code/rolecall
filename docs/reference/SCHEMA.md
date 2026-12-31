@@ -66,6 +66,8 @@ defined in `GLOSSARY.md`.
 <workspace>/
 ├─ workspace.json              # tracks, gates, Search rules, Source registry
 ├─ .rolecall-lock              # empty; held by the program that is writing (see below)
+├─ .rolecall-update-use        # update handoff lock shared by AI clients
+├─ .rolecall-update-id         # random identity for this Workspace’s automatic update backups
 ├─ templates/                  # optional document Template overrides (see below)
 │  ├─ brand.typ
 │  ├─ resume.typ
@@ -998,6 +1000,18 @@ Workspace, but the backup does not have it:
 - a file changed while it is compared, after it was read, or before the mark is committed. The
   database cannot change then: the comparison holds its write lock.
 - a database changed while an upgrade step runs
+
+### Update backup retention
+
+Rolecall saves a whole backup before downloading update files. It tracks this Workspace by a
+random ID in `.rolecall-update-id`. The ID is local metadata and is excluded from backups, so
+a restore can have its own ID without changing the SQLite schema. Rolecall keeps the latest
+three successful handoff backups and up to three unmodified failed-attempt backups. It leaves
+moved or edited backups and backups it cannot tidy for the Owner.
+
+`.rolecall-update-use` coordinates a handoff with AI clients using this Workspace. The update
+holds an exclusive lock while it hands over the package. AI clients hold a shared lock while
+connected. Both update metadata files are ignored by the Workspace’s `.gitignore`.
 
 ### The first backup
 

@@ -3,10 +3,13 @@
 package screens_test
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -16,9 +19,38 @@ import (
 // A disk that fills partway through the backup stops the update. A limit on file size stands in
 // for the full disk: the system refuses the write that would copy the large CV, after smaller
 // files were copied. The three update backups there already must stay, since none replaced them.
-// No parallel test runs while this one does.
+// Run in a fresh test process without the parent's Go test cache log, which can itself
+// exceed the file-size limit even though the scenario passes.
 func TestAnUpdateStopsWhenTheDiskFillsDuringTheBackup(t *testing.T) {
-	t.Skip("#554 backs up, downloads and checks an update")
+	const (
+		child    = "ROLECALL_TEST_UPDATE_DISK_LIMIT_CHILD"
+		complete = "Completed the update backup full-disk scenario"
+	)
+	if os.Getenv(child) == "1" {
+		checkUpdateBackupWithFullDisk(t)
+		if !t.Failed() {
+			fmt.Println(complete)
+		}
+		return
+	}
+
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), binary, "-test.run=^"+t.Name()+"$")
+	cmd.Env = append(os.Environ(), child+"=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("full-disk test process: %v\n%s", err, out)
+	}
+	if !slices.Contains(strings.Split(string(out), "\n"), complete) {
+		t.Fatalf("child did not complete the full-disk scenario:\n%s", out)
+	}
+}
+
+func checkUpdateBackupWithFullDisk(t *testing.T) {
+	t.Helper()
 	const (
 		largest = 4 << 20
 		largeCV = 12 << 20

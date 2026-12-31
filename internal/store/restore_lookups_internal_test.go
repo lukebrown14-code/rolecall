@@ -19,6 +19,7 @@ func looked() []string {
 		"workspace.json", "brand.typ", ".gitignore", "rolecall-backup.sha256",
 		"rolecall.sqlite-journal", "rolecall.sqlite-wal", "rolecall.sqlite-shm",
 		".rolecall-activity.log", ".rolecall-activity.log.1", ".rolecall-feedback.md", ".rolecall-last-client.json",
+		".rolecall-lock", ".rolecall-update-use", ".rolecall-update-id",
 		"cv/attached/", "cv/out/", "cv/.previous/",
 		"jobs/_archive/", "jobs/manual-sweeps/", "jobs/roles.json", "jobs/sweep-candidates.md",
 		"jobs/TRACKER.md", "jobs/SHORTLIST.md", "jobs/DISMISSED.md", "jobs/INBOX.md",
