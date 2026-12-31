@@ -129,12 +129,12 @@ func (s *Session) Undo() (UndoResult, error) {
 	return res, nil
 }
 
-// undoTop undoes the last entry, a single one, and drops it. One that fails is kept, with
-// the steps done, so the Owner can try again. The lock is held.
+// undoTop undoes the last entry, a single one, and drops it, also when it was made with a warning.
+// One that fails is kept, with the steps done, so the Owner can try again. The lock is held.
 func (s *Session) undoTop() (Undone, error) {
 	top := len(s.undo) - 1
 	u, err := s.takeBack(&s.undo[top])
-	if err == nil {
+	if err == nil || store.Made(err) {
 		s.undo = s.undo[:top]
 	}
 	return u, err

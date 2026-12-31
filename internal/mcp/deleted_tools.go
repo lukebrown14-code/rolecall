@@ -36,6 +36,7 @@ type deleteCVInput struct {
 
 type deletedOutput struct {
 	DeletedItem int64 `json:"deleted_item" jsonschema:"pass it to restore_deleted_item to put this back"`
+	warned
 }
 
 type cvFileOutput struct {
@@ -53,6 +54,12 @@ type attachCVFileInput struct {
 type attachCVFileOutput struct {
 	cvFileOutput
 	DeletedItem int64 `json:"deleted_item,omitempty" jsonschema:"the file replaced, for restore_deleted_item"`
+	warned
+}
+
+type restoredItemOutput struct {
+	store.DeletedItem
+	warned
 }
 
 type removeCVFileInput struct {
@@ -167,11 +174,12 @@ func (w *writer) deleteCV(in deleteCVInput) (deletedOutput, error) {
 	if err != nil {
 		return deletedOutput{}, err
 	}
-	id, err := w.store.DeleteCV(name, in.Revision)
-	if err != nil {
+	var out deletedOutput
+	out.DeletedItem, err = w.store.DeleteCV(name, in.Revision)
+	if err := out.made(err); err != nil {
 		return deletedOutput{}, deletedError(path, err)
 	}
-	return deletedOutput{DeletedItem: id}, nil
+	return out, nil
 }
 
 // generalCVFolder is cv/attached/, once it and cv/ are the Workspace's own.
@@ -216,10 +224,11 @@ func (w *writer) attachCVFile(in attachCVFileInput) (attachCVFileOutput, error) 
 		return out, err
 	}
 	now, id, err := w.store.AttachCVFile(upload, in.Version)
-	if err != nil {
+	if err := out.made(err); err != nil {
 		return out, deletedError(dir, err)
 	}
-	return attachCVFileOutput{cvFileOutput: cvFileOf(now), DeletedItem: id}, nil
+	out.cvFileOutput, out.DeletedItem = cvFileOf(now), id
+	return out, nil
 }
 
 func (w *writer) removeCVFile(in removeCVFileInput) (deletedOutput, error) {
@@ -227,22 +236,23 @@ func (w *writer) removeCVFile(in removeCVFileInput) (deletedOutput, error) {
 	if err != nil {
 		return deletedOutput{}, err
 	}
-	id, err := w.store.RemoveCVFile(in.Version)
-	if err != nil {
+	var out deletedOutput
+	out.DeletedItem, err = w.store.RemoveCVFile(in.Version)
+	if err := out.made(err); err != nil {
 		return deletedOutput{}, deletedError(dir, err)
 	}
-	return deletedOutput{DeletedItem: id}, nil
+	return out, nil
 }
 
-func (w *writer) restoreDeletedItem(in restoreDeletedInput) (store.DeletedItem, error) {
-	var item store.DeletedItem
+func (w *writer) restoreDeletedItem(in restoreDeletedInput) (restoredItemOutput, error) {
+	var item restoredItemOutput
 	items, err := w.store.DeletedItems()
 	if err != nil {
 		return item, err
 	}
 	for _, i := range items {
 		if i.ID == in.DeletedItem {
-			item = i
+			item.DeletedItem = i
 		}
 	}
 	// The files a restore writes are checked as the delete checked them.
@@ -265,7 +275,8 @@ func (w *writer) restoreDeletedItem(in restoreDeletedInput) (store.DeletedItem, 
 	if err != nil {
 		return item, err
 	}
-	if _, err := w.store.RestoreDeleted(in.DeletedItem, in.Current); err != nil {
+	_, err = w.store.RestoreDeleted(in.DeletedItem, in.Current)
+	if err := item.made(err); err != nil {
 		return item, deletedError(path, err)
 	}
 	return item, nil

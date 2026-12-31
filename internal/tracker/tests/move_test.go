@@ -24,7 +24,11 @@ import (
 
 // moveFS is the OS with writes that can be made to fail: fail sees the path a file is
 // published to, or a folder renamed to.
-type moveFS struct{ fail func(path string) error }
+type moveFS struct {
+	fail func(path string) error
+	// lost, when it names a file, fails every folder flush once that file is deleted.
+	lost *string
+}
 
 func (f moveFS) CreateTemp(dir, pattern string) (store.AtomicFile, error) {
 	return os.CreateTemp(dir, pattern)
@@ -35,11 +39,24 @@ func (f moveFS) Rename(from, to string) error {
 	}
 	return os.Rename(from, to)
 }
-func (moveFS) Remove(p string) error                     { return os.Remove(p) }
+func (f moveFS) Remove(p string) error {
+	err := os.Remove(p)
+	if err == nil && filepath.Base(p) == *f.lost {
+		*f.lost = lostNow
+	}
+	return err
+}
 func (moveFS) MkdirAll(p string, mode os.FileMode) error { return os.MkdirAll(p, mode) }
 func (moveFS) Mkdir(p string, mode os.FileMode) error    { return os.Mkdir(p, mode) }
 func (moveFS) RemoveAll(p string) error                  { return os.RemoveAll(p) }
-func (moveFS) SyncDir(string) error                      { return nil }
+func (f moveFS) SyncDir(string) error {
+	if *f.lost == lostNow {
+		return errDisk
+	}
+	return nil
+}
+
+const lostNow = "/"
 
 var errDisk = errors.New("disk full")
 
@@ -57,6 +74,7 @@ type moveBench struct {
 	*tracker.Session
 	now  time.Time
 	fail func(path string) error // nil lets every write through
+	lost string                  // as moveFS has it
 }
 
 func newMoveBench(t *testing.T) *moveBench {
@@ -82,7 +100,7 @@ func (b *moveBench) open() {
 			return nil
 		}
 		return b.fail(path)
-	}})
+	}, &b.lost})
 	if err != nil {
 		b.t.Fatal(err)
 	}

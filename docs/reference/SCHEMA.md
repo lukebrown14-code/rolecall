@@ -34,7 +34,7 @@ export serves it.
 
 `.rolecall-fetched/` holds the ads `fetch_ad` read, so `capture_lead` can save one by its
 `ad_ref` ([MCP](mcp.md)): at most 20 private (`0600`) JSON files of up to 2 MiB, each usable
-for an hour. It is a cache: old files go when the next ad is kept, deleting it loses nothing
+for an hour. It is a cache: old files that hold just what Rolecall wrote go when the next ad is kept, any other file there stays, deleting it loses nothing
 saved, and backups leave it out, other than the first one ([below](#the-first-backup)). Its own `.gitignore` (`*`) keeps it out of Git, and
 `rolecall doctor` checks its permissions.
 
@@ -175,7 +175,7 @@ defined in `GLOSSARY.md`.
 │  ├─ general.md
 │  ├─ attached/                # the general CV file the Owner attached (see below)
 │  ├─ .previous/               # the CV version an MCP client last replaced (see below)
-│  └─ out/<name>/              # built CV PDFs
+│  └─ out/<name>/              # built CV PDFs; each one replaced is kept in its .previous/
 └─ jobs/
    ├─ roles.json               # optional role catalogue (see below)
    ├─ sweep-candidates.md      # raw Sweep output; not an Application (see below)
@@ -265,9 +265,14 @@ an Application folder, and `cv/attached/` for the general CV. Each folder holds 
   one starting with a dot, or starting or ending with a space; and a Windows device name
   (`CON`, `NUL`, `COM1`…).
 - **Copy, not a link:** attaching copies the file in. Replacing or removing deletes only that
-  copy, never the Owner's original or anything in `sent/`. Application PDFs retain
+  attached file, never the Owner's original or anything in `sent/`. Application PDFs retain
   their original filenames, contents and draft sources in Document history. Restore
   adds a new version to the slot.
+- **The general CV's older files:** the general CV has no Document history. When the desktop app
+  replaces or removes its file, a copy goes to `cv/attached/.previous/` first, as
+  `<name>-<12 hex digits><ext>`, where the digits are from the contents. A name that anything else
+  has, such as a copy edited since, is left, and the new copy ends in `-2`. The Owner may copy one
+  back or delete the folder. An MCP client's change keeps the file in `deleted_items` instead.
 - **Reading:** only a regular file that meets the rules above counts, reached through no symlink.
   Anything else there is ignored, the hidden `.meta-*` file of a copy still being made included
   (a crash can leave one; it is safe to delete). If a crash leaves two files, the newest counts
@@ -547,7 +552,7 @@ mode, and no mode relaxes a rule in this section.
 - `delete_track` needs `confirmed: true`, the Track's name and revision, and is refused while
   any Application uses the Track. `delete_target_role` and `delete_cv` need the revision read.
   `delete_cv` also removes the CV's PDF and DOCX files in `cv/out/<name>/`, and leaves
-  `cv/.previous/`.
+  `cv/.previous/` and `cv/out/<name>/.previous/`.
 - What these four kinds remove or replace is kept in `deleted_items` first, or nothing is
   removed, as is a Source `edit_source` removes. `restore_deleted_item` puts it back.
 
@@ -1064,6 +1069,28 @@ export `create-profile` imported stays there untouched.
 - `cv/.previous/<name>.md` is a CV as it was before an MCP client last replaced it, by the rules
   of an Application's `.previous/`. It is not a CV either. Every replaced text, not only the
   last, is also in `deleted_items`.
+- `cv/out/<name>/.previous/` holds each PDF that a later build of that CV replaced, named as in
+  `cv/attached/.previous/`. The Owner may delete the folder.
+
+## Replacing and deleting files
+
+**Before Rolecall replaces or deletes a file of the Owner's, a confirmed copy of what it holds is
+where the Owner can get it back:** the Document history, `.previous/` or `deleted_items`. A copy is
+confirmed once the file, every folder from it up to the Workspace, and any database record that
+leads to it are flushed to disk. What was not copied, such as a link, a folder or a file that
+Rolecall does not know, is neither replaced nor deleted. `internal/store/replace.go` does this for every such file.
+
+| What the disk says to a folder flush | What Rolecall does |
+| --- | --- |
+| It is done | Goes on. |
+| It failed | Stops, and puts back what was there. If that fails too, the message says which file is in use and where the other one is. A file that was already deleted stays deleted: the message says that a power cut may undo it, and where its copy is. |
+| It has no such operation | An ordinary save goes on: the copy is as safe as that disk makes any file. A backup with any such folder says that it is not confirmed. An upgrade of the database format does not start, and an older update backup is not deleted. |
+
+A change that was made while a later step failed is **done, with a warning**. It is not made again,
+and an Undo of that kind is used up. A change of several files that stopped part way is **not
+finished**: the message says what is done, what is left, which copy has all of it and what to do
+next. Deleting a CV again after that goes on with the same deleted item. Restoring one says for each
+file whether it is back, not confirmed, not saved, or left because something else has its name.
 
 ## `templates/` (optional document Template overrides)
 
@@ -1149,15 +1176,17 @@ backup is saved before the mark, so a Workspace restored from it is backed up ag
 The preference that tells the Owner about it is `first_open_backup` for number 1, and
 `first_open_backup-2` and so on for the next ones. The first whose name is free is used, so a
 preference of the Owner's with such a name keeps its value. It has `backup` (where it was saved),
-`differs`, `not_held` (each with `path` and `why`), `more` (how many names were left out) and `seen`
-(the notice was dismissed). It means nothing in a database without the mark, and no settings read
+`differs`, `not_held` (each with `path` and `why`), `more` (how many names were left out),
+`unconfirmed` (its disk cannot confirm that it was saved) and `seen` (the notice was dismissed). It means nothing in a database without the mark, and no settings read
 holds it.
 
 The database is marked last. **What is marked equals what the backup holds, but for what this open
 made itself, and nothing is replaced that this open did not make.** Just before the mark:
 
 - The backup and every folder that changed are on disk. One failed folder sync stops the open, even
-  if a later one succeeds. Only a file system that has no such operation is let off.
+  if a later one succeeds. A file system that has no such operation is let off only when the open
+  replaces no record: an import, whose files stay, or a database already in this format. The notice
+  then has `unconfirmed`. An upgrade of the format stops instead.
 - Rolecall's files, and what links among them lead to, are compared with the backup. New files in
   `.versions` and `.rolecall-original` count as changes unless they are a copy the import made or a
   Document version the database records.

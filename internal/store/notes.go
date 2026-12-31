@@ -52,7 +52,7 @@ func (s *Store) EnsureNotes(folder string) error {
 			return err
 		}
 		path := filepath.Join(folder, notesFile)
-		if _, err := os.Stat(path); err == nil {
+		if _, err := os.Lstat(path); err == nil {
 			return nil
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -69,7 +69,8 @@ func (s *Store) EnsureNotes(folder string) error {
 // there stays as it is and apart from it. was is
 // the Revision the caller showed: a file that holds anything else is ErrNotesChanged and is
 // left alone. before is the file as it was, and now the Revision written, both for
-// PutNotesBack.
+// PutNotesBack; they are given with an UnfinishedError too, as the note is then there. The text as
+// it was goes to ApplicationChanges first.
 func (s *Store) AddNote(folder, heading, note, was string) (before Notes, now string, err error) {
 	err = s.exclusively(func(s *Store) error {
 		before, now, err = s.addNote(folder, heading, note, was)
@@ -96,26 +97,58 @@ func (s *Store) addNote(folder, heading, note, was string) (before Notes, now st
 		text = old + strings.Repeat("\n", max(0, len("\n\n")-ends)) + text
 	}
 	after := Notes{data: []byte(text), has: true}
-	if err := s.writeNotes(folder, after, was); err != nil {
+	if before.has {
+		if _, err := s.keepNotes(folder, before, "add_note"); err != nil {
+			return Notes{}, "", err
+		}
+	}
+	if err := s.writeNotes(folder, after, was, keptInHistory); unfinished(err) {
+		return before, after.Revision(), err
+	} else if err != nil {
 		return Notes{}, "", err
 	}
 	return before, after.Revision(), nil
 }
 
 // PutNotesBack undoes an AddNote: notes.md goes back to before, unless it no longer holds
-// the Revision that AddNote wrote.
+// the Revision that AddNote wrote. The text with the note stays in ApplicationChanges.
 func (s *Store) PutNotesBack(folder string, before Notes, wrote string) error {
 	return s.exclusively(func(s *Store) error {
 		if err := s.applicationRecord(folder); err != nil {
 			return err
 		}
-		return s.writeNotes(folder, before, wrote)
+		now, err := s.ReadNotes(folder)
+		if err != nil {
+			return err
+		}
+		if now.Revision() != wrote {
+			return ErrNotesChanged
+		}
+		if now.has {
+			if _, err := s.keepNotes(folder, now, "undo"); err != nil {
+				return err
+			}
+		}
+		return s.writeNotes(folder, before, wrote, keptInHistory)
 	})
 }
 
+// keepNotes makes a confirmed copy of notes.md in the history, and returns its version.
+func (s *Store) keepNotes(folder string, n Notes, reason string) (int64, error) {
+	row, err := s.applicationRow(folder)
+	if err != nil {
+		return 0, err
+	}
+	version, err := s.keepChange(s.db, row.id, notesFile, n.data, reason)
+	if err != nil {
+		return 0, err
+	}
+	return version, s.confirmRecords()
+}
+
 // writeNotes replaces notes.md with n, or removes it when n is no file, while it still
-// holds the revision was.
-func (s *Store) writeNotes(folder string, n Notes, was string) error {
+// holds the revision was. The caller has a confirmed copy of what is there, and kept says where.
+func (s *Store) writeNotes(folder string, n Notes, was, kept string) error {
 	path := filepath.Join(folder, notesFile)
 	unchanged := func(string) error {
 		now, err := s.ReadNotes(folder)
@@ -131,11 +164,18 @@ func (s *Store) writeNotes(folder string, n Notes, was string) error {
 		if err := unchanged(""); err != nil {
 			return err
 		}
-		return s.fs().Remove(path)
+		if err := s.fs().Remove(path); err != nil {
+			return err
+		}
+		return s.confirmDeleted(path, kept)
 	}
-	mode, err := preserveMode(path, privateFileMode)
+	old, err := readEarlier(path)
 	if err != nil {
 		return err
 	}
-	return atomicWriteIf(s.files, path, n.data, mode, unchanged)
+	mode := privateFileMode
+	if old != nil {
+		mode = old.mode
+	}
+	return s.exchange(path, n.data, mode, old, kept, unchanged)
 }

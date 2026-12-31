@@ -44,7 +44,7 @@ func (s *Store) WriteDocument(folder, name string, data []byte) error {
 		}
 		// A retry after recovery may already have published this edit.
 		if d.before != nil && slices.Equal(d.before, data) {
-			return nil
+			return s.alreadySaved(path, keptInHistory)
 		}
 		return d.publish(data, s.versionActor(), "Edited", mode)
 	})
@@ -98,8 +98,11 @@ func (s *Store) replaceDescribed(folder, file string, data []byte, key, was, val
 		}
 	}
 	if err := s.WriteDocument(folder, file, data); err != nil {
-		if was == "" || was == value {
-			return err // the record was not touched
+		if left, ok := errors.AsType[*UnfinishedError](err); ok && was != value {
+			left.Next = saveAgain(key) // the new text is there, and the record says nothing of it
+		}
+		if was == "" || was == value || unfinished(err) {
+			return err
 		}
 		return errors.Join(err, mark(was))
 	}
@@ -119,11 +122,24 @@ func (s *Store) replaceDescribed(folder, file string, data []byte, key, was, val
 	} else {
 		restored = s.WriteDocument(folder, file, before)
 	}
-	if restored == nil && was != "" {
+	switch {
+	case unfinished(restored):
+		// It is back, but the disk did not confirm it. The record stays as it is.
+		return errors.Join(err, &os.PathError{Op: opWrite, Path: path, Err: ErrNotDurable})
+	case restored != nil:
+		left := &UnfinishedError{InUse: file, Kept: keptInHistory, Next: saveAgain(key), Cause: errors.Join(err, restored)}
+		if missing {
+			left.Kept = ""
+		}
+		return left
+	case was != "":
 		restored = mark(was)
 	}
 	return errors.Join(err, restored)
 }
+
+// saveAgain is what is left to do when a file was saved and its key was not.
+func saveAgain(key string) string { return "Its " + key + " was not recorded. Save it again" }
 
 // jdBytes is an ad's text as jd.md holds it: trimmed, with one newline at the end.
 func jdBytes(jd string) []byte {

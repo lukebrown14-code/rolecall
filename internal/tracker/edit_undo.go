@@ -53,6 +53,6 @@ func (s *Session) undoEdit(tx *store.Store, e *undoEntry) (Undone, error) {
 		u.Changed, u.ChangedFile = true, changed.File
 		return u, nil
 	}
-	u.Wrote = err == nil
+	u.Wrote = err == nil || store.Made(err)
 	return u, err
 }

@@ -136,12 +136,16 @@ func TestAttachReplaceAndRemove(t *testing.T) {
 			}
 		})
 		second := attach(t, s, tc.slot, "Second.docx", "two!")
-		if got := names(t, tc.dir); !slices.Equal(got, []string{"Second.docx"}) {
+		// The general CV has no history, so its copies are in .previous/.
+		visible := func() []string {
+			return slices.DeleteFunc(names(t, tc.dir), func(name string) bool { return name == ".previous" })
+		}
+		if got := visible(); !slices.Equal(got, []string{"Second.docx"}) {
 			t.Errorf("%s after a replacement: %v", tc.dir, got)
 		}
 		holds(t, s, tc.slot, "Second.docx", "two!")
 		removed, err := s.RemoveAttached(tc.slot, second.Version())
-		if err != nil || len(names(t, tc.dir)) != 0 || attached(t, s, tc.slot) != nil {
+		if err != nil || len(visible()) != 0 || attached(t, s, tc.slot) != nil {
 			t.Fatalf("%s after a removal: %v, %v", tc.dir, names(t, tc.dir), err)
 		}
 		// What was removed goes back as it was, the same version included.
@@ -456,7 +460,7 @@ func TestAttachedFollowsNoLink(t *testing.T) {
 }
 
 // A link in place of the file is not an attached file: it is not read or frozen, and
-// attaching under its name leaves what it points at alone.
+// attaching under its name is refused, as Rolecall has no copy of it.
 func TestAttachedLinkIsNoFile(t *testing.T) {
 	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{"attached/cover-letter/Letter.txt": "letter"})
@@ -485,8 +489,14 @@ func TestAttachedLinkIsNoFile(t *testing.T) {
 	if got := names(t, filepath.Join(folder, "sent", "attached")); !slices.Equal(got, []string{"cover-letter"}) {
 		t.Errorf("sent/attached has %v", got)
 	}
-	attach(t, s, slot, "Resume.pdf", "mine")
-	holds(t, s, slot, "Resume.pdf", "mine")
+	if _, _, err := s.Attach(slot, upload(t, "Resume.pdf", "mine"), ""); !errors.Is(err, store.ErrAttachedName) {
+		t.Errorf("attaching under the link's name = %v, want ErrAttachedName", err)
+	}
+	if info, err := os.Lstat(filepath.Join(dir, "Resume.pdf")); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link was replaced: %v", err)
+	}
+	attach(t, s, slot, "Mine.pdf", "mine")
+	holds(t, s, slot, "Mine.pdf", "mine")
 	if b, _ := os.ReadFile(secret); string(b) != "secret" {
 		t.Errorf("written through the link: %q", b)
 	}

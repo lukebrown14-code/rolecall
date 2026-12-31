@@ -299,7 +299,8 @@ func TestProfileCVAttachReplaceRemoveAndUndo(t *testing.T) {
 	root := profileWorkspace(t, contactMaster, nil)
 	slot := filepath.Join(root, "cv", "attached")
 	held := func() (string, string) {
-		names := files(t, slot)
+		// What was replaced is kept in .previous/.
+		names := slices.DeleteFunc(files(t, slot), func(name string) bool { return name == ".previous" })
 		if len(names) == 0 {
 			return "", ""
 		}

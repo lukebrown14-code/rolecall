@@ -7,10 +7,18 @@ type submissionInput struct {
 	store.SubmissionRequest
 }
 
-func (w *writer) browserSubmission(in submissionInput) (store.Submission, error) {
+type submissionOutput struct {
+	store.Submission
+	warned
+}
+
+func (w *writer) browserSubmission(in submissionInput) (submissionOutput, error) {
+	var out submissionOutput
 	a, err := w.application(in.ID)
 	if err != nil {
-		return store.Submission{}, err
+		return out, err
 	}
-	return w.store.BrowserSubmission(a.Folder, in.SubmissionRequest)
+	out.Submission, err = w.store.BrowserSubmission(a.Folder, in.SubmissionRequest)
+	err = out.made(err)
+	return out, err
 }

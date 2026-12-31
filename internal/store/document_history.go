@@ -58,6 +58,8 @@ type managedDocument struct {
 	latest                     int64
 }
 
+var errDamagedSnapshot = errors.New("damaged Document snapshot")
+
 func sumDocument(data []byte) []byte {
 	if data == nil {
 		return nil
@@ -162,12 +164,14 @@ func (d *managedDocument) record(db execer, data []byte, actor, reason string, p
 		return 0, err
 	}
 	existing, err := readRegular(file)
-	if errors.Is(err, os.ErrNotExist) {
-		err = d.s.atomicWrite(file, data, privateFileMode)
-	} else if err == nil && !bytes.Equal(existing, data) {
-		err = errors.New("damaged Document snapshot")
+	if err == nil && !bytes.Equal(existing, data) {
+		err = errDamagedSnapshot
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return 0, err
+	}
+	// Written anew even when it is there: an earlier try may have left it unconfirmed.
+	if err = d.s.publishFile(file, data, privateFileMode, nil); err != nil {
 		return 0, err
 	}
 	res, err := db.Exec("INSERT INTO document_versions(application_id,name,digest,actor,reason,recorded,pending,source,attachment_name) VALUES(?,?,?,?,?,?,?,?,?)", d.appID, d.name, digest[:], actor, reason, time.Now().UTC().Format(time.RFC3339Nano), pending, d.source, d.attachmentName)
@@ -177,12 +181,78 @@ func (d *managedDocument) record(db execer, data []byte, actor, reason string, p
 	return res.LastInsertId()
 }
 
+// confirmKept makes sure of the history's copy of data before the file that holds data is replaced
+// or deleted: the snapshot is whole, and it and the record of it are confirmed. One that has gone
+// is written again.
+func (d *managedDocument) confirmKept(data []byte) error {
+	if data == nil {
+		return d.s.confirmRecords()
+	}
+	digest := sumDocument(data)
+	file, err := d.snapshot(digest, d.s.fs())
+	if err != nil {
+		return err
+	}
+	existing, err := readRegular(file)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return d.s.publishFile(file, data, privateFileMode, nil)
+	case err != nil:
+		return err
+	case !bytes.Equal(existing, data):
+		return errDamagedSnapshot
+	}
+	return d.s.confirm(file) // which goes on to the Workspace folder, and so the record
+}
+
+// keep records data, which is about to go and is not the current version, unless the history has
+// it already.
+func (d *managedDocument) keep(data []byte, reason string) error {
+	var known bool
+	err := d.s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM document_versions WHERE application_id=? AND name=? AND digest=? AND coalesce(attachment_name,'')=? AND pending=0)",
+		d.appID, d.name, sumDocument(data), d.attachmentName).Scan(&known)
+	if err != nil {
+		return err
+	}
+	if !known {
+		if _, err := d.record(d.s.db, data, "Unknown", reason, false); err != nil {
+			return err
+		}
+	}
+	return d.confirmKept(data)
+}
+
+// keepOlderCopy records what .previous/ holds, which this change will replace. It is there
+// already, unless a program other than Rolecall wrote it.
+func (d *managedDocument) keepOlderCopy() error {
+	path := filepath.Join(filepath.Dir(d.file), previousDir, filepath.Base(d.file))
+	if err := d.s.unlinked(path); err != nil {
+		return err
+	}
+	data, err := readIfPresent(path)
+	if err != nil || len(data) == 0 {
+		return err
+	}
+	older := *d
+	older.source = nil
+	return older.keep(data, "Copy in "+previousDir)
+}
+
+// publish replaces the file with data. The history has a confirmed copy of both first.
 func (d *managedDocument) publish(data []byte, actor, reason string, mode os.FileMode) error {
+	if d.s.keepsPrevious {
+		if err := d.keepOlderCopy(); err != nil {
+			return err
+		}
+	}
 	id, err := d.record(d.s.db, data, actor, reason, true)
 	if err != nil {
 		return err
 	}
-	err = d.s.replace(d.file, data, mode, func() error {
+	if err = d.confirmKept(d.before); err != nil {
+		return err
+	}
+	err = d.s.replace(d.file, data, mode, keptInHistory, func() error {
 		now, err := readIfPresent(d.file)
 		if err != nil {
 			return err
@@ -192,10 +262,14 @@ func (d *managedDocument) publish(data []byte, actor, reason string, mode os.Fil
 		}
 		return nil
 	})
-	if err != nil {
+	if err != nil && !unfinished(err) {
 		return err
 	}
-	return d.finish(id, true)
+	if finish := d.finish(id, true); finish != nil && err == nil {
+		// The next look at the history settles the pending version.
+		return &UnfinishedError{InUse: filepath.Base(d.file), Kept: keptInHistory, Cause: finish}
+	}
+	return err
 }
 
 // DocumentHistory returns the newest version first, scoped to one Application file.
@@ -240,7 +314,7 @@ func (d *managedDocument) read(id int64) ([]byte, error) {
 	}
 	data, err := readRegular(file)
 	if err == nil && !bytes.Equal(sumDocument(data), digest) {
-		return nil, errors.New("damaged Document snapshot")
+		return nil, errDamagedSnapshot
 	}
 	return data, err
 }
@@ -311,7 +385,7 @@ func (s *Store) RestoreDocument(folder, name string, id, expected int64) error {
 			}
 			u.restoredFrom = id
 			u.source = d.source
-			_, _, err = s.attach(slot, u, current.Version())
+			_, _, err = s.attach(slot, u, current.Version(), "")
 			return err
 		}
 		if path.Dir(name) == outDir {

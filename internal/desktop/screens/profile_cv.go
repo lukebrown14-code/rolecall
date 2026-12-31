@@ -2,6 +2,7 @@ package screens
 
 import (
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -82,13 +83,13 @@ func (a *app) profileCVAttach(t *template.Template) http.HandlerFunc {
 		if err == nil {
 			undo = a.undoLog.changeOf(profileCVTarget, func() (string, undoFunc) {
 				_, err = a.session.Attach(store.CVSlot(), filename, part, was)
-				if err != nil && !unfinished(err) {
+				if err != nil && !store.Made(err) {
 					return "", nil
 				}
 				return "General CV · attached", a.profileSessionUndo("the general CV")
 			})
 		}
-		if err != nil && !unfinished(err) {
+		if err != nil && !store.Made(err) {
 			draw(w, t, "feedback", feedback{Message: "Not attached: " + refusedFile(err) + "."})
 			return
 		}
@@ -127,12 +128,15 @@ func (a *app) profileCVRemove(t *template.Template) http.HandlerFunc {
 		var removeErr error
 		undo := a.undoLog.changeOf(profileCVTarget, func() (string, undoFunc) {
 			removeErr = a.session.RemoveAttached(store.CVSlot(), was)
-			if removeErr != nil {
+			if removeErr != nil && !store.Made(removeErr) {
 				return "", nil
 			}
 			return "General CV · removed", a.profileSessionUndo("the general CV")
 		})
-		if removeErr != nil {
+		message := "General CV removed"
+		if store.Made(removeErr) {
+			message += " · " + removeErr.Error()
+		} else if removeErr != nil {
 			if errors.Is(removeErr, store.ErrAttachedChanged) || errors.Is(removeErr, os.ErrNotExist) {
 				removeErr = store.ErrAttachedChanged
 			}
@@ -140,7 +144,7 @@ func (a *app) profileCVRemove(t *template.Template) http.HandlerFunc {
 			draw(w, t, "profile-cv-remove", v)
 			return
 		}
-		a.answerProfileCV(w, t, feedback{Message: "General CV removed", Undo: undo})
+		a.answerProfileCV(w, t, feedback{Message: message, Undo: undo})
 	}
 }
 
@@ -150,7 +154,7 @@ func (a *app) profileCVRemoving(q *http.Request) (removeView, bool) {
 	if err != nil || held == nil {
 		return removeView{}, false
 	}
-	text := held.Name + " will be detached from your Profile. Your original file stays on this device."
+	text := held.Name + " will be detached from your Profile. A copy stays in the Workspace, in cv/attached/.previous. Your original file stays on this device."
 	return removeView{Title: "Remove general CV?", Text: text,
 		Action:  a.addressOf(profileCVRemovePath, profileWas, q.URL.Query().Get(profileWas)),
 		Actions: dialogActions{Commit: "Remove file"}}, true
@@ -160,8 +164,8 @@ func (a *app) profileCVRemoving(q *http.Request) (removeView, bool) {
 func (a *app) profileSessionUndo(who string) undoFunc {
 	return func() (string, error) {
 		res, err := a.session.Undo()
-		if unfinished(err) {
-			return "", errors.New(who + " · " + err.Error())
+		if partlyMade(err) {
+			return "", fmt.Errorf("%s · %w", who, err)
 		}
 		if err != nil {
 			return "", errors.New(who + " · rolecall could not put the file back")

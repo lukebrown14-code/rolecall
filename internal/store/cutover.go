@@ -248,6 +248,7 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 	// a database that cannot be written, which opens all the same, is no reason to stop: the
 	// next open finds that backup again.
 	record := recordOf(first.path, first.list)
+	record.Unconfirmed = first.unconfirmed
 	unwritten, err := markFirstOpen(watch, record, func(db queryRower) error {
 		if made.versions, err = recordedVersions(db); err != nil {
 			return err
@@ -342,6 +343,13 @@ func (s *Store) syncFolders() error {
 		}
 	}
 	return batch.sync()
+}
+
+// flushRoot makes what opening put in the Workspace folder durable. A disk that cannot flush a
+// folder is let off: an import leaves the files it read as they are, so nothing is lost with it.
+func (s *Store) flushRoot() error {
+	_, err := confirmFolders(s.files, s.root)
+	return err
 }
 
 // tightenModes makes the Workspace private (ADR-0005) when a writer opens one copied or
@@ -555,7 +563,7 @@ func (s *Store) cutover(report func(ImportProgress), saved *savedBackup, made *m
 		return "", appeared(databaseName, err)
 	}
 	made.published = true
-	return digest, s.fs().SyncDir(s.root)
+	return digest, s.flushRoot()
 }
 
 const (
@@ -655,7 +663,7 @@ func (s *Store) publishImportedVersions(original string) error {
 		if !maps.Equal(imported, current) {
 			return errors.New("existing Document versions differ from the recovery copy")
 		}
-		return s.fs().SyncDir(s.root)
+		return s.flushRoot()
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -674,7 +682,7 @@ func (s *Store) publishImportedVersions(original string) error {
 	if err := publishNew(filepath.Join(stage, versionsDir), dest); err != nil {
 		return appeared(versionsDir, err)
 	}
-	return s.fs().SyncDir(s.root)
+	return s.flushRoot()
 }
 
 func (s *Store) prepareOriginal(original string, report func(ImportProgress), saved *savedBackup) (digest string, err error) {
@@ -735,7 +743,7 @@ func (s *Store) prepareOriginal(original string, report func(ImportProgress), sa
 	if err = publishNew(stage, original); err != nil {
 		return "", appeared(originalDir, err)
 	}
-	return digest, s.fs().SyncDir(s.root)
+	return digest, s.flushRoot()
 }
 
 var errNoRecords = errors.New("no rolecall.sqlite or legacy Workspace records found. Restore a complete Workspace or create a new Workspace in the Desktop app")
@@ -774,7 +782,7 @@ func (s *Store) markImported() (marked bool, err error) {
 	if err := os.Mkdir(original, privateDirMode); err != nil {
 		return false, appeared(originalDir, err)
 	}
-	return true, s.fs().SyncDir(s.root)
+	return true, s.flushRoot()
 }
 
 // hasLegacyRecords reports whether the folder holds records an import reads.

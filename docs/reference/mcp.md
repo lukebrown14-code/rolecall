@@ -155,6 +155,11 @@ local user and may use your Harness's provider according to that Harness's setti
   (`number '99'`, a link) and the Profile fact they should match: the client can already read
   both, and needs the words to fix the Document. What pandoc or typst printed, and what a
   website answered, is never repeated.
+- **Done, with a warning.** A change that was made while a later step failed, such as a disk that
+  did not confirm it, is a normal result: it has its usual fields and recovery numbers, and
+  `warning` says what to tell the Owner. Do not repeat the change. A change that was made only in
+  part is an error, `external_failed`. Its message says what is done, what is left, which deleted
+  item or version holds the older files, and what to do next.
 - **Size.** A Markdown argument over 1 MiB is `invalid`. So is a `meta.yml` text value over 300
   characters, or over 2,000 for `url`, `aggregator_url` and `search_query`, and an `application_id`
   over 300. The message names the key; nothing is ever cut short.

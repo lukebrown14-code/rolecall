@@ -172,7 +172,10 @@ func (s *Store) discardSubmission(dir string, id int64, cur pendingSubmission) (
 	if _, err := s.db.Exec("DELETE FROM browser_submissions WHERE application_id=?", id); err != nil {
 		return cur.Submission, err
 	}
-	return Submission{State: submissionIdle}, s.fs().RemoveAll(dir)
+	if err := s.fs().RemoveAll(dir); err != nil {
+		return Submission{State: submissionIdle}, &UnfinishedError{Cause: err, Detail: "the attempt has ended, but the copies made for it could not all be deleted. They are in " + filepath.Base(dir)}
+	}
+	return Submission{State: submissionIdle}, nil
 }
 
 func (s *Store) prepareSubmission(r applicationRecordRow, in SubmissionRequest) (Submission, error) {
@@ -320,8 +323,9 @@ func (s *Store) confirmSubmission(folder, dir string, in SubmissionRequest, resu
 			return err
 		}
 	}
-	if err = s.fs().SyncDir(folder); err != nil {
-		return err
+	if err = s.confirm(sent); err != nil {
+		return &UnfinishedError{InUse: sentDir, Cause: err, Detail: "the copy of what was sent is in " + sentDir + ", but the disk did not confirm it, so the Status is not Applied yet",
+			Next: "Check the disk, then confirm the submission again"}
 	}
 	_, err = s.editRecord(folder, in.Attempt, func(r *applicationColumnsRow, _ Application) error {
 		r.appendStatus(StatusApplied, at)

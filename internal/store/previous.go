@@ -55,35 +55,39 @@ func (s *Store) KeepingPrevious(kept func(copy string)) *Store {
 	return &c
 }
 
-// replace writes data to path, atomically, if check allows it, asked first and again just
-// before the rename; a nil check allows it. KeepingPrevious's copy is made here.
-func (s *Store) replace(path string, data []byte, mode os.FileMode, check func() error) error {
+// replace writes data to path in place of what is there, by exchange, if check allows it, asked
+// first and again just before; a nil check allows it. The caller has made a confirmed copy of what
+// is there, and kept says where. KeepingPrevious's own copy is made here: it is ready and
+// confirmed before the file is replaced, and takes the place of the older copy only after, so a
+// save that fails leaves both as they were.
+func (s *Store) replace(path string, data []byte, mode os.FileMode, kept string, check func() error) error {
 	if check == nil {
 		check = func() error { return nil }
-	}
-	if !s.keepsPrevious {
-		return atomicWriteIf(s.files, path, data, mode, func(string) error { return check() })
 	}
 	if err := check(); err != nil {
 		return err
 	}
-	before, err := readIfPresent(path)
+	before, err := readEarlier(path)
 	if err != nil {
 		return err
 	}
-	if bytes.Equal(before, data) && before != nil {
-		return nil // nothing to change, and whoever wrote it, it is still theirs
+	if s.keepsPrevious && before != nil && bytes.Equal(before.data, data) {
+		return s.alreadySaved(path, kept) // nothing to change, and whoever wrote it, it is still theirs
 	}
-	kept, err := s.keepPrevious(path, before)
-	if err != nil {
-		return err
+	var staged *stagedFile
+	previous := ""
+	if s.keepsPrevious && before != nil {
+		if staged, previous, err = s.stagePrevious(path, before.data); err != nil {
+			return err
+		}
+		defer staged.drop()
 	}
-	err = atomicWriteIf(s.files, path, data, mode, func(string) error {
+	err = s.exchange(path, data, mode, before, kept, func(string) error {
 		if err := check(); err != nil {
 			return err
 		}
 		now, err := readIfPresent(path)
-		if err == nil && ((now == nil) != (before == nil) || !bytes.Equal(now, before)) {
+		if err == nil && ((now == nil) != (before == nil) || before != nil && !bytes.Equal(now, before.data)) {
 			err = &os.PathError{Op: opWrite, Path: path, Err: ErrReplacedChanged}
 		}
 		return err
@@ -91,42 +95,73 @@ func (s *Store) replace(path string, data []byte, mode os.FileMode, check func()
 	if err != nil {
 		return err
 	}
-	s.own.record(path, data)
-	if kept != "" && s.kept != nil {
-		s.kept(kept)
+	if staged != nil {
+		err := staged.place()
+		if err == nil {
+			err = s.confirm(staged.path)
+		}
+		if err != nil {
+			return &UnfinishedError{InUse: filepath.Base(path), Kept: kept, Cause: err}
+		}
+	}
+	if s.keepsPrevious {
+		s.own.record(path, data)
+	}
+	if previous != "" && s.kept != nil {
+		s.kept(previous)
 	}
 	return nil
 }
 
-// keepPrevious copies before, what path holds now, to its .previous/ and returns the copy's
-// path, or that of the copy already there when before is this process's own text. It returns
-// "" when there is nothing to keep.
-func (s *Store) keepPrevious(path string, before []byte) (string, error) {
+// alreadySaved answers a write of what path holds already. An earlier try may have left it there
+// unconfirmed, with its copy in .previous/, so both are confirmed now.
+func (s *Store) alreadySaved(path, kept string) error {
+	last := path
+	if older := filepath.Join(filepath.Dir(path), previousDir, filepath.Base(path)); s.unlinked(older) == nil {
+		if there, _ := lexists(older); there {
+			last = older // on the way to the Workspace folder are those that path needs
+		}
+	}
+	if err := s.confirm(last); err != nil {
+		return &UnfinishedError{InUse: filepath.Base(path), Kept: kept, Cause: err}
+	}
+	return nil
+}
+
+// stagePrevious makes a confirmed copy of before, what path holds now, in its .previous/, and
+// returns it with the path it is to have. With the path of the copy already there it returns no
+// file when before is this process's own text, and with neither there is nothing to keep.
+func (s *Store) stagePrevious(path string, before []byte) (*stagedFile, string, error) {
 	if len(bytes.TrimSpace(before)) == 0 {
-		return "", nil
+		return nil, "", nil
 	}
 	folder, name := filepath.Split(path)
 	kept := filepath.Join(folder, previousDir, name)
 	// Nothing of the Owner's is written through a link, or over something that is no file.
 	if err := s.unlinked(kept); err != nil {
-		return "", err
+		return nil, "", err
 	}
 	if _, err := realDir(filepath.Clean(folder), s.fs(), previousDir); err != nil {
-		return "", err
+		return nil, "", err
 	}
 	info, err := os.Lstat(kept)
 	switch {
 	case err == nil && !info.Mode().IsRegular():
-		return "", &os.PathError{Op: opWrite, Path: kept, Err: errors.New("is not a regular file")}
+		return nil, "", &os.PathError{Op: opWrite, Path: kept, Err: errors.New("is not a regular file")}
 	case err == nil && s.own.holds(path, before):
-		return kept, nil
+		return nil, kept, nil
 	case err != nil && !errors.Is(err, os.ErrNotExist):
-		return "", err
+		return nil, "", err
 	}
-	if err := s.atomicWrite(kept, before, privateFileMode); err != nil {
-		return "", err
+	staged, err := stageFile(s.files, kept, before, privateFileMode)
+	if err != nil {
+		return nil, "", err
 	}
-	return kept, nil
+	if err := s.confirm(kept); err != nil {
+		staged.drop()
+		return nil, "", err
+	}
+	return staged, kept, nil
 }
 
 // readIfPresent is readRegular where a missing file is nil, and an empty one is not.
