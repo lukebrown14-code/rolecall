@@ -452,6 +452,72 @@ async function checkNetwork(contents) {
   }
 }
 
+async function checkUpdateCorner(contents) {
+  // The dev build has no published release. Fake the loopback fragments while exercising
+  // the real scripts, layout and page navigation in the sandboxed renderer.
+  await contents.executeJavaScript(`(() => {
+    const corner = document.getElementById("update-corner");
+    document.getElementById("update-notice").remove();
+    const trigger = document.createElement("button");
+    trigger.id = "update-trigger";
+    trigger.dataset.updateOpen = "";
+    trigger.dataset.version = "v1.2.0";
+    trigger.textContent = "Update";
+    const wrapper = document.getElementById("update-button");
+    wrapper.hidden = false;
+    wrapper.append(trigger);
+
+    const fetchPage = window.fetch;
+    window.fetch = (url, options) => {
+      if (String(url).startsWith(new URL(corner.dataset.cardUrl, location.href).href)) {
+        const version = new URL(url).searchParams.get("version");
+        return Promise.resolve(new Response('<section id="update-card" data-version="' + version + '"><h2 tabindex="-1">Changes</h2></section>'));
+      }
+      return fetchPage(url, options);
+    };
+
+    trigger.click();
+  })()`);
+  await waitFor(contents, 'document.activeElement?.textContent === "Changes"', "Update did not open and focus the card");
+  await contents.executeJavaScript(`(() => {
+    const trigger = document.getElementById("update-trigger");
+    trigger.dataset.version = "v1.3.0";
+    trigger.dispatchEvent(new Event("htmx:afterSettle", { bubbles: true }));
+  })()`);
+  await waitFor(contents, 'document.getElementById("update-card")?.dataset.version === "v1.3.0"',
+    "A newer release did not refresh the open card");
+  assert.equal(await contents.executeJavaScript(`(() => {
+    const input = document.createElement("input");
+    document.getElementById("main").prepend(input);
+    input.focus();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    const kept = document.activeElement === input && Boolean(document.getElementById("update-card"));
+    input.remove();
+    document.getElementById("update-trigger").focus();
+    document.getElementById("update-trigger").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    return kept && !document.getElementById("update-card");
+  })()`), true, "Escape must affect the card only from an update control or the body");
+
+  await contents.executeJavaScript(`(() => {
+    const notice = document.createElement("section");
+    notice.dataset.cornerPopUp = "";
+    const message = document.createElement("p");
+    message.dataset.popUpMessage = "";
+    message.textContent = "Fictional update";
+    notice.append(message);
+    document.getElementById("corner-pop-ups").dispatchEvent(
+      new CustomEvent("rolecall:show-pop-up", { detail: notice }));
+  })()`);
+  await waitFor(contents, 'document.getElementById("corner-announcement").textContent === "Fictional update"',
+    "The pop-up was not announced");
+  await contents.executeJavaScript('void location.assign("leads")');
+  await waitFor(contents, 'location.pathname.endsWith("/leads") && document.querySelector("[data-corner-pop-up]")?.textContent === "Fictional update"',
+    "Navigation lost the pop-up");
+  assert.equal(await contents.executeJavaScript('document.getElementById("corner-announcement").textContent'), "",
+    "Navigation announced the same pop-up twice");
+  await contents.executeJavaScript('document.getElementById("corner-pop-ups").dispatchEvent(new Event("rolecall:dismiss-pop-up"))');
+}
+
 async function test(window) {
   assert.ok(app.commandLine.hasSwitch("no-proxy-server"));
   assert.ok(app.commandLine.hasSwitch("disable-background-networking"));
@@ -494,7 +560,7 @@ async function test(window) {
     return;
   }
 
-  await contents.executeJavaScript('document.querySelector(\'nav[aria-label="Work"] a[href$="/leads"]\').click()');
+  await checkUpdateCorner(contents);
   await waitFor(contents, screen("Leads"), "Navigation to Leads did not work");
   console.log("Navigated to Leads.");
 

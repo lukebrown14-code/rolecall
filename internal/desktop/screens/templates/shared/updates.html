@@ -15,14 +15,14 @@
 {{template "update-choice" .}}
 </form>
 </div>{{end}}
-{{with .Available.Tag}}<p class="update-notice" role="status">Rolecall {{.}} is available.{{if $.Available.Security}} Security update.{{end}}</p>{{end}}
+
 </div>
 {{end}}
 
 {{define "update-panel"}}
 <section id="update-panel" class="setting"{{if .OOB}} hx-swap-oob="true"{{end}}>
 <div class="cluster cluster-wrap">
-<span>Rolecall {{.Version}}</span>
+<span>Rolecall {{.DisplayVersion}}</span>
 <form hx-post="{{path "/settings/updates/check"}}" hx-swap="none" hx-disabled-elt="find button">
 <button class="button-outline">Check for updates</button>
 </form>
@@ -36,4 +36,68 @@
 </section>
 {{end}}
 
-{{define "update-answer"}}{{template "update-panel" .}}{{template "update-notice" .}}{{end}}
+{{define "update-answer"}}{{template "update-panel" .}}{{template "update-notice" .}}{{template "update-button" .}}{{end}}
+
+{{define "update-refresh"}}{{template "update-notice" .}}{{template "update-button" .}}{{end}}
+
+{{define "update-button"}}
+<span id="update-button" hx-swap-oob="true"{{if not .Available.Tag}} hidden{{end}}>
+{{with .Available}} {{if .Tag}}
+<button id="update-trigger" class="button-primary update-trigger" type="button" data-update-open data-version="{{.Tag}}" data-claim="{{$.Receipt}}" aria-controls="update-card" aria-expanded="false" title="Rolecall {{.DisplayVersion}} is available">{{if .Security}}Security update{{else}}Update{{end}}</button>
+{{end}}{{end}}
+</span>
+{{end}}
+
+{{define "update-pop-up"}}
+{{template "corner-pop-up" .}}
+{{end}}
+
+{{/* Supply the notice text and an optional action. ActionHref opens a screen.
+     The available-update notice uses the update card when ActionHref is empty. */}}
+{{define "corner-pop-up"}}
+<section class="corner-pop-up corner-panel" data-corner-pop-up{{with .ReturnFocus}} data-return-focus="{{.}}"{{end}} aria-label="{{.Title}}">
+<div data-pop-up-message>
+{{with .Label}}<span class="update-security">{{.}}</span>{{end}}
+<h2>{{.Title}}</h2>
+<p>{{.Message}}</p>
+</div>
+<div class="cluster cluster-wrap">
+{{if .ActionHref}}<a class="button-primary" href="{{.ActionHref}}">{{.ActionLabel}}</a>
+{{else if .ActionLabel}}<button type="button" class="button-primary" data-update-open>{{.ActionLabel}}</button>{{end}}
+<button type="button" class="link" data-pop-up-close>Not now</button>
+</div>
+<button type="button" class="corner-pop-up-close" data-pop-up-close aria-label="Close">×</button>
+</section>
+{{end}}
+
+{{define "update-card"}}
+<section id="update-card" data-version="{{.Release.Tag}}" class="update-card corner-panel" aria-labelledby="update-card-title">
+<header><h2 id="update-card-title" tabindex="-1">What changes in Rolecall {{.Release.DisplayVersion}}</h2></header>
+<div class="update-card-notes" tabindex="0" aria-label="Release notes">
+{{range .Release.Notes}}
+<section class="update-version">
+<h3>Rolecall {{.DisplayVersion}}{{with .Date}} <small>{{.}}</small>{{end}}</h3>
+{{if .Security}}<span class="update-security">Security update</span>{{end}}
+{{if not .Lines}}<p>Release notes are unavailable for this version.</p>{{end}}
+{{range .Lines}}
+{{if eq .Kind "heading"}}<h4>{{.Text}}</h4>{{else if eq .Kind "bullet"}}<p class="update-note-bullet">{{.Text}}</p>{{else}}<p>{{.Text}}</p>{{end}}
+{{end}}
+{{if .Shortened}}<p class="muted">These notes were shortened.</p>{{end}}
+</section>
+{{end}}
+{{if .Release.Limited}}<p class="muted">Some release notes may be unavailable.</p>{{end}}
+<p class="update-command-instructions">{{.Instructions}}</p>
+</div>
+<footer>
+{{/* The installer tickets can replace the command and add progress here. */}}
+<div class="update-command">
+<code>{{.Command}}</code>
+<button type="button" class="button-outline" data-update-copy>Copy</button>
+</div>
+<div class="update-card-actions">
+<span role="status" data-update-copy-status></span>
+<button type="button" class="link" data-update-close>Not now</button>
+</div>
+</footer>
+</section>
+{{end}}
