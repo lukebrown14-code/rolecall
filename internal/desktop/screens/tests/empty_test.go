@@ -168,6 +168,7 @@ func TestTodayEmptyStates(t *testing.T) {
 // An unreadable Application names its folder, and never the record's contents, and offers
 // Rescan.
 func TestUnreadableRecordShowsPathAndLineOnly(t *testing.T) {
+	t.Parallel()
 	root := testenv.ImportedFixture(t, fixture)
 	s := emptyRun(t, root, new(int32))
 	damage(t, root, "SWE/fern")
