@@ -19,6 +19,7 @@ type documentPreparationOutput struct {
 	KeySkillsMin           int                    `json:"key_skills_min"`
 	KeySkillsMax           int                    `json:"key_skills_max"`
 	RemainingSteps         []string               `json:"remaining_steps"`
+	Warnings               []string               `json:"warnings,omitempty"`
 }
 
 func getDocumentPreparation(s *store.Store) Tool {
@@ -63,8 +64,33 @@ func getDocumentPreparation(s *store.Store) Tool {
 				LetterMaxWords: ws.LetterWordCap, LetterMinWords: ws.LetterWordMin,
 				KeySkillsMin: ws.KeySkillsMin, KeySkillsMax: ws.KeySkillsMax,
 				RemainingSteps: remainingDocumentSteps(*a),
+				Warnings:       adSummaryWarnings(a.JDCompleteness),
 			}, nil
 		})
+}
+
+// adSummaryWarnings is the warning Document tools give when the saved ad is not the full
+// one. A summary can leave out requirements such as work rights or a fixed term, so it
+// tells the client to fetch the full ad first; it never blocks a build. completeness is
+// a.JDCompleteness: full, summary, blurb, or "" when unknown.
+func adSummaryWarnings(completeness string) []string {
+	if completeness == "full" {
+		return nil
+	}
+	var what string
+	switch completeness {
+	case "summary":
+		what = "only a summary of the ad"
+	case store.JDBlurb:
+		what = "only a short blurb of the ad"
+	default:
+		what = "not the full ad (its completeness is unknown)"
+	}
+	return []string{
+		"The saved ad is " + what + ", so it may leave out requirements such as work rights or a fixed term. " +
+			"Fetch the full ad first with fetch_ad, then save it over jd.md with update_jd (jd_completeness: full). " +
+			"If the full ad is no longer available, tell the Owner and proceed.",
+	}
 }
 
 func remainingDocumentSteps(a store.Application) []string {

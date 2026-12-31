@@ -36,7 +36,14 @@ company. If the Application is missing, check the title and the connected Worksp
 
 - Call `get_document_preparation` with the Application ID. It returns the saved job ad,
   primary Track, that Track's emphasis, tone and restrictions, the Cover letter requirement,
-  the current length and Key Skills settings, and the remaining readiness steps.
+  the current length and Key Skills settings, the remaining readiness steps, and a `warnings`
+  line when the saved ad is not the full one.
+- **Try for the full ad before writing.** When `get_document_preparation` or `build_documents`
+  warns that the saved ad is a summary or blurb, or that its completeness is unknown, a summary
+  can leave out requirements such as work rights or a fixed term. If the full ad is still
+  available, fetch it with `fetch_ad` and save it over `jd.md` with `update_jd`
+  (`jd_completeness: full`) before drafting. The build is not blocked either way: if the full ad
+  is no longer available, say so to the Owner and proceed.
 - Use `profile/master-profile.md`, `profile/projects.md` and the current verified `evidence`
   in `rolecall://profile` as factual sources. Keep private context, form answers, and generated
   prose out of the evidence used for this packet.

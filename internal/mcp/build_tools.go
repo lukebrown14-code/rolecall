@@ -74,7 +74,8 @@ type buildDocumentsInput struct {
 type buildDocumentsOutput struct {
 	ID string `json:"id"`
 	builtOutput
-	MovedToDraft bool `json:"moved_to_draft" jsonschema:"the Application was a Lead and is now a Draft"`
+	MovedToDraft bool     `json:"moved_to_draft" jsonschema:"the Application was a Lead and is now a Draft"`
+	Warnings     []string `json:"warnings,omitempty"`
 }
 
 // builtOutput is what either build reports.
@@ -122,11 +123,15 @@ func buildDocuments(b builds) Tool {
 			if e := ownPath(b.Store.Root(), filepath.Join(folder, "out"), fs.ModeDir); e != nil {
 				return out, e
 			}
+			var warnings []string
+			if a, err := b.Store.Rescan(folder); err == nil && a != nil && a.Malformed == nil {
+				warnings = adSummaryWarnings(a.JDCompleteness)
+			}
 			result, err := b.Application(ctx, folder, documents.Options{SkipURLCheck: in.SkipURLCheck, ResumePageTarget: in.ResumePageTarget, TemplatePreset: in.TemplatePreset})
 			if err != nil {
 				return out, buildError(folder, err)
 			}
-			return buildDocumentsOutput{ID: in.ID, builtOutput: builtOf(b.Store.Root(), result), MovedToDraft: result.MovedToDraft}, nil
+			return buildDocumentsOutput{ID: in.ID, builtOutput: builtOf(b.Store.Root(), result), MovedToDraft: result.MovedToDraft, Warnings: warnings}, nil
 		})
 }
 

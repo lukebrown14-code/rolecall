@@ -178,6 +178,35 @@ func TestDocumentPreparationUsesPrimaryTrack(t *testing.T) {
 	}
 }
 
+// A summary ad must warn when preparing Documents, and never block them. A full ad
+// must not.
+func TestDocumentPreparationWarnsOnSummaryAd(t *testing.T) {
+	for _, tc := range []struct {
+		name, completeness string
+	}{
+		{"full", "full"},
+		{"summary", "summary"},
+		{"blurb", "blurb"},
+		{"empty", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session, _, _ := buildSessionWith(t, nil, map[string]string{"jobs/SWE/acme/meta.yml": metaWithCompleteness(tc.completeness)})
+			got := decode[struct {
+				Warnings []string `json:"warnings"`
+			}](t, callTool(t, session, "get_document_preparation", map[string]any{"id": "SWE/acme"}))
+			if tc.completeness == "full" {
+				if len(got.Warnings) != 0 {
+					t.Fatalf("full ad warned: %v", got.Warnings)
+				}
+				return
+			}
+			if len(got.Warnings) != 1 || !strings.Contains(got.Warnings[0], "Fetch the full ad first with fetch_ad") {
+				t.Fatalf("warnings = %v, want one suggesting fetch_ad", got.Warnings)
+			}
+		})
+	}
+}
+
 const preparationLetter = `Acme — Engineer
 
 Dear Acme team,
