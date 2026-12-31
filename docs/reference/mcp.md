@@ -252,8 +252,8 @@ calls.
 - **Everyday work** has no Guardrail: `capture_lead`, `discover_lead`, `import_applications`,
   `update_jd`, `set_fit`, `set_role_assessment`, `write_document`, `write_cv`, `build_documents`,
   `build_cv`, `run_sweep`, `check_listings`, `fetch_ad`, `record_manual_search`,
-  `save_interview_preparation`, `record_feedback`, and `document_history`, which only records
-  versions of files changed outside Rolecall.
+  `save_interview_preparation`, `record_feedback`, `export_pdf`, which changes nothing in the
+  Workspace, and `document_history`, which only records versions of files changed outside Rolecall.
 - **Its own approval:** `browser_submission` keeps it in every mode.
 - **Read-only tools** and `profile_onboarding` with `status` are never guarded.
 - **Onboarding:** `profile_onboarding` goes ahead in every mode until `profile/master-profile.md`
@@ -275,7 +275,7 @@ calls.
 |---|---|---|
 | `list_applications` | `status?`, `track?`, `fit?`, `query?` (title/company text), `follow_up_due?` | id, title, company, track, Status, Fit, closes, Ready steps, malformed flag, `follow_up` |
 | `get_application` | `id` | all `meta.yml` keys, `status_log`, Document state and progress, including `pdf_ready` for each current built or attached PDF and separate out-of-date flags, which Inputs exist, `follow_up` |
-| `get_document_preparation` | `id` | Application revision, saved ad, primary Track positioning, Cover letter requirement, current length and Key Skills limits, remaining readiness steps |
+| `get_document_preparation` | `id` | Application revision, saved ad, primary Track positioning, Cover letter requirement, current length and Key Skills limits, remaining readiness steps, and a `warnings` line when the saved ad is not the full one |
 | `read_application_file` | `id`, `file`: `jd` · `gaps` · `fit` · `resume` · `cover-letter` · `follow-up` · `prep` · `answers` · `notes` | the file's text, and for `notes` its `revision` for `edit_notes` |
 | `read_cv` | `name`, as `write_cv` takes it | `name`, `path`, `revision` and the `text` of `cv/<name>.md`, at most 1 MiB. Read it before replacing or deleting it |
 | `find_duplicates` | `url?`, `title?`, `company?` | Applications that are likely duplicates (SCHEMA.md rule) |
@@ -309,12 +309,12 @@ parse.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
-| `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | open-world and not read-only; saves nothing. Refuses, as `invalid` with kind `too_long`, a `url` over 2,000 characters or with a query string over 1,024, before any request. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
+| `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `ad_ref`, `warnings` | open-world and not read-only; saves no Application, only the short-lived copy `ad_ref` names. Refuses, as `invalid` with kind `too_long`, a `url` over 2,000 characters or with a query string over 1,024, before any request. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
 | `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | roles to assess with favourable signals come first, then those in `search_area.preferred_place`, then by title; sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
-| `lookup_discovery` | capture fields directly | decision, optional id, reason or previous_skip | read before rating. Saved duplicates take precedence over remembered Track skips. Assess only `assess` results unless the Owner requests another look. Manual capture remains available |
+| `lookup_discovery` | capture fields directly | decision, optional id, reason or previous_skip | read before rating. Checks saved duplicates first, then excluded titles, then remembered Track skips. Assess only `assess` results unless the Owner requests another look. Manual capture remains available |
 | `discover_lead` | `ad` (capture fields), `assessment` (role assessment fields without id), `listing_status?`, `preferences_revision?`, `required?`, `deal_breaker?`, `one_off?`, `remember_skip?` | decision, optional id, reason, listing_status and previous_skip | automatic discovery in a migrated Workspace. Only saved creates a Lead. Duplicate returns its existing id. Review, excluded and skipped create no Application |
-| `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `cover_letter_requirement?`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
+| `capture_lead` | track, `url?`, title, company (both optional with `ad_ref`), `ad_ref?` or `jd_markdown`, `jd_completeness?`, `cover_letter_requirement?`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `jd_completeness` of an `ad_ref` ad, `warnings` | creates the folder and its first `Lead` entry. Makes no web request. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap, or whose title matches an excluded word. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again, `previous` | `destructiveHint`; replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
 | `check_listings` | `ids?` (without them, every Lead with an http or https `url`) | counts `live`, `gone`, `closed`, `unchecked`, and `listings`: id, title, company, `state`, `reason` when unchecked | writes only `listing` and `listing_checked`, on a Lead; idempotent and open-world. Dismisses nothing. See below |
 | `record_manual_search` | `results`: a list of `source`, `query`, `location?`, `status` (`searched` · `blocked` · `skipped`), `count?`, `note?` | `path`, `date`, `recorded` | adds one file under `jobs/manual-sweeps/`, so the next report shows when each Source was last searched. See below |
@@ -330,6 +330,32 @@ tell a job ad's address from any other. So `fetch_ad` is not marked read-only: s
 to ask before each call, and check the host. Each call is recorded in the Workspace's activity
 log (`.rolecall-activity.log`, SCHEMA.md): the host, the time and the outcome, never the path,
 query string or page. Review it to see which hosts a client contacted.
+
+**Saving a fetched ad.** `fetch_ad` keeps the text and facts it read and returns their
+`ad_ref`. `capture_lead` with that `ad_ref` saves the text whole, so the client does not
+retype it. `capture_lead` never makes a web request: only `fetch_ad` sends an address, so one
+approval setting covers it.
+
+- The copy is in `.rolecall-fetched/` in the Workspace, which its own `.gitignore` keeps out
+  of Git, so a server restarted between the two
+  calls still has it. It lasts an hour, and 20 are kept, the oldest dropped first. An unknown
+  or expired `ad_ref` saves nothing and says to fetch again.
+- There is no `ad_ref` for a sign-in page or for text over 1 MiB. A warning says to paste. A
+  sign-in page is one at a sign-in address, one whose own title says to sign in or log in, or
+  one with a password field and no `JobPosting` data.
+- `title`, `company`, `url`, `posted` and `closes` come from the copy when left out. A warning
+  lists what was taken. What the client gives wins. A `url` equal to the one `fetch_ad` was
+  given is not a correction: the address the text was read from is saved, and for a followed
+  listing, the listing as `aggregator_url`. Duplicate checks cover both addresses too.
+- A close date the page gives but that cannot be read sets `closes_unclear`.
+- `jd_completeness` is normally left out. It is `summary` for a listing's own copy or a page
+  over 2 MB, `blurb` under 600 characters, and `full` only when the page's `JobPosting` data
+  holds a description of 600 characters or more, all of it in the saved text, the page has no
+  sign-in title or password field, and nothing in the text, that data or what the page shows reads as a teaser ("…", "continue reading",
+  "read more"). Otherwise it is not recorded, and a warning says so. The client may give
+  `summary` or `blurb` to lower it, never `full` to raise it.
+- Pasted text still goes as `jd_markdown` with `jd_completeness`. `discover_lead` and
+  `lookup_discovery` take no `ad_ref`: they need `jd_markdown`.
 
 Harness searches should supply the observed `listing_status`. Use `live` only for
 an open posting you verified. It needs an individual ad URL and full or summarised ad
@@ -393,13 +419,17 @@ Manual `capture_lead` takes two options, both `false` by default. They are optio
 | Option | Overrides |
 |---|---|
 | `allow_duplicate` | the likely-duplicate and same-listing refusals |
-| `ignore_search_rules` | the age-limit and applicant-cap refusals |
+| `ignore_search_rules` | the age-limit, applicant-cap and excluded-title refusals |
 
 The save returns a warning naming what was overridden, with the duplicate's id or the rule.
 When an option did override a refusal, the new `meta.yml` also gets `filter_overruled: true`
 (SCHEMA.md), so no Search rule dismisses the Lead: `check_rules` does not list it, and
 `apply_rules` refuses it. An option that had nothing to override writes nothing. No client sets
 the key itself.
+
+Rule checks report `title` for a title exclusion. On dismissal, Rolecall stores
+`filter_reason: blocker` and the matched pattern in `filter_note` so v0.11.x can read the
+Application.
 
 #### Search preferences
 
@@ -432,7 +462,7 @@ preferences (below) are not Workspace settings.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `get_settings` | `history?`: a writable key | `revision`, `values` (every setting that is set), `writable`, `guardrails` (name → `block`, `ask` or `allow`), `history` (`version`, `actor`, `at`, `value`; newest first) | read-only |
-| `update_settings` | `revision`, `values`: key → whole new value or `null`, `confirmed?` | `revision`, `changed` | `destructiveHint`. One refused value writes nothing |
+| `update_settings` | `revision`, `values`: key → new value or `null`, `confirmed?` | `revision`, `changed` | `destructiveHint`. One refused value writes nothing |
 | `edit_source` | `revision`, `action`, `name`, `fields?`, `add_targets?`, `remove_targets?`, `confirmed?` | `revision`, `changed`, `deleted_item?` | `destructiveHint`. Changes one Source (below) |
 | `restore_setting` | `revision`, `version`, `confirmed?` | `revision`, `changed` | `destructiveHint`. Puts an earlier value of one writable key back |
 
@@ -446,6 +476,10 @@ are, and unknown keys on a Source named again are kept. In `search_area`, `place
 legacy `sources` object is accepted and stored as the list. A restore needs only values
 Rolecall can read, so these extra rules never block an older value the Owner wrote. A gate
 must still agree with the other gates, and Sources still need confirmation.
+
+An update to `search_rules` changes only the fields supplied. Send `null` for a field to
+clear it, or for the whole setting to clear every Search rule under that key. Restoring an
+earlier version restores the full value.
 
 **Sources need confirmation.** The server compares the new `sources` with the stored one.
 Adding, changing, renaming or enabling a Source, or removing the whole key (which brings the
@@ -554,6 +588,25 @@ Until a structured Fit is saved, `fit_level` reflects the legacy verdict.
 Ranking many roles is the client calling `list_applications` then `set_fit` per role; the
 server keeps no ranking of its own beyond Fit.
 
+### Export
+
+`export_pdf` copies a PDF out of the Workspace so the Owner can check what an employer
+receives. A migrated Workspace only.
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `export_pdf` | `id`, `document`: `resume` · `cover-letter`, `source?`: `build` (default) · `prepared` · `sent` | `paths` of the new files, `out_of_date`, `warning` | writes into the Downloads folder of `config.toml` (`~/Downloads` by default) and nowhere else |
+
+- The call names no destination or filename, and no tool sets the Downloads folder.
+- It never replaces a file, a symlink included: a taken name becomes `name (2).pdf`, up to 100.
+- `build` is the last built PDF, not an attached one. `prepared` is the file staged for a
+  prepared submission. `sent` is what the sent manifest records of that Document: the attached
+  PDF when there was one, else every built PDF. A recorded file that is missing is `not_found`.
+  If one copy fails, the call removes the ones it made.
+- A PDF that does not exist is `not_found`. A `build` older than its Document, or a `prepared`
+  file that no longer matches it, sets `out_of_date` and `warning`. `sent` files are history
+  and are not checked for age.
+
 ### Profile onboarding
 
 `profile_onboarding` with action `status` returns `has_profile`, `revision`, `step`, and
@@ -582,7 +635,7 @@ Keep private advice in Private context and preferences in Settings.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | `warning?`, `previous` | `destructiveHint`; atomic write; Resume and Cover letter become Written. Warns when it leaves a PDF out of date. The same text again is not written |
-| `build_documents` | `id`, `skip_url_check?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | runs the Template build; a Lead or Shortlisted Application with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
+| `build_documents` | `id`, `skip_url_check?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results, and a `warnings` line when the saved ad is not the full one | runs the Template build; a Lead or Shortlisted Application with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
 | `write_cv` | `name`, `markdown`, `replace?` | `name`, `path`, `replaced`, `previous` | `destructiveHint`; atomic write of `cv/<name>.md`, private. Refuses a CV already there unless `replace`, which a client passes only for a CV the Owner asked to have changed, after reading it with `read_cv`. Touches no other CV |
 | `build_cv` | `name`, `headline?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | builds `cv/<name>.md`, no Status. `headline` holds only the Owner's own words, as no gate checks it. Checks no links, though it is marked open-world with `build_documents`. Refuses a `cv/out/` or `cv/out/<name>/` that is a symlink |
 | `get_template_settings` | none | `preset`, `resume_page_target`, `revision` | read-only |
@@ -602,7 +655,15 @@ intact.
 
 **Preparing and revising Documents.** Read `get_document_preparation` and
 `rolecall://profile` before writing. Apply the primary Track's positioning and restrictions to
-the verified Profile facts. Save unsupported requirements in `gaps.md`. Use the returned revision
+the verified Profile facts. Both `get_document_preparation` and `build_documents` warn in
+`warnings` when `jd.md` holds only a summary or blurb of the ad, or when its completeness is
+unknown: a summary can leave out requirements such as work rights or a fixed term. The warning
+tells the client to fetch the full ad with `fetch_ad`, check the text it returns and its warnings,
+and save it over `jd.md` with `update_jd` — setting `jd_completeness: full` only when `fetch_ad`
+reports the whole ad, and keeping `summary` or `blurb` otherwise. It is a warning only, and never
+blocks a build: the Owner may still build when the full ad is no longer available. For an
+Application in the read-only archive, the warning says the ad cannot be replaced, since the
+archive refuses writes. Save unsupported requirements in `gaps.md`. Use the returned revision
 as `expected_revision` for Application edits. Confirm an explicitly unclear Cover letter requirement
 before writing or building the Cover letter. The Resume can proceed. Omitted letters are skipped even if a draft still exists. Read current drafts before
 replacing them with `write_document`. Previous drafts and generated PDFs are retained in Desktop
@@ -737,7 +798,7 @@ The Owner can still dismiss it in Rolecall.
 | `rolecall://profile` | the Profile files, read-only |
 | `rolecall://profile/form-answers` | `form-answers.yml`, checked (below) |
 | `rolecall://writing-rules` | the Plugin's writing rules |
-| `rolecall://settings` | Tracks, search area, Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months` (from `workspace.json`). Also returns configured `visa` fields and `paused_tracks` when present. Use `list_sources` for the Source registry and per-Source rules |
+| `rolecall://settings` | Tracks, Search area, and Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months`, and `exclude_titles`. Also returns configured `visa` fields and `paused_tracks` when present. Use `list_sources` for the Source registry and per-Source rules |
 | `rolecall://search/roles` | Optional role catalogue as JSON. Includes roles on active Tracks |
 | `rolecall://search/sweep-report` | Latest Sweep report up to 1 MiB, including candidate URLs and coverage. Use `read_sweep_report` for larger reports |
 

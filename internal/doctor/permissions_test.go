@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 func TestCheckReportsLooseWorkspaceFilesAndFolders(t *testing.T) {
@@ -199,5 +201,27 @@ func TestFixMakesTheWorkspacePrivate(t *testing.T) {
 	}
 	if warnings, err := Check(root, nil); err != nil || len(warnings) != 0 {
 		t.Errorf("Check after Fix = %v, %v; want none", warnings, err)
+	}
+}
+
+// .rolecall-fetched/ is hidden, and holds ads and their addresses.
+func TestFetchedAdsAreCheckedAndFixed(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, store.FetchedAdsDir)
+	file := filepath.Join(dir, "ad")
+	if err := os.Chmod(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(file, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if fixed, err := Fix(root); err != nil || fixed != 1 {
+		t.Errorf("Fix = %d, %v, want the fetched ad", fixed, err)
 	}
 }

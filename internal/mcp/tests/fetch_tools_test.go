@@ -125,7 +125,10 @@ func TestFetchAdReturnsTheAdAndWritesNothing(t *testing.T) {
 	if len(out.Signals) == 0 || out.Signals[0].Kind != "blocker" {
 		t.Errorf("signals = %+v, want the citizenship blocker first", out.Signals)
 	}
-	if !maps.Equal(before, tree(t, root)) {
+	// Only the cache capture_lead saves from is written.
+	after := tree(t, root)
+	maps.DeleteFunc(after, func(path, _ string) bool { return strings.Contains(path, store.FetchedAdsDir) })
+	if !maps.Equal(before, after) {
 		t.Error("fetch_ad changed the Workspace")
 	}
 }

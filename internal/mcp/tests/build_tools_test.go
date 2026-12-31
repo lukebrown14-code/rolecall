@@ -118,6 +118,46 @@ type built struct {
 	MovedToDraft bool     `json:"moved_to_draft"`
 }
 
+// metaWithCompleteness is buildSession's SWE/acme meta.yml with a jd_completeness line;
+// completeness "" omits the key, so the ad's completeness is unknown.
+func metaWithCompleteness(completeness string) string {
+	line := ""
+	if completeness != "" {
+		line = "jd_completeness: \"" + completeness + "\"\n"
+	}
+	return "schema: 1\ntitle: Developer\ncompany: Acme\ntrack: SWE\nresume_only: true\n" + line +
+		"status_log:\n  - {status: Lead, at: 2026-09-24T01:00:00Z}\n"
+}
+
+// A summary ad must warn when building Documents, and never block the build. A full ad
+// must not.
+func TestBuildDocumentsWarnsOnSummaryAd(t *testing.T) {
+	for _, tc := range []struct {
+		name, completeness string
+	}{
+		{"full", "full"},
+		{"summary", "summary"},
+		{"blurb", "blurb"},
+		{"empty", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session, _, _ := buildSessionWith(t, nil, map[string]string{"jobs/SWE/acme/meta.yml": metaWithCompleteness(tc.completeness)})
+			got := decode[struct {
+				Warnings []string `json:"warnings"`
+			}](t, callTool(t, session, "build_documents", map[string]any{"id": "SWE/acme"}))
+			if tc.completeness == "full" {
+				if len(got.Warnings) != 0 {
+					t.Fatalf("full ad warned: %v", got.Warnings)
+				}
+				return
+			}
+			if len(got.Warnings) != 1 || !strings.Contains(got.Warnings[0], "jd_completeness: full only when fetch_ad reports the whole ad") {
+				t.Fatalf("warnings = %v, want one advising to check the fetch", got.Warnings)
+			}
+		})
+	}
+}
+
 func TestBuildDocuments(t *testing.T) {
 	session, root, _ := buildSession(t)
 	got := decode[built](t, callTool(t, session, "build_documents", map[string]any{"id": "SWE/acme"}))

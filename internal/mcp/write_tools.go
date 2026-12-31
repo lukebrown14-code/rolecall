@@ -91,8 +91,10 @@ func writerFor(s *store.Store) *writer {
 
 func writeTools(w *writer) []Tool {
 	return []Tool{
-		writeTool(w, "capture_lead", "Save a job ad as a new Lead: its record, folder and jd.md. Refused, saying why, when a saved Application is likely the same role, "+
-			"or when the ad is past the Search rules' age limit or applicant cap. allow_duplicate and ignore_search_rules override those, "+
+		writeTool(w, "capture_lead", "Save a job ad as a new Lead: its record, folder and jd.md. For a web ad, call fetch_ad and send its ad_ref in place of jd_markdown and jd_completeness: "+
+			"the text it read is saved whole, with url, title, company, posted and closes where you leave them out, and what you give wins. It makes no web request. "+
+			"Otherwise send the pasted text as jd_markdown. Refused, saying why, when a saved Application is likely the same role, "+
+			"or when the ad is past the Search rules' age limit or applicant cap, or its title matches an excluded word. allow_duplicate and ignore_search_rules override those, "+
 			"only when the Owner asked for this ad to be saved anyway, and no Search rule dismisses it afterwards. Pass on any warnings to the Owner. "+
 			textLimits+" jd_markdown takes at most "+markdownLimit+".",
 			Additive, (*writer).captureLead),
@@ -189,12 +191,12 @@ func (w *writer) values(rules map[string]keyRule, fields map[string]any) (map[st
 // reach captureRules.
 type captureLeadInput struct {
 	CoverLetterRequirement string   `json:"cover_letter_requirement,omitempty" jsonschema:"required if the employer requires it, requested if the Owner wants it, omitted if neither, unclear if you cannot tell"`
-	Title                  string   `json:"title" jsonschema:"the role title as advertised"`
-	Company                string   `json:"company" jsonschema:"the real employer; for an agency ad, the client"`
+	Title                  string   `json:"title,omitempty" jsonschema:"the role title as advertised; required with jd_markdown, else taken from ad_ref when left out"`
+	Company                string   `json:"company,omitempty" jsonschema:"the real employer; for an agency ad, the client; required with jd_markdown, else taken from ad_ref when left out"`
 	Track                  string   `json:"track" jsonschema:"one of the Workspace's Tracks (rolecall://settings)"`
 	URL                    string   `json:"url,omitempty" jsonschema:"the ad's own address, not a page of search results; leave out when it has none"`
-	JDMarkdown             string   `json:"jd_markdown" jsonschema:"the ad's text, word for word, as Markdown"`
-	JDCompleteness         string   `json:"jd_completeness" jsonschema:"what jd_markdown holds: full, summary or blurb"`
+	JDMarkdown             string   `json:"jd_markdown,omitempty" jsonschema:"the ad's text, word for word, as Markdown. Leave out when sending ad_ref; required by the other tools that take these fields"`
+	JDCompleteness         string   `json:"jd_completeness,omitempty" jsonschema:"what jd_markdown holds: full, summary or blurb; required with jd_markdown, left out with ad_ref"`
 	AggregatorURL          string   `json:"aggregator_url,omitempty" jsonschema:"the listing the ad was found on, when url is the employer's own posting"`
 	Closes                 string   `json:"closes,omitempty" jsonschema:"the close date, YYYY-MM-DD"`
 	ClosesUnclear          bool     `json:"closes_unclear,omitempty" jsonschema:"the ad has a close date that could not be read; leave closes out"`
@@ -216,7 +218,11 @@ type captureLeadInput struct {
 	Currency               string   `json:"currency,omitempty" jsonschema:"ISO 4217 code, such as AUD"`
 	// The two overrides are options of the call, not meta.yml keys.
 	AllowDuplicate    bool `json:"allow_duplicate,omitempty" jsonschema:"save the ad although a saved Application is likely the same role or came from the same listing; set only when the Owner asked for this ad to be saved anyway"`
-	IgnoreSearchRules bool `json:"ignore_search_rules,omitempty" jsonschema:"save the ad although it is past the Search rules' age limit or applicant cap; set only when the Owner asked for this ad to be saved anyway"`
+	IgnoreSearchRules bool `json:"ignore_search_rules,omitempty" jsonschema:"save the ad although it is past the Search rules' age limit or applicant cap, or its title matches an excluded word; set only when the Owner asked for this ad to be saved anyway"`
+
+	AdRef string `json:"ad_ref,omitempty" jsonschema:"capture_lead only: the reference fetch_ad returned, to save the text it read"`
+	// from is the kept ad AdRef named, once useKeptAd has filled the fields from it.
+	from *keptAd
 }
 
 // The arguments of capture_lead that are not meta.yml keys.
@@ -226,8 +232,9 @@ const (
 )
 
 type captureLeadOutput struct {
-	ID       string   `json:"id" jsonschema:"the new Application folder, relative to jobs/"`
-	Warnings []string `json:"warnings,omitempty"`
+	ID             string   `json:"id" jsonschema:"the new Application folder, relative to jobs/"`
+	JDCompleteness string   `json:"jd_completeness,omitempty" jsonschema:"what was recorded for the text of ad_ref; left out when it cannot be told"`
+	Warnings       []string `json:"warnings,omitempty"`
 }
 
 // fields are the meta.yml keys the client gave: all of the input but the ad's text and the
@@ -239,7 +246,7 @@ func (in captureLeadInput) fields() (map[string]any, error) {
 	}
 	var out map[string]any
 	err = json.Unmarshal(b, &out)
-	for _, argument := range []string{argumentJD, argumentAllowDuplicate, argumentIgnoreSearchRules} {
+	for _, argument := range []string{argumentJD, argumentAllowDuplicate, argumentIgnoreSearchRules, argumentAdRef} {
 		delete(out, argument)
 	}
 	return out, err
@@ -248,13 +255,26 @@ func (in captureLeadInput) fields() (map[string]any, error) {
 // captureLead is docs/reference/mcp.md's capture_lead.
 func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 	var out captureLeadOutput
+	var notes []string
+	if in.AdRef != "" {
+		var err error
+		if notes, err = w.useKeptAd(&in); err != nil {
+			return out, err
+		}
+	}
 	keys, err := w.captureFields(in)
 	if err != nil {
 		return out, err
 	}
 	// overridden is the refusals the Owner asked to have set aside.
 	var overridden []string
-	same, why, err := w.savedAlready(keys, in.JDMarkdown)
+	// A redirect or the client can change url, and one saved earlier may hold any address
+	// fetch_ad went through.
+	var others []string
+	if in.from != nil {
+		others = append([]string{in.from.Asked, in.from.URL}, in.from.Addresses...)
+	}
+	same, why, err := w.savedAlready(keys, in.JDMarkdown, others...)
 	if err != nil {
 		return out, err
 	}
@@ -290,6 +310,10 @@ func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 		return out, about(filepath.Join(w.store.Root(), "jobs", keys[keyTrack]), err)
 	}
 	out.ID = applicationID(w.store.Root(), folder)
+	if in.from != nil {
+		out.JDCompleteness = keys[keyJDCompleteness]
+		out.Warnings = append(out.Warnings, notes...)
+	}
 	if len(overridden) > 0 {
 		out.Warnings = append(out.Warnings, overridden...)
 		out.Warnings = append(out.Warnings, "no Search rule will dismiss "+out.ID+" (filter_overruled)")
@@ -303,9 +327,21 @@ func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 // savedAlready is the folder of a saved Application the ad looks like, and how, or "":
 // a likely duplicate (SCHEMA.md), or one captured earlier from the same aggregator
 // listing. Either address can be that listing: a client that did not follow it gives it
-// as url.
-func (w *writer) savedAlready(keys map[string]string, jd string) (folder, why string, err error) {
-	match, err := w.store.DuplicateCheck().Find(keys, jd)
+// as url. others are more addresses the same ad was reached by.
+func (w *writer) savedAlready(keys map[string]string, jd string, others ...string) (folder, why string, err error) {
+	check := w.store.DuplicateCheck()
+	match, err := check.Find(keys, jd)
+	for _, address := range others {
+		if match != nil || err != nil {
+			break
+		}
+		if address == keys[keyURL] || address == keys[keyAggregatorURL] {
+			continue
+		}
+		other := maps.Clone(keys)
+		other[keyURL], other[keyAggregatorURL] = address, ""
+		match, err = check.Find(other, jd)
+	}
 	if err != nil || match == nil {
 		return "", "", err
 	}
@@ -327,7 +363,7 @@ func (w *writer) ruleFindings(keys map[string]string, jd string, now time.Time) 
 	for _, f := range findings {
 		finding := f.Reason + ": " + f.Note
 		switch {
-		case f.Certain && (f.Reason == store.FilterExpired || f.Reason == store.FilterApplicantCap):
+		case f.Certain && (f.Reason == store.FilterExpired || f.Reason == store.FilterApplicantCap || f.Reason == store.FilterTitle):
 			broken = append(broken, finding)
 		case f.Certain:
 			warnings = append(warnings, "check this before spending time on it, "+finding)
@@ -609,8 +645,20 @@ func (w *writer) captureFields(in captureLeadInput) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if e := allowedCompleteness(keys[keyJDCompleteness]); e != nil {
-		return nil, e
+	for _, key := range []string{keyTitle, keyCompany} {
+		if keys[key] == "" {
+			reason := key + " must be " + wantText
+			if in.from != nil {
+				reason += "; the page does not state it, so give it"
+			}
+			return nil, &Error{Code: Invalid, Reason: reason}
+		}
+	}
+	// Text fetch_ad read may be of a completeness it cannot tell, which is left out.
+	if in.from == nil || keys[keyJDCompleteness] != "" {
+		if e := allowedCompleteness(keys[keyJDCompleteness]); e != nil {
+			return nil, e
+		}
 	}
 	if e := allowedMarkdown(argumentJD, in.JDMarkdown); e != nil {
 		return nil, e

@@ -626,6 +626,22 @@ func TestMalformedMetaIsFlaggedAndQuotesNothing(t *testing.T) {
 	}
 }
 
+func TestSettingsResourceIncludesTitleExclusions(t *testing.T) {
+	t.Parallel()
+	session, _ := blankWorkspace(t, `{"tracks":["SWE"],"search_rules":{"exclude_titles":["Lead","Staff Engineer"]}}`)
+	var got struct {
+		Rules struct {
+			ExcludeTitles []string `json:"exclude_titles"`
+		} `json:"search_rules"`
+	}
+	if err := json.Unmarshal([]byte(readResource(t, session, "rolecall://settings")), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Rules.ExcludeTitles, []string{"Lead", "Staff Engineer"}) {
+		t.Errorf("exclude_titles = %q", got.Rules.ExcludeTitles)
+	}
+}
+
 func TestResourcesAreListedAndRead(t *testing.T) {
 	t.Parallel()
 	session := fixtureSession(t)
