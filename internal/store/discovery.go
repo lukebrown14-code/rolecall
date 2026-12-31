@@ -81,8 +81,8 @@ type SkippedAd struct {
 }
 
 func skipKey(address, company, title, jd string) string {
-	identity := URLKey(address)
-	if identity == "" || IsSearchURL(address) {
+	identity := listingKey(address)
+	if identity == "" {
 		identity = company + "\x00" + title + "\x00" + strings.Join(strings.Fields(jd), " ")
 	}
 	return string(revisionOf([]byte(identity)))

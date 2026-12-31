@@ -8,21 +8,17 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	_ "modernc.org/sqlite"
 )
 
 // restartDatabase imports the restart fixture into SQLite and runs each statement on it.
 func restartDatabase(t *testing.T, statements ...string) string {
 	t.Helper()
-	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("../../../fixtures/restart-workspace")); err != nil {
-		t.Fatal(err)
-	}
-	s, err := store.OpenWorkspace(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
+	root := testenv.ImportedWorkspace(t, "raw:restart-workspace", func(dir string) error {
+		return os.CopyFS(dir, os.DirFS("../../../fixtures/restart-workspace"))
+	})
+	if err := os.WriteFile(filepath.Join(root, ".rolecall-lock"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
@@ -40,6 +36,7 @@ func restartDatabase(t *testing.T, statements ...string) string {
 
 // A read the database cannot serve is a store failure, not a row of Malformed records.
 func TestScanReturnsADatabaseFailure(t *testing.T) {
+	t.Parallel()
 	root := restartDatabase(t, "DROP TABLE browser_submissions")
 	s, err := store.OpenWorkspace(root)
 	if err != nil {
@@ -56,6 +53,7 @@ func TestScanReturnsADatabaseFailure(t *testing.T) {
 
 // A record whose Status history is broken is one bad record: Scan still succeeds.
 func TestScanReportsABrokenStatusHistoryAsOneRecord(t *testing.T) {
+	t.Parallel()
 	root := restartDatabase(t, "DROP TRIGGER immutable_delete", "DELETE FROM status_history")
 	s, err := store.OpenWorkspace(root)
 	if err != nil {

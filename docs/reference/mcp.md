@@ -275,7 +275,7 @@ calls.
 |---|---|---|
 | `list_applications` | `status?`, `track?`, `fit?`, `query?` (title/company text), `follow_up_due?` | id, title, company, track, Status, Fit, closes, Ready steps, malformed flag, `follow_up` |
 | `get_application` | `id` | all `meta.yml` keys, `status_log`, Document state and progress, including `pdf_ready` for each current built or attached PDF and separate out-of-date flags, which Inputs exist, `follow_up` |
-| `get_document_preparation` | `id` | Application revision, saved ad, primary Track positioning, Cover letter requirement, current length and Key Skills limits, remaining readiness steps |
+| `get_document_preparation` | `id` | Application revision, saved ad, primary Track positioning, Cover letter requirement, current length and Key Skills limits, remaining readiness steps, and a `warnings` line when the saved ad is not the full one |
 | `read_application_file` | `id`, `file`: `jd` · `gaps` · `fit` · `resume` · `cover-letter` · `follow-up` · `prep` · `answers` · `notes` | the file's text, and for `notes` its `revision` for `edit_notes` |
 | `read_cv` | `name`, as `write_cv` takes it | `name`, `path`, `revision` and the `text` of `cv/<name>.md`, at most 1 MiB. Read it before replacing or deleting it |
 | `find_duplicates` | `url?`, `title?`, `company?` | Applications that are likely duplicates (SCHEMA.md rule) |
@@ -309,13 +309,13 @@ parse.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
-| `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | open-world and not read-only; saves nothing. Refuses, as `invalid` with kind `too_long`, a `url` over 2,000 characters or with a query string over 1,024, before any request. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
+| `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `ad_ref`, `warnings` | open-world and not read-only; saves no Application, only the short-lived copy `ad_ref` names. Refuses, as `invalid` with kind `too_long`, a `url` over 2,000 characters or with a query string over 1,024, before any request. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
 | `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | roles to assess with favourable signals come first, then those in `search_area.preferred_place`, then by title; sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
 | `lookup_discovery` | capture fields directly | decision, optional id, reason or previous_skip | read before rating. Checks saved duplicates first. Reassess stale skips before applying current title exclusions. Assess only `assess` results unless the Owner requests another look. Manual capture remains available |
 | `list_skipped_ads` | `track` | `ads` | Skipped ads for one Track, newest first. Older entries have only the Track, ad key and reason |
 | `discover_lead` | `ad` (capture fields), `assessment` (role assessment fields without id), `listing_status?`, `preferences_revision?`, `required?`, `deal_breaker?`, `one_off?`, `remember_skip?` | decision, optional id, reason, listing_status and previous_skip | automatic discovery in a migrated Workspace. Only saved creates a Lead. Duplicate returns its existing id. Review, excluded and skipped create no Application |
-| `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `cover_letter_requirement?`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap, or whose title matches an excluded word. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
+| `capture_lead` | track, `url?`, title, company (both optional with `ad_ref`), `ad_ref?` or `jd_markdown`, `jd_completeness?`, `cover_letter_requirement?`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `jd_completeness` of an `ad_ref` ad, `warnings` | creates the folder and its first `Lead` entry. Makes no web request. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap, or whose title matches an excluded word. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again, `previous` | `destructiveHint`; replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
 | `check_listings` | `ids?` (without them, every Lead with an http or https `url`) | counts `live`, `gone`, `closed`, `unchecked`, and `listings`: id, title, company, `state`, `reason` when unchecked | writes only `listing` and `listing_checked`, on a Lead; idempotent and open-world. Dismisses nothing. See below |
 | `record_manual_search` | `results`: a list of `source`, `query`, `location?`, `status` (`searched` · `blocked` · `skipped`), `count?`, `note?` | `path`, `date`, `recorded` | adds one file under `jobs/manual-sweeps/`, so the next report shows when each Source was last searched. See below |
@@ -331,6 +331,32 @@ tell a job ad's address from any other. So `fetch_ad` is not marked read-only: s
 to ask before each call, and check the host. Each call is recorded in the Workspace's activity
 log (`.rolecall-activity.log`, SCHEMA.md): the host, the time and the outcome, never the path,
 query string or page. Review it to see which hosts a client contacted.
+
+**Saving a fetched ad.** `fetch_ad` keeps the text and facts it read and returns their
+`ad_ref`. `capture_lead` with that `ad_ref` saves the text whole, so the client does not
+retype it. `capture_lead` never makes a web request: only `fetch_ad` sends an address, so one
+approval setting covers it.
+
+- The copy is in `.rolecall-fetched/` in the Workspace, which its own `.gitignore` keeps out
+  of Git, so a server restarted between the two
+  calls still has it. It lasts an hour, and 20 are kept, the oldest dropped first. An unknown
+  or expired `ad_ref` saves nothing and says to fetch again.
+- There is no `ad_ref` for a sign-in page or for text over 1 MiB. A warning says to paste. A
+  sign-in page is one at a sign-in address, one whose own title says to sign in or log in, or
+  one with a password field and no `JobPosting` data.
+- `title`, `company`, `url`, `posted` and `closes` come from the copy when left out. A warning
+  lists what was taken. What the client gives wins. A `url` equal to the one `fetch_ad` was
+  given is not a correction: the address the text was read from is saved, and for a followed
+  listing, the listing as `aggregator_url`. Duplicate checks cover both addresses too.
+- A close date the page gives but that cannot be read sets `closes_unclear`.
+- `jd_completeness` is normally left out. It is `summary` for a listing's own copy or a page
+  over 2 MB, `blurb` under 600 characters, and `full` only when the page's `JobPosting` data
+  holds a description of 600 characters or more, all of it in the saved text, the page has no
+  sign-in title or password field, and nothing in the text, that data or what the page shows reads as a teaser ("…", "continue reading",
+  "read more"). Otherwise it is not recorded, and a warning says so. The client may give
+  `summary` or `blurb` to lower it, never `full` to raise it.
+- Pasted text still goes as `jd_markdown` with `jd_completeness`. `discover_lead` and
+  `lookup_discovery` take no `ad_ref`: they need `jd_markdown`.
 
 Harness searches should supply the observed `listing_status`. Use `live` only for
 an open posting you verified. It needs an individual ad URL and full or summarised ad
@@ -619,7 +645,7 @@ Keep private advice in Private context and preferences in Settings.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | `warning?`, `previous` | `destructiveHint`; atomic write; Resume and Cover letter become Written. Warns when it leaves a PDF out of date. The same text again is not written |
-| `build_documents` | `id`, `skip_url_check?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | runs the Template build; a Lead or Shortlisted Application with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
+| `build_documents` | `id`, `skip_url_check?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results, and a `warnings` line when the saved ad is not the full one | runs the Template build; a Lead or Shortlisted Application with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
 | `write_cv` | `name`, `markdown`, `replace?` | `name`, `path`, `replaced`, `previous` | `destructiveHint`; atomic write of `cv/<name>.md`, private. Refuses a CV already there unless `replace`, which a client passes only for a CV the Owner asked to have changed, after reading it with `read_cv`. Touches no other CV |
 | `build_cv` | `name`, `headline?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | builds `cv/<name>.md`, no Status. `headline` holds only the Owner's own words, as no gate checks it. Checks no links, though it is marked open-world with `build_documents`. Refuses a `cv/out/` or `cv/out/<name>/` that is a symlink |
 | `get_template_settings` | none | `preset`, `resume_page_target`, `revision` | read-only |
@@ -639,7 +665,15 @@ intact.
 
 **Preparing and revising Documents.** Read `get_document_preparation` and
 `rolecall://profile` before writing. Apply the primary Track's positioning and restrictions to
-the verified Profile facts. Save unsupported requirements in `gaps.md`. Use the returned revision
+the verified Profile facts. Both `get_document_preparation` and `build_documents` warn in
+`warnings` when `jd.md` holds only a summary or blurb of the ad, or when its completeness is
+unknown: a summary can leave out requirements such as work rights or a fixed term. The warning
+tells the client to fetch the full ad with `fetch_ad`, check the text it returns and its warnings,
+and save it over `jd.md` with `update_jd` — setting `jd_completeness: full` only when `fetch_ad`
+reports the whole ad, and keeping `summary` or `blurb` otherwise. It is a warning only, and never
+blocks a build: the Owner may still build when the full ad is no longer available. For an
+Application in the read-only archive, the warning says the ad cannot be replaced, since the
+archive refuses writes. Save unsupported requirements in `gaps.md`. Use the returned revision
 as `expected_revision` for Application edits. Confirm an explicitly unclear Cover letter requirement
 before writing or building the Cover letter. The Resume can proceed. Omitted letters are skipped even if a draft still exists. Read current drafts before
 replacing them with `write_document`. Previous drafts and generated PDFs are retained in Desktop

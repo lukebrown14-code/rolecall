@@ -9,6 +9,7 @@ import (
 )
 
 func TestPipelineStages(t *testing.T) {
+	t.Parallel()
 	var apps []store.Application
 	for _, tc := range []struct {
 		status, docs, stage string
@@ -36,6 +37,7 @@ func TestPipelineStages(t *testing.T) {
 }
 
 func TestPipelineSortUsesCurrentAssessment(t *testing.T) {
+	t.Parallel()
 	low := role("A", "Lead", "2026-01-01", fit("Strong"))
 	low.Assessment.Fit = store.RatingLow
 	high := role("B", "Lead", "2026-01-01")
@@ -46,6 +48,7 @@ func TestPipelineSortUsesCurrentAssessment(t *testing.T) {
 }
 
 func TestPipelineCloseRequiresSent(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	a := b.add("lead", store.StatusShortlisted, "")
 	if _, err := b.Move(a, store.StatusRejected, tracker.MoveOptions{}); err == nil {

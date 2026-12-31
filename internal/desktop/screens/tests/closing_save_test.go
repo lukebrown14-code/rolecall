@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -42,8 +41,7 @@ func TestClosingKeepsASaveThatIsWaiting(t *testing.T) {
 	for name, busy := range map[string]time.Duration{"a moment": 200 * time.Millisecond, "past the grace period": 4 * time.Second} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			root := filepath.Join(t.TempDir(), "workspace")
-			must(t, testenv.PrepareSQLiteFixture(root, fixture))
+			root := testenv.ImportedFixture(t, fixture)
 			own := another(t, root)
 			l := startLiveWithStore(t, own)
 			req := closingPost(t, l, strings.NewReader("name=Robotics"))

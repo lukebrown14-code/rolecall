@@ -74,6 +74,7 @@ func TestFetchAdGuardsALinkTakenFromAPage(t *testing.T) {
 }
 
 func TestFetchAdRefusesRedirectsItShouldNotFollow(t *testing.T) {
+	t.Parallel()
 	for name, location := range map[string]string{
 		"to a password": "https://user:" + "hidden" + "@example.test/next",
 		"to a file":     "file:///etc/hostname",
@@ -99,6 +100,7 @@ func TestFetchAdRefusesRedirectsItShouldNotFollow(t *testing.T) {
 }
 
 func TestFetchAdSendsNoRefererOn(t *testing.T) {
+	t.Parallel()
 	web := sweep.Fetcher{Wrap: func(*http.Transport) http.RoundTripper {
 		return roundTrip(func(r *http.Request) (*http.Response, error) {
 			if r.URL.Path == "/start" {
@@ -128,6 +130,7 @@ func fetchPageOf(t *testing.T, header http.Header, body string) (sweep.Ad, error
 }
 
 func TestFetchAdRefusesACompressedReply(t *testing.T) {
+	t.Parallel()
 	_, err := fetchPageOf(t, http.Header{"Content-Type": {"text/html"}, "Content-Encoding": {"gzip"}}, "<p>"+prose+"</p>")
 	if failed := fetchErrorOf(t, err); failed.Kind != "non_html" {
 		t.Errorf("kind = %q, want non_html", failed.Kind)
@@ -135,6 +138,7 @@ func TestFetchAdRefusesACompressedReply(t *testing.T) {
 }
 
 func TestFetchAdReadsNoMoreThanTheBodyCap(t *testing.T) {
+	t.Parallel()
 	ad, err := fetchPageOf(t, http.Header{"Content-Type": {"text/html"}},
 		"<p>"+strings.Repeat("Sail. ", sweep.MaxBytes/6+1)+"</p><p>PAST-THE-CAP</p>")
 	if err != nil {
@@ -147,6 +151,7 @@ func TestFetchAdReadsNoMoreThanTheBodyCap(t *testing.T) {
 
 // Nothing in the reader recurses over a page's tags, and its JSON is read to a set depth.
 func TestFetchAdReadsDeeplyNestedAndHugePages(t *testing.T) {
+	t.Parallel()
 	const n = 100_000
 	posting := func(description string) string {
 		return `<script type="application/ld+json">` + description + `</script>`
@@ -188,6 +193,7 @@ func TestFetchAdReadsDeeplyNestedAndHugePages(t *testing.T) {
 
 // Lowercasing can change a letter's length, so a link's place is never found that way.
 func TestOriginalLinkOnAPageOfNonASCIILetters(t *testing.T) {
+	t.Parallel()
 	const want = "https://boards.greenhouse.io/exampleco/jobs/1"
 	html := strings.Repeat("İȺẞ", 500) + `<A HREF="` + want + `">Apply on company site</A>`
 	if got := sweep.OriginalLink(html, "https://www.adzuna.com/1"); got != want {

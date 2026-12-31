@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"maps"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -17,18 +16,7 @@ import (
 // currentDatabase imports the restart fixture, closes it and returns its root.
 func currentDatabase(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("../../fixtures/restart-workspace")); err != nil {
-		t.Fatal(err)
-	}
-	s, err := OpenWorkspace(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return root
+	return copyRestartImported(t)
 }
 
 func execAll(t *testing.T, root string, statements ...string) {
@@ -100,6 +88,7 @@ var (
 // A writer upgrades a database of each earlier shape to the current version, and the
 // result reads and accepts what the latest shape allows.
 func TestEveryPriorShapeUpgrades(t *testing.T) {
+	t.Parallel()
 	for name, shape := range map[string][]string{
 		"f10a597": shapeF10a597, "before settings": shapeBeforeSettings,
 		"before events": shapeBeforeEvents, "narrow history": shapeNarrowHistory,
@@ -137,6 +126,7 @@ func TestEveryPriorShapeUpgrades(t *testing.T) {
 
 // A step that fails leaves the database as it was: version and shape.
 func TestAFailedUpgradeStepChangesNothing(t *testing.T) {
+	t.Parallel()
 	root := currentDatabase(t)
 	execAll(t, root, append(shapeBeforeEvents, "UPDATE applications SET folder='../outside/x/y'")...)
 	if s, err := OpenWorkspace(root); err == nil {
@@ -154,6 +144,7 @@ func TestAFailedUpgradeStepChangesNothing(t *testing.T) {
 // Once upgraded, a database is trusted by its version: reopening runs no step, so a
 // table dropped since stays dropped.
 func TestReopeningRunsNoStep(t *testing.T) {
+	t.Parallel()
 	root := currentDatabase(t)
 	execAll(t, root, shapeF10a597...)
 	for range 2 {
@@ -183,6 +174,7 @@ func TestReopeningRunsNoStep(t *testing.T) {
 
 // A new import starts at the current version: it needs no step.
 func TestANewImportIsCurrent(t *testing.T) {
+	t.Parallel()
 	root := currentDatabase(t)
 	if v := versionOf(t, root); v != schemaVersion {
 		t.Errorf("version = %d, want %d", v, schemaVersion)
@@ -191,6 +183,7 @@ func TestANewImportIsCurrent(t *testing.T) {
 
 // A database newer than this build is refused by a writer and by inspection.
 func TestANewerDatabaseIsRefused(t *testing.T) {
+	t.Parallel()
 	root := currentDatabase(t)
 	execAll(t, root, "PRAGMA user_version="+strconv.Itoa(schemaVersion+1))
 	if s, err := OpenWorkspace(root); !errors.Is(err, ErrNewerWorkspace) {
@@ -213,6 +206,7 @@ func TestANewerDatabaseIsRefused(t *testing.T) {
 // A program that was open while a newer Rolecall upgraded the database stops writing, to the
 // database and to files, until it is restarted.
 func TestAnOpenStoreStopsWritingAfterAnUpgrade(t *testing.T) {
+	t.Parallel()
 	root := currentDatabase(t)
 	s, err := OpenWorkspace(root)
 	if err != nil {
@@ -245,6 +239,7 @@ func TestAnOpenStoreStopsWritingAfterAnUpgrade(t *testing.T) {
 
 // Inspection never upgrades: an older database is refused with what to do, and kept.
 func TestInspectionRefusesAnOlderDatabase(t *testing.T) {
+	t.Parallel()
 	root := currentDatabase(t)
 	execAll(t, root, shapeF10a597...)
 	s, err := Open(root)
@@ -263,6 +258,7 @@ func TestInspectionRefusesAnOlderDatabase(t *testing.T) {
 }
 
 func TestSkippedAdsUpgradeFromVersion3(t *testing.T) {
+	t.Parallel()
 	root := populated(t)
 	execAll(t, root, oldSkipShape, "PRAGMA user_version=3")
 	before, files := databaseContents(t, root), ownerFiles(t, root)

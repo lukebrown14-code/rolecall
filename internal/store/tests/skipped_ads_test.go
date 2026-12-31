@@ -142,3 +142,35 @@ func TestSavingSkippedAdClearsEveryTrack(t *testing.T) {
 		})
 	}
 }
+
+func TestSkippedAdsUsePostingIDs(t *testing.T) {
+	t.Parallel()
+	s := settingsStore(t, `{"tracks":["Data"]}`)
+	ad := store.SkippedAd{Track: "Data", Title: "Analyst", Company: "Cloud Ferry", URL: "https://www.linkedin.com/jobs/view/analyst-481148112/", Reason: "Minimum Fit is Medium"}
+	if _, err := s.DiscoverySkip(ad, "First ad"); err != nil {
+		t.Fatal(err)
+	}
+	ad.URL = "https://www.linkedin.com/jobs/view/481148112/?trk=public_jobs"
+	ad.Reason = "Minimum Fit is High"
+	previous, err := s.DiscoverySkip(ad, "Edited ad")
+	if err != nil || previous.Reason != "Minimum Fit is Medium" {
+		t.Fatalf("alias = %+v, %v", previous, err)
+	}
+	ad.URL = "https://www.linkedin.com/jobs/view/481148113/"
+	if other, err := s.DiscoverySkip(ad, "Second ad"); err != nil || other.Reason != "" {
+		t.Fatalf("distinct opening = %+v, %v", other, err)
+	}
+	ads, err := s.SkippedAds(ad.Track)
+	if err != nil || len(ads) != 2 {
+		t.Fatalf("skips = %+v, %v", ads, err)
+	}
+	for _, skip := range ads {
+		if err := s.SaveSkippedAd(skip.Track, skip.AdKey, time.Now()); err != nil {
+			t.Fatalf("save %s: %v", skip.URL, err)
+		}
+	}
+	apps, err := s.Scan()
+	if err != nil || len(apps) != 2 {
+		t.Fatalf("saved %d Applications, %v", len(apps), err)
+	}
+}

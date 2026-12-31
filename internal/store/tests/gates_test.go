@@ -6,6 +6,7 @@ import (
 )
 
 func TestDocumentSettingsPreserveContactOmit(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{"contactOmit":{"Analyst":["GitHub"]}}`)
 	if err := s.SetGate("letterWordCap", "300"); err != nil {
 		t.Fatal(err)
@@ -17,6 +18,7 @@ func TestDocumentSettingsPreserveContactOmit(t *testing.T) {
 }
 
 func TestSetGateWritesOnlyThatKeyAndKeepsTheRest(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{"sources":[{"name":"a","type":"manual"}],"letterWordCap":350}`)
 	if err := s.SetGate("letterWordCap", "300"); err != nil {
 		t.Fatal(err)
@@ -28,6 +30,7 @@ func TestSetGateWritesOnlyThatKeyAndKeepsTheRest(t *testing.T) {
 }
 
 func TestSetGateRefusesBadValuesWithTheReasonAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{"letterWordCap":350}`)
 	for _, c := range []struct{ key, val, reason string }{
 		{"letterWordCap", "abc", "number"},
@@ -51,6 +54,7 @@ func TestSetGateRefusesBadValuesWithTheReasonAndWritesNothing(t *testing.T) {
 
 // A minimum and its maximum move together, past each other's old value, or not at all.
 func TestSetGatesWritesAPairTogether(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{"letterWordMin":150,"letterWordCap":350}`)
 	if err := s.SetGates(map[string]string{"letterWordMin": "400", "letterWordCap": "600"}); err != nil {
 		t.Fatalf("a valid pair above the old maximum was refused: %v", err)
@@ -68,6 +72,7 @@ func TestSetGatesWritesAPairTogether(t *testing.T) {
 
 // Both halves of a pair keep the value they replaced, so either can be put back.
 func TestSetGatesRecordsBothReplacedValues(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{"letterWordMin":150,"letterWordCap":350}`)
 	if err := s.SetGates(map[string]string{"letterWordMin": "400", "letterWordCap": "600"}); err != nil {
 		t.Fatal(err)

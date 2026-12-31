@@ -12,6 +12,7 @@ import (
 // turns (TestParallelPatchesAllLand).
 
 func TestAppendStatusReportsNoOp(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	folder := filepath.Join(s.Root(), "jobs/SWE/orbit")
 	if wrote, err := s.AppendStatus(folder, "Applied", time.Now()); err != nil || wrote {

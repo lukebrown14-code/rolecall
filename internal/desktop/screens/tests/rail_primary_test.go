@@ -193,6 +193,7 @@ func TestInterviewPreparationActionOpensTheScheduledEvent(t *testing.T) {
 }
 
 func TestTaskStaysAboveReadingTabs(t *testing.T) {
+	t.Parallel()
 	s, _ := railWorkspace(t)
 	for _, tab := range []string{"overview", "activity"} {
 		record := pane(t, s.get("/pipeline?app=SWE%2Fdue&tab="+tab, ""))
@@ -217,6 +218,7 @@ func TestTaskStaysAboveReadingTabs(t *testing.T) {
 }
 
 func TestDraftWithoutResumeShowsWhatIsMissing(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/pending", bulkMeta("Draft", "Fictional Employer"), map[string]string{"attached/cover-letter/Letter.pdf": "letter"}})
 	s := startLists(t, root)
 	record := pane(t, s.get("/drafts", ""))
