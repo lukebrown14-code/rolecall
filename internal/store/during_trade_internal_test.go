@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -169,5 +170,29 @@ func TestAReaderOfAnotherCVDoesNotWait(t *testing.T) {
 	}
 	if took := time.Since(began); took > longestTrade/2 {
 		t.Errorf("the reader waited %v", took)
+	}
+}
+
+// A trade can end just after a listing that has no file yet. That listing agrees with the one before it,
+// but only because the trade was still under way then.
+func TestAListingFromDuringATradeIsNotTheLast(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "general.md")
+	hold := filepath.Join(dir, holdPrefix+"7")
+	next := filepath.Join(hold, incomingDir, "general.md")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(next), privateDirMode), os.WriteFile(next, []byte("the new text"), privateFileMode)); err != nil {
+		t.Fatal(err)
+	}
+	listings := 0
+	got, err := listBetweenTrades(dir, "", func(dir string) ([]string, error) {
+		names, err := fileNames(dir)
+		if listings++; listings == 2 {
+			err = errors.Join(err, os.Rename(next, path))
+		}
+		return names, err
+	}, slices.Clone[[]string])
+	if err != nil || !slices.Contains(got, "general.md") {
+		t.Errorf("after %d listings: %q, %v; want general.md", listings, got, err)
 	}
 }
