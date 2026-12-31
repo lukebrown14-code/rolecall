@@ -460,7 +460,7 @@ func TestAttachedFollowsNoLink(t *testing.T) {
 }
 
 // A link in place of the file is not an attached file: it is not read or frozen, and
-// attaching under its name leaves what it points at alone.
+// attaching under its name is refused, as Rolecall has no copy of it.
 func TestAttachedLinkIsNoFile(t *testing.T) {
 	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{"attached/cover-letter/Letter.txt": "letter"})
@@ -489,8 +489,14 @@ func TestAttachedLinkIsNoFile(t *testing.T) {
 	if got := names(t, filepath.Join(folder, "sent", "attached")); !slices.Equal(got, []string{"cover-letter"}) {
 		t.Errorf("sent/attached has %v", got)
 	}
-	attach(t, s, slot, "Resume.pdf", "mine")
-	holds(t, s, slot, "Resume.pdf", "mine")
+	if _, _, err := s.Attach(slot, upload(t, "Resume.pdf", "mine"), ""); !errors.Is(err, store.ErrAttachedName) {
+		t.Errorf("attaching under the link's name = %v, want ErrAttachedName", err)
+	}
+	if info, err := os.Lstat(filepath.Join(dir, "Resume.pdf")); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link was replaced: %v", err)
+	}
+	attach(t, s, slot, "Mine.pdf", "mine")
+	holds(t, s, slot, "Mine.pdf", "mine")
 	if b, _ := os.ReadFile(secret); string(b) != "secret" {
 		t.Errorf("written through the link: %q", b)
 	}
