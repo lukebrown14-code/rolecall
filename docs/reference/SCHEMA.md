@@ -249,7 +249,8 @@ an Application folder, and `cv/attached/` for the general CV. Each folder holds 
   adds a new version to the slot.
 - **The general CV's older files:** the general CV has no Document history. When the desktop app
   replaces or removes its file, a copy goes to `cv/attached/.previous/` first, as
-  `<name>-<12 hex digits><ext>`, where the digits are from the contents. The Owner may copy one
+  `<name>-<12 hex digits><ext>`, where the digits are from the contents. A name that anything else
+  has, such as a copy edited since, is left, and the new copy ends in `-2`. The Owner may copy one
   back or delete the folder. An MCP client's change keeps the file in `deleted_items` instead.
 - **Reading:** only a regular file that meets the rules above counts, reached through no symlink.
   Anything else there is ignored, the hidden `.meta-*` file of a copy still being made included
@@ -974,13 +975,14 @@ export `create-profile` imported stays there untouched.
 **Before Rolecall replaces or deletes a file of the Owner's, a confirmed copy of what it holds is
 where the Owner can get it back:** the Document history, `.previous/` or `deleted_items`. A copy is
 confirmed once the file, every folder from it up to the Workspace, and any database record that
-leads to it are flushed to disk. `internal/store/replace.go` does this for every such file.
+leads to it are flushed to disk. What was not copied, such as a link, a folder or a file that
+Rolecall does not know, is neither replaced nor deleted. `internal/store/replace.go` does this for every such file.
 
 | What the disk says to a folder flush | What Rolecall does |
 | --- | --- |
 | It is done | Goes on. |
-| It failed | Stops, and puts back what was there. If that fails too, the message says which file is in use and where the other one is. |
-| It has no such operation | An ordinary save goes on: the copy is as safe as that disk makes any file. A backup says that it is not confirmed. An upgrade of the database format does not start, and an older update backup is not deleted. |
+| It failed | Stops, and puts back what was there. If that fails too, the message says which file is in use and where the other one is. A file that was already deleted stays deleted: the message says that it may be back after a power cut, and where its copy is. |
+| It has no such operation | An ordinary save goes on: the copy is as safe as that disk makes any file. A backup with any such folder says that it is not confirmed. An upgrade of the database format does not start, and an older update backup is not deleted. |
 
 ## `templates/` (optional document Template overrides)
 
