@@ -19,7 +19,7 @@ import (
 )
 
 func TestNativeReminder(t *testing.T) {
-	testenv.SkipOnWindows(t, "there are no Windows reminders yet (#509)")
+	testenv.SkipOnWindows(t, "uses Unix shell stand-ins for notification commands")
 	for _, tc := range []struct{ platform, command string }{{"linux", "notify-send"}, {"darwin", "osascript"}} {
 		t.Run(tc.platform, func(t *testing.T) {
 			dir := t.TempDir()
@@ -98,7 +98,7 @@ func workspaceWithInterview(t *testing.T, at time.Time) string {
 }
 
 func TestAHungReminderDoesNotHoldUpClosing(t *testing.T) {
-	testenv.SkipOnWindows(t, "there are no Windows reminders yet (#509)")
+	testenv.SkipOnWindows(t, "uses Unix shell stand-ins for notification commands")
 	command := "notify-send"
 	if runtime.GOOS == "darwin" {
 		command = "osascript"
