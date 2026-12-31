@@ -1083,8 +1083,14 @@ Rolecall does not know, is neither replaced nor deleted. `internal/store/replace
 | What the disk says to a folder flush | What Rolecall does |
 | --- | --- |
 | It is done | Goes on. |
-| It failed | Stops, and puts back what was there. If that fails too, the message says which file is in use and where the other one is. A file that was already deleted stays deleted: the message says that it may be back after a power cut, and where its copy is. |
+| It failed | Stops, and puts back what was there. If that fails too, the message says which file is in use and where the other one is. A file that was already deleted stays deleted: the message says that a power cut may undo it, and where its copy is. |
 | It has no such operation | An ordinary save goes on: the copy is as safe as that disk makes any file. A backup with any such folder says that it is not confirmed. An upgrade of the database format does not start, and an older update backup is not deleted. |
+
+A change that was made while a later step failed is **done, with a warning**. It is not made again,
+and an Undo of that kind is used up. A change of several files that stopped part way is **not
+finished**: the message says what is done, what is left, which copy has all of it and what to do
+next. Deleting a CV again after that goes on with the same deleted item. Restoring one says for each
+file whether it is back, not confirmed, not saved, or left because something else has its name.
 
 ## `templates/` (optional document Template overrides)
 
