@@ -22,6 +22,7 @@ const (
 	RuleAmbiguousLabels = "ambiguous_age_labels"
 	RuleMaxApplicants   = "max_applicants"
 	RuleMaxContract     = "max_contract_months"
+	RuleExcludeTitles   = "exclude_titles"
 )
 
 // What an ambiguous age label does to a Lead that shows it.
@@ -40,6 +41,9 @@ type SearchRules struct {
 	// MaxApplicants maps a Source name to the most applicants a Lead from it may have.
 	MaxApplicants     map[string]int
 	MaxContractMonths int
+	// ExcludeTitles are title patterns a role is ruled out by, matched as whole words in
+	// the title only, ignoring case.
+	ExcludeTitles []string
 	// Set names the keys search_rules sets itself.
 	Set map[string]bool
 	// SourceAge maps a Source name, lower case, to its own rules.max_posting_age_days,
@@ -130,6 +134,7 @@ func decodeSearchRules(raw json.RawMessage) (SearchRules, error) {
 		AmbiguousLabels map[string]string `json:"ambiguous_age_labels"`
 		MaxApplicants   map[string]int    `json:"max_applicants"`
 		MaxContract     *int              `json:"max_contract_months"`
+		ExcludeTitles   json.RawMessage   `json:"exclude_titles"`
 	}
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return out, err
@@ -148,6 +153,13 @@ func decodeSearchRules(raw json.RawMessage) (SearchRules, error) {
 	}
 	if r.MaxApplicants != nil {
 		out.MaxApplicants, out.Set[RuleMaxApplicants] = r.MaxApplicants, true
+	}
+	titles, err := decodeTitleExcludes(r.ExcludeTitles)
+	if err != nil {
+		return out, err
+	}
+	if titles != nil {
+		out.ExcludeTitles, out.Set[RuleExcludeTitles] = titles, true
 	}
 	return out, nil
 }
@@ -303,6 +315,15 @@ func ruleValue(key, text string) (json.RawMessage, error) {
 			return nil, err
 		}
 		return json.Marshal(labels)
+	case RuleExcludeTitles:
+		titles := strings.Split(text, ",")
+		for i, title := range titles {
+			titles[i] = strings.TrimSpace(title)
+			if !validTitleExclusion(titles[i]) {
+				return nil, errors.New("enter nonblank title patterns on one line, separated by commas")
+			}
+		}
+		return json.Marshal(titles)
 	}
 	return nil, fmt.Errorf("unknown Search rule %q", key)
 }
@@ -341,6 +362,28 @@ func ParseAgeLabels(text string) (map[string]string, error) {
 		out[label] = action
 	}
 	return out, nil
+}
+
+func validTitleExclusion(title string) bool {
+	return plainText(title, ",\u2028\u2029")
+}
+
+func decodeTitleExcludes(raw json.RawMessage) ([]string, error) {
+	if !set(raw) {
+		return nil, nil
+	}
+	var titles []string
+	if json.Unmarshal(raw, &titles) != nil || slices.ContainsFunc(titles, func(title string) bool {
+		return !validTitleExclusion(title)
+	}) {
+		return nil, errors.New("search_rules.exclude_titles wants a list of nonblank, single-line patterns without commas or surrounding space")
+	}
+	return titles, nil
+}
+
+// FormatTitleExcludes is exclude_titles as the Owner types it: "Lead, Staff, Principal".
+func FormatTitleExcludes(titles []string) string {
+	return strings.Join(titles, ", ")
 }
 
 // FormatApplicantCaps is max_applicants as the Owner types it: "linkedin 100, seek 50".
@@ -451,7 +494,11 @@ const (
 	keySourceType     = "type"
 	keySourceURL      = "url"
 	keySourceAccess   = "access"
+	keySourceRules    = "rules"
 )
+
+// sourceRuleKeys are the keys of a Source's rules.
+var sourceRuleKeys = []string{RuleMaxApplicants, RuleMaxPostingAge}
 
 // sourceFields is a Source's JSON keys and values; an empty optional key is absent.
 func sourceFields(src Source) (map[string]json.RawMessage, error) {

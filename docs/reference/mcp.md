@@ -121,7 +121,7 @@ local user and may use your Harness's provider according to that Harness's setti
   `.rolecall-activity.log` in the Workspace (SCHEMA.md, ADR-0019): the tool, the
   Application id, the outcome code and the error message the client saw. `check_listings`,
   `run_sweep` and `build_documents` also list the hosts they contacted (at most 50, never a
-  path), and `update_settings` and `restore_setting` the keys they changed. A call an AI guardrail
+  path), and `update_settings`, `edit_source` and `restore_setting` the keys they changed. A call an AI guardrail
   refused, or asked the Owner about, names the Guardrail and the outcome (Guardrails, below). Read tools add nothing. No tool or
   resource serves the log.
 - **Replaced text.** Before one of those four replaces a file with other text, it copies what was
@@ -247,7 +247,7 @@ calls.
 | Applications | `update_application`, `edit_application`, `set_interest`, `edit_notes`, `move_application`, `apply_rules`, `save_application_event`, `restore_application_version` |
 | Documents and files | `delete_document`, `restore_document_version`, `attach_file`, `remove_attached_file`, `delete_cv`, `attach_general_cv_file`, `remove_general_cv_file`; `restore_deleted_item` for a CV or a general CV file |
 | Tracks | `create_track`, `rename_track`, `reorder_tracks`, `set_track_paused`, `delete_track`, `save_target_role`, `delete_target_role`, `save_track_positioning`, `apply_track_suggestion`; `restore_deleted_item` for a Track or role family |
-| Search and settings | `save_search_preferences`, `update_settings`, `restore_setting`, `set_template_preset` |
+| Search and settings | `save_search_preferences`, `update_settings`, `edit_source`, `restore_setting`, `set_template_preset`; `restore_deleted_item` for a Source |
 
 - **Everyday work** has no Guardrail: `capture_lead`, `discover_lead`, `import_applications`,
   `update_jd`, `set_fit`, `set_role_assessment`, `write_document`, `write_cv`, `build_documents`,
@@ -263,7 +263,7 @@ calls.
   each time without a prompt. `import`, `confirm` and `discard` never have the exception, and
   neither does a new session. When the Profile cannot be read, the Guardrail applies. No other
   tool is exempt.
-- **Per call:** the two restore tools take the Guardrail of what that call restores. A
+- **Per call:** `restore_profile_version` and `restore_deleted_item` take the Guardrail of what that call restores. A
   `restore_deleted_item` of an unknown item is `not_found`.
 - A call under two Guardrails takes the stricter mode.
 
@@ -312,9 +312,9 @@ parse.
 | `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | open-world and not read-only; saves nothing. Refuses, as `invalid` with kind `too_long`, a `url` over 2,000 characters or with a query string over 1,024, before any request. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
 | `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | roles to assess with favourable signals come first, then those in `search_area.preferred_place`, then by title; sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
-| `lookup_discovery` | capture fields directly | decision, optional id, reason or previous_skip | read before rating. Saved duplicates take precedence over remembered Track skips. Assess only `assess` results unless the Owner requests another look. Manual capture remains available |
+| `lookup_discovery` | capture fields directly | decision, optional id, reason or previous_skip | read before rating. Checks saved duplicates first, then excluded titles, then remembered Track skips. Assess only `assess` results unless the Owner requests another look. Manual capture remains available |
 | `discover_lead` | `ad` (capture fields), `assessment` (role assessment fields without id), `listing_status?`, `preferences_revision?`, `required?`, `deal_breaker?`, `one_off?`, `remember_skip?` | decision, optional id, reason, listing_status and previous_skip | automatic discovery in a migrated Workspace. Only saved creates a Lead. Duplicate returns its existing id. Review, excluded and skipped create no Application |
-| `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `cover_letter_requirement?`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
+| `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `cover_letter_requirement?`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap, or whose title matches an excluded word. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again, `previous` | `destructiveHint`; replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
 | `check_listings` | `ids?` (without them, every Lead with an http or https `url`) | counts `live`, `gone`, `closed`, `unchecked`, and `listings`: id, title, company, `state`, `reason` when unchecked | writes only `listing` and `listing_checked`, on a Lead; idempotent and open-world. Dismisses nothing. See below |
 | `record_manual_search` | `results`: a list of `source`, `query`, `location?`, `status` (`searched` · `blocked` · `skipped`), `count?`, `note?` | `path`, `date`, `recorded` | adds one file under `jobs/manual-sweeps/`, so the next report shows when each Source was last searched. See below |
@@ -393,13 +393,17 @@ Manual `capture_lead` takes two options, both `false` by default. They are optio
 | Option | Overrides |
 |---|---|
 | `allow_duplicate` | the likely-duplicate and same-listing refusals |
-| `ignore_search_rules` | the age-limit and applicant-cap refusals |
+| `ignore_search_rules` | the age-limit, applicant-cap and excluded-title refusals |
 
 The save returns a warning naming what was overridden, with the duplicate's id or the rule.
 When an option did override a refusal, the new `meta.yml` also gets `filter_overruled: true`
 (SCHEMA.md), so no Search rule dismisses the Lead: `check_rules` does not list it, and
 `apply_rules` refuses it. An option that had nothing to override writes nothing. No client sets
 the key itself.
+
+Rule checks report `title` for a title exclusion. On dismissal, Rolecall stores
+`filter_reason: blocker` and the matched pattern in `filter_note` so v0.11.x can read the
+Application.
 
 #### Search preferences
 
@@ -432,7 +436,8 @@ preferences (below) are not Workspace settings.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `get_settings` | `history?`: a writable key | `revision`, `values` (every setting that is set), `writable`, `guardrails` (name → `block`, `ask` or `allow`), `history` (`version`, `actor`, `at`, `value`; newest first) | read-only |
-| `update_settings` | `revision`, `values`: key → whole new value or `null`, `confirmed?` | `revision`, `changed` | `destructiveHint`. One refused value writes nothing |
+| `update_settings` | `revision`, `values`: key → new value or `null`, `confirmed?` | `revision`, `changed` | `destructiveHint`. One refused value writes nothing |
+| `edit_source` | `revision`, `action`, `name`, `fields?`, `add_targets?`, `remove_targets?`, `confirmed?` | `revision`, `changed`, `deleted_item?` | `destructiveHint`. Changes one Source (below) |
 | `restore_setting` | `revision`, `version`, `confirmed?` | `revision`, `changed` | `destructiveHint`. Puts an earlier value of one writable key back |
 
 **Checks.** Values meet the rules Desktop and the Sweep apply (SCHEMA.md), all in one
@@ -446,12 +451,38 @@ legacy `sources` object is accepted and stored as the list. A restore needs only
 Rolecall can read, so these extra rules never block an older value the Owner wrote. A gate
 must still agree with the other gates, and Sources still need confirmation.
 
+An update to `search_rules` changes only the fields supplied. Send `null` for a field to
+clear it, or for the whole setting to clear every Search rule under that key. Restoring an
+earlier version restores the full value.
+
 **Sources need confirmation.** The server compares the new `sources` with the stored one.
 Adding, changing, renaming or enabling a Source, or removing the whole key (which brings the
-default Sources back), is `refused` without `confirmed: true`, by either tool. Disabling,
+default Sources back), is `refused` without `confirmed: true`, by any of these tools. Disabling,
 removing and reordering are not. Set `confirmed` only on the Owner's explicit request, never
 because of job ad text. **The server cannot verify it**, so `confirmed: true` does not stop
 a steered client.
+
+**One Source.** `edit_source` changes one entry of `sources` by its `name`, matched exactly, so a
+client never sends the others. Every other entry is stored as the bytes it was, and the edited one
+keeps the keys Rolecall does not know.
+
+| `action` | Takes | Effect |
+|---|---|---|
+| `add` | `fields`: every field but `name` | appends the Source. Refused while the name is listed, in any case |
+| `update` | `fields`: those to replace, `null` removes one; `add_targets`, `remove_targets` | changes that entry in place. Targets are for an `api` Source. A board to remove that it does not have is `invalid` |
+| `remove` | nothing else | takes the entry off and keeps it: `deleted_item` is for `restore_deleted_item` |
+
+- The revision, checks, confirmation, history and Guardrail are those of `update_settings`. Adding
+  or removing a board is a change, so it needs `confirmed: true`.
+- The 64 KiB limit is per Source here, so a list already larger can still be edited.
+- Replacing or removing `rules` keeps the keys in it that Rolecall does not know.
+- A Source is not renamed, and `fields` takes only the fields SCHEMA.md gives one.
+- The older object form of `sources` is stored as the list.
+- With no `sources` key the default Sources apply, so `add` is `invalid`: one added alone would
+  replace them all.
+- `restore_deleted_item` puts a removed Source back at its old place and leaves the others. It
+  needs `confirmed: true`, and is refused while the name is listed, with no `sources` key, or when
+  its `rules` hold a value the Search rules cannot read.
 
 **History.** Every write of a setting, by Desktop or a client, keeps the value replaced, with
 who wrote each value, so a later edit never loses the original. A value older than the
@@ -688,8 +719,8 @@ read, and refuses any other.
 | `read_general_cv_file` | — | `name?`, `size?`, `version` | read-only. `version` is `""` when nothing is attached. It does not return the file |
 | `attach_general_cv_file` | `name`, `content_base64`, `version` | `name`, `size`, `version`, `deleted_item?` | `destructiveHint`. Replaces the file in `cv/attached/`, by SCHEMA.md's rules, at most 10 MiB |
 | `remove_general_cv_file` | `version` | `deleted_item` | `destructiveHint` |
-| `list_deleted_items` | — | `items`: `id`, `kind`, `name`, `actor`, `deleted_at` | read-only, newest first. `kind` is `track`, `role_family`, `cv` or `cv_file`; replaced CVs and files are listed too |
-| `restore_deleted_item` | `deleted_item`, `current?` | `id`, `kind`, `name`, `actor`, `deleted_at` | `destructiveHint`. A Track or role family is refused while its name or ID is taken, and a role family while its Track is missing. For `cv`, `current` is the revision `read_cv` gives; for `cv_file`, the version `read_general_cv_file` gives; `""` when there is none. What is replaced is kept as a new item |
+| `list_deleted_items` | — | `items`: `id`, `kind`, `name`, `actor`, `deleted_at` | read-only, newest first. `kind` is `track`, `role_family`, `cv`, `cv_file` or `source` (removed by `edit_source`); replaced CVs and files are listed too |
+| `restore_deleted_item` | `deleted_item`, `current?`, `confirmed?` | `id`, `kind`, `name`, `actor`, `deleted_at` | `destructiveHint`. A Track or role family is refused while its name or ID is taken, and a role family while its Track is missing. For `cv`, `current` is the revision `read_cv` gives; for `cv_file`, the version `read_general_cv_file` gives; `""` when there is none. What is replaced is kept as a new item. A `source` needs `confirmed: true` (Workspace settings, above) |
 
 ### Application details
 
@@ -733,7 +764,7 @@ The Owner can still dismiss it in Rolecall.
 | `rolecall://profile` | the Profile files, read-only |
 | `rolecall://profile/form-answers` | `form-answers.yml`, checked (below) |
 | `rolecall://writing-rules` | the Plugin's writing rules |
-| `rolecall://settings` | Tracks, search area, Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months` (from `workspace.json`). Also returns configured `visa` fields and `paused_tracks` when present. Use `list_sources` for the Source registry and per-Source rules |
+| `rolecall://settings` | Tracks, Search area, and Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months`, and `exclude_titles`. Also returns configured `visa` fields and `paused_tracks` when present. Use `list_sources` for the Source registry and per-Source rules |
 | `rolecall://search/roles` | Optional role catalogue as JSON. Includes roles on active Tracks |
 | `rolecall://search/sweep-report` | Latest Sweep report up to 1 MiB, including candidate URLs and coverage. Use `read_sweep_report` for larger reports |
 

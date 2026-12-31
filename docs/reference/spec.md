@@ -218,7 +218,7 @@ The Plugin exposes the Rolecall skill (`plugin/skills/rolecall/SKILL.md`), which
 | `capture-conversation` | records explicit or confirmed facts and reusable answers via `capture_evidence`, `correct_evidence`, `capture_form_answer` and `correct_form_answer` |
 | `edit-profile` | edits or restores Profile sections/files and retires facts (`replace_profile_section`, `replace_profile_file`, `retire_evidence`, `restore_profile_version`) |
 | `remove` | removes or restores form answers, Documents, attached files, CVs, Tracks and target roles (`delete_*`, `remove_*`, `restore_*`) |
-| `settings` | updates or restores Workspace settings and search preferences (`update_settings`, `restore_setting`, `save_search_preferences`) |
+| `settings` | updates or restores Workspace settings and search preferences (`update_settings`, `edit_source`, `restore_setting`, `save_search_preferences`) |
 | `capture-job` | fetches and saves a manual Lead and its `jd.md` via `fetch_ad` and `capture_lead` |
 | `edit-application` | corrects or restores Application fields, Interest, `notes.md` and Status (`edit_application`, `set_interest`, `edit_notes`, `restore_application_version`, `move_application`) |
 | `find-jobs` | checks saved listings and rules, runs `run_sweep` and Harness searches, deduplicates via `lookup_discovery` and saves qualifying Leads via `discover_lead` (incomplete or inaccessible ads are reported for review, never invented) |

@@ -98,7 +98,7 @@ func (s *settings) file() string {
 	for key, value := range map[string]any{
 		store.RuleMaxPostingAge: ws.Rules.MaxPostingAgeDays, store.RuleExpiryWarning: ws.Rules.ExpiryWarningDays,
 		store.RuleMaxContract: ws.Rules.MaxContractMonths, store.RuleAmbiguousLabels: ws.Rules.AmbiguousAgeLabels,
-		store.RuleMaxApplicants: ws.Rules.MaxApplicants,
+		store.RuleMaxApplicants: ws.Rules.MaxApplicants, store.RuleExcludeTitles: ws.Rules.ExcludeTitles,
 	} {
 		if ws.Rules.Set[key] {
 			rules[key] = value

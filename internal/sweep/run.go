@@ -205,9 +205,10 @@ func (f Fetcher) fetchAll(ctx context.Context, plan []planned, tracks []string, 
 	runCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	get := func(url string) (string, error) { return f.Get(runCtx, url, boardTimeout) }
+	boardGet := func(url string) (string, error) { return f.GetBoard(runCtx, url, boardTimeout) }
 	quiet := func(url string) string { return f.GetQuiet(runCtx, url, adTimeout) }
 	wants := func(title string) bool { return len(roles.matchesTrack(title, tracks)) > 0 }
-	platforms := Platforms(runCtx, get, quiet, wants)
+	platforms := Platforms(runCtx, boardGet, get, quiet, wants)
 
 	outOfTime := fmt.Sprintf("the Sweep's %s time limit ran out", limit)
 	var jobs []Candidate
@@ -376,7 +377,7 @@ func sift(out *Result, jobs []Candidate, view workspaceView, places *area, captu
 			continue
 		}
 		// A board gives a posting date, never an age label, so no age is borderline.
-		if f, ruled := view.settings.Rules.Judge(j.Source, j.Posted, now).Deciding(); ruled {
+		if f, ruled := view.settings.Rules.Judge(j.Source, j.Posted, j.Title, now).Deciding(); ruled {
 			out.Filtered = append(out.Filtered, FilteredRole{Title: j.Title, Company: j.Company, Reason: f.Reason, Note: f.Note})
 			continue
 		}
