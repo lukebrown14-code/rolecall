@@ -7,11 +7,15 @@ import (
 	"os"
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 func approveEditorCommand(args []string) error {
 	if len(args) != 0 {
 		return errors.New("usage: rolecall approve-editor")
+	}
+	if !terminalInput(os.Stdin.Fd()) {
+		return errors.New("Run rolecall approve-editor in a terminal without redirecting input")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -24,7 +28,10 @@ func approveEditorCommand(args []string) error {
 		return err
 	}
 	editor := config.ResolveEditor(cfg.Editor)
-	if _, err := fmt.Fprintf(os.Stdout, "Editor command (escaped):\n%s\nAllow Rolecall to run this command until it changes? Type yes to approve [no]: ", config.EditorPrompt(editor)); err != nil {
+	if err := config.CheckEditor(editor); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(os.Stdout, "Editor command from %s (escaped)\n%s\nThe app and terminal can have different settings. Approve only if this matches the command shown in the app.\nType yes to approve [no]: ", cfg.EditorSource, config.EditorPrompt(editor)); err != nil {
 		return err
 	}
 	input := bufio.NewScanner(os.Stdin)
@@ -32,8 +39,12 @@ func approveEditorCommand(args []string) error {
 		fmt.Println("Editor approval unchanged.")
 		return input.Err()
 	}
-	if err := config.ApproveEditor(config.Path(home), editor); err != nil {
+	exposed, err := config.ApproveEditor(config.Path(home), editor)
+	if err != nil {
 		return fmt.Errorf("could not save Editor approval: %w", err)
+	}
+	if exposed != nil {
+		fmt.Fprintln(os.Stderr, private.Note("The Editor approval file", exposed))
 	}
 	fmt.Println("Editor approved.")
 	return nil

@@ -33,7 +33,8 @@ Rolecall for Windows does not open a Workspace inside WSL (a `\\wsl$` or `\\wsl.
 folder, or a drive or link that leads there), and changes nothing in it. To move:
 
 1. Close your AI client. In WSL, open Rolecall and go to **More › Settings › Backup and
-   export**. Under **Back up**, enter a new folder and use **Save backup**.
+   export**. Under **Back up**, choose a parent folder and use **Save backup**.
+   In Browser mode, enter the full path to a new local folder instead.
 2. Copy the whole backup folder to Windows, to a folder that does not exist yet. From a WSL
    terminal, put your own two paths in the quotes. This keeps file names and times, and stops
    if the destination is already there:
@@ -45,7 +46,8 @@ folder, or a drive or link that leads there), and changes nothing in it. To move
    ```
 
 3. In Rolecall for Windows, go to **More › Settings › Backup and export**. Under **Restore a
-   copy**, choose that folder and a new folder on a Windows disk, and use **Restore a copy**.
+   copy**, use **Choose existing backup…** to select that folder. Use **Choose restore parent…**
+   to select a local Windows folder, then **Restore a copy**.
    If the app shows no Settings, use **Create new Workspace** first.
 4. Open the restored folder with **More › Settings › Folders and editor › Switch
    Workspace…**, then connect your AI client to the Windows app.
@@ -64,8 +66,9 @@ in your WSL Workspace, save another backup and restore that.
 A Windows or Mac folder usually cannot hold two names that differ only in letter case, such as
 `a.md` and `A.md`. Rename one of them before you save the backup, or the copy in step 2 keeps
 only one and restore says which file is missing. If Rolecall uses neither file, you can instead
-skip the copy and enter the backup's `\\wsl.localhost\...` folder as the source. Restore only
-reads it, and gives one of the two files another name.
+skip the copy. In the Windows app, use **Choose existing backup…** to select the backup
+under `\\wsl.localhost\` or `\\wsl$\`. Only the native picker can select a WSL backup.
+Restore only reads it and gives one of the two files another name.
 
 ## The desktop app
 
@@ -90,7 +93,14 @@ reads it, and gives one of the two files another name.
   once you edit it. Change the theme from **More** on any screen.
 - A resume, cover letter or other file opens in your Editor. Set it under **More › Settings ›
   Folders and editor**. A terminal Editor such as `vi` cannot open from a browser; use a GUI one with
-  a wait flag, such as `code --wait`.
+  a wait flag, such as `code --wait`. Choose a local program and keep the command within
+  300 characters.
+- The first time you open a file after updating, review the whole Editor command. Approve
+  only a command you recognise. Rolecall asks again when it changes. Cancel keeps your settings.
+- In Browser mode, in the older desktop window or after two cancellations in one run,
+  run `rolecall approve-editor` in a terminal. Compare the command with the one in the app.
+  Repeated spaces appear as `\x20`. Type `yes` only if the commands match, then open the file again.
+  If they differ, set the Editor in Settings so the app and terminal use the same command.
 - The app has no Build button and no keyboard shortcuts. Your AI client builds documents
   (`build_documents`, `build_cv`); the app lists and downloads the PDFs.
 - It updates as files in the Workspace change. **Help**, under More, explains the words and

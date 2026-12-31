@@ -863,6 +863,17 @@ async function recoveringTheWorkspaceReloadsTheWindow() {
   await assertEnded(run);
 }
 
+async function closingWithTheEditorQuestionOpenEndsItsWait() {
+  newWorkspace();
+  writeFileSync(path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml"), "workspace = \n");
+  const run = await startWorking({ ROLECALL_TEST_PENDING_EDITOR: "1", ROLECALL_TEST_RECOVERY: "1", VISUAL: "true" });
+  await run.do("recoveryEdit");
+  await run.line("EDITOR-DIALOG");
+  assert.ok(!(await run.do("logoff")).held, "An Editor question counted as a save");
+  await run.do("close");
+  await assertEnded(run);
+}
+
 async function closingWithThePickerOpenEndsItsWait() {
   newWorkspace();
   writeFileSync(path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml"), "workspace = \n");
@@ -1290,7 +1301,7 @@ async function main() {
   checkProfile(); // Immediately after the smoke test closed normally.
   const only = process.env.ROLECALL_TEST_ONLY; // for working on one case
   for (const test of [nativeActionsRefuseBadMessagesAndFollowHTTPS, recoveringTheWorkspaceReloadsTheWindow,
-    closingWithThePickerOpenEndsItsWait, pickerDoesNotHideAnotherSaveFromClose,
+    closingWithTheEditorQuestionOpenEndsItsWait, closingWithThePickerOpenEndsItsWait, pickerDoesNotHideAnotherSaveFromClose,
     theChosenFolderIsASaveAgain, aFinishedLateWriteStillGetsReloadReview, theRolecallCommandOpensTheApp,
     theFirstRunCreatesAWorkspace, aMissingWorkspaceIsReplaced, openingTwiceShowsTheFirstWindow,
     openingAgainWhileStartingSaysSo, closingTheStartingNoticeEndsRolecall,

@@ -191,3 +191,17 @@ func TestCheckSetupWarnsWhenEditorIsOnlyTheViFallback(t *testing.T) {
 		}
 	}
 }
+
+func TestDoctorSkipsNetworkEditor(t *testing.T) {
+	for _, editor := range []string{`"\\server\share\edit.exe" --wait`, `//server/share/edit`, `\\.\C:\edit.exe`} {
+		report := CheckSetup(Setup{Workspace: t.TempDir(), Editor: editor}, func(name string) (string, error) {
+			if name != "pandoc" && name != "typst" {
+				t.Errorf("unexpected lookup %q", name)
+			}
+			return name, nil
+		})
+		if !strings.Contains(strings.Join(setupWarnings(report), " "), "local Editor") {
+			t.Error(setupWarnings(report))
+		}
+	}
+}

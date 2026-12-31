@@ -333,8 +333,8 @@ func (p *Pipe) ReloadForRequest(requestID string) error {
 }
 
 // ConfirmEditor waits for the Owner. A reply without explicit approval cancels.
-func (p *Pipe) ConfirmEditor(ctx context.Context, command string) (bool, error) {
-	r, err := p.request(ctx, outgoing{Action: actionConfirmEditor, Command: command})
+func (p *Pipe) ConfirmEditor(ctx context.Context, command, requestID string) (bool, error) {
+	r, err := p.request(ctx, outgoing{Action: actionConfirmEditor, Command: command, RequestID: requestID})
 	return r.approved, err
 }
 

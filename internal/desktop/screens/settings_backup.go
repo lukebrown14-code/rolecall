@@ -174,10 +174,10 @@ func (a *app) pickedBackupPath(id string) string {
 // slash styles can introduce a Windows UNC or device name.
 func allowedBackupPath(path string, pickedSource bool) bool {
 	name := strings.ToLower(strings.ReplaceAll(path, `\`, "/"))
-	if pickedSource && strings.HasPrefix(name, "//wsl.localhost/") {
+	if pickedSource && (strings.HasPrefix(name, "//wsl.localhost/") || strings.HasPrefix(name, "//wsl$/")) {
 		return true
 	}
-	return !strings.HasPrefix(name, "//") && !strings.HasPrefix(name, "/??/") && !strings.HasPrefix(name, "/device/")
+	return !configfile.NetworkOrDevicePath(path)
 }
 
 func (a *app) backupPath(r *http.Request, id string) (string, error) {

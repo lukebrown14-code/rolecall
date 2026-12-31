@@ -8,12 +8,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
+	"github.com/lukebrown14-code/rolecall/internal/private"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
@@ -324,7 +326,7 @@ type editorHost struct {
 	onAsk func()
 }
 
-func (h *editorHost) ConfirmEditor(_ context.Context, command string) (bool, error) {
+func (h *editorHost) ConfirmEditor(_ context.Context, command string, _ string) (bool, error) {
 	h.asked = append(h.asked, command)
 	if h.onAsk != nil {
 		h.onAsk()
@@ -353,11 +355,11 @@ func TestEditorNeedsOwnerApproval(t *testing.T) {
 	says(t, edit(), "cancelled")
 	s.setConfig("")
 	t.Setenv("VISUAL", "code --visual")
-	says(t, edit(), "cancelled")
+	says(t, edit(), "rolecall approve-editor", "code --visual")
 	t.Setenv("VISUAL", "")
 	t.Setenv("EDITOR", "code --other")
-	says(t, edit(), "cancelled")
-	if len(e.started) != 2 || !slices.Equal(h.asked, []string{`"code --wait"`, `"code --wait"`, `"code --new-window"`, `"code --visual"`, `"code --other"`}) {
+	says(t, edit(), "rolecall approve-editor", "code --other")
+	if len(e.started) != 2 || !slices.Equal(h.asked, []string{`"code --wait"`, `"code --wait"`, `"code --new-window"`}) {
 		t.Fatal(h.asked)
 	}
 }
@@ -376,7 +378,7 @@ func TestBrowserEditorRequiresTerminalApprovalBeforeCreatingNotes(t *testing.T) 
 	if _, err := os.Stat(filepath.Join(root, "jobs", "SWE", "fern", "notes.md")); !os.IsNotExist(err) || len(e.started) != 0 {
 		t.Fatal("created notes or started an unapproved Editor")
 	}
-	if err := config.ApproveEditor(path, "code"); err != nil {
+	if _, err := config.ApproveEditor(path, "code"); err != nil {
 		t.Fatal(err)
 	}
 	says(t, edit(), "Opening")
@@ -421,16 +423,20 @@ func TestNativeDeclineCoversApplicationEditors(t *testing.T) {
 	h := &editorHost{fakeHost: &fakeHost{}}
 	r := startIn(t, root, screens.WithMachine(machine), screens.WithHost(h), screens.WithExternal(e.external()))
 	s := signed{r, r.signIn()}
-	for _, query := range []url.Values{
+	for i, query := range []url.Values{
 		{"kind": {"page"}, "name": {"jd.md"}},
 		{"kind": {"page"}, "name": {"notes.md"}},
 		{"kind": {"meta"}},
 		{"kind": {"document"}, "document": {"resume"}},
 	} {
 		query.Set("app", "SWE/fern")
-		says(t, editPost(t, s, query), "cancelled")
+		if i < 2 {
+			says(t, editPost(t, s, query), "cancelled")
+		} else {
+			says(t, editPost(t, s, query), "rolecall approve-editor")
+		}
 	}
-	if len(e.started) != 0 || len(h.asked) != 4 {
+	if len(e.started) != 0 || len(h.asked) != 2 {
 		t.Fatal("unexpected Editor starts or prompts", len(e.started), h.asked)
 	}
 }
@@ -446,4 +452,48 @@ func TestEditorRunsTheCommandShownEvenIfEnvironmentChanges(t *testing.T) {
 	}
 	h.allow = false
 	says(t, s.post("/files/edit?kind=config", nil), "cancelled")
+}
+
+func TestEditorRejectsNetworkBeforeLookup(t *testing.T) {
+	var lookups []string
+	ext := screens.External{Lookup: func(name string) bool { lookups = append(lookups, name); return false }}
+	s := startMachineSettingsWith(t, "", screens.WithExternal(ext))
+	for _, command := range []string{`\\server\share\edit.exe`, `"\\?\UNC\server\share\edit.exe" --wait`, `'//server/share/edit' --wait`, `\\.\C:\edit.exe`} {
+		s.setConfig("editor = " + strconv.Quote(command) + "\n")
+		says(t, s.get("/settings?page=folders-and-editor"), "local Editor")
+		says(t, s.post("/files/edit?kind=config", nil), "local Editor")
+	}
+	s.setConfig("")
+	for _, key := range []string{"EDITOR", "VISUAL"} {
+		t.Setenv(key, `"\\server\share\edit.exe" --wait`)
+		says(t, s.post("/files/edit?kind=config", nil), "local Editor")
+	}
+	if len(lookups) != 0 {
+		t.Fatal(lookups)
+	}
+}
+
+func TestEditorCommandLengthAndSpaces(t *testing.T) {
+	h := &editorHost{fakeHost: &fakeHost{}}
+	e := &recordingEditor{installed: map[string]bool{"code": true}}
+	s := startMachineSettingsWith(t, "", screens.WithHost(h), screens.WithExternal(e.external()))
+	t.Setenv("VISUAL", "code"+strings.Repeat(" ", 297))
+	says(t, s.post("/files/edit?kind=config", nil), "300 characters")
+	t.Setenv("VISUAL", "code   --wait")
+	says(t, s.post("/files/edit?kind=config", nil), "cancelled")
+	if !slices.Equal(h.asked, []string{`"code\x20\x20\x20--wait"`}) {
+		t.Fatal(h.asked)
+	}
+}
+
+func TestEditorApprovalOnDiskWithoutPermissions(t *testing.T) {
+	h := &editorHost{fakeHost: &fakeHost{}, allow: true}
+	e := &recordingEditor{installed: map[string]bool{"code": true}}
+	s := startMachineSettingsWith(t, "editor = \"code\"\n", screens.WithHost(h), screens.WithExternal(e.external()))
+	testenv.UseKeeper(t, &testenv.Keeper{Err: private.ErrNoPermissions})
+	says(t, s.post("/files/edit?kind=config", nil), "Opening", "cannot limit who reads")
+	says(t, s.post("/files/edit?kind=config", nil), "Opening")
+	if len(e.started) != 2 || len(h.asked) != 1 {
+		t.Fatal("approval not saved")
+	}
 }

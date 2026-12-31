@@ -11,33 +11,46 @@ import (
 
 // Only a native host with a private reply channel can answer this question.
 type editorConfirmer interface {
-	ConfirmEditor(context.Context, string) (bool, error)
+	ConfirmEditor(context.Context, string, string) (bool, error)
 }
 
-func (a *app) approveEditor(w http.ResponseWriter, r *http.Request, editor string) error {
+func (a *app) approveEditor(w http.ResponseWriter, r *http.Request, editor string) (exposed, err error) {
 	if a.machine == nil || a.machine.Path == "" {
-		return errors.New("Could not locate Editor settings")
+		return nil, errors.New("Could not locate Editor settings")
 	}
 	path := a.machine.Path
 	if configfile.EditorApproved(path, editor) {
-		return nil
+		return nil, nil
 	}
 	host, ok := a.host.(editorConfirmer)
-	if !ok {
-		return errors.New("Run rolecall approve-editor in a terminal, then try again")
+	s := a.server
+	if !s.editorQuestion.TryLock() {
+		return nil, errors.New("An Editor question is already open")
+	}
+	defer s.editorQuestion.Unlock()
+	const limit = 2
+	prompt := configfile.EditorPrompt(editor)
+	if !ok || s.editorRefusals >= limit {
+		return nil, errors.New("Run rolecall approve-editor in a terminal. Approve only if the command matches " + prompt)
 	}
 	conn := http.NewResponseController(w)
 	_ = conn.SetWriteDeadline(time.Time{})
 	defer func() { _ = conn.SetWriteDeadline(time.Now().Add(a.server.cfg.writeTimeout)) }()
-	approved, err := host.ConfirmEditor(r.Context(), configfile.EditorPrompt(editor))
+	approved, err := host.ConfirmEditor(r.Context(), prompt, desktopRequestID(r))
+	// A page can abandon its POST before the Owner answers. Count that
+	// unanswered question too, so cancellation cannot bypass the limit.
+	if !approved && (err == nil || r.Context().Err() != nil) {
+		s.editorRefusals++
+	}
 	if err != nil {
-		return errors.New("Could not confirm the Editor command. Try again")
+		return nil, errors.New("Could not confirm the Editor command. Try again")
 	}
 	if !approved {
-		return errors.New("Opening the Editor was cancelled")
+		return nil, errors.New("Opening the Editor was cancelled")
 	}
-	if err := configfile.ApproveEditor(path, editor); err != nil {
-		return errors.New("Could not save Editor approval. The Editor did not start")
+	exposed, err = configfile.ApproveEditor(path, editor)
+	if err != nil {
+		return nil, errors.New("Could not save Editor approval. The Editor did not start")
 	}
-	return nil
+	return exposed, nil
 }

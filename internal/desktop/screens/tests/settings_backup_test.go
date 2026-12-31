@@ -340,3 +340,11 @@ func TestBrowserBackupRejectsNetworkPaths(t *testing.T) {
 		says(t, d.post("/settings/restore", url.Values{"source": {root}, "destination": {path}}), "local folder")
 	}
 }
+
+func TestPickerRejectsNetworkFolderBeforeUse(t *testing.T) {
+	host := &fakeHost{picks: []folderPick{{path: "//server/share/backup", ok: true}, {path: "//server/share", ok: true}}}
+	s := settingsStart(t, screens.WithHost(host))
+	for _, field := range []string{"restore-source", "backup-destination"} {
+		says(t, s.post("/settings/backup/pick?field="+field, nil), "Choose a local folder")
+	}
+}

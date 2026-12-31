@@ -14,6 +14,7 @@ import (
 	"strconv"
 
 	configfile "github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/private"
 	"github.com/lukebrown14-code/rolecall/internal/process"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
@@ -185,6 +186,10 @@ func (a *app) openSettingsFile(w http.ResponseWriter, r *http.Request, say func(
 // leaves the Owner the file's path.
 func (a *app) startEditor(w http.ResponseWriter, r *http.Request, say func(string), configured, file string, compose func(string) (tracker.Command, error)) {
 	editor := configfile.ResolveEditor(configured)
+	if err := configfile.CheckEditor(editor); err != nil {
+		say(err.Error())
+		return
+	}
 	if tracker.TerminalEditor(editor) {
 		say(terminalEditorNote + " Open " + file + " in your editor.")
 		return
@@ -197,9 +202,17 @@ func (a *app) startEditor(w http.ResponseWriter, r *http.Request, say func(strin
 		say("The editor " + editor + " is not installed. Open " + file + " in your editor.")
 		return
 	}
-	if err := a.approveEditor(w, r, editor); err != nil {
+	exposed, err := a.approveEditor(w, r, editor)
+	if err != nil {
 		say(err.Error())
 		return
+	}
+	if exposed != nil {
+		if a.workspace != nil {
+			a.workspace.NoteSettingsPrivacy(exposed)
+		}
+		feedback := say
+		say = func(message string) { feedback(message + " " + private.Note("The Editor approval file", exposed)) }
 	}
 	cmd, err := compose(editor)
 	if err != nil {
@@ -301,5 +314,5 @@ func (a *app) externalLookup(name string) bool {
 // editorOnPath reports whether the Editor's executable can be found. The Editor preference can include flags, which are ignored for lookup.
 func (a *app) editorOnPath(editor string) bool {
 	exe := tracker.EditorExecutable(editor)
-	return exe != "" && a.externalLookup(exe)
+	return exe != "" && !configfile.NetworkOrDevicePath(exe) && a.externalLookup(exe)
 }

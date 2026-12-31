@@ -55,7 +55,7 @@ if (process.env.ROLECALL_TEST_NATIVE_DONE) {
       const part = options.detail.replaceAll("\n", "");
       if (part === '"code"') return { response: options.defaultId };
       shown += part;
-      if (options.buttons[1] === "Approve") assert.equal(shown, '"code ' + "x".repeat(500) + ' END"');
+      if (options.buttons[1] === "Approve") assert.equal(shown, '"code ' + "x".repeat(250) + ' END"');
       return { response: 1 };
     }
     if (options.buttons.includes("Copy address")) {
@@ -78,6 +78,13 @@ if (process.env.ROLECALL_TEST_NATIVE_DONE) {
   dialog.showOpenDialog = async () => {
     console.log("UNEXPECTED-FOLDER-DIALOG");
     return { canceled: true, filePaths: [] };
+  };
+}
+
+if (process.env.ROLECALL_TEST_PENDING_EDITOR) {
+  dialog.showMessageBox = () => {
+    console.log("EDITOR-DIALOG");
+    return new Promise(() => {});
   };
 }
 
@@ -331,6 +338,8 @@ const commands = {
       void inPage(window, 'void fetch("held-save", { method: "POST" })');
     });
   },
+  recoveryEdit: (window) => window.webContents.executeJavaScript(
+    `void document.querySelector('[hx-post*="/files/edit?"]').click()`),
   recoveryChoose: (window) => window.webContents.executeJavaScript(
     'void document.querySelector(\'[hx-post$="/recovery/choose"]\').click()'),
   title: (window) => window.getTitle(),

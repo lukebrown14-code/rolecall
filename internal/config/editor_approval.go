@@ -7,12 +7,19 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 // EditorPrompt quotes the whole command, including escapes, bidi marks and line breaks.
-func EditorPrompt(editor string) string { return strconv.QuoteToASCII(editor) }
+func EditorPrompt(editor string) string {
+	quoted := strconv.QuoteToASCII(editor)
+	if strings.Contains(quoted, "  ") {
+		return strings.ReplaceAll(quoted, " ", `\x20`)
+	}
+	return quoted
+}
 
 // Keep one fingerprint beside config.toml, outside the settings that pages,
 // Undo and MCP can write. Never include command arguments in the file.
@@ -26,21 +33,22 @@ func EditorApproved(path, editor string) bool {
 	return err == nil && string(data) == want
 }
 
-// ApproveEditor replaces the previous approval only after a complete private write.
-func ApproveEditor(path, editor string) error {
+// ApproveEditor replaces the previous approval only after a complete write.
+// exposed reports a privacy warning separately from a failed save.
+func ApproveEditor(path, editor string) (exposed, err error) {
 	name, digest := editorApproval(path, editor)
 	dir := filepath.Dir(name)
 	if err := makeDir(dir); err != nil {
-		return err
+		return nil, err
 	}
 	f, exposed, err := private.CreateTemp(dir, ".editor-*")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = os.Remove(f.Name()) }()
 	_, err = f.WriteString(digest)
-	if err = errors.Join(exposed, err, f.Sync(), f.Close()); err != nil {
-		return err
+	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+		return nil, err
 	}
-	return os.Rename(f.Name(), name)
+	return exposed, os.Rename(f.Name(), name)
 }
