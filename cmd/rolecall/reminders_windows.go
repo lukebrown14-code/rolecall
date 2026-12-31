@@ -18,7 +18,8 @@ func runWindowsReminderScript(ctx context.Context, script, body string) process.
 	if err != nil {
 		return process.CapturedResult{Err: err}
 	}
-	return process.Capture(ctx, 20*time.Second, process.Job{
+	// PowerShell's first start on a busy computer can take over 20 seconds.
+	return process.Capture(ctx, time.Minute, process.Job{
 		Name: filepath.Join(dir, "WindowsPowerShell", "v1.0", "powershell.exe"),
 		Args: []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script},
 		Env:  []string{"ROLECALL_REMINDER_BODY=" + body},

@@ -69,7 +69,7 @@ func parsePIDL(path string) (unsafe.Pointer, error) {
 		return nil, err
 	}
 	var pidl unsafe.Pointer
-	hr, _, _ := procParseDisplayName.Call(0, 0, uintptr(unsafe.Pointer(w)), 0, uintptr(unsafe.Pointer(&pidl)), 0)
+	hr, _, _ := procParseDisplayName.Call(uintptr(unsafe.Pointer(w)), 0, uintptr(unsafe.Pointer(&pidl)), 0, 0)
 	if int32(hr) < 0 {
 		return nil, syscall.Errno(uint32(hr))
 	}
