@@ -42,6 +42,11 @@ const MPDelay = 300 * time.Millisecond
 // MaxPostings caps the postings read from one board, however many it sends.
 const MaxPostings = 1000
 
+// BoardMaxBytes caps a board source's body. Public Greenhouse and Ashby feeds measured on
+// 2026-12-31 ran to 8.7 MB, past the shared guard's 2 MB, so a Sweep source is read further
+// than an ordinary ad page, which keeps MaxBytes.
+const BoardMaxBytes = 10_000_000
+
 const platformMichaelPage = "michaelpage"
 
 // capped is at most MaxPostings of what a board listed.
@@ -226,7 +231,7 @@ func StripHTML(page string) string {
 // Get fetches a URL for the Sweep, raising a SourceError so a dead source is never
 // mistaken for an empty one.
 func (f Fetcher) Get(ctx context.Context, url string, timeout time.Duration) (string, error) {
-	body, err := f.Fetch(ctx, url, FetchOptions{Timeout: timeout, UserAgent: SweepUA})
+	body, err := f.Fetch(ctx, url, FetchOptions{Timeout: timeout, UserAgent: SweepUA, MaxBytes: BoardMaxBytes})
 	if err == nil {
 		return body, nil
 	}

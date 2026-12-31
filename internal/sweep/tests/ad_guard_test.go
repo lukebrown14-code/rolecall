@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
@@ -134,14 +133,15 @@ func TestFetchAdRefusesACompressedReply(t *testing.T) {
 	}
 }
 
-func TestFetchAdReadsNoMoreThanTheBodyCap(t *testing.T) {
-	ad, err := fetchPageOf(t, http.Header{"Content-Type": {"text/html"}},
+func TestFetchAdRefusesABodyOverTheCap(t *testing.T) {
+	_, err := fetchPageOf(t, http.Header{"Content-Type": {"text/html"}},
 		"<p>"+strings.Repeat("Sail. ", sweep.MaxBytes/6+1)+"</p><p>PAST-THE-CAP</p>")
-	if err != nil {
-		t.Fatal(err)
+	failed := fetchErrorOf(t, err)
+	if failed.Kind != "too_large" {
+		t.Errorf("kind = %q, want too_large", failed.Kind)
 	}
-	if utf8.RuneCountInString(ad.Text) > sweep.MaxBytes || strings.Contains(ad.Text, "PAST-THE-CAP") {
-		t.Errorf("read %d characters", len(ad.Text))
+	if !strings.Contains(failed.Message, "larger") {
+		t.Errorf("message = %q, want it to say the page is too large", failed.Message)
 	}
 }
 

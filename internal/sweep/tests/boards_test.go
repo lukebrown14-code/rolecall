@@ -7,6 +7,9 @@ package sweep_test
 import (
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +19,60 @@ import (
 
 func getterReturning(body string) sweep.Getter {
 	return func(string) (string, error) { return body, nil }
+}
+
+// repeatReader yields 'x' until it has written left bytes, so a test can serve a body
+// larger than any cap without holding it in memory.
+type repeatReader struct {
+	left int64
+}
+
+func (r *repeatReader) Read(p []byte) (int, error) {
+	if r.left <= 0 {
+		return 0, io.EOF
+	}
+	n := int64(len(p))
+	if n > r.left {
+		n = r.left
+	}
+	for i := int64(0); i < n; i++ {
+		p[i] = 'x'
+	}
+	r.left -= n
+	return int(n), nil
+}
+
+// A board source is read past the 2 MB shared ad guard, so a feed of 10 MB loads in full
+// instead of being cut off and misread as bad JSON.
+func TestGetReadsABoardFeedOverTheAdLimit(t *testing.T) {
+	const size = int64(10_000_000) // sweep.BoardMaxBytes
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.Copy(w, &repeatReader{left: size})
+	}))
+	defer server.Close()
+	web := openTestServer(server)
+	body, err := web.Get(t.Context(), server.URL+"/feed", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if int64(len(body)) != size {
+		t.Fatalf("read %d bytes, want %d (a board feed is not cut at the ad limit)", len(body), size)
+	}
+}
+
+// A body past a board source's own limit fails naming the limit, not as bad JSON.
+func TestGetRefusesABoardFeedOverTheBoardLimit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.Copy(w, &repeatReader{left: sweep.BoardMaxBytes + 1})
+	}))
+	defer server.Close()
+	web := openTestServer(server)
+	_, err := web.Get(t.Context(), server.URL+"/feed", time.Minute)
+	if err == nil || !strings.Contains(err.Error(), "10 MB") || !strings.Contains(err.Error(), "larger") {
+		t.Fatalf("err = %v, want a too-large message naming the 10 MB limit", err)
+	}
 }
 
 // quietOf turns a getter into the "" on failure quiet fetch the collectors take.
