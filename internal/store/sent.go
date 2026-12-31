@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -89,8 +90,8 @@ func (s *Store) move(folder, status string, at time.Time, applicationID string) 
 
 // RecordSent freezes a copy of what was sent into the Application's sent/ folder:
 // whichever of resume.md, cover-letter.md, jd.md, fit.md, gaps.md, answers.md and
-// out/*.pdf exist as regular files (a symlink is not the harness's file and is left out,
-// as readRegular refuses it), and the files the Owner attached, with a manifest.yml
+// the newest built PDF of each Document, other unclassified PDFs and the files the Owner
+// attached. Only regular files are copied, with a manifest.yml
 // listing them all. An existing sent/ is never touched, so repeat calls are no-ops.
 func (s *Store) RecordSent(folder string) error {
 	return s.exclusively(func(s *Store) error {
@@ -169,12 +170,38 @@ func (s *Store) fillSent(folder, dir string) ([]sentCopy, error) {
 		return nil, err
 	}
 	var pdfs []string
+	var resume, letter newestPDF
 	for _, e := range entries {
 		// The entry's type is the link's own, so a symlinked PDF is not followed.
-		if e.Type().IsRegular() && filepath.Ext(e.Name()) == pdfExt {
-			pdfs = append(pdfs, e.Name())
+		name := e.Name()
+		if !e.Type().IsRegular() || filepath.Ext(name) != pdfExt {
+			continue
+		}
+		var latest *newestPDF
+		switch {
+		case pdfOf(name, AttachedResume):
+			latest = &resume
+		case pdfOf(name, AttachedCoverLetter):
+			latest = &letter
+		default:
+			pdfs = append(pdfs, name)
+			continue
+		}
+		info, err := e.Info()
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		latest.see(name, info.ModTime())
+	}
+	for _, pdf := range []newestPDF{resume, letter} {
+		if pdf.name != "" {
+			pdfs = append(pdfs, pdf.name)
 		}
 	}
+	slices.Sort(pdfs)
 	if len(pdfs) > 0 {
 		if err := s.fs().Mkdir(filepath.Join(dir, outDir), privateDirMode); err != nil {
 			return nil, err

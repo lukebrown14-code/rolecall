@@ -342,6 +342,32 @@ func TestBuildPublishesNamedPDFsAndMovesALeadToDraft(t *testing.T) {
 	}
 }
 
+func TestRebuildFreezesOnlyCurrentPDFsOnApplied(t *testing.T) {
+	w := newWorkspace(t)
+	for _, name := range []string{"Alex Quinn Resume Acme Developer.pdf", "Alex Quinn Acme Developer Cover Letter.pdf"} {
+		w.write(outDir+"/"+name, "%PDF-1.7\nold\n%%EOF")
+		at := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(filepath.Join(w.folder, "out", name), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.mustBuild()
+	if _, err := w.store.Move(w.folder, store.StatusApplied, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for document, name := range map[string]string{
+		store.AttachedResume: resumeFile, store.AttachedCoverLetter: letterFile,
+	} {
+		copies, err := w.store.PDFs(w.folder, document, store.PDFSent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(copies) != 1 || copies[0].Name != name {
+			t.Errorf("sent %s = %d PDFs, want only %s", document, len(copies), name)
+		}
+	}
+}
+
 func TestBuildKeepsAHyphenatedCompanyName(t *testing.T) {
 	for _, tc := range []struct{ company, label string }{
 		{"4-Sight Australia", "4-sight-australia"},
