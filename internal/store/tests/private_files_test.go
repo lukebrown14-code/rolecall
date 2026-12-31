@@ -263,7 +263,10 @@ func TestWhatAnEarlierReleaseLeftIsMadePrivate(t *testing.T) {
 	}
 	ours := []string{".rolecall-import-123456/rolecall.sqlite", ".rolecall-import-123456/jobs/SWE/role/meta.yml",
 		".rolecall-versions-7/.versions/1/abc", ".rolecall-db-42/rolecall.sqlite-journal", ".meta-99"}
-	unsure := []string{".rolecall-import-55/holiday.jpg", ".rolecall-import-55/rolecall.sqlite", ".rolecall-import-66"}
+	// Each has something of the wrong name, type or kind of folder.
+	unsure := []string{".meta-5/a.txt", ".rolecall-db-2/rolecall.sqlite/personal.txt", ".rolecall-db-3/jobs/a.md",
+		".rolecall-import-55/desktop.ini", ".rolecall-import-55/rolecall.sqlite", ".rolecall-import-66",
+		".rolecall-versions-4/.versions", ".rolecall-versions-5/rolecall.sqlite"}
 	theirs := []string{".rolecall-import-notes/rolecall.sqlite", ".meta-99.txt"}
 	for _, name := range slices.Concat(ours, unsure, theirs) {
 		path := filepath.Join(root, filepath.FromSlash(name))
@@ -271,19 +274,95 @@ func TestWhatAnEarlierReleaseLeftIsMadePrivate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	k := testenv.UseKeeper(t, &testenv.Keeper{})
+	k := testenv.UseKeeper(t, &testenv.Keeper{Tight: true}) // the folder's own list says nothing of what is in it
 	notes := openNoted(t, root).PrivacyNotes()
 	for _, name := range append(ours, ".rolecall-import-123456") {
 		if !slices.Contains(k.Insides, filepath.Join(root, filepath.FromSlash(name))) {
 			t.Errorf("%s was left as it was", name)
 		}
 	}
-	for _, name := range slices.Concat(unsure, theirs, []string{".rolecall-import-55"}) {
-		if slices.Contains(k.Insides, filepath.Join(root, filepath.FromSlash(name))) {
-			t.Errorf("%s was changed", name)
+	for _, name := range slices.Concat(unsure, theirs) {
+		top, _, _ := strings.Cut(name, "/")
+		if slices.ContainsFunc(k.Insides, func(path string) bool {
+			return path == filepath.Join(root, top) || strings.HasPrefix(path, filepath.Join(root, top)+string(filepath.Separator))
+		}) {
+			t.Errorf("%s was changed", top)
 		}
 	}
-	oneNote(t, notes, ".rolecall-import-55, .rolecall-import-66")
+	oneNote(t, notes, ": .meta-5, .rolecall-db-2, .rolecall-db-3, .rolecall-import-55, .rolecall-import-66, .rolecall-versions-4, .rolecall-versions-5.")
+}
+
+// A link with the name of a temporary folder, or in one, leads to something of the Owner's.
+func TestALinkAmongWhatWasLeftIsNotFollowed(t *testing.T) {
+	root, err := filepath.EvalSymlinks(restartDatabase(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := errors.Join(os.WriteFile(filepath.Join(outside, "rolecall.sqlite"), nil, 0o600),
+		os.Mkdir(filepath.Join(root, ".rolecall-import-8"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	links := []string{".rolecall-import-7", ".rolecall-import-8/jobs", "../.rolecall-copy-9"}
+	for _, link := range links {
+		if err := os.Symlink(outside, filepath.Join(root, filepath.FromSlash(link))); err != nil {
+			t.Skip("this system makes no symbolic links:", err)
+		}
+	}
+	k := testenv.UseKeeper(t, &testenv.Keeper{Tight: true})
+	oneNote(t, openNoted(t, root).PrivacyNotes(), ": .rolecall-import-7, .rolecall-import-8.")
+	if len(k.Looked) != 0 {
+		t.Errorf("looked where a link leads: %q", k.Looked)
+	}
+	for _, path := range k.Insides {
+		if strings.Contains(path, ".rolecall-import-") {
+			t.Errorf("%s was changed", path)
+		}
+	}
+}
+
+// What is in use comes first, and what was left cannot stop it.
+func TestWhatWasLeftDoesNotStopTheRest(t *testing.T) {
+	root, err := filepath.EvalSymlinks(restartDatabase(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := filepath.Join(root, ".meta-99")
+	if err := os.WriteFile(left, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k := testenv.UseKeeper(t, &testenv.Keeper{Refuse: func(path string) error {
+		if path == left {
+			return private.ErrRules
+		}
+		return nil
+	}})
+	oneNote(t, openNoted(t, root).PrivacyNotes(), "affected: 1.")
+	if database := slices.Index(k.Insides, filepath.Join(root, "rolecall.sqlite")); database < 0 || database > slices.Index(k.Insides, left) {
+		t.Errorf("made private in the order %q", k.Insides)
+	}
+}
+
+// An unfinished copy beside the Workspace may be of another one, so it is only named.
+func TestAnOpenCopyBesideTheWorkspaceIsNamed(t *testing.T) {
+	for name, tight := range map[string]bool{"open": false, "private": true} {
+		t.Run(name, func(t *testing.T) {
+			root := restartDatabase(t)
+			if err := os.Mkdir(filepath.Join(filepath.Dir(root), ".rolecall-copy-5"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			k := testenv.UseKeeper(t, &testenv.Keeper{Tight: tight})
+			notes := openNoted(t, root).PrivacyNotes()
+			if tight && len(notes) != 0 {
+				t.Errorf("notes = %q", notes)
+			} else if !tight {
+				oneNote(t, notes, ": .rolecall-copy-5.")
+			}
+			if slices.ContainsFunc(slices.Concat(k.Folders, k.Insides), func(path string) bool { return strings.Contains(path, "-copy-") }) {
+				t.Error("it was changed")
+			}
+		})
+	}
 }
 
 // A folder picked by mistake is not a Workspace, and stays as others use it.

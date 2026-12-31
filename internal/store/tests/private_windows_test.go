@@ -3,6 +3,7 @@ package store_test
 import (
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -106,5 +107,45 @@ func TestWindowsAnOrdinaryFolderOpensWithoutANotice(t *testing.T) {
 	}
 	if after := testenv.Access(t, root); after != before {
 		t.Errorf("list = %s, want %s", after, before)
+	}
+}
+
+// A junction needs no permission to make, and leads to a folder that is not Rolecall's.
+func TestWindowsAJunctionAmongWhatWasLeftIsNotFollowed(t *testing.T) {
+	base := t.TempDir()
+	mine := "D:P(A;OICI;FA;;;" + testenv.Me(t) + ")(A;OICI;FA;;;SY)"
+	testenv.SetAccess(t, base, mine)
+	root, outside := filepath.Join(base, "workspace"), filepath.Join(base, "outside")
+	if err := os.CopyFS(root, os.DirFS(restartDatabase(t))); err != nil {
+		t.Fatal(err)
+	}
+	stage := filepath.Join(root, ".rolecall-import-8")
+	for _, dir := range []string{outside, stage} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(outside, "rolecall.sqlite")
+	if err := os.WriteFile(file, []byte("fictional"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The folder is private, so that a look through the junction would find nothing to say.
+	testenv.SetAccess(t, file, "D:P(A;;FA;;;"+testenv.Me(t)+")(A;;FR;;;WD)")
+	testenv.SetAccess(t, stage, mine+"(A;OICI;FR;;;WD)")
+	for _, path := range []string{filepath.Join(root, ".rolecall-import-7"), filepath.Join(stage, "jobs")} {
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", path, outside).CombinedOutput(); err != nil {
+			t.Fatalf("mklink: %v: %s", err, out)
+		}
+	}
+	paths := []string{outside, file, stage}
+	var before []string
+	for _, path := range paths {
+		before = append(before, testenv.Access(t, path))
+	}
+	oneNote(t, openNoted(t, root).PrivacyNotes(), ": .rolecall-import-7, .rolecall-import-8.")
+	for i, path := range paths {
+		if after := testenv.Access(t, path); after != before[i] {
+			t.Errorf("%s: list = %s, want %s", filepath.Base(path), after, before[i])
+		}
 	}
 }

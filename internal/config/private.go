@@ -39,10 +39,9 @@ func keepLeftPrivate(dir string) error {
 }
 
 // KeepPrivate makes config.toml at path, and the folder of Rolecall's own that it is in, readable by
-// the Owner's Windows account alone, and what a crash left of an earlier save. It changes nothing else in
-// the folder. A file or folder that is
-// a link leads to the Owner's own: then only the file is made private, where it is. Elsewhere the
-// modes the files are made with do this, so it does nothing.
+// the Owner's Windows account alone, and then what a crash left of an earlier save. It changes nothing
+// else in the folder. A file or folder that is a link leads to the Owner's own: then only the file is
+// made private, where it is. Elsewhere the modes the files are made with do this, so it does nothing.
 func KeepPrivate(path string) error {
 	if private.Windows == nil {
 		return nil
@@ -60,10 +59,13 @@ func KeepPrivate(path string) error {
 		if _, err := private.Windows.Folder(dir); err != nil && !errors.Is(err, private.ErrUnknownAccount) {
 			return err
 		}
-		if err := keepLeftPrivate(dir); err != nil {
-			return err
-		}
+		return errors.Join(keepFilePrivate(path, true), keepLeftPrivate(dir))
 	}
+	return keepFilePrivate(path, false)
+}
+
+// keepFilePrivate makes config.toml at path private. ours is whether its folder is Rolecall's own.
+func keepFilePrivate(path string, ours bool) error {
 	file, err := os.Lstat(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):

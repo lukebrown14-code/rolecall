@@ -726,7 +726,7 @@ func TestAnImportNeverStartsWithoutABackup(t *testing.T) {
 	root := opening(t, "import", "fresh")
 	away := filepath.Join(besides(t), "away")
 	copyTree(t, root, away)
-	looks := 0
+	looks, saved := 0, false
 	hook(filepath.Dir(root), store.OpeningHooks{Step: func(_, step string) error {
 		switch {
 		case step == "start" && looks == 0:
@@ -738,6 +738,15 @@ func TestAnImportNeverStartsWithoutABackup(t *testing.T) {
 		case step == "looked for records to import":
 			if looks++; looks == 1 {
 				copyTree(t, away, root)
+			}
+		case step == "backup saved":
+			saved = true
+			if started, err := filepath.Glob(filepath.Join(root, ".rolecall-import-*")); err != nil || len(started) != 0 {
+				t.Errorf("the import had started by then: %q, %v", started, err)
+			}
+		case step == "files taken for the import":
+			if n := len(testenv.BackupsBeside(t, root)); !saved || n != 1 {
+				t.Errorf("the import started with %d backups, saved %v", n, saved)
 			}
 		}
 		return nil

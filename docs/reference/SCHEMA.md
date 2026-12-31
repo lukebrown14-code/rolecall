@@ -70,9 +70,11 @@ Linux and macOS are not affected.
   keeps the access it has.
 - **What a crash of an earlier release left** at the Workspace's root is made private too: a folder
   named `.rolecall-import-`, `.rolecall-versions-` or `.rolecall-db-` and a number, and a file named
-  `.meta-` and a number. Such a folder with anything in it that Rolecall does not put there is left as
-  it is, and Rolecall names it to the Owner. A `.config-` file with a number beside `config.toml` is
-  made private as well.
+  `.meta-` and a number. One with a link in it, or with anything of a name or type that Rolecall does
+  not put in that kind of folder, is left as it is, and so is anything else with such a name. Rolecall
+  names it to the Owner. It also names a `.rolecall-copy-` folder beside the Workspace that others can
+  read, and does not change it, as it may be of another Workspace. A `.config-` file with a number
+  beside `config.toml` is made private as well. What is in use is made private first.
 - **Backups, restored copies, new Workspaces and temporary copies** are made with a list of their own,
   with the Administrators group on it, so nobody else can open them even while they are empty. So are
   a new `config.toml`, the update files and reminder receipts beside it, the file `rolecall export --out` writes, and what Rolecall puts in the

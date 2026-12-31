@@ -39,6 +39,27 @@ func TestSettingsArePrivateBeforeTheyHoldAnything(t *testing.T) {
 	}
 }
 
+// What a crash left cannot stop config.toml itself from being made private.
+func TestSettingsArePrivateWhenWhatWasLeftCannotBe(t *testing.T) {
+	path := config.Path(t.TempDir())
+	left := filepath.Join(filepath.Dir(path), ".config-123")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, nil, 0o600), os.WriteFile(left, nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	k := testenv.UseKeeper(t, &testenv.Keeper{Refuse: func(path string) error {
+		if filepath.Base(path) == ".config-123" {
+			return private.ErrRules
+		}
+		return nil
+	}})
+	if err := config.KeepPrivate(path); !errors.Is(err, private.ErrRules) {
+		t.Errorf("err = %v", err)
+	}
+	if !slices.Equal(k.Insides, []string{path, left}) {
+		t.Errorf("files %q, want config.toml first", k.Insides)
+	}
+}
+
 func TestSettingsAreSavedWhenTheyCannotBePrivate(t *testing.T) {
 	testenv.UseKeeper(t, &testenv.Keeper{Err: private.ErrNoPermissions})
 	path := config.Path(t.TempDir())

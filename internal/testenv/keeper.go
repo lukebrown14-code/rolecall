@@ -17,13 +17,17 @@ type Keeper struct {
 	Err, InsideErr, NewErr error
 	// Before, when it is set, runs before each Folder.
 	Before func(path string)
+	// Refuse, when it is set, is why Inside refuses a path, or nil.
+	Refuse func(path string) error
+	// Tight has Loose say that nobody else can read a path.
+	Tight bool
 	// Closed are the accounts that Folder and Inside say they shut out.
 	Closed []string
 
 	mu sync.Mutex
-	// Folders, Files and Insides are the paths asked for, in order, and NewFolders and NewFiles
-	// those made.
-	Folders, Files, Insides, NewFolders, NewFiles []string
+	// Folders, Files and Insides are the paths asked for, in order, NewFolders and NewFiles those
+	// made, and Looked those that Loose was asked about.
+	Folders, Files, Insides, NewFolders, NewFiles, Looked []string
 }
 
 // UseKeeper has Rolecall use k until the test ends. The test must not be parallel.
@@ -50,6 +54,11 @@ func (k *Keeper) Inside(path string) ([]string, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.Insides = append(k.Insides, path)
+	if k.Refuse != nil {
+		if err := k.Refuse(path); err != nil {
+			return nil, err
+		}
+	}
 	return k.Closed, k.InsideErr
 }
 
@@ -78,5 +87,10 @@ func (k *Keeper) NewFolder(path string) (exposed, err error) {
 	return cmp.Or(k.NewErr, k.Err), os.Mkdir(path, 0o700)
 }
 
-// Loose is private.Keeper's. Everything is loose, but for what Err says of the disk.
-func (k *Keeper) Loose(string) (bool, error) { return true, k.Err }
+// Loose is private.Keeper's. Everything is loose unless Tight is set, but for what Err says of the disk.
+func (k *Keeper) Loose(path string) (bool, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.Looked = append(k.Looked, path)
+	return !k.Tight, k.Err
+}

@@ -146,21 +146,9 @@ func (s *Store) keepPrivate() {
 			first = err
 		}
 	}
-	entries, err := os.ReadDir(root)
-	miss(err)
-	var unsure []string
-	for _, entry := range entries {
-		ours, maybe := leftBehind(root, entry)
-		if maybe {
-			if loose, err := private.Windows.Loose(filepath.Join(root, entry.Name())); loose || err != nil {
-				unsure = append(unsure, entry.Name())
-			}
-		}
-		if !ours && !rolecallKeeps(entry.Name()) {
-			continue
-		}
+	keep := func(name string) {
 		// A folder comes before what is in it.
-		_ = filepath.WalkDir(filepath.Join(root, entry.Name()), func(path string, entry fs.DirEntry, err error) error {
+		_ = filepath.WalkDir(filepath.Join(root, name), func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				miss(err)
 				return nil
@@ -173,45 +161,94 @@ func (s *Store) keepPrivate() {
 			return nil
 		})
 	}
+	entries, err := os.ReadDir(root)
+	miss(err)
+	var left []fs.DirEntry // which comes after what is in use
+	for _, entry := range entries {
+		if rolecallKeeps(entry.Name()) {
+			keep(entry.Name())
+		} else if stageNames.MatchString(entry.Name()) || tempNames.MatchString(entry.Name()) {
+			left = append(left, entry)
+		}
+	}
+	unsure := openCopies(filepath.Dir(root))
+	for _, entry := range left {
+		if asRolecallMakes(root, entry) {
+			keep(entry.Name())
+		} else {
+			unsure = append(unsure, entry.Name())
+		}
+	}
 	if len(closed) > 0 {
 		slices.Sort(closed)
 		s.NotePrivacy("Rolecall made this Workspace private to your Windows account. These other accounts and groups could use some or all of it before, and no longer can: "+noteNames(slices.Compact(closed))+
 			". Sharing the folder again will not last, as Rolecall ends it each time it opens the Workspace. To share your Applications, give people an exported copy.", false)
 	}
 	if len(unsure) > 0 {
-		s.NotePrivacy("This Workspace holds something named like a temporary copy from an earlier Rolecall, but with other things in it, so Rolecall did not change who can read it. Other Windows accounts on this computer may be able to: "+noteNames(unsure)+". Move or delete it if you do not need it.", false)
+		s.NotePrivacy("In this Workspace or beside it is what looks like a temporary copy from an earlier Rolecall. Rolecall did not change who can read it, so other Windows accounts on this computer may be able to: "+noteNames(unsure)+". Move or delete it if you do not need it.", false)
 	}
 	if missed > 0 {
 		s.NotePrivacy(fmt.Sprintf("Rolecall could not make everything in this Workspace private, so other Windows accounts on this computer may be able to read some of it. Files and folders affected: %d. The first reason: %s. Run rolecall doctor to see which.", missed, private.Reason(first)), false)
 	}
 }
 
-// stageNames and tempNames are what Rolecall calls its temporary folders and files. A crash of an
-// earlier release may have left one as open as the folder it is in.
+// stageNames, tempNames and copyNames are what Rolecall calls its temporary folders and files. A crash
+// of an earlier release may have left one as open as the folder it is in.
 var (
 	stageNames = regexp.MustCompile(`^\.rolecall-(import|versions|db)-[0-9]+$`)
 	tempNames  = regexp.MustCompile(`^\.meta-[0-9]+$`)
+	copyNames  = regexp.MustCompile(`^\.rolecall-copy-[0-9]+$`) // beside the Workspace
 )
 
-// leftBehind reports what a crash left at the Workspace's root. unsure is for a folder with the name
-// of a temporary one that holds what Rolecall puts in none.
-func leftBehind(root string, entry fs.DirEntry) (ours, unsure bool) {
-	if tempNames.MatchString(entry.Name()) {
-		return entry.Type().IsRegular(), false
+// stageParts are the files and folders that Rolecall puts in each kind of temporary folder.
+var stageParts = map[string]struct{ files, folders []string }{
+	"import": {
+		files:   append([]string{legacyWorkspaceFile, "brand.typ", gitignoreFile}, databaseFiles...),
+		folders: []string{profileDir, jobsSegment, cvDir, "templates", versionsDir},
+	},
+	"versions": {folders: []string{versionsDir}},
+	"db":       {files: databaseFiles},
+}
+
+// asRolecallMakes reports whether entry, which has a name of stageNames or tempNames, is surely what
+// Rolecall made: of the right type, and with nothing in it that Rolecall does not put there. A link of
+// any kind is not, and is never followed.
+func asRolecallMakes(root string, entry fs.DirEntry) bool {
+	kind := stageNames.FindStringSubmatch(entry.Name())
+	if kind == nil {
+		return entry.Type().IsRegular()
 	}
-	if !stageNames.MatchString(entry.Name()) {
-		return false, false
-	}
-	held, err := os.ReadDir(filepath.Join(root, entry.Name())) // which also fails for a file
-	if err != nil || !entry.IsDir() {
-		return false, true
-	}
-	for _, e := range held {
-		if name := e.Name(); !workspacePart(name) && !slices.Contains(databaseFiles, name) && name != lockFile && !tempNames.MatchString(name) {
-			return false, true
+	stage, parts := filepath.Join(root, entry.Name()), stageParts[kind[1]]
+	return filepath.WalkDir(stage, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		file, folder := entry.Type().IsRegular(), entry.Type() == fs.ModeDir // a junction is neither
+		first, name := filepath.Dir(path) == stage, entry.Name()
+		switch {
+		case !file && !folder, path == stage && !folder,
+			first && folder && !slices.Contains(parts.folders, name),
+			first && file && !slices.Contains(parts.files, name) && !tempNames.MatchString(name):
+			return fs.ErrInvalid
+		}
+		return nil
+	}) == nil
+}
+
+// openCopies names the unfinished backups and restored copies in dir that others may read. Rolecall
+// changes none, as one may be of another Workspace.
+func openCopies(dir string) []string {
+	entries, _ := os.ReadDir(dir) // which the Owner may not be allowed to list
+	var open []string
+	for _, entry := range entries {
+		if copyNames.MatchString(entry.Name()) && entry.Type() == fs.ModeDir {
+			loose, err := private.Windows.Loose(filepath.Join(dir, entry.Name()))
+			if loose || err != nil && !errors.Is(err, fs.ErrNotExist) {
+				open = append(open, entry.Name())
+			}
 		}
 	}
-	return true, false
+	return open
 }
 
 // rolecallKeeps reports a file or folder at the Workspace's root that is Rolecall's, by its exact
