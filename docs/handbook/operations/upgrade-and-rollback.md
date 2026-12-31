@@ -50,6 +50,10 @@ The first backup holds the whole Workspace folder as it was found, your own file
 Those lines stay in the file. Each Application shows its own under **Old details Rolecall does not
 use**, and the portable export includes them. Your AI client is not given them.
 
+A list, a `|` block or other indented lines under such a key stop the upgrade, as v0.12 and v0.7.4
+could not read them. The message names the file and the line. Put the value on the key's line, or
+move it to `notes.md` in the same folder, then open again.
+
 Rolecall's own files must all be in it. If one cannot be copied, such as a submitted file you have no
 permission to read, this version does not open the Workspace, even if v0.12 does. The message names
 the file and says what to do. Your Workspace is not changed. Fix the file, then open it again.

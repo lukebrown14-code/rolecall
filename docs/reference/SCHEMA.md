@@ -201,21 +201,21 @@ defined in `GLOSSARY.md`.
 
 The import of a Workspace from before the database opens what v0.7.4 opened:
 
-- **Lines Rolecall does not use** in a `meta.yml`: each key this file does not give, with the
-  indented lines under it, and a `followed_up` that is not a date (imported as unset). They stay
-  in the file, which the import and Rolecall never write. The Application page shows them word
-  for word as plain text, read from the file as it is now, so an edit to it shows there. The
-  portable export has them in `old_details` in `applications.json`. No MCP tool gives them.
-  The import still stops at a value whose quote or bracket is not closed, at indented lines under
-  a value that is no block, and at a block under a key one typing mistake from a key Rolecall
-  reads (`status_lg`, `contacs`).
+- **Lines Rolecall does not use** in a `meta.yml`: each key this file does not give with a value
+  on its line, and a `followed_up` that is not a date (imported as unset). They stay in the file,
+  which the import and Rolecall never write. The Application page shows them word for word as
+  plain text, read from the file as it is now, so an edit to it shows there. The portable export
+  has them in `old_details` in `applications.json`. No MCP tool gives them. The value must be
+  one v0.7.4 could read: plain or in double quotes. A list, a map, a `|` or `>` block, single
+  quotes, `: ` in a plain value and any indented line under the key stop the import, as they made
+  v0.7.4 mark the record as damaged.
 - **A Track that `workspace.json` does not list** and a record names is added to the database
   after the listed ones, before the role catalogue is read. `workspace.json` is not changed. A
   name a Track may not have, one that differs from another only in capitals among them, still
   stops the import, as does a Track only the role catalogue names.
 - **A folder under `jobs/` with no `meta.yml`** is left out, with its files as they are, and the
-  export holds them. One with `sent`, `sent.*` or `.submission-*` in it stops the import: its
-  record was most likely lost. Hidden folders, `_archive` and `manual-sweeps` are neither named
+  export holds them. One with `sent`, or a `sent.*` or `.submission-*` folder, stops the import:
+  its record was most likely lost. Hidden folders, `_archive` and `manual-sweeps` are neither named
   nor exported.
 
 The first-open notice names the Tracks added, the folders left out and each `meta.yml` with

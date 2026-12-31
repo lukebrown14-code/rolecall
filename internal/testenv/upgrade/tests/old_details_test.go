@@ -35,6 +35,7 @@ func TestComparisonTakesMoreOldDetails(t *testing.T) {
 		"a followed_up with a comment after it": {nil, func(t *testing.T, root string) {
 			put(t, root, "jobs/Platform/a/meta.yml", record("followed_up: 2026-12-01 # rang\n"))
 			put(t, root, "jobs/Platform/b/meta.yml", record("followed_up: \"2026-12-01\"   # rang\n"))
+			put(t, root, "jobs/Platform/c/meta.yml", record("followed_up: 2026-12-01\t# rang\n"))
 		}},
 		"more folders and files than a notice names": {nil, func(t *testing.T, root string) {
 			for i := range 23 {

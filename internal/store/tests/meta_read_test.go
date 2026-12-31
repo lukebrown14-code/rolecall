@@ -70,7 +70,7 @@ func TestStatusHistoryAndMalformedFiles(t *testing.T) {
 			t.Fatalf("%+v", a)
 		}
 	}
-	for _, suffix := range []string{"bad key: x\n", "url:\n  child: value\n", "status_log:\n  - {status: lead, at: 2026-01-01}\n", "status_log:\n  - nope\n", "title: duplicate\n", "fit: Excellent\n", "resume_only: yes\n", "status_log:\n  - {status: Lead, at: yesterday}\n"} {
+	for _, suffix := range []string{"bad key: x\n", "nested:\n  child: value\n", "status_log:\n  - {status: lead, at: 2026-01-01}\n", "status_log:\n  - nope\n", "title: duplicate\n", "fit: Excellent\n", "resume_only: yes\n", "status_log:\n  - {status: Lead, at: yesterday}\n"} {
 		t.Run(suffix, func(t *testing.T) {
 			a := readMeta(t, base+suffix)
 			if a.Malformed == nil {
@@ -202,13 +202,5 @@ func TestMalformedErrorTextHasNoControlCharacters(t *testing.T) {
 	}
 	if msg := apps[0].Malformed.Error(); strings.ContainsAny(msg, "\x1b\x07") {
 		t.Fatalf("%q", msg)
-	}
-}
-
-// The lines under a key Rolecall does not use are the Owner's, whatever they hold.
-func TestLinesUnderAKeyRolecallDoesNotUseAreNotRead(t *testing.T) {
-	a := readMeta(t, "title: Engineer\ncompany: Acme\ntrack: SWE\nnested:\n  child: value\n\n  - {status: Offer, at: 2026-01-01}\nurl: https://jobs.example.test/1\n")
-	if a.Malformed != nil || a.URL != "https://jobs.example.test/1" || len(a.StatusLog) != 0 {
-		t.Fatalf("%+v", a)
 	}
 }

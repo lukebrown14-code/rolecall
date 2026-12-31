@@ -106,48 +106,72 @@ func TestManyRecordsWithLinesThatAreNotUsedAreAllListed(t *testing.T) {
 	}
 }
 
-// v0.7.4 refused lines under a key it did not know. One letter from a key that holds them,
-// they are most likely that list, so reading the record without them would lose it.
-func TestAnImportStopsAtAListUnderAMistypedKey(t *testing.T) {
-	for _, key := range []string{"status_lg", "satus_log", "status_logs", "stauts_log", "contacs"} {
-		t.Run(key, func(t *testing.T) {
-			root := testenv.OldDetailsWorkspace(t, firstOpenFixtures, testenv.UnlistedOnly)
-			editOldDetail(t, root, testenv.UnlistedFolder, "status_log:\n", key+":\n")
-			if got := refusedOpen(t, root); !strings.Contains(got, "one typing mistake from") {
-				t.Errorf("message = %v", got)
-			}
-		})
-	}
-}
-
-func TestABrokenValueOfAKeyRolecallDoesNotUseStopsTheImport(t *testing.T) {
-	const lead = "status_log:\n  - {status: Lead, at: 2026-12-30}\n"
+// v0.7.4 marked a record with any of these as damaged. Read without the lines, it could lose
+// its Status history.
+func TestAnImportStopsAtWhatV074CouldNotReadUnderAKeyRolecallDoesNotUse(t *testing.T) {
+	const applied = "  - {status: Applied, at: 2026-12-30}\n"
 	for name, lines := range map[string]string{
-		"an unclosed quote":               "salary: \"about\n  " + lead,
-		"an unclosed quote alone":         "salary: \"about\n",
-		"an unclosed single quote":        "salary: 'about\n",
-		"an unclosed list":                "salary: [about,\n",
-		"an unclosed map":                 "salary: {about: 1\n",
-		"lines under a value":             "salary: 100\n  status_log:\n    - {status: Applied, at: 2026-12-30}\n",
-		"lines under a value in quotes":   "salary: \"100\"\n  more\n",
-		"text after a quoted value's end": "salary: \"100\" or so\n",
-		"text after a list in one line":   "salary: [1] or so\n",
+		"a status_log under a block of text": "remarks: |\n    Called on Friday\n  status_log:\n  " + applied,
+		"the same with a tab":                "remarks: |\n\t\tCalled on Friday\n\tstatus_log:\n\t" + applied,
+		"a list with an unclosed quote":      "tags:\n  - \"remote\n  status_log:\n  " + applied,
+		"an indented list":                   "tags:\n  - remote\n",
+		"a nested map":                       "extra:\n  a: b\n",
+		"a block of text":                    "remarks: |\n  text\n",
+		"a block with no lines":              "remarks: |\n",
+		"a folded block":                     "remarks: >\n  text\n",
+		"a list on one line":                 "asked: [a, b]\n",
+		"a map on one line":                  "asked: {a: b}\n",
+		"single quotes":                      "note: 'x'\n",
+		"a colon and a space":                "note: a: b\n",
+		"an unclosed quote":                  "note: \"x\n",
+		"an indented comment":                "note: x\n  # c\n",
+		"a status_log under a mistyped key":  "status_lg:\n" + applied,
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := testenv.OldDetailsWorkspace(t, firstOpenFixtures, testenv.UnlistedOnly)
-			editOldDetail(t, root, testenv.UnlistedFolder, lead, lines)
-			if got := refusedOpen(t, root); !strings.Contains(got, filepath.Join("saltbush-works-data-engineer", "meta.yml")) {
+			editOldDetail(t, root, testenv.UnlistedFolder, "status_log:\n", lines+"status_log:\n")
+			got := refusedOpen(t, root)
+			if !strings.Contains(got, filepath.Join("saltbush-works-data-engineer", "meta.yml")+":") {
 				t.Errorf("message = %v", got)
 			}
 		})
 	}
 }
 
-func TestValuesRolecallDoesNotUseThatAreWholeStillImport(t *testing.T) {
+func TestOneLineValuesRolecallDoesNotUseStillImport(t *testing.T) {
 	root := testenv.OldDetailsWorkspace(t, firstOpenFixtures, testenv.UnlistedOnly)
 	editOldDetail(t, root, testenv.UnlistedFolder, "status_log:\n",
-		"salary: 'it''s # not a comment' # one\nasked: [\"a # b\"] # two\nremarks: |- # three\n  text\ntags: # four\n  - a\nstatus_log:\n")
-	openAndClose(t, root)
+		"note:\n\nsalary:   about 150k   # c\nasked: \"a: [b] # c\"\t# d\noutcome: <b>w</b> & **h**\nstatus_log:\n")
+	s := openAndClose(t, root)
+	folder := filepath.Join(s.Root(), filepath.FromSlash(testenv.UnlistedFolder))
+	if a, err := s.Rescan(folder); err != nil || a.Status != store.StatusLead || len(a.StatusLog) != 1 {
+		t.Errorf("record = %+v, %v", a, err)
+	}
+}
+
+// A file is not a sent folder, whatever its name, unless it is the one a sent folder has.
+func TestAFileNamedLikeASentFolderDoesNotStopTheImport(t *testing.T) {
+	root := testenv.OldDetailsWorkspace(t, firstOpenFixtures, testenv.NoRecord)
+	for _, name := range []string{"sent.md", "sent.txt", ".submission-notes"} {
+		putText(t, filepath.Join(root, filepath.FromSlash(testenv.NoRecordFolder), name), "n\n")
+	}
+	if got := openAndClose(t, root).FirstOpenBackup().Skipped; !slices.Equal(got, []string{testenv.NoRecordFolder}) {
+		t.Errorf("told of %q", got)
+	}
+}
+
+func TestAnImportStopsAtALinkNamedLikeASentFolderWithNoRecord(t *testing.T) {
+	for _, name := range []string{"sent", "sent.earlier-2026-01-01", ".submission-example"} {
+		t.Run(name, func(t *testing.T) {
+			root := testenv.OldDetailsWorkspace(t, firstOpenFixtures, testenv.NoRecord)
+			if err := os.Symlink("notes.md", filepath.Join(root, filepath.FromSlash(testenv.NoRecordFolder), name)); err != nil {
+				t.Skip("no symbolic links here:", err)
+			}
+			if got := refusedOpen(t, root); !strings.Contains(got, "Replace the link") {
+				t.Errorf("message = %v", got)
+			}
+		})
+	}
 }
 
 func TestAnOwnersSettingNamedAsTheImportNotesIsKept(t *testing.T) {

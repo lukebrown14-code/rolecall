@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -33,33 +32,19 @@ func unusedDate(key, raw string) bool {
 }
 
 // oldDetails are the lines of the meta.yml text meta that Rolecall does not use, word for
-// word: each key it does not know with the indented lines under it, and a followed_up that
-// is not a date.
+// word: each key it does not know, and a followed_up that is not a date. A record an import
+// takes has each on one line.
 func oldDetails(meta []byte) []string {
-	var found, blanks []string
-	keeping := false
+	var found []string
 	text := strings.TrimPrefix(string(meta), "\ufeff") // an Editor may add one
-	for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimSuffix(line, "\r")
-		switch {
-		case blank(line):
-			// Part of a block only when more of it follows.
-			blanks = append(blanks, line)
+		if blank(line) || strings.ContainsAny(line[:1], " \t#") {
 			continue
-		case strings.HasPrefix(line, "#"):
-			continue
-		case strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t"):
-			if keeping {
-				found = append(append(found, blanks...), line)
-			}
-		default:
-			key, raw, ok := strings.Cut(line, ":")
-			keeping = !ok || !usedKey(key) || unusedDate(key, raw)
-			if keeping {
-				found = append(found, line)
-			}
 		}
-		blanks = nil
+		if key, raw, ok := strings.Cut(line, ":"); !ok || !usedKey(key) || unusedDate(key, raw) {
+			found = append(found, line)
+		}
 	}
 	return found
 }
@@ -79,64 +64,6 @@ func (s *Store) OldDetails(folder string) ([]string, error) {
 		return nil, err
 	}
 	return oldDetails(data), nil
-}
-
-// valuesInFull are how a whole value on one line reads, by what it starts with. A comment may
-// follow it.
-var valuesInFull = map[byte]*regexp.Regexp{
-	'\'': regexp.MustCompile(`^'([^']|'')*'(\s+#.*)?$`),
-	'[':  regexp.MustCompile(`^\[.*\](\s+#.*)?$`),
-	'{':  regexp.MustCompile(`^\{.*\}(\s+#.*)?$`),
-}
-
-// blockIndicator starts a block of text on the lines that follow.
-var blockIndicator = regexp.MustCompile(`^[|>][1-9+-]*(\s+#.*)?$`)
-
-// unusedValue checks raw, the text after a key Rolecall does not use, and reports whether the
-// indented lines that follow are its value. A value that is not whole is an error: what
-// follows it may be the rest of the record.
-func unusedValue(raw string) (block bool, err error) {
-	v := strings.TrimSpace(raw)
-	if v == "" || strings.HasPrefix(v, "#") || blockIndicator.MatchString(v) {
-		return true, nil
-	}
-	whole := valuesInFull[v[0]]
-	if v[0] == '"' {
-		_, err = scalar(raw)
-	} else if whole != nil && !whole.MatchString(v) {
-		err = errors.New("invalid value: its quote or bracket is not closed, or text follows it")
-	}
-	return false, err
-}
-
-// nearUsedKey is the key Rolecall reads that key is one typing mistake from, or "": one letter
-// left out, added or changed, or two letters swapped.
-func nearUsedKey(key string) string {
-	for _, used := range append([]string{formSchemaKey, keyTrack, keyContacts, keyLegacyContact, keyStatusLog, keyNextStep}, applicationColumns...) {
-		if oneMistake(key, used) {
-			return used
-		}
-	}
-	return ""
-}
-
-func oneMistake(a, b string) bool {
-	if len(a) > len(b) {
-		a, b = b, a
-	}
-	i := 0
-	for i < len(a) && a[i] == b[i] {
-		i++
-	}
-	switch {
-	case len(b)-len(a) == 1:
-		return a[i:] == b[i+1:]
-	case len(a) != len(b) || i == len(a):
-		return false
-	case a[i+1:] == b[i+1:]:
-		return true
-	}
-	return i+1 < len(a) && a[i] == b[i+1] && a[i+1] == b[i] && a[i+2:] == b[i+2:]
 }
 
 // importNotes is what an import did that its records do not say.

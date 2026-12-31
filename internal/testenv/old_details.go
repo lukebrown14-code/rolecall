@@ -41,9 +41,9 @@ const (
 		"applied: 2026-10-01\n" +
 		"salary:   \"about  150k   plus super\"\n" +
 		"outcome: <b>waiting</b> & **hoping**\n" +
-		"tags:\n  - remote\n  - \"nice team\"\n" +
-		"remarks: |\n  Spoke to Robin.\n\n    Indented   further.\n"
-	keysAfter = "asked: [first, second]\n"
+		"tags: remote, \"nice team\"\n" +
+		"remarks: \"Spoke to Robin.\"   # on the phone\n"
+	keysAfter = "asked: first, then second\n"
 	oddDate   = "followed_up: last   Tuesday"
 )
 

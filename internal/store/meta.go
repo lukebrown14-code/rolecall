@@ -127,10 +127,6 @@ type metaReader struct {
 	seen map[string]bool
 	// inLog and inContacts say which list the indented lines that follow belong to.
 	inLog, inContacts bool
-	// unused says those lines are the value of a key Rolecall does not use, so any may follow,
-	// and near is the key it reads that one is a typing mistake from, or "".
-	unused bool
-	near   string
 	// legacy is the dashboard era's single contact, if the text has one.
 	legacy string
 }
@@ -141,13 +137,6 @@ func (r *metaReader) line(line string) error {
 	case blank(line) || strings.HasPrefix(line, "#"):
 		return nil
 	case strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t"):
-		if r.unused {
-			// Most likely a list Rolecall reads: without it the record would lose it.
-			if r.near != "" {
-				return fmt.Errorf("lines under a key that is one typing mistake from %s", r.near)
-			}
-			return nil
-		}
 		return r.entry(line)
 	default:
 		return r.key(line)
@@ -186,16 +175,6 @@ func (r *metaReader) key(line string) error {
 	}
 	r.seen[k] = true
 	r.inLog, r.inContacts = k == keyStatusLog, k == keyContacts
-	r.unused = false
-	if !usedKey(k) {
-		// Kept in the file as it is: see OldDetails.
-		block, err := unusedValue(raw)
-		r.unused, r.near = block, ""
-		if block {
-			r.near = nearUsedKey(k)
-		}
-		return err
-	}
 	switch k {
 	case keyContacts:
 		if !emptyList(raw) {

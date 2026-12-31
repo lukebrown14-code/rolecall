@@ -234,7 +234,9 @@ func (s *Store) importFolder(tx *sql.Tx, dir string, notes *importNotes) error {
 			return err
 		}
 		for _, entry := range entries {
-			if isSentFolder(entry.Name()) || strings.HasPrefix(entry.Name(), submissionPrefix) {
+			// A sent copy is a folder. A file in the place of sent/ may be damage, so it stops too.
+			name := entry.Name()
+			if name == sentDir || entry.IsDir() && (isSentFolder(name) || strings.HasPrefix(name, submissionPrefix)) {
 				return &advised{err: errors.New("this Application's record is missing"), do: "Put it back, or move the folder out of jobs/"}
 			}
 		}
@@ -640,12 +642,7 @@ func applicationFlag(key string) bool {
 
 func applicationValues(a Application, lines []string) ([]any, error) {
 	args := make([]any, len(applicationColumns))
-	// unused says the indented lines that follow are under a key Rolecall does not use.
-	unused := false
 	for n, line := range lines {
-		if unused && (strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")) {
-			continue
-		}
 		if raw, ok := strings.CutPrefix(line, "  - "); ok && !entryPattern.MatchString(line) {
 			if err := checkFlowFields(raw, "name", "role", "email", "url"); err != nil {
 				return nil, &advised{err: err, line: n + 1, do: fixNested}
@@ -655,7 +652,7 @@ func applicationValues(a Application, lines []string) ([]any, error) {
 			continue
 		}
 		key, raw, _ := strings.Cut(line, ":")
-		if unused = !usedKey(key); unused {
+		if !usedKey(key) {
 			continue
 		}
 		switch key {

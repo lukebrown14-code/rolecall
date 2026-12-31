@@ -26,32 +26,18 @@ import (
 const oldKeys = "applied applied_approx followup salary outcome outcome_date rejection_reason tags remarks asked"
 
 // splitOld splits meta.yml text into what gives a record its values, and the Owner's other
-// lines word for word: a key of oldKeys, with the indented lines under it, and
-// a followed_up that is not a date.
+// lines word for word: a key of oldKeys, and a followed_up that is not a date.
 func splitOld(data []byte) (rest []byte, old []string) {
 	owners := strings.Fields(oldKeys)
 	var out bytes.Buffer
-	var blanks []string
-	unused := false
 	for line := range strings.SplitSeq(strings.TrimSuffix(shownText(data), "\n"), "\n") {
-		switch {
-		case strings.TrimSpace(line) == "":
-			blanks = append(blanks, line)
-			continue
-		case strings.HasPrefix(line, "#"):
-			continue
-		case line[0] != ' ' && line[0] != '\t':
-			key, value, ok := strings.Cut(line, ":")
-			unused = ok && slices.Contains(owners, key)
-			if key == "followed_up" {
-				value = dayText(value)
-				_, err := time.Parse(time.DateOnly, value)
-				unused = value != "" && err != nil
-			}
-		case unused:
-			old = append(old, blanks...)
+		key, value, ok := strings.Cut(line, ":")
+		unused := ok && slices.Contains(owners, key)
+		if ok && key == "followed_up" {
+			day := dayText(value)
+			_, err := time.Parse(time.DateOnly, day)
+			unused = day != "" && err != nil
 		}
-		blanks = nil
 		if unused {
 			old = append(old, line)
 		} else {
@@ -76,8 +62,12 @@ func dayText(value string) string {
 	if strings.HasPrefix(value, "#") {
 		return ""
 	}
-	day, _, _ := strings.Cut(value, " #")
-	return strings.TrimSpace(day)
+	for i := 1; i < len(value); i++ {
+		if value[i] == '#' && (value[i-1] == ' ' || value[i-1] == '\t') {
+			return strings.TrimSpace(value[:i])
+		}
+	}
+	return value
 }
 
 // leftOut are the folders under jobs/ that hold no meta.yml, by slash path. Hidden folders,
