@@ -138,7 +138,7 @@ func (a *app) versionAction(t *template.Template) http.HandlerFunc {
 		} else {
 			file, err := a.workspace.VersionCopy(r.Folder, name, version)
 			reveal := query.Get("reveal") == "1"
-			if reveal && runtime.GOOS != "darwin" {
+			if reveal && runtime.GOOS != macOS {
 				file = filepath.Dir(file)
 			}
 			if err == nil && a.startExternal(tracker.Open(file, reveal)) == nil {
