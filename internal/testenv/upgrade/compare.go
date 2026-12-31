@@ -206,6 +206,20 @@ func (o Original) AfterRestore() Original {
 	return o
 }
 
+// Renamed is o with each file renames names (old slash path to new) moved to its new name, as a
+// restore on a system that cannot keep a name gives it another.
+func (o Original) Renamed(renames map[string]string) Original {
+	files := make(map[string]string, len(o.files))
+	for name, sum := range o.files {
+		if to, ok := renames[name]; ok {
+			name = to
+		}
+		files[name] = sum
+	}
+	o.files = files
+	return o
+}
+
 const guardrailRow = `name="ai_guardrails"`
 
 // Unopened is what differs between original and a copy of it that nothing has opened, such
