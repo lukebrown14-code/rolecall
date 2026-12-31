@@ -30,6 +30,17 @@ const (
 	emptyHistories = "before the database, an empty Status history"
 )
 
+// releaseFolders are the Workspaces under fixtures/old-releases that the comparison takes
+// from a folder, by name.
+var releaseFolders = map[string]string{
+	"v0.7.4":     "old-releases/v0.7.4",
+	"v0.8.0":     "old-releases/v0.8.0",
+	"v0.9.0":     "old-releases/v0.9.0",
+	"v0.10.1":    "old-releases/v0.10.1",
+	fullDatabase: "old-releases/v0.11.2-full",
+	fullFiles:    "old-releases/v0.7.4-full",
+}
+
 // collected are the Workspaces old releases left, by name. #523 collected the releases'.
 func collected() map[string]func(testing.TB) string {
 	found := testenv.ExistingWorkspaces(fixtures)
@@ -40,14 +51,7 @@ func collected() map[string]func(testing.TB) string {
 		fixTimes(t, root)
 		return root
 	}
-	for name, folder := range map[string]string{
-		"v0.7.4":     "old-releases/v0.7.4",
-		"v0.8.0":     "old-releases/v0.8.0",
-		"v0.9.0":     "old-releases/v0.9.0",
-		"v0.10.1":    "old-releases/v0.10.1",
-		fullDatabase: "old-releases/v0.11.2-full",
-		fullFiles:    "old-releases/v0.7.4-full",
-	} {
+	for name, folder := range releaseFolders {
 		found[name] = func(t testing.TB) string {
 			t.Helper()
 			root := filepath.Join(t.TempDir(), "workspace")
@@ -184,11 +188,48 @@ func nothing(t *testing.T, what string, differences []string) {
 	}
 }
 
+// oldReleases are the Workspaces the comparison runs on, by name. It runs on every system, so
+// a name missing here, or a folder missing, or a test that skips, fails.
+var oldReleases = []string{
+	"v0.7.4", "v0.8.0", "v0.9.0", "v0.10.1", "last release before V1", "without its recovery folder",
+	"before the database", fullDatabase, fullFiles, emptyHistories,
+}
+
+// failIfSkipped makes a skip of t a failure, so that a comparison which does not run cannot
+// pass.
+func failIfSkipped(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		if t.Skipped() {
+			t.Error("skipped: a comparison that does not run cannot pass")
+		}
+	})
+}
+
+// TestEveryOldReleaseIsCompared fails if the Workspaces the comparison runs on are not exactly
+// oldReleases, or if one of them is not there.
+func TestEveryOldReleaseIsCompared(t *testing.T) {
+	t.Parallel()
+	failIfSkipped(t)
+	want := slices.Clone(oldReleases)
+	slices.Sort(want)
+	if got := slices.Sorted(maps.Keys(collected())); !slices.Equal(got, want) {
+		t.Fatalf("the comparison runs on %q, want %q", got, want)
+	}
+	for name, folder := range releaseFolders {
+		if info, err := os.Stat(filepath.Join(fixtures, filepath.FromSlash(folder))); err != nil || !info.IsDir() {
+			t.Errorf("%s: its folder %s is not there: %v", name, folder, err)
+		}
+	}
+}
+
 func TestUpgradingACollectedWorkspaceLosesNothing(t *testing.T) {
 	t.Parallel()
+	failIfSkipped(t)
 	for _, name := range slices.Sorted(maps.Keys(collected())) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			failIfSkipped(t)
 			u := upgradedOnce(t, name)
 			nothing(t, "upgraded", upgrade.Differences(u.original, u.root, u.upgrade))
 			nothing(t, "schema", upgrade.SchemaProblems(t, u.root))

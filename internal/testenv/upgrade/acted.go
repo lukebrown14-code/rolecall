@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -81,12 +83,14 @@ type keptFile struct {
 // actedDifferences restores every deleted item and compares it with what the old database
 // kept of it, and then carries each pending submission to its end, as an Owner who saw the
 // employer take it would, and compares what is recorded as sent with what was prepared. One
-// copy serves both, as neither touches what the other reads.
+// copy serves both, as neither touches what the other reads. An edit and its Undo have a copy
+// of their own, from editedAndUndone.
 func actedDifferences(original Original, root string) []string {
+	found := editedAndUndone(root)
 	if len(original.deleted) == 0 && len(original.submissions) == 0 {
-		return nil
+		return found
 	}
-	return onACopy(root, func(s *store.Store) []string {
+	return append(found, onACopy(root, func(s *store.Store) []string {
 		var found []string
 		for _, pending := range original.submissions {
 			if err := send(s, pending); err != nil {
@@ -99,7 +103,197 @@ func actedDifferences(original Original, root string) []string {
 			}
 		}
 		return found
-	})
+	})...)
+}
+
+// editedAndUndone edits every Application on a disposable copy, as the Desktop Edit does, then
+// puts each edit back as its Undo does: first without a new job ad and then with one, as Undo
+// has a way of its own for each. After the edits V1 must show what the edits say and nothing else
+// changed, and after the Undos what it showed before. Only an Application's history grows, by the
+// entries each edit makes, which must hold what it replaced: Undo keeps them.
+func editedAndUndone(root string) (found []string) {
+	dir, err := os.MkdirTemp("", "rolecall-edited-*")
+	if err != nil {
+		return []string{err.Error()}
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	dest := filepath.Join(dir, "workspace")
+	if err := copyWorkspace(root, dest); err != nil {
+		return []string{err.Error()}
+	}
+	was, err := shownFacts(dest)
+	if err != nil {
+		return []string{"V1 cannot read a copy of the Workspace: " + err.Error()}
+	}
+	grown := map[string][]string{}
+	for _, ad := range []bool{false, true} {
+		var edits []oneEdit
+		problems, err := onEach(dest, func(s *store.Store, folder, rel string) error {
+			done, err := edited(s, was, folder, rel, ad)
+			if err == nil {
+				edits = append(edits, done)
+			}
+			return err
+		})
+		found = append(found, problems...)
+		if err != nil {
+			return append(found, err.Error())
+		}
+		want := maps.Clone(was)
+		for _, e := range edits {
+			maps.Copy(want, e.shows)
+			for name, line := range e.kept {
+				grown[name] = append(grown[name], line)
+			}
+		}
+		found = append(found, changed(dest, "an edit", want, grown)...)
+
+		problems, err = onEach(dest, func(s *store.Store, folder, rel string) error {
+			at := slices.IndexFunc(edits, func(e oneEdit) bool { return e.rel == rel })
+			if at < 0 {
+				return nil // its edit failed, and is reported
+			}
+			return undone(s, folder, edits[at], ad)
+		})
+		found = append(found, problems...)
+		if err != nil {
+			return append(found, err.Error())
+		}
+		// Undo writes the job ad itself, so the history notes the text it finds back in place.
+		for _, e := range edits {
+			if name := e.rel + "/jd.md"; ad && was["document/"+name] != "" {
+				grown["history/"+name] = append(grown["history/"+name], entry("Unknown", "Existing file or external edit", "at", "", was["document/"+name]))
+			}
+		}
+		found = append(found, changed(dest, "an edit and its Undo", was, grown)...)
+	}
+	return found
+}
+
+// oneEdit is an edit of the Application at rel: its files before and after, the facts it asked for,
+// and the entry it adds to each history, without its time.
+type oneEdit struct {
+	rel           string
+	before, after store.EditFiles
+	shows         facts
+	kept          map[string]string
+}
+
+// onEach calls act with every Application of the Workspace at root, and returns what failed.
+func onEach(root string, act func(s *store.Store, folder, rel string) error) (found []string, err error) {
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		return nil, fmt.Errorf("V1 cannot open a copy of the Workspace: %w", err)
+	}
+	defer func() { err = errors.Join(err, s.Close()) }()
+	apps, err := s.Scan()
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range apps {
+		rel, err := filepathRel(s.Root(), a.Folder)
+		if err != nil {
+			return found, err
+		}
+		if err := act(s, a.Folder, rel); err != nil {
+			found = append(found, fmt.Sprintf("an edit of %s and its Undo: %v", rel, err))
+		}
+	}
+	return found, nil
+}
+
+// changed is what V1 shows of the Workspace at root that is not as want has it, with the entries
+// of grown added to the histories.
+func changed(root, after string, want facts, grown map[string][]string) (found []string) {
+	now, err := shownFacts(root)
+	if err != nil {
+		return []string{"V1 cannot read the copy after " + after + ": " + err.Error()}
+	}
+	names := merged(want, now)
+	for name := range grown {
+		names[name] = "" // a first entry that was never made is in neither
+	}
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		a, b := want[name], now[name]
+		if len(grown[name]) > 0 && strings.HasPrefix(b, a) {
+			a, b = strings.Join(grown[name], "\n"), untimed(b[len(a):])
+		}
+		if a != b {
+			found = append(found, fmt.Sprintf("after %s, V1 shows %s as %s, not %s", after, name, shortened(b, a), shortened(a, b)))
+		}
+	}
+	return found
+}
+
+// untimed is history entries without the time each was made, which must be one.
+func untimed(entries string) string {
+	lines := strings.Split(strings.TrimSuffix(entries, "\n"), "\n")
+	for i, line := range lines {
+		var values []any
+		if json.Unmarshal([]byte(line), &values) != nil || len(values) != 5 {
+			continue
+		}
+		at, _ := values[2].(string)
+		if _, err := time.Parse(time.RFC3339Nano, at); err == nil {
+			values[2] = "at"
+			lines[i] = entry(values...)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+const (
+	editedAd           = "A fictional job ad, edited and undone."
+	editedCompleteness = "full"
+)
+
+// edited makes one edit of the Application in folder. As the Desktop does, it reads jd.md only
+// when the edit replaces the ad. was is what V1 showed before, and so what the history must keep.
+func edited(s *store.Store, was facts, folder, rel string, ad bool) (e oneEdit, err error) {
+	e = oneEdit{rel: rel, shows: facts{}, kept: map[string]string{}}
+	if e.before, err = s.ReadEditFiles(folder, ad); err != nil {
+		return e, err
+	}
+	location := "Edited and undone, " + rel
+	if _, err = s.EditApplication(folder, store.ApplicationEdit{Fields: map[string]string{"location": location}}, "round trip"); err != nil {
+		return e, err
+	}
+	e.shows.set(location, "application", rel, "location")
+	replaced, err := json.Marshal(map[string]any{"fields": map[string]string{"location": was["application/"+rel+"/location"]}})
+	if err != nil {
+		return e, err
+	}
+	e.kept["history/"+rel+"/record.json"] = entry("Owner", "round trip", "at", "", canonical(replaced))
+	if ad {
+		if err = s.ReplaceJD(folder, editedAd, editedCompleteness); err != nil {
+			return e, err
+		}
+		e.shows.set(editedCompleteness, "application", rel, "jd_completeness")
+		now := sum([]byte(editedAd + "\n"))
+		e.shows.set(now, "document", rel, "jd.md")
+		// This history holds each text the ad has had, so the one replaced is in it already.
+		if replaced := was["document/"+rel+"/jd.md"]; !strings.Contains(was["history/"+rel+"/jd.md"], replaced) {
+			return e, errors.New("the job ad it replaces is not in the history")
+		}
+		e.kept["history/"+rel+"/jd.md"] = entry("Owner", "Edited", "at", "", now)
+	}
+	e.after, err = s.ReadEditFiles(folder, ad)
+	return e, err
+}
+
+// undone takes the edit back, and is an error unless its files are as they were.
+func undone(s *store.Store, folder string, e oneEdit, ad bool) error {
+	if err := s.PutEditBack(folder, e.before, e.after); err != nil {
+		return err
+	}
+	now, err := s.ReadEditFiles(folder, ad)
+	if err != nil {
+		return err
+	}
+	if !now.Same(e.before) {
+		return errors.New("the files are not as they were")
+	}
+	return nil
 }
 
 func restore(s *store.Store, item deleted) error {
