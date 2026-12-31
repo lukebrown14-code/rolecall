@@ -925,10 +925,11 @@ closes the attempt and moves the Application to Applied in one call.
 | `sent` | Required: each prepared file the employer received, `resume`, `cover-letter` or both. Only those staged PDFs are saved in the sent packet. Refused with any other action |
 | `receipt` | Optional, as for `confirm` |
 
-An attempt in `verify` is refused and still needs `confirm` or `not_received`. A failed call
-leaves the attempt prepared and can be repeated. After an interruption, `approve` is refused:
-repeat `owner_submitted` or `cancel`. Repeating a call that succeeded returns `applied` when
-the sent packet holds the same files and receipt, and is refused when it does not.
+An attempt in `verify` is refused and still needs `confirm` or `not_received`. If saving
+fails or is interrupted, the attempt stays prepared but `approve` is refused, so the form
+cannot be submitted twice: repeat `owner_submitted` or `cancel`. Repeating a call that
+succeeded returns `applied` only for the same attempt, files and receipt. Anything else is
+refused and changes nothing.
 
 Manual submissions retain their
 existing Desktop route when no attempt is outstanding.

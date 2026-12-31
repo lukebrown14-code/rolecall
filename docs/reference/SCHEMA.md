@@ -204,7 +204,7 @@ files:
 ```
 
 `at` is the time of the `Applied` entry. `url`, `source` and the `salary_*` lines are
-`meta.yml`'s values at that moment, and `application_id` is the employer's reference supplied in Desktop or through MCP. A value that is not known has no line. `files` lists every
+`meta.yml`'s values at that moment, and `application_id` is the employer's reference supplied in Desktop or through MCP. `attempt` is the browser submission the Owner finished themselves (`owner_submitted`), so that a repeated call is matched to it; any other `sent/` has none. A value that is not known has no line. `files` lists every
 copied file by its path in `sent/` with its size; with none it is `files: []`.
 
 ### Documents state

@@ -339,11 +339,18 @@ func validateSubmissionFiles(db *sql.DB, files map[string][sha256.Size]byte) err
 		if err := rows.Scan(&folder, &attempt, &state, &resume, &letter, &manifest); err != nil {
 			return err
 		}
-		if state == SubmissionPrepared {
-			manifest = nil // an interrupted owner_submitted, whose staged copies are still whole
-		}
 		dir := filepath.Join(folder, submissionPrefix+attempt)
 		sent := filepath.Join(folder, sentDir)
+		if state == SubmissionPrepared && manifest != nil {
+			// An interrupted owner_submitted: sent/ may not be published yet, and the staged
+			// copies are still in dir.
+			_, published := files[sent+string(filepath.Separator)]
+			path := filepath.Join(sent, sentManifest)
+			if got := files[path]; published && !bytes.Equal(got[:], manifest) {
+				return fmt.Errorf("missing or damaged browser submission file: %s", path)
+			}
+			manifest = nil
+		}
 		if _, published := files[sent+string(filepath.Separator)]; published && manifest != nil {
 			dir = sent
 		}

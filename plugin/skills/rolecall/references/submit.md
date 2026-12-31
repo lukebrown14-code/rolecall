@@ -54,8 +54,9 @@ is needed. Never infer it from the page or from silence.
   both. Only they are saved as sent. Add the optional `receipt` reference.
 - If the employer received a file Rolecall did not prepare, or none of the prepared files,
   stop and ask the Owner how to record it.
-- Expect `applied`. If the call fails or its answer is lost, repeat the same call. It never
-  records the Application twice. Do not `approve` or click Submit.
+- Expect `applied`. If the call fails or its answer is lost, repeat the same call with
+  the same `attempt`, `sent` and `receipt`. It never records the
+  Application twice. Do not `approve` or click Submit.
 - An attempt in `verify` is refused here. Use reconciliation.
 
 ## Reconciliation

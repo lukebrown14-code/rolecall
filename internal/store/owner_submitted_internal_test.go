@@ -245,12 +245,7 @@ func TestOwnerSubmittedKilledAtAnyStep(t *testing.T) {
 		if a.Unsent() {
 			sent = append(sent, AttachedCoverLetter)
 			published = published || a.HasSent
-			if a.HasSent {
-				approve := SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}
-				if _, err := s.BrowserSubmission(folder, approve); !errors.Is(err, ErrSubmission) {
-					t.Errorf("killed before %q: approve = %v, want ErrSubmission", step, err)
-				}
-			}
+			wantNoApproval(t, s, folder, packet.Attempt)
 		} else {
 			applied = true
 		}
@@ -295,6 +290,7 @@ func TestOwnerSubmittedFailsWhole(t *testing.T) {
 		}
 		if err != nil {
 			wantPrepared(t, s, folder, packet.Attempt)
+			wantNoApproval(t, s, folder, packet.Attempt)
 			if left, _ := filepath.Glob(filepath.Join(folder, sentStagingPrefix+"*")); len(left) != 0 {
 				t.Errorf("step %d left %v", fail, left)
 			}
@@ -345,5 +341,128 @@ func TestOwnerSubmittedKeepsAnotherSentFolder(t *testing.T) {
 	}
 	if data, err := os.ReadFile(other); err != nil || string(data) != "theirs" {
 		t.Errorf("the other sent/ changed: %q, %v", data, err)
+	}
+}
+
+// wantNoApproval checks that a form the Owner said they sent cannot be submitted again.
+func wantNoApproval(t *testing.T, s *Store, folder, attempt string) {
+	t.Helper()
+	approve := SubmissionRequest{Action: "approve", Attempt: attempt, Approved: true}
+	if got, err := s.BrowserSubmission(folder, approve); !errors.Is(err, ErrSubmission) {
+		t.Errorf("approve = %+v, %v; want ErrSubmission", got, err)
+	}
+}
+
+// interruptPublished leaves folder as a program killed just after publishing sent/ does.
+func interruptPublished(t *testing.T) (s *Store, folder, attempt string) {
+	t.Helper()
+	live, folder := submissionBench(t)
+	packet := preparePacket(t, live, folder)
+	root := filepath.Join(t.TempDir(), "killed")
+	live.files = steppedFiles{before: func(op, path string) error {
+		if op == "sync" && path == folder {
+			return os.CopyFS(root, os.DirFS(live.root))
+		}
+		return nil
+	}}
+	if _, err := live.BrowserSubmission(folder, ownerSent(packet.Attempt, AttachedResume)); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	folder = filepath.Join(root, live.relativePath(folder))
+	if a, err := s.Rescan(folder); err != nil || !a.Unsent() || !a.HasSent {
+		t.Fatalf("not interrupted after publishing: %s, %v", a.Status, err)
+	}
+	return s, folder, packet.Attempt
+}
+
+// However often recovery itself fails, approve never grants a second click.
+func TestOwnerSubmittedBlocksApprovalThroughRecovery(t *testing.T) {
+	t.Parallel()
+	for fail := 1; ; fail++ {
+		s, folder, attempt := interruptPublished(t)
+		n := 0
+		s.files = steppedFiles{before: func(string, string) error {
+			if n++; n == fail {
+				return errors.New("disk failed")
+			}
+			return nil
+		}}
+		_, _ = s.BrowserSubmission(folder, ownerSent(attempt, AttachedResume))
+		s.files = nil
+		if n < fail {
+			return
+		}
+		wantNoApproval(t, s, folder, attempt)
+		if _, err := s.BrowserSubmission(folder, ownerSent(attempt, AttachedResume)); err != nil {
+			t.Fatalf("step %d: repeat: %v", fail, err)
+		}
+		wantSent(t, s, folder, AttachedResume)
+	}
+}
+
+// Only the attempt that made sent/, with the receipt it saved, is told it is applied.
+func TestOwnerSubmittedRepeatIsBoundToItsAttempt(t *testing.T) {
+	t.Parallel()
+	s, folder := submissionBench(t)
+	packet := preparePacket(t, s, folder)
+	in := ownerSent(packet.Attempt, AttachedResume)
+	in.Receipt = "SIM-42"
+	if _, err := s.BrowserSubmission(folder, in); err != nil {
+		t.Fatal(err)
+	}
+	for _, attempt := range []string{packet.Attempt, "UNRELATED"} {
+		if err := os.MkdirAll(filepath.Join(folder, submissionPrefix+attempt), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unrelated, noReceipt := in, in
+	unrelated.Attempt, noReceipt.Receipt = "UNRELATED", ""
+	for why, other := range map[string]SubmissionRequest{"another attempt": unrelated, "no receipt": noReceipt} {
+		if got, err := s.BrowserSubmission(folder, other); !errors.Is(err, ErrSubmission) {
+			t.Errorf("%s = %+v, %v; want ErrSubmission", why, got, err)
+		}
+		if _, err := os.Stat(filepath.Join(folder, submissionPrefix+other.Attempt)); err != nil {
+			t.Errorf("%s removed the staged folder: %v", why, err)
+		}
+	}
+	if got, err := s.BrowserSubmission(folder, in); err != nil || got.State != "applied" {
+		t.Errorf("repeat = %+v, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(folder, submissionPrefix+"UNRELATED")); err != nil {
+		t.Errorf("the repeat removed another attempt's folder: %v", err)
+	}
+}
+
+// A backup of an interrupted record needs both its published manifest and staged PDFs whole.
+func TestBackupChecksAnInterruptedOwnerSubmission(t *testing.T) {
+	t.Parallel()
+	s, folder, attempt := interruptPublished(t)
+	backup := func() error { return s.Backup(filepath.Join(t.TempDir(), "backup")) }
+	if err := backup(); err != nil {
+		t.Fatal(err)
+	}
+	staged, err := filepath.Glob(filepath.Join(folder, submissionPrefix+attempt, outDir, "*.pdf"))
+	if err != nil || len(staged) != 2 {
+		t.Fatalf("staged %v, %v", staged, err)
+	}
+	for _, path := range append(staged, filepath.Join(folder, sentDir, sentManifest)) {
+		whole, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("damaged"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := backup(); err == nil {
+			t.Errorf("backed up a damaged %s", filepath.Base(path))
+		}
+		if err := os.WriteFile(path, whole, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
