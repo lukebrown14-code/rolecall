@@ -83,6 +83,9 @@ func (a *app) changeProfileRecord(t *template.Template) http.HandlerFunc {
 			if errors.Is(err, store.ErrProfileChanged) {
 				message = "This version is unavailable. Refresh and try again."
 			}
+			if errors.Is(err, store.ErrFormRestoreOnForm) {
+				message = "That version holds an answer that is asked on each form and never saved. Your answers were not changed."
+			}
 			draw(w, t, "feedback", feedback{Message: message})
 			return
 		}

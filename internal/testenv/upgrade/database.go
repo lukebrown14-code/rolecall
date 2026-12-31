@@ -30,6 +30,7 @@ func (r *reader) database() error {
 	r.kept()
 	r.cvs()
 	r.submissionRows()
+	r.forms()
 	r.deletedItems()
 	r.ready()
 	return r.err
@@ -362,6 +363,10 @@ func (r *reader) search() {
 	})
 }
 
+// firstQuestion is how this build words the first question of the Profile interview. It is
+// Rolecall's own text, which no database keeps.
+const firstQuestion = "What were your title and employer, and when did you start and finish? Give months and years if you know them. Years alone are fine. Say if you still work there or worked part-time."
+
 func (r *reader) kept() {
 	if r.has("deleted_items") {
 		r.each("SELECT id,kind,name,actor,deleted_at FROM deleted_items", func(v []string) {
@@ -379,7 +384,7 @@ func (r *reader) kept() {
 		answered := map[string]bool{}
 		r.each("SELECT topic FROM interview_answers", func(v []string) { answered[v[0]] = true })
 		for _, q := range [][2]string{
-			{"role", "What was your role, employer and date range?"},
+			{"role", firstQuestion},
 			{"responsibilities", "What responsibilities did you personally handle in that role?"},
 			{"outcome", "What outcome did you achieve, and how was it measured?"},
 			{"skills", "Which skills did you use, and on what project?"},
@@ -437,5 +442,25 @@ func (r *reader) submissionRows() {
 	r.each("SELECT a.folder,b.state,b.attempt FROM browser_submissions b JOIN applications a ON a.id=b.application_id", func(v []string) {
 		r.facts.set(entry(v[1], v[2]), "submission", v[0])
 		r.submissions = append(r.submissions, submission{folder: v[0], state: v[1], attempt: v[2]})
+	})
+}
+
+// forms is the record of each employer's form, which began with schema 5.
+func (r *reader) forms() {
+	if r.version < formsVersion {
+		return
+	}
+	r.each("SELECT a.folder,f.revision,f.url,f.filled_at,f.blocked FROM application_forms f JOIN applications a ON a.id=f.application_id", func(v []string) {
+		r.facts.set(entry(v[1], v[2], v[3], v[4]), "form", v[0])
+		for i := range r.submissions {
+			r.submissions[i].form = r.submissions[i].form || r.submissions[i].folder == v[0]
+		}
+	})
+	r.each("SELECT a.folder,i.kind,i.text,i.answer_key,i.sensitive,i.answer,i.blank,i.ticked,i.not_kept,i.needs_answer "+
+		"FROM application_form_items i JOIN applications a ON a.id=i.application_id ORDER BY i.application_id,i.position", func(v []string) {
+		r.facts.add(entry(v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9]), "form", v[0], "items")
+	})
+	r.each("SELECT a.folder,f.document,f.name FROM application_form_files f JOIN applications a ON a.id=f.application_id ORDER BY f.application_id,f.document", func(v []string) {
+		r.facts.add(entry(v[1], v[2]), "form", v[0], "files")
 	})
 }

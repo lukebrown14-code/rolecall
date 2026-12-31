@@ -13,6 +13,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // Run the compiled test binary interactively with ROLECALL_SIMULATOR=1.
@@ -103,7 +104,7 @@ func TestSimulatedEmployer(t *testing.T) {
 			if input.Text() != "approve" {
 				t.Fatal("expected approval")
 			}
-			args["approved"] = true
+			args["approved"], args["form_revision"] = true, testenv.ReviewedForm(t, s, folder)
 			if call("approve")["state"] != "submit_once" {
 				t.Fatal("missing permission")
 			}

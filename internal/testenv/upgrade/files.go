@@ -46,7 +46,7 @@ func (r *reader) importCreates() {
 		}
 	}
 	// No resume was brought in, so the Profile interview is at its first question.
-	r.facts.set("What was your role, employer and date range?", "onboarding", "question")
+	r.facts.set(firstQuestion, "onboarding", "question")
 }
 
 // recordFiles are the files SCHEMA.md gives profile/, jobs/ and cv/.

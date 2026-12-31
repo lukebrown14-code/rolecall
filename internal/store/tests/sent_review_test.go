@@ -526,7 +526,11 @@ func TestOpeningLeavesAGenuineSubmissionAlone(t *testing.T) {
 			attachPDFs(t, s, roleIn(root))
 			testenv.AllowGuardrails(t, s)
 			sub, err := s.BrowserSubmission(roleIn(root), store.SubmissionRequest{Action: "prepare", AttachedResume: true, AttachedLetter: true})
-			for _, next := range []store.SubmissionRequest{{Action: "approve", Approved: true}, {Action: "confirm", Confirmed: true, Receipt: "SIM-42"}} {
+			if err != nil {
+				t.Fatal(err)
+			}
+			form := testenv.ReviewedForm(t, s, roleIn(root))
+			for _, next := range []store.SubmissionRequest{{Action: "approve", Approved: true, FormRevision: form}, {Action: "confirm", Confirmed: true, Receipt: "SIM-42"}} {
 				if err == nil {
 					next.Attempt = sub.Attempt
 					_, err = s.BrowserSubmission(roleIn(root), next)

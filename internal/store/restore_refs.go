@@ -208,7 +208,7 @@ func readsInApplication(parts []string) bool {
 		return len(parts) == 3 && slices.Contains(attachedDocuments, parts[1]) && checkAttachedName(base) == nil
 	case dir == sentDir || strings.HasPrefix(dir, submissionPrefix):
 		if len(parts) == inFolder {
-			return base == sentManifest || slices.Contains(sentFiles, base)
+			return base == sentManifest || base == formRecordFile || base == ownerSubmittedMark || slices.Contains(sentFiles, base)
 		}
 		return readsInApplication(parts[1:])
 	}

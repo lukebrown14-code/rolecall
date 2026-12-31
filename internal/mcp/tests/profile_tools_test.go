@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -289,4 +290,67 @@ func TestRetiredEvidenceIsNoLongerUsedByDocuments(t *testing.T) {
 	if !used() {
 		t.Error("a restored fact is not used by Documents")
 	}
+}
+
+func TestCheckExperienceTotalsPreviewsDraftWithoutSaving(t *testing.T) {
+	t.Parallel()
+	session, _ := profileSession(t)
+	before := readProfile(t, session, "master-profile.md")
+	draft := "## Experience\n\n### Studio\n**Dates:** 2020-01 – 2020-12\n\n## Experience totals\n\n### Design\n**Years:** 2\n**Roles:** Studio\n"
+	got := decode[struct {
+		Totals []store.ExperienceTotal `json:"totals"`
+	}](t, callTool(t, session, "check_experience_totals", map[string]any{"text": draft}))
+	if len(got.Totals) != 1 || !got.Totals[0].Warning || got.Totals[0].MaxMonths != 12 {
+		t.Fatalf("unexpected draft check: %+v", got)
+	}
+	after := readProfile(t, session, "master-profile.md")
+	if after.Revision != before.Revision {
+		t.Fatal("checking a draft changed the Profile")
+	}
+}
+
+func TestExperienceKeepSurvivesContactAndProfileRestore(t *testing.T) {
+	t.Parallel()
+	session, workspace := profileSession(t)
+	const master = "## Experience\n\n### Studio\n**Dates:** 2020 – 2021\n\n## Summary\n\nDesigner with nine years of experience.\n"
+	const file = "master-profile.md"
+	before := readProfile(t, session, file)
+	edit, err := workspace.ReplaceProfileDocument(file, master, before.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	versions, err := workspace.ProfileHistory("document")
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := versions[slices.IndexFunc(versions, func(v store.ProfileVersion) bool { return v.Document == file })].ID
+	now := time.Now()
+	total := store.ExperienceTotals(master, now)[0]
+	if err := workspace.KeepExperienceTotal(total.Key, edit.Revision(), now); err != nil {
+		t.Fatal(err)
+	}
+	saved := readProfile(t, session, file)
+	if _, _, err := workspace.SetProfileContact(map[string]string{"Name": "Alex"}, saved.Revision); err != nil {
+		t.Fatal(err)
+	}
+	assertQuiet := func() {
+		t.Helper()
+		doc, err := workspace.ReadMasterProfile()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if store.ExperienceTotals(string(doc.Bytes()), now)[0].Warning {
+			t.Fatal("an edit outside the dates and figure brought back the warning")
+		}
+	}
+	assertQuiet()
+	versions, err = workspace.ProfileHistory("document")
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest := versions[slices.IndexFunc(versions, func(v store.ProfileVersion) bool { return v.Document == file })].ID
+	if err := workspace.ChangeProfileRecord(store.ProfileChange{Action: "restore", Kind: "document", Was: latest, Restore: original}); err != nil {
+		t.Fatal(err)
+	}
+	assertQuiet()
 }
