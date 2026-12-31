@@ -342,43 +342,58 @@ async function openExternal(raw) {
 }
 
 const maxPageLinkLength = 8000;
+const maxHostLength = 253; // the longest name DNS allows
 
-async function showPageLink(window, raw, confirm, refuse) {
+// The host is broken after its dots, so that no line shows the end of one part as a name of its own.
+function hostLines(host) {
+  const shown = host.length > maxHostLength ? "…" + host.slice(-maxHostLength) : host;
+  return `Host: ${shown}`.match(/.{1,79}(?:\.|$)|.{1,80}/gu).join("\n");
+}
+
+async function showPageLink(window, raw, confirm, refuse, signal) {
   const url = externalURL(raw);
-  const tooLong = raw.length > maxPageLinkLength;
-  if (confirm && (!url || tooLong)) return;
-  if (confirm) {
+  const addressURL = URL.parse(raw);
+  const tooLong = raw.length > maxPageLinkLength || addressURL?.hostname.length > maxHostLength;
+  if (addressURL) addressURL.username = addressURL.password = "";
+  const address = (addressURL?.href ?? raw).replace(/[\p{Cc}\p{Cf}]/gu, "");
+  const wrap = (text) => text.match(/.{1,80}/gu)?.join("\n") ?? "";
+  const detail = [
+    addressURL?.host && hostLines(addressURL.host),
+    wrap(`Address: ${address.slice(0, 471)}`),
+    address.length > 471 && "(Address shortened)",
+  ].filter(Boolean).join("\n");
+  if (confirm && url && !tooLong) {
     const { response } = await dialog.showMessageBox(window, {
       type: "question",
       title: "Rolecall",
       message: "Open this link?",
-      detail: url.href,
+      detail,
       buttons: ["Cancel", "Open link"],
       defaultId: 0,
       cancelId: 0,
+      signal,
     });
     if (response !== 1) {
       refuse();
       return;
     }
-    if (window.isDestroyed()) return;
+    if (signal.aborted || window.isDestroyed()) return;
   }
 
   const result = tooLong ? { error: "This link is too long to open." } : await openExternal(raw);
-  if (!result.error || window.isDestroyed()) return;
-  const addressURL = URL.parse(raw);
-  if (addressURL) addressURL.username = addressURL.password = "";
-  const address = (addressURL?.href ?? raw).replace(/[\p{Cc}\p{Cf}]/gu, "");
+  if (!result.error || signal.aborted || window.isDestroyed()) return;
+  if (confirm && (!url || tooLong)) refuse();
   const { response } = await dialog.showMessageBox(window, {
     type: "info",
     title: "Rolecall",
     message: tooLong || url ? result.error : "Rolecall opens only secure https links without sign-in details.",
-    detail: address.length > 200 ? address.slice(0, 200) + "…" : address,
+    detail,
     buttons: ["Close", "Copy address"],
     defaultId: 0,
     cancelId: 0,
+    signal,
   });
-  if (response === 1) clipboard.writeText(address);
+  if (!signal.aborted && response === 1) clipboard.writeText(address);
 }
 
 async function pickFolder(window, { title, initial }) {
@@ -394,7 +409,7 @@ async function pickFolder(window, { title, initial }) {
   return { error: "Rolecall could not choose a local folder." };
 }
 
-function openWindow(origin, hold, sessionEnded) {
+function openWindow(origin, hold, sessionEnded, linkSignal) {
   const window = new BrowserWindow({
     title: "Rolecall",
     backgroundColor: windowBackground(),
@@ -437,13 +452,13 @@ function openWindow(origin, hold, sessionEnded) {
   });
   contents.on("did-navigate", () => { inputExpires = 0; });
   const openFromPage = async (url) => {
-    if (linkPending) return;
+    if (linkPending || linkSignal.aborted) return;
     const confirm = performance.now() >= inputExpires;
     inputExpires = 0;
     if (confirm && refusals >= 2) return;
     linkPending = true;
     try {
-      await showPageLink(window, url, confirm, () => { refusals++; });
+      await showPageLink(window, url, confirm, () => { refusals++; }, linkSignal);
     } catch {
       // The window may close while the message is opening.
     } finally {
@@ -816,16 +831,32 @@ function startDesktop() {
           return;
         }
         expected = "request";
-        window = openWindow(signIn.origin, hold, finish);
+        const linkMessages = new AbortController();
+        window = openWindow(signIn.origin, hold, finish, linkMessages.signal);
         saves = guardSaves(window, signIn.origin);
-        Object.assign(window, saves);
+        Object.assign(window, saves, {
+          giveUp() {
+            linkMessages.abort();
+            return saves.giveUp();
+          },
+        });
         window.once("show", closeNotice);
-        const recoverNavigation = (url) => {
-          if (!localAddress(url, signIn.origin)) load(signIn.origin + signIn.pathname);
+        let recovering = false;
+        let recovery;
+        // Another blank navigation cancels a recovery that is still loading, so each starts one.
+        const recoverNavigation = () => {
+          recovering = true;
+          clearImmediate(recovery);
+          recovery = setImmediate(() => load(signIn.origin + signIn.pathname));
         };
-        window.webContents.on("did-navigate", (_event, url) => recoverNavigation(url));
+        window.webContents.on("did-navigate", (_event, url) => {
+          if (localAddress(url, signIn.origin)) recovering = false;
+          else recoverNavigation();
+        });
         window.webContents.on("did-fail-load", (_event, code, _description, url, isMainFrame) => {
-          if (isMainFrame && code !== -3 && url) recoverNavigation(url);
+          if (!isMainFrame || code === -3 || !url) return;
+          if (!localAddress(url, signIn.origin)) recoverNavigation();
+          else if (recovering && !stopping) stopped();
         });
         window.webContents.on("render-process-gone", () => {
           queuedReload = undefined;
