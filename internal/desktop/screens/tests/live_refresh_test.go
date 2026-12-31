@@ -38,11 +38,7 @@ type live struct {
 
 func startLive(t *testing.T) *live {
 	t.Helper()
-	root := t.TempDir()
-	if err := testenv.PrepareSQLiteFixture(root, fixture); err != nil {
-		t.Fatal(err)
-	}
-	workspace, err := store.OpenWorkspace(root)
+	workspace, err := store.OpenWorkspace(testenv.ImportedFixture(t, fixture))
 	if err != nil {
 		t.Fatal(err)
 	}

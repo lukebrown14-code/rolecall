@@ -13,9 +13,9 @@ cp desktop/package.json desktop/package-lock.json desktop/main.js desktop/menu.j
 cp -R desktop/tests examples/workspace "$scratch/app/"
 cp -R examples/workspace "$scratch/app/untouched" # never opened, for lifecycle.js
 
-npm ci --prefix "$scratch/app" --cache "$scratch/npm-cache"
+npm ci --prefix "$scratch/app" --cache "${NPM_CACHE:-$scratch/npm-cache}"
 electron="$scratch/app/node_modules/electron"
-electron_config_cache="$scratch/electron-cache" node "$electron/install.js"
+electron_config_cache="${ELECTRON_CACHE:-$scratch/electron-cache}" node "$electron/install.js"
 node "$scratch/app/fuses.mjs" "$electron/dist/electron"
 node "$scratch/app/tests/fuses.mjs" "$electron/dist/electron"
 node --test "$scratch/app/tests/menu.test.js"

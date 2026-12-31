@@ -188,7 +188,7 @@ func TestFakeHostRecordsCallsAndScriptedPicks(t *testing.T) {
 // process, and keeps every other header. A browser gets them all (TestSecurityHeaders).
 func TestNativeWindowDropsOnlyTheOpenerPolicy(t *testing.T) {
 	t.Parallel()
-	browser, native := startIn(t, testenv.ImportedFixture(t, fixture)), startIn(t, testenv.SQLiteFixture(t, fixture), screens.WithHost(&fakeHost{}))
+	browser, native := startIn(t, testenv.ImportedFixture(t, fixture)), startIn(t, testenv.ImportedFixture(t, fixture), screens.WithHost(&fakeHost{}))
 	headers := func(r *run) http.Header {
 		cookie := r.signIn()
 		h := r.send(http.MethodGet, "/leads", func(q *http.Request) { q.AddCookie(cookie) }).Header

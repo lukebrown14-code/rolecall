@@ -15,10 +15,7 @@ import (
 // Attaching, replacing and removing a file each report its Application, whether or not its
 // attached/ folder was there when the Watcher started.
 func TestWatcherReportsAttachedFiles(t *testing.T) {
-	root := t.TempDir()
-	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
-		t.Fatal(err)
-	}
+	root := testenv.ImportedFixture(t, "../../../fixtures/workspace")
 	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
