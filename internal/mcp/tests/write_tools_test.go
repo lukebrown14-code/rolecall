@@ -583,12 +583,57 @@ func TestCaptureLeadRefusesALikelyDuplicate(t *testing.T) {
 	first := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{"jd_markdown": ad})))
 	for name, changes := range map[string]map[string]any{
 		"same url":                {"title": "Other", "company": "Other", "url": "http://www.example.test/acme/4821/?utm_source=x"},
-		"same title and employer": {"company": "Acme Pty Ltd", "title": "The Backend Engineer (Sydney)", "url": "https://example.test/other/9999"},
-		"same ad text":            {"title": "Other", "company": "Other", "url": "https://example.test/other/9999", "jd_markdown": strings.ToUpper(ad)},
+		"same title and employer": {"company": "Acme Pty Ltd", "title": "The Backend Engineer (Sydney)", "url": "https://boards.example.test/other/9999"},
+		"same ad text":            {"title": "Other", "company": "Other", "url": "https://boards.example.test/other/9999", "jd_markdown": strings.ToUpper(ad)},
 	} {
 		if got := refuses(t, session, root, "capture_lead", newLead(changes), mcp.Refused); !strings.Contains(got.Message, first.ID) {
 			t.Errorf("%s: %q does not name %s", name, got.Message, first.ID)
 		}
+	}
+}
+
+func TestCaptureLeadRefusesURLAliasesWithEditedText(t *testing.T) {
+	t.Parallel()
+	for _, pair := range []struct{ name, first, second string }{
+		{"LinkedIn", "https://www.linkedin.com/jobs/view/software-engineer-481148112/", "https://www.linkedin.com/jobs/view/481148112/?trk=public_jobs"},
+		{"Seek", "https://www.seek.com.au/job/4811", "https://www.seek.com.au/job/4811?ref=search-standalone"},
+		{"locale", "https://jobs.example.test/en-us/careers/platform-engineer", "https://jobs.example.test/en-au/careers/platform-engineer"},
+		{"query ID", "https://jobs.example.test/view?jobid=4811", "https://jobs.example.test/view?jobid=4811&source=feed"},
+		{"fragment ID", "https://jobs.example.test/search#!job=4811", "https://jobs.example.test/search#!job=4811&source=feed"},
+		{"fragment route ID", "https://jobs.example.test/search#/jobs/4811?jobid=4811", "https://jobs.example.test/search#/jobs/4811?jobid=4811&source=feed"},
+	} {
+		t.Run(pair.name, func(t *testing.T) {
+			session, root := workspaceCopy(t)
+			ad := strings.Repeat("Build and run the services behind our hosting platform. ", 5)
+			first := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{
+				"url": pair.first, "jd_markdown": ad,
+			})))
+			got := refuses(t, session, root, "capture_lead", newLead(map[string]any{
+				"url": pair.second, "jd_markdown": ad + "Our office is in Melbourne.",
+			}), mcp.Refused)
+			if !strings.Contains(got.Message, first.ID) {
+				t.Errorf("%q does not name %s", got.Message, first.ID)
+			}
+		})
+	}
+}
+
+// The same employer and title on two different job URLs of one host, with different ad
+// text, are distinct postings, so both are saved (issue 628).
+func TestCaptureLeadAllowsDistinctPostingsOnOneHost(t *testing.T) {
+	t.Parallel()
+	session, _ := workspaceCopy(t)
+	ad := strings.Repeat("Build and run the services behind our hosting platform. ", 10)
+	first := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{"jd_markdown": ad})))
+	if first.ID == "" {
+		t.Fatal("the first posting was not saved")
+	}
+	// A different job URL on the same host, and a different ad text.
+	out := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{
+		"url": "https://example.test/acme/9999", "jd_markdown": strings.Repeat("A separate role on the team. ", 20),
+	})))
+	if out.ID == "" || out.ID == first.ID {
+		t.Errorf("a distinct posting on the same host was refused: %+v", out)
 	}
 }
 
