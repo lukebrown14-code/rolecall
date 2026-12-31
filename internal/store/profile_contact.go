@@ -60,6 +60,7 @@ func (s *Store) SetProfileContact(fields map[string]string, was string) (before 
 			lead, _, tail := blankEdges(text[span.bodyStart:span.bodyEnd])
 			out = text[:span.bodyStart] + lead + table + tail + text[span.bodyEnd:]
 		}
+		out = carryExperienceKeeps(text, out)
 		if writeErr := tx.replaceProfile(masterProfileName, []byte(out), was); writeErr != nil {
 			return writeErr
 		}

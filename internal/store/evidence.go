@@ -206,6 +206,13 @@ func (s *Store) changeRecord(c ProfileChange) error {
 		if current.Kind == profileDocument {
 			var data []byte
 			if previous.Valid {
+				if current.Document == masterProfileName {
+					doc, readErr := sqlProfile(tx, current.Document)
+					if readErr != nil {
+						return readErr
+					}
+					v.Text = carryExperienceKeeps(string(doc.Bytes()), v.Text)
+				}
 				data = []byte(v.Text)
 			}
 			if err = writeDocumentSections(tx, current.Document, data); err != nil {

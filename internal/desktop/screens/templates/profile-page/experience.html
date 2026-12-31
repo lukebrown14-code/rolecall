@@ -7,8 +7,9 @@
 {{- range .}}
 <div>
 <h4>{{.Name}}</h4>
-<p>{{if .Stated}}Stated figure <strong>{{.Stated}}</strong>. {{end}}Dated Experience supports <strong>{{.Supported}}</strong>, including {{.PartTime}} part-time.</p>
+<p>{{if .Stated}}Stated figure <strong>{{.Stated}}</strong>. {{end}}{{if .Unchecked}}Cannot check the total. {{.Unchecked}}{{else}}Dated Experience supports <strong>{{.Supported}}</strong>, including {{.PartTime}} part-time.{{end}}</p>
 {{- with .Roles}}<p>Roles in this total{{range .}}<br>{{.}}{{end}}</p>{{end}}
+{{- with .UnknownRoles}}<p>Roles with no matching Experience heading{{range .}}<br>{{.}}{{end}}</p>{{end}}
 {{- with .Undated}}<p>Roles with missing or unreadable dates{{range .}}<br>{{.}}{{end}}</p>{{end}}
 {{- if .Warning}}
 <p class="warning" role="status">Your stated {{.Stated}} exceeds the {{.Supported}} supported by the dates.</p>

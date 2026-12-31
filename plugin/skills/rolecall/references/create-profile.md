@@ -72,8 +72,8 @@ reader and Plugin Contact reader can read it. Keep headings as `## Contact` and 
 Profile sections as `## ` headings.
 
 For every Experience, ask for the start and end months and years. Accept years alone when the
-Owner prefers. Use `YYYY-MM` for known months and `Present` for an ongoing role. Record the
-range on a `**Dates:**` line (for example, `2020-04 – 2022`). Leave unknown dates blank. Record
+Owner prefers. Use month names and years for known months and `Present` for an ongoing role. Record the
+range on a `**Dates:**` line (for example, `Apr 2020 – Jun 2022`). Leave unknown dates blank. Record
 the employer, approved titles and evidence-based bullets for the work and results. Mark part-time
 work on a `**Work schedule:** Part-time` line.
 

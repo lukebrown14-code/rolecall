@@ -20,21 +20,24 @@ const (
 // ExperienceTotal compares a stated figure with the inclusive calendar months its
 // selected Experience entries support. Part-time months are a subset of the total.
 type ExperienceTotal struct {
-	Name        string   `json:"name"`
-	Stated      string   `json:"stated,omitempty"`
-	Roles       []string `json:"roles"`
-	Undated     []string `json:"undated,omitempty"`
-	MinMonths   int      `json:"min_months"`
-	MaxMonths   int      `json:"max_months"`
-	PartTimeMin int      `json:"part_time_min_months"`
-	PartTimeMax int      `json:"part_time_max_months"`
-	Warning     bool     `json:"warning"`
-	Key         string   `json:"key,omitempty"`
+	Name         string   `json:"name"`
+	Stated       string   `json:"stated,omitempty"`
+	Roles        []string `json:"roles"`
+	Unchecked    string   `json:"unchecked,omitempty"`
+	UnknownRoles []string `json:"unknown_roles,omitempty"`
+	Undated      []string `json:"undated,omitempty"`
+	MinMonths    int      `json:"min_months"`
+	MaxMonths    int      `json:"max_months"`
+	PartTimeMin  int      `json:"part_time_min_months"`
+	PartTimeMax  int      `json:"part_time_max_months"`
+	Warning      bool     `json:"warning"`
+	Key          string   `json:"key,omitempty"`
 }
 
 type experienceClaim struct {
 	name, figure string
 	years        float64
+	valid, plus  bool
 	roles        []string
 }
 
@@ -44,12 +47,37 @@ type datedExperience struct {
 }
 
 var (
-	experienceYears  = regexp.MustCompile(`(?i)\b([0-9]+(?:\.[0-9]+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)(\+)?[ -]+years?\b`)
-	experienceKeep   = regexp.MustCompile(`(?m)^<!-- rolecall:keep-experience ([0-9a-f]{64}) -->\r?\n(?:\r?\n)?`)
+	experienceYears  = regexp.MustCompile(`(?i)\b([0-9]+(?:\.[0-9]+)?(?:\s*(?:[-–—]|\bto\b)\s*[0-9]+)?|[a-z]+(?:-[a-z]+)?)(\+)?\s+(?:years?|yrs?)\s+(?:of\s+)?experience\b`)
+	experienceFence  = regexp.MustCompile("(?ms)^(?:```.*?^```[^\n]*|~~~.*?^~~~[^\n]*)")
+	experienceKeep   = regexp.MustCompile(`(?m)^<!-- rolecall:keep-experience ([0-9a-f]{64}) -->[ \t]*(?:\r?\n(?:\r?\n)?|$)`)
 	experienceFigure = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)?\+?$`)
 )
 
 var yearWords = strings.Fields("one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty")
+
+var decadeWords = strings.Fields("twenty thirty forty fifty sixty seventy eighty ninety")
+
+func statedYears(figure string) (float64, bool) {
+	if years, err := strconv.ParseFloat(figure, 64); err == nil {
+		return years, true
+	}
+	word, unit, compound := strings.Cut(strings.ToLower(figure), "-")
+	if decade := slices.Index(decadeWords, word); decade >= 0 {
+		const yearsPerDecade = 10
+		const firstDecade = 20
+		years := firstDecade + decade*yearsPerDecade
+		if compound {
+			digit := slices.Index(yearWords[:9], unit)
+			if digit < 0 {
+				return 0, false
+			}
+			years += digit + 1
+		}
+		return float64(years), true
+	}
+	index := slices.Index(yearWords, word)
+	return float64(index + 1), index >= 0 && !compound
+}
 
 // ExperienceTotals reads structured claims and year figures in the Summary and
 // Headlines. When the Profile has dated entries but no claim, it reports the total.
@@ -66,35 +94,15 @@ func ExperienceTotals(text string, today time.Time) []ExperienceTotal {
 		case ExperienceTotalsHeading:
 			claims = append(claims, structuredExperienceClaims(body)...)
 		case "Summary", "Headlines", "Headlines (approved per track)":
-			fenced := false
-			for line := range strings.Lines(body) {
-				if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
-					fenced = !fenced
-					continue
-				}
-				if fenced {
-					continue
-				}
-				for _, match := range experienceYears.FindAllStringSubmatch(line, -1) {
-					number, err := strconv.ParseFloat(match[1], 64)
-					if err != nil {
-						word := slices.Index(yearWords, strings.ToLower(match[1]))
-						if word < 0 {
-							continue
-						}
-						number = float64(word + 1)
-					}
-					proseClaims = append(proseClaims, experienceClaim{name: section.heading, figure: match[0], years: number})
+			prose := strings.ReplaceAll(experienceFence.ReplaceAllString(body, ""), "**", "")
+			for _, match := range experienceYears.FindAllStringSubmatch(prose, -1) {
+				if number, ok := statedYears(match[1]); ok {
+					proseClaims = append(proseClaims, experienceClaim{name: section.heading, figure: strings.Join(strings.Fields(match[0]), " "), years: number, plus: match[2] != "", valid: true})
 				}
 			}
 		}
 	}
-	for _, claim := range proseClaims {
-		// A structured claim supplies the scope for matching figures in prose.
-		if !slices.ContainsFunc(claims, func(other experienceClaim) bool { return other.years == claim.years }) {
-			claims = append(claims, claim)
-		}
-	}
+	claims = append(claims, proseClaims...)
 	if len(claims) == 0 && len(roles) > 0 {
 		claims = []experienceClaim{{name: "All Experience"}}
 	}
@@ -127,7 +135,7 @@ func experienceDates(entry ProfileEntry) datedExperience {
 	}
 	name, _, _ := strings.Cut(entry.Source, "\n")
 	return datedExperience{strings.TrimSpace(strings.TrimPrefix(name, blockStart)), entry.From, entry.To,
-		entry.Current, strings.EqualFold(entry.Schedule, "part-time")}
+		entry.Current, strings.EqualFold(strings.Join(strings.FieldsFunc(entry.Schedule, func(r rune) bool { return r == '-' || r == '–' || r == '—' || r == ' ' }), "-"), "part-time")}
 }
 
 func structuredExperienceClaims(body string) []experienceClaim {
@@ -149,14 +157,15 @@ func structuredExperienceClaims(body string) []experienceClaim {
 				}
 			}
 		}
-		if !experienceFigure.MatchString(claim.figure) {
-			continue
+		claim.plus = strings.HasSuffix(claim.figure, "+")
+		if experienceFigure.MatchString(claim.figure) {
+			claim.years, claim.valid = statedYears(strings.TrimSuffix(claim.figure, "+"))
+			claim.figure += " years"
 		}
-		years, err := strconv.ParseFloat(strings.TrimSuffix(claim.figure, "+"), 64)
-		if err == nil {
-			claim.years, claim.figure = years, claim.figure+" years"
-			claims = append(claims, claim)
+		if !claim.valid && claim.figure == "" {
+			claim.figure = "Missing stated figure"
 		}
+		claims = append(claims, claim)
 	}
 	return claims
 }
@@ -172,7 +181,7 @@ func calculateExperience(claim experienceClaim, roles []datedExperience, now int
 		total.Roles = append(total.Roles, role.name)
 		// The key depends on what the Owner entered, including the fact that an
 		// end is current. A change in today's date alone keeps the same key.
-		inputs = append(inputs, strings.Join([]string{role.name, role.from, role.to, strconv.FormatBool(role.current)}, "\x00"))
+		inputs = append(inputs, strings.Join([]string{role.from, role.to, strconv.FormatBool(role.current)}, "\x00"))
 		if !all.add(role, now) {
 			total.Undated = append(total.Undated, role.name)
 		} else if role.partTime {
@@ -181,17 +190,24 @@ func calculateExperience(claim experienceClaim, roles []datedExperience, now int
 	}
 	for _, name := range claim.roles {
 		if !slices.Contains(total.Roles, name) {
-			total.Undated = append(total.Undated, name)
+			total.UnknownRoles = append(total.UnknownRoles, name)
 		}
 	}
 	total.MinMonths, total.MaxMonths = all.count()
 	total.PartTimeMin, total.PartTimeMax = partTime.count()
-	if claim.figure != "" {
+	switch {
+	case claim.figure != "" && !claim.valid:
+		total.Unchecked = "Enter a number in the Years field."
+	case len(total.UnknownRoles) > 0:
+		total.Unchecked = "Match the role names to the Experience headings."
+	case len(total.Roles) == 0 || len(total.Undated) > 0:
+		total.Unchecked = "Add readable dates for every role in this total."
+	}
+	if claim.valid {
 		slices.Sort(inputs)
-		scope := slices.Clone(claim.roles)
-		slices.Sort(scope)
-		total.Key = profileRevision([]byte(strings.Join([]string{claim.name, claim.figure, strings.Join(scope, "\x00"), strings.Join(inputs, "\x01")}, "\x02")))
-		total.Warning = claim.years*monthsPerYear > float64(total.MaxMonths)
+		figure := strconv.FormatFloat(claim.years, 'g', -1, 64)
+		total.Key = profileRevision([]byte(strings.Join(append([]string{figure, strconv.FormatBool(claim.plus)}, inputs...), "\x01")))
+		total.Warning = total.Unchecked == "" && claim.years*monthsPerYear > float64(total.MaxMonths)
 	}
 	return total
 }
@@ -249,6 +265,9 @@ func countMonths(spans []experienceMonths) int {
 }
 
 func profileMonth(value string) (experienceMonths, bool) {
+	if strings.HasPrefix(strings.ToLower(value), "sept ") {
+		value = "Sep " + value[len("sept "):]
+	}
 	for _, layout := range []string{"2006-01", "Jan 2006", "January 2006", "2006"} {
 		date, err := time.Parse(layout, value)
 		if err == nil && date.Year() > 0 {
@@ -264,6 +283,11 @@ func profileMonth(value string) (experienceMonths, bool) {
 
 func experienceKeepComment(key string) string {
 	return "<!-- rolecall:keep-experience " + key + " -->"
+}
+
+// WithoutExperienceKeeps removes internal acknowledgement records from Profile text.
+func WithoutExperienceKeeps(text string) string {
+	return experienceKeep.ReplaceAllString(text, "")
 }
 
 // experienceKeepKeys reads acknowledgements from the Profile preamble.

@@ -125,3 +125,14 @@ func TestAMarkerInsideAWordIsNoPlaceholder(t *testing.T) {
 		t.Errorf("placeholders = %q, want both", found)
 	}
 }
+
+func TestExperienceMetadataAndDateFormats(t *testing.T) {
+	g := Gates{}
+	g.Profile.Master = "<!-- rolecall:keep-experience a726" + strings.Repeat("b", 60) + " -->\n\n## Experience\n\n### Studio\n**Dates:** 2020-04 – 2022-06\n**Canonical title:** Designer\n\n## Summary\n"
+	if len(g.FactErrors("Led a team of 726 people.", false, "")) == 0 {
+		t.Fatal("a keep marker approved an unsupported number")
+	}
+	if errs := g.FactErrors("## Professional Experience\n\n### Designer — Studio | Apr 2020 – Jun 2022\n", false, ""); len(errs) != 0 {
+		t.Fatalf("equivalent dates rejected: %v", errs)
+	}
+}

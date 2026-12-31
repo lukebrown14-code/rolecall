@@ -89,9 +89,10 @@ const (
 )
 
 var (
-	entryLine   = regexp.MustCompile(`^(\*\*([^*:]+)(?::\*\*|\*\*:)\s*)(.*?)(\s*)$`)
-	projectLine = regexp.MustCompile(`^([-*+] )\*\*([^*]+?)(?:\*\*(\s+[—–-]\s+|:\s+|\s*$)|(:\*\*\s*))(.*)$`)
-	presentWord = regexp.MustCompile(`(?i)^(present|ongoing|current|now)$`)
+	compactDateRange = regexp.MustCompile(`^([0-9]{4}(?:-[0-9]{2})?)-([0-9]{4}(?:-[0-9]{2})?|(?i:present|ongoing|current|now))$`)
+	entryLine        = regexp.MustCompile(`^(\*\*([^*:]+)(?::\*\*|\*\*:)\s*)(.*?)(\s*)$`)
+	projectLine      = regexp.MustCompile(`^([-*+] )\*\*([^*]+?)(?:\*\*(\s+[—–-]\s+|:\s+|\s*$)|(:\*\*\s*))(.*)$`)
+	presentWord      = regexp.MustCompile(`(?i)^(present|ongoing|current|now)$`)
 )
 
 // ProfileSectionText is the index-th `##` section's Markdown as it stands, comments included,
@@ -194,7 +195,7 @@ func (e *ProfileEntry) setLine(key, value string) {
 	switch key {
 	case entryDates:
 		e.From = value
-		for _, sep := range []string{rangeDash, entryDash, " - ", " to ", "–"} {
+		for _, sep := range []string{rangeDash, entryDash, " - ", " to ", "–", "—"} {
 			from, to, ok := strings.Cut(value, sep)
 			if !ok {
 				continue
@@ -204,6 +205,12 @@ func (e *ProfileEntry) setLine(key, value string) {
 				e.Current, e.now, e.To = true, e.To, ""
 			}
 			return
+		}
+		if dates := compactDateRange.FindStringSubmatch(value); dates != nil {
+			e.From, e.To, e.sep = dates[1], dates[2], "-"
+			if presentWord.MatchString(e.To) {
+				e.Current, e.now, e.To = true, e.To, ""
+			}
 		}
 	case entryTitle:
 		e.Title = value
@@ -335,6 +342,8 @@ func (k ProfileEntryKind) write(old, e ProfileEntry) string {
 	}
 	if !slices.Equal(old.Variants, e.Variants) {
 		lines = k.setLine(lines, entryVariants, strings.Join(e.Variants, ", "))
+	}
+	if old.Schedule != e.Schedule {
 		lines = k.setLine(lines, entrySchedule, e.Schedule)
 	}
 	if !slices.Equal(old.Points, e.Points) {

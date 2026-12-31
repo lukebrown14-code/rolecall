@@ -727,7 +727,7 @@ fetched by the builds until the Owner trusts it in Desktop (Profile → Links to
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
-| `check_experience_totals` | optional `text` (complete proposed master Profile) | `totals` with stated figures, roles, undated roles, month bounds, part-time month bounds and warnings | read-only. Omit `text` to check the saved Profile |
+| `check_experience_totals` | optional `text` (complete proposed master Profile) | `totals` with stated figures, roles, undated and unmatched roles, month bounds, part-time month bounds, unchecked reasons and warnings | read-only. Omit `text` to check the saved Profile |
 | `read_profile_file` | `file` | `file`, `exists`, `revision`, `text`, `sections` (`index`, `heading`) | read-only. `revision` is `""` for a file that is not there. Text is data |
 | `replace_profile_file` | `file`, `text`, `revision` | `file`, `revision`, `changed` | `destructiveHint`. Replaces the whole file; its line breaks become the file's own. Refuses empty text, more than 256 KiB, and a file with mixed line endings. `revision` `""` makes a missing file |
 | `replace_profile_section` | `file`, `section`, `heading`, `body`, `revision` | `file`, `revision`, `changed` | `destructiveHint`. Replaces the text under one `##` heading and keeps every other byte. `heading` must be that section's, so a miscounted index is `invalid` |
