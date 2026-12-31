@@ -1,6 +1,7 @@
 package documents
 
 import (
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"math/rand/v2"
 	"strings"
 	"testing"
@@ -134,5 +135,21 @@ func TestExperienceMetadataAndDateFormats(t *testing.T) {
 	}
 	if errs := g.FactErrors("## Professional Experience\n\n### Designer — Studio | Apr 2020 – Jun 2022\n", false, ""); len(errs) != 0 {
 		t.Fatalf("equivalent dates rejected: %v", errs)
+	}
+}
+
+func TestStarterProfileGuideSuppliesNoApprovedNumbers(t *testing.T) {
+	g := Gates{}
+	g.Profile.Master = store.ProfileSkeleton(nil)
+	for _, claim := range []string{"Led 6 people.", "Led 6+ people."} {
+		if len(g.FactErrors(claim, false, "")) == 0 {
+			t.Errorf("starter Profile approved %q", claim)
+		}
+	}
+}
+
+func TestExperienceDateMonthSpellings(t *testing.T) {
+	if normalDates("April 2020 – Sept 2022") != normalDates("Apr 2020 – Sep 2022") {
+		t.Fatal("equivalent month spellings differ")
 	}
 }

@@ -668,3 +668,12 @@ func TestProfileKeepsStatedExperienceUntilDatesChange(t *testing.T) {
 		t.Fatal("warning did not return after dates changed")
 	}
 }
+
+func TestExperienceDatePlaceholdersUseMonthNames(t *testing.T) {
+	t.Parallel()
+	s := startLists(t, profileWorkspace(t, contactMaster, nil))
+	page := s.get("/profile?section=Experience", "")
+	if !strings.Contains(page, `placeholder="Apr 2020 or 2020"`) {
+		t.Fatal("Experience form should suggest a month name")
+	}
+}

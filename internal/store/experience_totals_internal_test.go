@@ -106,3 +106,26 @@ func TestExperienceEntryWritesSchedule(t *testing.T) {
 		entries.Set(0, entry)
 	}
 }
+
+func TestExperienceKeepThroughSeparateEditsAndDateFormatting(t *testing.T) {
+	now := time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC)
+	const profile = "## Experience\n\n### Studio\n**Dates:** 2020-01 – 2020-12\n\n## Experience totals\n\n### Design\n**Years:** 9\n**Roles:** Studio\n"
+	kept := insertExperienceKeep(profile, ExperienceTotals(profile, now)[0].Key)
+	rename := carryExperienceKeeps(kept, strings.Replace(kept, "### Studio", "### Workshop", 1))
+	fixed := carryExperienceKeeps(rename, strings.Replace(rename, "**Roles:** Studio", "**Roles:** Workshop", 1))
+	if ExperienceTotals(fixed, now)[0].Warning {
+		t.Error("renaming in two saves lost the acknowledgement")
+	}
+	formatted := carryExperienceKeeps(kept, strings.Replace(kept, "2020-01", "Jan 2020", 1))
+	if ExperienceTotals(formatted, now)[0].Warning {
+		t.Error("formatting an equivalent date lost the acknowledgement")
+	}
+}
+
+func TestExperienceProseWithExplicitWording(t *testing.T) {
+	for _, phrase := range []string{"9 years' experience", "9 years’ experience", "9+ years of professional experience"} {
+		if got := ExperienceTotals("## Summary\n"+phrase, time.Now()); len(got) != 1 || got[0].Stated != phrase {
+			t.Errorf("%q produced %+v", phrase, got)
+		}
+	}
+}

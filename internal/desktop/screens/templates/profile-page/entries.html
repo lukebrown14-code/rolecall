@@ -61,8 +61,8 @@
 {{- if and $new .Words.Titled}}{{template "entry-title" .}}{{end}}
 <label>{{.Words.Place}}<input type="text" name="place" value="{{.Entry.Place}}"></label>
 <div class="entry-dates">
-<label>Started<input type="text" name="from" value="{{.Entry.From}}" placeholder="2022-03 or 2022" aria-describedby="{{.Status}}"></label>
-<label class="entry-finished">Finished<input type="text" name="to" value="{{.Entry.To}}" placeholder="2024-08 or 2024"></label>
+<label>Started<input type="text" name="from" value="{{.Entry.From}}" placeholder="Apr 2020 or 2020" aria-describedby="{{.Status}}"></label>
+<label class="entry-finished">Finished<input type="text" name="to" value="{{.Entry.To}}" placeholder="Jun 2022 or 2022"></label>
 <label class="check"><input type="checkbox" name="now" value="1"{{if .Entry.Current}} checked{{end}}>{{.Words.Now}}</label>
 </div>
 {{- if .Words.Titled}}

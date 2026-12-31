@@ -47,7 +47,7 @@ type datedExperience struct {
 }
 
 var (
-	experienceYears  = regexp.MustCompile(`(?i)\b([0-9]+(?:\.[0-9]+)?(?:\s*(?:[-–—]|\bto\b)\s*[0-9]+)?|[a-z]+(?:-[a-z]+)?)(\+)?\s+(?:years?|yrs?)\s+(?:of\s+)?experience\b`)
+	experienceYears  = regexp.MustCompile(`(?i)\b([0-9]+(?:\.[0-9]+)?(?:\s*(?:[-–—]|\bto\b)\s*[0-9]+)?|[a-z]+(?:-[a-z]+)?)(\+)?\s+(?:years?|yrs?)['’]?\s+(?:of\s+)?(?:professional\s+)?experience\b`)
 	experienceFence  = regexp.MustCompile("(?ms)^(?:```.*?^```[^\n]*|~~~.*?^~~~[^\n]*)")
 	experienceKeep   = regexp.MustCompile(`(?m)^<!-- rolecall:keep-experience ([0-9a-f]{64}) -->[ \t]*(?:\r?\n(?:\r?\n)?|$)`)
 	experienceFigure = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)?\+?$`)
@@ -181,7 +181,7 @@ func calculateExperience(claim experienceClaim, roles []datedExperience, now int
 		total.Roles = append(total.Roles, role.name)
 		// The key depends on what the Owner entered, including the fact that an
 		// end is current. A change in today's date alone keeps the same key.
-		inputs = append(inputs, strings.Join([]string{role.from, role.to, strconv.FormatBool(role.current)}, "\x00"))
+		inputs = append(inputs, strings.Join([]string{experienceDateKey(role.from), experienceDateKey(role.to), strconv.FormatBool(role.current)}, "\x00"))
 		if !all.add(role, now) {
 			total.Undated = append(total.Undated, role.name)
 		} else if role.partTime {
@@ -264,6 +264,13 @@ func countMonths(spans []experienceMonths) int {
 	return count
 }
 
+func experienceDateKey(value string) string {
+	if span, ok := profileMonth(value); ok {
+		return strconv.Itoa(span.first) + ":" + strconv.Itoa(span.last)
+	}
+	return value
+}
+
 func profileMonth(value string) (experienceMonths, bool) {
 	if strings.HasPrefix(strings.ToLower(value), "sept ") {
 		value = "Sep " + value[len("sept "):]
@@ -321,8 +328,11 @@ func carryExperienceKeeps(before, after string) string {
 	}
 	after = experienceKeep.ReplaceAllString(after, "")
 	totals := ExperienceTotals(after, time.Time{})
+	// A role rename can be saved before the Owner updates the Roles line.
+	// Keep the record until the scope resolves and its dates can be compared.
+	unresolved := slices.ContainsFunc(totals, func(total ExperienceTotal) bool { return len(total.UnknownRoles) > 0 })
 	for _, key := range old {
-		if slices.ContainsFunc(totals, func(total ExperienceTotal) bool { return total.Key == key }) {
+		if unresolved || slices.ContainsFunc(totals, func(total ExperienceTotal) bool { return total.Key == key }) {
 			after = insertExperienceKeep(after, key)
 		}
 	}

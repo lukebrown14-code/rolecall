@@ -496,10 +496,16 @@ func profileRoles(profile string) []role {
 
 var isoExperienceMonth = regexp.MustCompile(`\b[0-9]{4}-(?:0[1-9]|1[0-2])\b`)
 
+var longExperienceMonth = regexp.MustCompile(`(?i)\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(\s+[0-9]{4})\b`)
+
 func normalDates(s string) string {
 	s = isoExperienceMonth.ReplaceAllStringFunc(s, func(value string) string {
 		month, _ := time.Parse("2006-01", value)
 		return month.Format("Jan 2006")
+	})
+	s = longExperienceMonth.ReplaceAllStringFunc(s, func(value string) string {
+		fields := strings.Fields(value)
+		return fields[0][:len("Jan")] + " " + fields[1]
 	})
 	return dashWithSpace.ReplaceAllString(spaceRun.ReplaceAllString(lower(strip(s)), " "), "-")
 }
