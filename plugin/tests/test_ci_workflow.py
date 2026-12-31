@@ -44,8 +44,11 @@ def test_windows_and_macos_use_unsynced_test_fs():
 
 
 def test_shards_include_mcp():
-    for name in ("go", "windows", "macos"):
-        assert "group: [screens, mcp, store, other]" in job_block(name)
+    for name in ("go", "windows"):
+        assert "group: [screens, mcp, store, upgrade, other]" in job_block(name)
+    # Four macOS machines: `other` runs the `upgrade` packages too.
+    assert "group: [screens, mcp, store, other]" in job_block("macos")
+    assert "scripts/ci-packages.sh upgrade" in job_block("macos")
 
 
 def test_docs_only_pull_requests_gate_app_jobs():
