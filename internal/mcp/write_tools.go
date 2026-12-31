@@ -530,14 +530,12 @@ func (w *writer) writeDocument(in writeDocumentInput) (writeDocumentOutput, erro
 	if err != nil {
 		return out, err
 	}
-	// The same text again is not written: a new file time would make its PDF look out of date.
+	// The same text again is only confirmed: a new file time would make its PDF look out of date.
 	data := markdownBytes(in.Markdown)
 	was, readErr := w.store.ReadBuildFile(path)
 	same := readErr == nil && bytes.Equal(was, data)
-	if !same {
-		if err := out.made(w.replacing(&out.Previous).WriteDocument(a.Folder, applicationFiles[in.Kind], data)); err != nil {
-			return writeDocumentOutput{}, about(path, err)
-		}
+	if err := out.made(w.replacing(&out.Previous).WriteDocument(a.Folder, applicationFiles[in.Kind], data)); err != nil {
+		return writeDocumentOutput{}, about(path, err)
 	}
 	out.ID, out.Kind = in.ID, in.Kind
 	out.warn(pdfWarning(a, in.Kind, !same))

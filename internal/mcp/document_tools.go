@@ -146,8 +146,8 @@ func (w *writer) restoreDocumentVersion(in restoreDocumentInput) (documentVersio
 		return out, documentError(path, err)
 	}
 	out.ID, out.File = in.ID, in.File
-	err = w.versionNow(&out, a.Folder, name)
-	return out, err
+	w.versionNow(&out, a.Folder, name)
+	return out, nil
 }
 
 // attachedState is what a change to an attached file needs: the Slot, the file in it, nil
@@ -203,21 +203,18 @@ func (w *writer) attachFile(in attachInput) (documentVersionOutput, error) {
 		return out, documentError(a.Folder, err)
 	}
 	out.ID, out.File = in.ID, attachedPrefix+in.Document
-	err = w.versionNow(&out, a.Folder, name)
-	return out, err
+	w.versionNow(&out, a.Folder, name)
+	return out, nil
 }
 
-// versionNow puts the current version of name in out, once a change to it was made. A history that
-// cannot be read then is no failed change either.
-func (w *writer) versionNow(out *documentVersionOutput, folder, name string) (err error) {
-	if out.Version, err = currentVersion(w.store, folder, name); err != nil && out.Warning != "" {
-		out.warn("The version it has now could not be read; call document_history")
-		return nil
-	}
+// versionNow puts the current version of name in out, once a change to it was made. The change
+// stays made when that cannot be read, so it is then a warning.
+func (w *writer) versionNow(out *documentVersionOutput, folder, name string) {
+	version, err := currentVersion(w.store, folder, name)
 	if err != nil {
-		return about(folder, err)
+		out.warn("the change was made, but the version it has now could not be read, so version is 0. Call document_history for it")
 	}
-	return nil
+	out.Version = version
 }
 
 func (w *writer) removeAttachedFile(in removeAttachedInput) (deleteDocumentOutput, error) {

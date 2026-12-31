@@ -20,6 +20,9 @@ import (
 type brokenFS struct {
 	stuck, unconfirmed atomic.Value
 	failing            atomic.Bool
+	// swapped is a file that a folder takes the place of once it was put in place and flushed.
+	swapped, root string
+	placed        bool
 }
 
 var errBroken = errors.New("injected I/O error")
@@ -44,6 +47,7 @@ func (f *brokenFS) Rename(from, to string) error {
 	if err == nil && is(&f.unconfirmed, to) {
 		f.failing.Store(true)
 	}
+	f.placed = f.placed || err == nil && f.swapped != "" && to == f.swapped
 	return err
 }
 
@@ -58,9 +62,14 @@ func (f *brokenFS) Remove(path string) error {
 	return err
 }
 
-func (f *brokenFS) SyncDir(string) error {
+func (f *brokenFS) SyncDir(path string) error {
 	if f.failing.Load() {
 		return errBroken
+	}
+	if path == f.root && f.placed && f.swapped != "" {
+		swapped := f.swapped
+		f.swapped = ""
+		return errors.Join(os.Remove(swapped), os.Mkdir(swapped, 0o700))
 	}
 	return nil
 }
@@ -117,7 +126,10 @@ func TestAMadeChangeReturnsItsResultWithAWarning(t *testing.T) {
 		t.Errorf("attach_file = %v, want the version", out)
 	}
 
-	call("write_cv", "general.md", map[string]any{"name": "general", "markdown": "# Alex Quinn", "replace": true}, "done, but", "general.md")
+	writeCV(t, session, "# Earlier")
+	if out := call("write_cv", "general.md", map[string]any{"name": "general", "markdown": "# Alex Quinn", "replace": true}, "done, but", "general.md"); out["replaced"] != true {
+		t.Errorf("write_cv = %v, want replaced", out)
+	}
 	deletedCV := call("delete_cv", "general.md", map[string]any{"name": "general", "revision": readCVText(t, session, "general").Revision}, "done, but", "deleted item")
 	restored := call("restore_deleted_item", "general.md", map[string]any{"deleted_item": deletedCV["deleted_item"]}, "done, but", "Deleted item")
 	if restored["name"] != "general" || restored["id"] != deletedCV["deleted_item"] {
@@ -170,5 +182,50 @@ func TestAPartlyDeletedCVNamesItsItem(t *testing.T) {
 	restoreItem(t, session, item, "")
 	if _, err := os.Stat(filepath.Join(s.Root(), "cv", "out", "general", "Alex Quinn.pdf")); err != nil {
 		t.Error(err)
+	}
+}
+
+// The same text again is confirmed, so a disk that still fails is not reported as sound.
+func TestTheSameDocumentAgainIsConfirmed(t *testing.T) {
+	t.Parallel()
+	session, _, disk := brokenSession(t)
+	args := map[string]any{"id": "SWE/fern", "kind": "gaps", "markdown": "# Gaps"}
+	disk.unconfirmed.Store("gaps.md")
+	for range 2 {
+		out := decode[map[string]any](t, callTool(t, session, "write_document", args))
+		if warning, _ := out["warning"].(string); !strings.Contains(warning, "In use now: gaps.md") {
+			t.Errorf("write_document = %v, want the warning", out)
+		}
+	}
+	disk.unconfirmed.Store("")
+	disk.failing.Store(false)
+	if out := decode[map[string]any](t, callTool(t, session, "write_document", args)); out["warning"] != nil {
+		t.Errorf("on a sound disk write_document = %v", out)
+	}
+}
+
+// A restore that was made is a result, also when its new version cannot be looked up.
+func TestAMadeChangeWithoutItsVersionIsAWarning(t *testing.T) {
+	t.Parallel()
+	session, s, disk := brokenSession(t)
+	folder := filepath.Join(s.Root(), "jobs", "SWE", "fern")
+	for _, text := range []string{"one", "two"} {
+		if err := s.WriteDocument(folder, "gaps.md", []byte(text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	versions, err := s.DocumentHistory(folder, "gaps.md")
+	if err != nil || len(versions) < 2 {
+		t.Fatal(versions, err)
+	}
+	disk.root, disk.swapped = s.Root(), filepath.Join(folder, "gaps.md")
+	result := callTool(t, session, "restore_document_version",
+		map[string]any{"id": "SWE/fern", "file": "gaps", "version": versions[1].ID, "was": versions[0].ID})
+	if result.IsError {
+		t.Fatalf("restore_document_version = %s", errorText(t, result))
+	}
+	out := decode[map[string]any](t, result)
+	if warning, _ := out["warning"].(string); !strings.Contains(warning, "document_history") || disk.swapped != "" {
+		t.Errorf("restore_document_version = %v", out)
 	}
 }
