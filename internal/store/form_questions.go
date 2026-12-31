@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -64,11 +65,39 @@ func CommonFormQuestion(key string) bool {
 	return ok
 }
 
+// ErrFormRestoreOnForm reports a restore that would bring back an answer never saved.
+var ErrFormRestoreOnForm = errors.New("that version holds an answer that is asked on the form itself and never saved")
+
+// reintroducesOnForm reports that the form-answers.yml text next holds an answer to a
+// question asked on the form that current does not. Text that cannot be read might.
+func reintroducesOnForm(current, next string) bool {
+	parse := func(text string) (FormAnswers, error) {
+		return ParseFormAnswers(DocumentText(strings.TrimPrefix(text, "\ufeff")))
+	}
+	after, err := parse(next)
+	if err != nil {
+		return true
+	}
+	// An unreadable current file holds no answer to keep.
+	before, _ := parse(current)
+	return slices.ContainsFunc(commonQuestions, func(q commonQuestion) bool {
+		v := after.value(q.key)
+		return q.onForm && v != "" && v != FormAlwaysAsk && v != before.value(q.key)
+	})
+}
+
+// Saved reports that the file holds an answer for key, not the wish to be asked.
+func (a FormAnswers) Saved(key string) bool {
+	v := a.value(key)
+	return v != "" && v != FormAlwaysAsk
+}
+
 // SensitiveFormAnswer reports that key's answer is saved or changed only on the Owner's
-// explicit instruction: a consent, declaration, diversity answer or common question.
+// explicit instruction: a consent, declaration, diversity answer, common question or the
+// day of one.
 func SensitiveFormAnswer(key string) bool {
 	section, _, nested := strings.Cut(key, ".")
-	return CommonFormQuestion(key) || nested && slices.Contains(sensitiveFormSections, section)
+	return CommonFormQuestion(key) || nested && (section == answeredSection || slices.Contains(sensitiveFormSections, section))
 }
 
 // value is the answer key names as text, or "".

@@ -642,7 +642,10 @@ saved through MCP.
   answer to a question asked on each form, and travel plans or current pay saved 30 days ago or
   more. Travel plans or pay with no `answered` day (written by hand) is out of date.
 - Saving or changing a common question's answer needs the Owner's explicit instruction
-  (`confirmed: true`), as does a `restore_profile_version` that would change one.
+  (`confirmed: true`), as does a `restore_profile_version` that would change one or its
+  `answered` day.
+- No restore, from Desktop or MCP, brings back an answer to a question asked on each form.
+- An answer switched to `always_ask` stays in the Profile history and in backups.
 - Whether an answer may be kept elsewhere, such as in a record of a form, is one check:
   `FormAnswers.MayKeep` in `internal/store`. It says no for a question asked on each form or
   marked `always_ask`, and for a consent, declaration, diversity or common question with no saved

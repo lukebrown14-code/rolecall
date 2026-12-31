@@ -51,7 +51,12 @@ type answerOutput struct {
 	Key      string `json:"key"`
 	Revision string `json:"revision"`
 	Changed  bool   `json:"changed"`
+	// Note is something to tell the Owner.
+	Note string `json:"note,omitempty"`
 }
+
+// noteAnswerKept is what the Owner is told on switching a saved answer to always_ask.
+const noteAnswerKept = "Tell the Owner: the earlier answer is no longer used, but earlier versions stay in Profile history and backups."
 
 func formAnswerTools(w *writer) []Tool {
 	return []Tool{
@@ -93,7 +98,17 @@ func (w *writer) setFormAnswer(in setAnswerInput) (answerOutput, error) {
 	if e := allowedLength("value", value, sweep.MaxField); e != nil {
 		return answerOutput{}, e
 	}
-	return w.changeFormAnswer(in.removeAnswerInput, &value)
+	wasSaved := false
+	if value == store.FormAlwaysAsk {
+		answers, err := w.store.FormAnswers()
+		// A missing file holds nothing, and the change reports one it cannot read.
+		wasSaved = err == nil && answers.Saved(in.Key)
+	}
+	out, err := w.changeFormAnswer(in.removeAnswerInput, &value)
+	if err == nil && wasSaved && out.Changed {
+		out.Note = noteAnswerKept
+	}
+	return out, err
 }
 
 func (w *writer) removeFormAnswer(in removeAnswerInput) (answerOutput, error) {
@@ -140,6 +155,7 @@ func changesSensitiveAnswers(from, to store.ProfileVersion) bool {
 	sensitive := func(v store.ProfileVersion) (map[string]any, bool) {
 		answers, err := store.ParseFormAnswers(store.DocumentText(strings.TrimPrefix(v.Text, "\ufeff")))
 		out := map[string]any{}
+		// The days count too: an older one and then a newer one revives an expired answer.
 		for name, value := range answers.Answers {
 			section, _ := value.(map[string]any)
 			for field, answer := range section {

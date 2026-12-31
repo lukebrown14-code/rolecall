@@ -253,6 +253,9 @@ func (w *writer) restoreProfileVersion(in restoreProfileInput) (profileChangeOut
 	if errors.Is(err, store.ErrProfileChanged) {
 		return profileChangeOutput{}, stale
 	}
+	if errors.Is(err, store.ErrFormRestoreOnForm) {
+		return profileChangeOutput{}, &Error{Code: Refused, Path: formAnswersPath, Reason: err.Error()}
+	}
 	if err != nil {
 		return profileChangeOutput{}, profileError(in.File, err)
 	}

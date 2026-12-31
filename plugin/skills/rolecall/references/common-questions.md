@@ -21,7 +21,8 @@ Owner and save nothing.
    - **Save an answer.** Call `set_form_answer` with its `key`, their words as `value`, the
      `revision` last read and `confirmed: true`. `consents.privacy_statement` takes `accept`
      or `decline`.
-   - **Always ask me.** The same call with `value: "always_ask"`.
+   - **Always ask me.** The same call with `value: "always_ask"`. If it replaces a saved
+     answer, tell the Owner that earlier versions stay in Profile history and backups.
    - **Skip.** Save nothing. The question stays unanswered.
 
 3. Save each choice before asking the next, using the `revision` the last call returned, so
