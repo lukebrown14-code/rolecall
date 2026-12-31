@@ -405,9 +405,9 @@ func leftoverKey(root, path string) string {
 }
 
 // listChecked lists, in order, the folder that checked is of. It lists what it opened, and only if
-// that is the same folder: a link put at path since then leads to another.
+// that is the same folder. A link put at path since then is not followed.
 func listChecked(path string, checked fs.FileInfo) ([]string, bool) {
-	folder, err := os.Open(path)
+	folder, err := private.OpenFolder(path)
 	if err != nil {
 		return nil, false
 	}

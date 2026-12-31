@@ -169,6 +169,25 @@ func Fingerprint(path string) (string, error) {
 	return fmt.Sprintf("%d:%d:%d:%d:%s", info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow, info.CreationTime.Nanoseconds(), access), nil
 }
 
+// OpenFolder opens the folder at path to list it. A link or junction at path is not followed: it is
+// an error.
+func OpenFolder(path string) (*os.File, error) {
+	h, err := open(path, windows.FILE_LIST_DIRECTORY|windows.FILE_READ_ATTRIBUTES, false)
+	if err != nil {
+		return nil, err
+	}
+	var info windows.ByHandleFileInformation
+	err = windows.GetFileInformationByHandle(h, &info)
+	if err == nil && info.FileAttributes&(windows.FILE_ATTRIBUTE_DIRECTORY|windows.FILE_ATTRIBUTE_REPARSE_POINT) != windows.FILE_ATTRIBUTE_DIRECTORY {
+		err = errors.New("not a folder")
+	}
+	if err != nil {
+		_ = windows.CloseHandle(h)
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(h), path), nil
+}
+
 // changing is called before and after each change. A test stops Rolecall there.
 var changing = func() {}
 
