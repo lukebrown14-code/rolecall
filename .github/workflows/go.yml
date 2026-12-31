@@ -66,9 +66,14 @@ jobs:
       - name: Scan dependencies for known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...
 
+  # Every test with the race detector, split over three machines (scripts/ci-packages.sh).
   go:
     needs: changes
     if: needs.changes.outputs.app == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [screens, store, other]
     runs-on: ubuntu-latest
     env:
       TMPDIR: /dev/shm
@@ -82,10 +87,14 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/go-build
-          key: gocache-race-nogui-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          key: gocache-race-nogui-${{ runner.os }}-${{ matrix.group }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: |
+            gocache-race-nogui-${{ runner.os }}-${{ matrix.group }}-
             gocache-race-nogui-${{ runner.os }}-
-      - run: CGO_ENABLED=1 go test -tags nogui -race ./...
+      - name: Test the ${{ matrix.group }} packages
+        run: |
+          packages=$(scripts/ci-packages.sh ${{ matrix.group }} -tags nogui)
+          CGO_ENABLED=1 go test -tags nogui -race $packages
 
   # Tests pin their own environment (internal/testenv); a developer shell with these
   # set must not change a result. Running in parallel with `go` keeps statement coverage
