@@ -242,18 +242,18 @@ type EditPlan struct {
 func (p EditPlan) Empty() bool { return p.Patch.Empty() && p.Ad == nil }
 
 // Apply writes the plan to the Application in folder: meta.yml first, then jd.md through
-// the store, which keeps jd_completeness true to the text beside it.
-func (p EditPlan) Apply(s *store.Store, folder string) error {
-	if err := p.Patch.Apply(s, folder); err != nil {
-		return err
+// the store, which keeps jd_completeness true to the text beside it. adSaved says that jd.md was written,
+// which an error can follow.
+func (p EditPlan) Apply(s *store.Store, folder string) (adSaved bool, err error) {
+	if err := p.Patch.Apply(s, folder); err != nil || p.Ad == nil {
+		return false, err
 	}
-	switch {
-	case p.Ad == nil:
-		return nil
-	case p.Ad.Completeness != "":
-		return s.ReplaceJD(folder, p.Ad.Text, p.Ad.Completeness)
+	if p.Ad.Completeness != "" {
+		err = s.ReplaceJD(folder, p.Ad.Text, p.Ad.Completeness)
+	} else {
+		err = s.WriteDocument(folder, "jd.md", p.adBytes())
 	}
-	return s.WriteDocument(folder, "jd.md", p.adBytes())
+	return store.Saved(err), err
 }
 
 // adBytes is the ad as Apply writes it to jd.md. ReplaceJD trims the text itself.

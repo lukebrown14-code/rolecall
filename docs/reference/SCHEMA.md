@@ -1138,21 +1138,20 @@ CVs, built PDFs and the Undo of each.
 | Replacing it, and it is now a link or a folder | It is put back, and nothing is changed. The message says so. A link is never moved, as it could lead elsewhere from another folder. |
 | Deleting it | It is put back, and nothing is deleted. The message says that the file changed. |
 | Making a new file, and one of that name appears | That file stays, and nothing is changed. For a new Application, Rolecall takes away only what it had made, and names the folder if that stays. |
-| Done, and the file holds something else by now | The file stays as it is. What Rolecall saved goes to `.previous/kept/`, and the warning says so. An attachment then counts as not made. |
 
 While this goes on, a folder `.rolecall-saving-<number>/` beside the file holds one of the versions,
 under its own name. If Rolecall stops there, the next opening of the Workspace, or the next change in
 that folder, clears it up:
 
-- **It deletes no whole file.** Only a half written `.meta-<number>` goes, and a second name of the
-  very file in use.
+- **It deletes no file.**
 - **A file gets its name back** only when the folder shows that Rolecall had taken the name and not yet
   filled it: the new file is still in `incoming/` there, and the name is free.
 - **Every other file goes to `.previous/kept/`.** That can be the older version, another program's, one
   that was being deleted, or one that Rolecall had not finished saving. A notice names the folder: in
   the app and to an AI client, as for privacy (above). Only the program that did it says so, until it closes.
-- **A folder with any other name or content is not touched.** If the name is one that Rolecall gives,
-  the notice names it.
+- **Anything else stays as it is.** Rolecall acts only on a folder with exactly the name and layout that
+  it makes, at a place and for a file name that it manages. If only the name is as Rolecall gives it, the
+  notice names the folder.
 
 Nothing else is put in `.previous/kept/`, so no CV, Document or older copy takes the place of a file
 there. The portable export leaves out `.previous/`, and so these copies too. They can be the only copy
@@ -1163,11 +1162,13 @@ What the system does not give:
 - **A program that keeps the file open.** If it writes into the open file after Rolecall has compared
   it, that text goes with the old file. Windows refuses to move a file that is open, unless the
   program allows it.
-- **A save after Rolecall's last look.** Rolecall reads the file once more when it is done. What another
-  program does after that is not seen: its version is in use, and no message comes.
+- **A later save.** All this is for the file that Rolecall replaces or deletes. Once Rolecall's file has
+  its name, a save by another program is an ordinary later save: it is in use, and Rolecall says nothing.
+  Only when the disk did not confirm Rolecall's file, so that it is to be taken back, does Rolecall look
+  again. It then leaves the later save, and says so.
 - **Windows, and disks that cannot swap two files.** Linux and macOS swap the two versions in one step
   on their usual disks. Elsewhere there are two steps, and between them the name has no file. Rolecall's
-  own readers wait for up to 3 seconds. Another program that looks then finds none. After a stop it
+  own readers of that file wait for up to 3 seconds. Another program that looks then finds none. After a stop it
   stays so until Rolecall clears up.
 - **Disks without locks.** Another computer may be at work there, so Rolecall leaves a
   `.rolecall-saving-<number>/` folder alone until it is one hour old. Until then a file can be missing,

@@ -103,7 +103,7 @@ func (s *Store) replaceDescribed(folder, file string, data []byte, key, was, val
 	} else if err != nil {
 		made := Made(err)
 		if left, ok := errors.AsType[*UnfinishedError](err); ok && made && was != value {
-			left.Next = saveAgain(key) // the new text is there, and the record says nothing of it
+			left.Next, left.Saved = saveAgain(key), true // the new text is there, and the record says nothing of it
 		}
 		if was == "" || was == value || made {
 			return err
@@ -136,13 +136,13 @@ func (s *Store) replaceDescribed(folder, file string, data []byte, key, was, val
 		// It is back, but the disk did not confirm it. The record stays as it is.
 		return errors.Join(err, &os.PathError{Op: opWrite, Path: path, Err: ErrNotDurable})
 	case restored != nil:
-		left := &UnfinishedError{InUse: file, Kept: keptInHistory, Next: saveAgain(key), Cause: errors.Join(err, restored)}
+		left := &UnfinishedError{InUse: file, Kept: keptInHistory, Next: saveAgain(key), Saved: true, Cause: errors.Join(err, restored)}
 		if missing {
 			left.Kept = ""
 		}
 		if stuck, ok := errors.AsType[*UnfinishedError](restored); ok && stuck.Detail != "" {
 			// Neither text has the name.
-			left.InUse, left.Detail, left.Next = "", stuck.Detail, stuck.Next+". "+left.Next
+			left.InUse, left.Saved, left.Detail, left.Next = "", false, stuck.Detail, stuck.Next+". "+left.Next
 			if left.Kept != "" {
 				left.Detail += ". A copy of the older one is in " + left.Kept
 			}

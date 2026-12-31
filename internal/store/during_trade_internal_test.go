@@ -122,3 +122,33 @@ func TestAReaderDoesNotWaitForAStoppedReplacement(t *testing.T) {
 		t.Error("a reader changed the folder")
 	}
 }
+
+// Only the file that is on its way holds up a reader that asks for it.
+func TestAReaderOfAnotherFileDoesNotWait(t *testing.T) {
+	t.Parallel()
+	s, folder := sqliteFern(t)
+	for name, files := range map[string]map[string]string{
+		"nothing on its way":      {},
+		"another file on its way": {holdPrefix + "7/incoming/gaps.md": "new"},
+	} {
+		if err := os.MkdirAll(filepath.Join(folder, holdPrefix+"7", incomingDir), privateDirMode); err != nil {
+			t.Fatal(err)
+		}
+		writeUnder(t, folder, files)
+		began := time.Now()
+		if _, err := s.ReadDocument(folder, "none.md"); !os.IsNotExist(err) {
+			t.Errorf("%s: ReadDocument = %v, want none", name, err)
+		}
+		if len(files) == 0 {
+			if _, err := s.ScanFolder(folder); err != nil {
+				t.Error(err)
+			}
+		}
+		if took := time.Since(began); took > longestTrade/2 {
+			t.Errorf("%s: the reader waited %v", name, took)
+		}
+		if err := os.RemoveAll(filepath.Join(folder, holdPrefix+"7")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

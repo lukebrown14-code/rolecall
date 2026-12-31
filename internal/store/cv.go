@@ -128,7 +128,7 @@ func (e *CVSpellingError) Error() string { return "the CV is spelled " + e.Name 
 // capitals. Where the disk ignores case, reading or writing the name would reach that file.
 // Everything that opens a CV by a name it was given asks first.
 func (s *Store) CheckCVSpelling(name string) error {
-	entries, err := os.ReadDir(filepath.Join(s.root, cvDir))
+	entries, err := readDir(filepath.Join(s.root, cvDir))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

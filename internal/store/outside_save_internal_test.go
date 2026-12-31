@@ -643,14 +643,12 @@ func (r refusesDeletion) Remove(path string) error {
 	return r.osFiles.Remove(path)
 }
 
-// changedAfter is a disk where another program changes the file at path just after Rolecall gave it
-// that name.
+// changedAfter is a disk that confirms nothing once Rolecall gave the file at path that name, and where
+// another program then saves it.
 type changedAfter struct {
 	osFiles
-	path      string
-	then      func() error
-	failFlush bool
-	done      bool
+	path string
+	done bool
 }
 
 func (c *changedAfter) after(to string, err error) error {
@@ -658,92 +656,44 @@ func (c *changedAfter) after(to string, err error) error {
 		return err
 	}
 	c.done = true
-	return c.then()
+	return os.WriteFile(to, []byte(outsideText), privateFileMode)
 }
 
 func (c *changedAfter) Swap(a, b string) error      { return c.after(b, c.osFiles.Swap(a, b)) }
 func (c *changedAfter) RenameNew(a, b string) error { return c.after(b, c.osFiles.RenameNew(a, b)) }
 
 func (c *changedAfter) SyncDir(path string) error {
-	if c.done && c.failFlush {
+	if c.done {
 		return errDiskFailed
 	}
 	return c.osFiles.SyncDir(path)
 }
 
-// Another program can change the file between Rolecall's save and its last look. What Rolecall saved is
-// then kept, and the answer does not say that it is in use.
-func TestASaveJustAfterRolecallsIsTold(t *testing.T) {
+// When the disk does not confirm a save, Rolecall takes it back, unless another program has changed the
+// file by then. That is told as what it is, and not as a disk that failed.
+func TestARollbackLeavesALaterSave(t *testing.T) {
 	t.Parallel()
-	const note = "## 1 Jan 2027\n\na note\n"
-	for name, c := range map[string]struct {
-		old             string
-		gone, failFlush bool
-	}{
-		"a new file":                           {},
-		"in place of an old one":               {old: "old notes\n"},
-		"deleted":                              {old: "old notes\n", gone: true},
-		"the disk confirms nothing":            {old: "old notes\n", failFlush: true},
-		"a new file, and nothing is confirmed": {failFlush: true},
-	} {
+	for name, old := range map[string]string{"a new file": "", "in place of an old one": "old notes"} {
 		t.Run(name, func(t *testing.T) {
 			s, folder := sqliteFern(t)
-			path := filepath.Join(folder, notesFile)
-			was, want := "", note
+			path, was := filepath.Join(folder, notesFile), ""
 			if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				t.Fatal(err)
 			}
-			if c.old != "" {
-				if err := os.WriteFile(path, []byte(c.old), privateFileMode); err != nil {
+			if old != "" {
+				was = string(RevisionOf([]byte(old)))
+				if err := os.WriteFile(path, []byte(old), privateFileMode); err != nil {
 					t.Fatal(err)
 				}
-				was, want = string(RevisionOf([]byte(c.old))), c.old+"\n"+note
 			}
-			s.files = &changedAfter{path: path, failFlush: c.failFlush, then: func() error {
-				if c.gone {
-					return os.Remove(path)
-				}
-				return os.WriteFile(path, []byte(outsideText), privateFileMode)
-			}}
+			s.files = &changedAfter{path: path}
 			_, _, err := s.AddNote(folder, "1 Jan 2027", "a note", was)
-			if !c.gone {
-				holdsText(t, path, outsideText)
-			}
-			kept := fernFolder + "/.previous/kept/" + besideName(notesFile, []byte(want), 1)
-			holdsText(t, filepath.Join(s.root, filepath.FromSlash(kept)), want)
-			told := "another program changed notes.md just after Rolecall saved it, so it is not Rolecall's version. What Rolecall saved is now " + kept
-			if err == nil || !Made(err) || !strings.Contains(err.Error(), told) || strings.Contains(err.Error(), "In use now") {
+			holdsText(t, path, outsideText)
+			const told = "another program changed or deleted notes.md just after Rolecall saved it"
+			if err == nil || !strings.Contains(err.Error(), told) || strings.Contains(err.Error(), "disk") || strings.Contains(err.Error(), "In use now") {
 				t.Errorf("AddNote = %v, want it to say %q", err, told)
 			}
 		})
-	}
-}
-
-// An attached file that is changed at once is another program's, so it is not given to an Undo.
-func TestAnAttachmentChangedAtOnceIsNotRolecalls(t *testing.T) {
-	t.Parallel()
-	s, folder := sqliteFern(t)
-	slot, err := ApplicationSlot(folder, AttachedResume)
-	if err != nil {
-		t.Fatal(err)
-	}
-	was, err := s.Attached(slot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	u, err := ReadUpload("Mine.pdf", strings.NewReader("my file"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(folder, attachedDir, AttachedResume, "Mine.pdf")
-	s.files = &changedAfter{path: path, then: func() error { return os.WriteFile(path, []byte(outsideText), privateFileMode) }}
-	_, now, err := s.Attach(slot, u, was.Version())
-	if now != nil || err == nil || Made(err) || !strings.Contains(err.Error(), "attached/resume/.previous/kept/Mine-") {
-		t.Errorf("Attach = %v, %v; want it not made, and where the file is", now, err)
-	}
-	holdsText(t, path, outsideText)
-	if len(filesHolding(t, folder, "my file")) != 1 {
-		t.Error("the file to attach is gone")
 	}
 }
 

@@ -70,9 +70,6 @@ type UnfinishedError struct {
 	// Other is where the file is that another program saved at the same moment, from the Workspace,
 	// or "" when there was none.
 	Other string
-	// Ours is where Rolecall's own version is, from the Workspace, when another program has changed the
-	// file since it was saved, or "".
-	Ours string
 	// Both is true when the file replaced may still be there under its own name.
 	Both bool
 	// Deleted is the file that was deleted without the disk confirming it, or "".
@@ -80,7 +77,9 @@ type UnfinishedError struct {
 	// Detail, when set, says what happened in place of the rest.
 	Detail string
 	// Next is what is left to do, as a sentence, or "" when all of the change was made.
-	Next  string
+	Next string
+	// Saved is true when the file was put in place, though Next says that more is to be done.
+	Saved bool
 	Cause error // not unwrapped: its kind would say that nothing was changed
 }
 
@@ -91,11 +90,17 @@ func Made(err error) bool {
 	return ok && left.Next == ""
 }
 
+// Saved reports that a change with the outcome err put its file in place, whatever is left to do.
+func Saved(err error) bool {
+	left, ok := errors.AsType[*UnfinishedError](err)
+	return err == nil || ok && (left.Next == "" || left.Saved)
+}
+
 func (e *UnfinishedError) Error() string {
 	if e.Next != "" {
 		return "not finished: " + e.what() + ". " + e.Next
 	}
-	if (e.Other != "" || e.Ours != "") && e.Detail == "" && e.Cause == ErrReplacedChanged {
+	if e.Other != "" && e.Detail == "" && e.Cause == ErrReplacedChanged {
 		return "done, but " + e.what()
 	}
 	return "done, but not finished: " + e.what()
@@ -117,15 +122,6 @@ func (e *UnfinishedError) what() string {
 	switch {
 	case e.Detail != "":
 		return e.Detail
-	case e.Ours != "":
-		text := "another program changed " + e.InUse + " just after Rolecall saved it, so it is not Rolecall's version. What Rolecall saved is now " + e.Ours
-		if e.Other != "" {
-			text += ". A version that another program saved before that is now " + e.Other
-		}
-		if e.Cause != ErrReplacedChanged {
-			text += ". The disk did not confirm the save" + copied
-		}
-		return text
 	case other != "" && e.Next != "":
 		return other + ". " + inUse
 	case other != "" && e.Cause == ErrReplacedChanged:
@@ -423,9 +419,6 @@ func (s *Store) attach(slot Slot, u Upload, was string, copied []*Attached) (bef
 	if err != nil && !Made(err) {
 		return nil, nil, err
 	}
-	if left, ok := errors.AsType[*UnfinishedError](err); ok && left.Ours != "" {
-		return nil, nil, notMadeAfterAll(ErrAttachedChanged, err) // the Slot holds another program's file
-	}
 	var saved error // of another program's save, which is kept
 	if keptBoth(err) {
 		saved, err = err, nil
@@ -512,10 +505,10 @@ func (s *Store) attach(slot Slot, u Upload, was string, copied []*Attached) (bef
 // program's file that was kept on the way.
 func notMadeAfterAll(why, warning error) error {
 	left, ok := errors.AsType[*UnfinishedError](warning)
-	if !ok || left.Other == "" && left.Ours == "" {
+	if !ok || left.Other == "" {
 		return why
 	}
-	return &UnfinishedError{Deleted: left.Deleted, InUse: left.InUse, Other: left.Other, Ours: left.Ours, Cause: why,
+	return &UnfinishedError{Deleted: left.Deleted, InUse: left.InUse, Other: left.Other, Cause: why,
 		Next: "The new file was not attached. Look at the attached file, then attach yours again if it is still wanted"}
 }
 

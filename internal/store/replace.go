@@ -208,17 +208,20 @@ func (s *Store) exchange(path string, data []byte, mode os.FileMode, old *earlie
 	}
 	err = s.confirm(path, h.dir)
 	if err == nil {
-		return s.stillOurs(path, data, h.compareOut(kept, old.data, data))
+		return h.compareOut(kept, old.data, data)
 	}
 	undone, back := h.tradeBack(data, old.data)
 	if undone {
 		return cmp.Or(back, err)
 	}
-	left := &UnfinishedError{InUse: filepath.Base(path), Kept: kept, Cause: errors.Join(err, back)}
+	left := h.notTakenBack(kept, err, back)
 	if other, ok := errors.AsType[*UnfinishedError](h.compareOut(kept, old.data, data)); ok {
 		left.Other = other.Other
+		if left.Detail != "" {
+			left.Detail += ". A version that it saved before that is now " + left.Other
+		}
 	}
-	return s.stillOurs(path, data, left)
+	return left
 }
 
 // giveNewName gives the file at h.at its name, which nothing has, and confirms it.
@@ -232,10 +235,10 @@ func (h *handover) giveNewName(data []byte, check func() error) error {
 	}
 	err := h.s.confirm(h.path)
 	if err == nil {
-		return h.s.stillOurs(h.path, data, nil)
+		return nil
 	}
 	if back := h.s.takeAway(h.path, "", holding(data), nil); back != nil && !errors.Is(back, fs.ErrNotExist) {
-		return h.s.stillOurs(h.path, data, &UnfinishedError{InUse: filepath.Base(h.path), Cause: errors.Join(err, back)})
+		return h.notTakenBack("", err, back)
 	}
 	return err
 }
@@ -297,23 +300,18 @@ func dateFile(temp string, at time.Time) error { return os.Chtimes(temp, at, at)
 // copy that was edited since, is left, and the new copy gets another.
 func (s *Store) keepBeside(old *earlierFile) error {
 	dir, err := realDir(filepath.Dir(old.path), s.fs(), previousDir)
-	if err == nil {
-		_, err = s.keepCopy(dir, old)
+	if err != nil {
+		return err
 	}
-	return err
-}
-
-// keepCopy is keepBeside in the folder dir, and returns where the copy is.
-func (s *Store) keepCopy(dir string, old *earlierFile) (string, error) {
 	for n := 1; ; n++ {
 		path := filepath.Join(dir, besideName(old.path, old.data, n))
 		// Written anew when the same copy is there: an earlier try may have left it unconfirmed.
 		if free, err := freeOrSame(path, old.data); err != nil {
-			return "", err
+			return err
 		} else if !free {
 			continue
 		}
-		return path, s.publishFile(path, old.data, privateFileMode, func(temp string) error {
+		return s.publishFile(path, old.data, privateFileMode, func(temp string) error {
 			if free, err := freeOrSame(path, old.data); err != nil || !free {
 				return errors.Join(err, &os.PathError{Op: opWrite, Path: path, Err: ErrReplacedChanged})
 			}
@@ -351,18 +349,18 @@ func freeOrSame(path string, data []byte) (bool, error) {
 	return err == nil && bytes.Equal(now, data), err
 }
 
-// keptBoth reports a change that was made in full, while another program's save of the same file,
-// or Rolecall's own, was kept beside it. What is left of the change goes on, and then ends with err.
+// keptBoth reports a change that was made in full, while another program's save of the same file was
+// kept beside it. What is left of the change goes on, and then ends with err.
 func keptBoth(err error) bool {
 	left, ok := errors.AsType[*UnfinishedError](err)
-	return ok && Made(err) && (left.Other != "" || left.Ours != "") && left.Cause == ErrReplacedChanged
+	return ok && Made(err) && left.Other != "" && left.Cause == ErrReplacedChanged
 }
 
 // withOther adds what a keptBoth error says to left, a later failure of the same change.
 func withOther(left *UnfinishedError, both error) *UnfinishedError {
 	if keptBoth(both) {
 		if was, ok := errors.AsType[*UnfinishedError](both); ok {
-			left.Other, left.Ours = cmp.Or(was.Other, left.Other), cmp.Or(was.Ours, left.Ours)
+			left.Other = was.Other
 		}
 	}
 	return left

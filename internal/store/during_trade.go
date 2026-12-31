@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -21,15 +22,19 @@ const (
 )
 
 // trading reports whether one of names, which are in folder, is a hold in which a new file waits for its
-// name. One that has waited too long is what a stopped program left.
-func trading(folder string, names []string) bool {
-	return slices.ContainsFunc(names, func(name string) bool {
-		if !isHold(name) {
+// name: the file called name, or with "" any. One that has waited too long is what a stopped program left.
+func trading(folder string, names []string, name string) bool {
+	return slices.ContainsFunc(names, func(hold string) bool {
+		if !isHold(hold) {
 			return false
 		}
-		incoming := filepath.Join(folder, name, incomingDir)
+		incoming := filepath.Join(folder, hold, incomingDir)
 		info, err := os.Lstat(incoming)
-		return err == nil && info.IsDir() && time.Since(info.ModTime()).Abs() < longestTrade
+		if err != nil || !info.IsDir() || time.Since(info.ModTime()).Abs() >= longestTrade {
+			return false
+		}
+		waiting, _ := fileNames(incoming)
+		return slices.ContainsFunc(waiting, func(file string) bool { return name == "" || strings.EqualFold(file, name) })
 	})
 }
 
@@ -47,7 +52,7 @@ func listBetweenTrades[T any](folder string, list func(string) (T, error), names
 			return listed, nil
 		}
 		// A trade can end between the listing and this look, so two listings have to agree.
-		busy := trading(folder, now)
+		busy := trading(folder, now, "")
 		now = slices.DeleteFunc(now, isHold)
 		if !busy && last != nil && slices.Equal(now, last) || time.Now().After(end) {
 			return listed, nil
@@ -68,7 +73,7 @@ func readDir(folder string) ([]os.DirEntry, error) {
 }
 
 // orAfterTrade is what read gives of the file at path. One that is missing is looked for again once no
-// trade is under way in its folder.
+// trade of it is under way.
 func orAfterTrade[T any](path string, read func(string) (T, error)) (T, error) {
 	found, err := read(path)
 	if !errors.Is(err, fs.ErrNotExist) {
@@ -80,7 +85,7 @@ func orAfterTrade[T any](path string, read func(string) (T, error)) (T, error) {
 		if listErr != nil {
 			return found, err
 		}
-		if !trading(folder, names) {
+		if !trading(folder, names, filepath.Base(path)) {
 			break
 		}
 	}

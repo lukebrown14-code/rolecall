@@ -202,22 +202,24 @@ func (b *moveBench) reopenWith(files store.FileSystem) {
 // Undo holds only what the Edit wrote, and never another program's ad.
 func TestARefusedAdIsNotUndone(t *testing.T) {
 	t.Parallel()
+	const theirs = "Another program's ad.\n"
 	for name, c := range map[string]struct {
-		patch tracker.EditPatch
-		undo  int
+		theirs string
+		patch  tracker.EditPatch
+		undo   int
 	}{
-		"only the ad":      {undo: 0},
-		"another part too": {patch: tracker.EditPatch{Scalars: map[string]string{"title": "Staff Engineer"}}, undo: 1},
+		"only the ad":      {theirs: theirs},
+		"with the same ad": {theirs: "New ad.\n"},
+		"another part too": {theirs, tracker.EditPatch{Scalars: map[string]string{"title": "Staff Engineer"}}, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			const theirs = "Another program's ad.\n"
 			b := newMoveBench(t)
 			b.add("role", store.StatusApplied, editExtra, "jd.md")
 			jd := filepath.Join(b.root, "jobs", "SWE", "role", "jd.md")
 			b.write(jd, "Old ad.\n")
 			meta := b.meta("role")
-			b.reopenWith(adMadeMeanwhile{path: jd, text: theirs})
+			b.reopenWith(adMadeMeanwhile{path: jd, text: c.theirs})
 			wrote, err := b.saveEdit("role", &tracker.EditPlan{Patch: c.patch, Ad: &tracker.AdSave{Text: "New ad.", Completeness: "full"}})
 			if err == nil || store.Made(err) || wrote != (c.undo > 0) || b.UndoCount() != c.undo {
 				t.Fatalf("SaveEdit = %v, %v with %d to undo, want %d", wrote, err, b.UndoCount(), c.undo)
@@ -230,7 +232,7 @@ func TestARefusedAdIsNotUndone(t *testing.T) {
 			if got := b.meta("role"); got != meta {
 				t.Errorf("meta.yml is\n%s\nwant\n%s", got, meta)
 			}
-			if got, err := os.ReadFile(jd); err != nil || string(got) != theirs {
+			if got, err := os.ReadFile(jd); err != nil || string(got) != c.theirs {
 				t.Errorf("jd.md is %q, %v; want the other program's", got, err)
 			}
 		})

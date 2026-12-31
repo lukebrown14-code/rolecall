@@ -8,8 +8,10 @@ import (
 	"io/fs"
 	"math/rand/v2"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -109,7 +111,7 @@ func (h *handover) trade() error {
 		back := h.putBack()
 		if back == nil {
 			if there, _ := lexists(h.at); there {
-				h.at = next // what came out is a copy too many, or the only sure one, and stays in the hold
+				h.at = next // the one that a copy was made of stays in the hold
 				return err
 			}
 			return errors.Join(err, files.Rename(next, h.at))
@@ -123,7 +125,8 @@ func (h *handover) trade() error {
 }
 
 // putBack gives the file at h.at, which was moved there, its name again. When the disk refuses to rename
-// it, a copy gets the name. It is fs.ErrExist when another program has made a file there.
+// it, a copy gets the name, and the file stays at h.at. It is fs.ErrExist when another program has made a
+// file there.
 func (h *handover) putBack() error {
 	err := h.s.fs().RenameNew(h.at, h.path)
 	if err == nil || errors.Is(err, fs.ErrExist) {
@@ -134,9 +137,6 @@ func (h *handover) putBack() error {
 			return copyErr
 		}
 		return errors.Join(err, copyErr)
-	}
-	if h.s.confirm(h.path) == nil {
-		h.dropOut()
 	}
 	return nil
 }
@@ -273,6 +273,18 @@ func (h *handover) refuseEntry(data []byte) (refused bool, err error) {
 	return true, cmp.Or(err, error(&os.PathError{Op: opWrite, Path: h.path, Err: fmt.Errorf("is now %s, and %w", kind, ErrReplacedChanged)}))
 }
 
+// notTakenBack reports a save of Rolecall's that the disk did not confirm and that is not undone, for back.
+func (h *handover) notTakenBack(kept string, err, back error) *UnfinishedError {
+	left := &UnfinishedError{InUse: filepath.Base(h.path), Kept: kept, Cause: errors.Join(err, back)}
+	if errors.Is(back, ErrReplacedChanged) {
+		left.Detail = "another program changed or deleted " + left.InUse + " just after Rolecall saved it, so Rolecall left that as it is"
+		if kept != "" {
+			left.Detail += ". A copy of the one before is in " + kept
+		}
+	}
+	return left
+}
+
 // changedSince is the answer when another program's file has the name, so that nothing was changed. check
 // may have a better error for it.
 func changedSince(path string, check func() error) error {
@@ -373,58 +385,12 @@ func (s *Store) keepOther(from, path string) (string, error) {
 	for n := 1; ; n++ {
 		to := filepath.Join(dir, besideName(path, data, n))
 		err := s.fs().RenameNew(from, to)
-		switch {
-		case err == nil:
+		if err == nil {
 			return to, nil
-		case !errors.Is(err, fs.ErrExist):
+		} else if !errors.Is(err, fs.ErrExist) {
 			return "", err
-		case oneFile(from, to): // moved before, but for the name it had
-			return to, s.fs().Remove(from)
 		}
 	}
-}
-
-// oneFile reports whether a and b are two names of one file.
-func oneFile(a, b string) bool {
-	one, err := identify(a)
-	if err != nil {
-		return false
-	}
-	other, err := identify(b)
-	return err == nil && os.SameFile(one, other)
-}
-
-// stillOurs is err, the outcome of a save of data at path, unless the file there holds something else by
-// now. Then what Rolecall saved is kept in .previous/kept/, and the error says so. This sees what was
-// saved until it looks, and no save after that.
-func (s *Store) stillOurs(path string, data []byte, err error) error {
-	if len(data) == 0 {
-		return err // nothing of it can be lost
-	}
-	now, readErr := readRegular(path)
-	if info, lookErr := os.Lstat(path); readErr == nil && bytes.Equal(now, data) ||
-		readErr != nil && !errors.Is(lookErr, fs.ErrNotExist) && (lookErr != nil || info.Mode().IsRegular()) {
-		return err // or it cannot be read, which says nothing
-	}
-	name := filepath.Base(path)
-	left := &UnfinishedError{InUse: name, Cause: ErrReplacedChanged}
-	if was, ok := errors.AsType[*UnfinishedError](err); ok {
-		left = was
-	}
-	dir, err := realDir(filepath.Dir(path), s.fs(), previousDir, keptDir)
-	if err == nil {
-		var at string
-		at, err = s.keepCopy(dir, &earlierFile{path: path, data: data, at: time.Now()})
-		if errors.Is(err, ErrNotDurable) {
-			err = nil // it is there, as sure as that disk makes it
-		}
-		left.Ours = s.shownPath(at)
-	}
-	if err != nil {
-		left.Detail = left.what() + ". Another program changed " + name + " just after that, and what Rolecall saved could not be kept"
-		left.Ours, left.Next = "", "Read "+name+" again, then make the change again if it is still wanted"
-	}
-	return left
 }
 
 // shownPath is path as the Owner is told it: from the Workspace, with slashes.
@@ -452,81 +418,80 @@ func isHold(name string) bool {
 	return ok && err == nil && strconv.FormatUint(n, 10) == digits
 }
 
-// halfWritten is the name of a file that stageFile has not finished.
+// halfWritten is the name of a file that stageFile had perhaps not finished.
 var halfWritten = regexp.MustCompile(`^\.meta-[0-9]+$`)
 
+// manages reports a path at which a handover can be: one that Rolecall replaces or deletes files at. A
+// sent copy is never changed, and .previous/ has its own rules.
+func (s *Store) manages(file string) bool {
+	name := s.shownPath(file)
+	parts := strings.Split(name, "/")
+	if parts[0] == jobsSegment && len(parts) > applicationDepth+1 &&
+		parts[applicationDepth] != outDir && parts[applicationDepth] != attachedDir {
+		return false
+	}
+	cv := path.Join(cvDir, path.Base(path.Dir(name))+documentExt) // the CV that cv/out/<name>/ is for
+	return name == gitignoreFile || readsByName(name, map[string]bool{cv: true})
+}
+
 // holdFiles are the names of the files in a hold: the one at its top, and the one in incoming/. Each is
-// "" for none. ok is false for a folder that holds anything a handover does not leave there.
-func holdFiles(dir string) (top, incoming string, ok bool) {
-	entries, err := os.ReadDir(dir)
+// "" for none. ok is false for a folder that is not exactly as a handover leaves it.
+func (s *Store) holdFiles(dir string) (top, incoming string, ok bool) {
+	tops, err := fileNames(dir)
 	if err != nil {
 		return "", "", false
 	}
-	for _, entry := range entries {
-		if entry.IsDir() && entry.Name() == incomingDir {
-			within, err := os.ReadDir(filepath.Join(dir, incomingDir))
-			if err != nil || len(within) > 1 {
-				return "", "", false
-			}
-			if len(within) == 1 {
-				incoming = within[0].Name()
-			}
-		} else if top != "" {
+	if info, err := os.Lstat(filepath.Join(dir, incomingDir)); err == nil && info.IsDir() {
+		tops = slices.DeleteFunc(tops, func(name string) bool { return name == incomingDir })
+		next, err := fileNames(filepath.Join(dir, incomingDir))
+		if err != nil || len(next) > 1 {
 			return "", "", false
-		} else {
-			top = entry.Name()
 		}
+		incoming = strings.Join(next, "")
 	}
-	if halfWritten.MatchString(top) || halfWritten.MatchString(incoming) {
-		return top, incoming, len(entries) == 1 && incoming == ""
+	top = strings.Join(tops, "")
+	if len(tops) > 1 || top != "" && incoming != "" && top != incoming {
+		return "", "", false
 	}
-	return top, incoming, top == "" || incoming == "" || top == incoming
+	names := []string{cmp.Or(top, incoming)}
+	if halfWritten.MatchString(top) && incoming == "" {
+		names = []string{gitignoreFile, jdFile, "a.pdf", "a.json"} // whichever it was to be there
+	}
+	return top, incoming, names[0] == "" || slices.ContainsFunc(names, func(name string) bool {
+		return s.manages(filepath.Join(filepath.Dir(dir), name))
+	})
 }
 
 // settleHold ends the change that left the hold dir. With a file at the top and one still in incoming/,
 // the first had the name and the second was about to get it, so a name that is free is the first's
 // again. Nothing else says which file is which: a deleted file, one that was replaced and one not yet
-// in use look the same. So every other goes to .previous/kept/, and the Owner is told.
+// in use look the same. So every other goes to .previous/kept/, and the Owner is told. No file is deleted.
 func (s *Store) settleHold(dir string) {
 	if s.lock != nil && s.lock.noLocks {
 		if info, err := os.Lstat(dir); err != nil || time.Since(info.ModTime()) < strangersHold {
 			return
 		}
 	}
-	top, next, ok := holdFiles(dir)
+	top, next, ok := s.holdFiles(dir)
 	if !ok {
 		s.noteHold(dir, "")
 		return
 	}
 	folder, incoming := filepath.Dir(dir), filepath.Join(dir, incomingDir)
-	if halfWritten.MatchString(top) {
-		_ = s.fs().Remove(filepath.Join(dir, top)) // never whole, and never in use
-		top = ""
-	}
 	if top != "" && next != "" {
-		if path := filepath.Join(folder, top); s.fs().RenameNew(filepath.Join(dir, top), path) == nil {
-			_ = s.confirm(path, dir)
-			top = ""
+		h := &handover{s: s, dir: dir, at: filepath.Join(dir, top), path: filepath.Join(folder, top)}
+		if h.putBack() == nil {
+			_ = s.confirm(h.path, dir)
 		}
 	}
-	kept := ""
-	for _, left := range []struct{ at, name string }{{dir, top}, {incoming, next}} {
-		if left.name == "" {
-			continue
-		}
-		file, path := filepath.Join(left.at, left.name), filepath.Join(folder, left.name)
-		if oneFile(file, path) {
-			_ = s.fs().Remove(file) // a second name of the file in use
-		} else if to, err := s.keepOther(file, path); err == nil {
-			_ = s.confirm(to, left.at)
-			kept = filepath.Dir(to)
+	for _, file := range []string{filepath.Join(dir, top), filepath.Join(incoming, next)} {
+		if to, err := s.keepOther(file, filepath.Join(folder, filepath.Base(file))); err == nil {
+			_ = s.confirm(to, filepath.Dir(file))
+			s.noteHold("", filepath.Dir(to))
 		}
 	}
 	_ = s.fs().Remove(incoming)
 	_ = s.fs().Remove(dir)
-	if kept != "" {
-		s.noteHold("", kept)
-	}
 	if there, _ := lexists(dir); there {
 		s.noteHold(dir, "")
 	}
@@ -549,23 +514,15 @@ func (s *Store) noteHold(hold, kept string) {
 	}})
 }
 
-// settleAllHolds is settleHolds for every folder with files of the Owner's. A sent copy is never
-// changed, so none is in one.
+// settleAllHolds is settleHolds for every folder with files of the Owner's.
 func (s *Store) settleAllHolds() {
 	for _, name := range []string{jobsSegment, cvDir} {
 		_ = filepath.WalkDir(filepath.Join(s.root, name), func(path string, entry fs.DirEntry, err error) error {
-			if err != nil || !entry.IsDir() {
+			if err != nil || !entry.IsDir() || !isHold(entry.Name()) {
 				return nil // what cannot be read has nothing that can be moved
 			}
-			switch {
-			case isHold(entry.Name()):
-				s.settleHold(path)
-				return filepath.SkipDir
-			case entry.Name() == previousDir, name == jobsSegment && isSentFolder(entry.Name()) &&
-				strings.Count(s.shownPath(path), "/") == applicationDepth:
-				return filepath.SkipDir
-			}
-			return nil
+			s.settleHold(path)
+			return filepath.SkipDir
 		})
 	}
 	s.settleHolds(s.root)
