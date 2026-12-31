@@ -17,7 +17,7 @@ const oldSkipShape = `ALTER TABLE skipped_ads RENAME TO detailed_skips;` + disco
 INSERT INTO skipped_ads SELECT track_id,ad_key,reason FROM detailed_skips;
 DROP TABLE detailed_skips;`
 
-var version2 = []string{oldSkipShape, "DROP TABLE deleted_items", "PRAGMA user_version=2"}
+var version2 = append(slices.Clone(newFormTables), oldSkipShape, "DROP TABLE deleted_items", "PRAGMA user_version=2")
 
 // populated is the example Workspace with something in the tables and folders a Track,
 // role family, CV and attached file live in, closed, and its root.
@@ -140,7 +140,7 @@ func TestAddingDeletedItemsChangesNothingElse(t *testing.T) {
 	if v := versionOf(t, root); v != schemaVersion {
 		t.Fatalf("version = %d, want %d", v, schemaVersion)
 	}
-	execAll(t, root, oldSkipShape)
+	execAll(t, root, append(slices.Clone(newFormTables), oldSkipShape)...)
 	after := databaseContents(t, root)
 	if after["rows of deleted_items"] != "" || after["table deleted_items"] == "" {
 		t.Errorf("deleted_items = %q %q, want an empty table", after["table deleted_items"], after["rows of deleted_items"])

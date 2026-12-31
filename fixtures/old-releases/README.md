@@ -12,7 +12,7 @@ All data is fictional: Owner Alex Quinn at `example.test`, invented employers, a
 | v0.8.0 | 2 | `v0.8.0/` | Complete |
 | v0.9.0 | 2 | `v0.9.0/` | Complete |
 | v0.10.1 | 2 | `v0.10.1/` | Complete |
-| v0.12 | 4 | not here; see below | `fixtures/v0.12-workspace`, made from `main` before v0.12.0 was released |
+| v0.12 | 5 | not here; see below | `fixtures/v0.12-workspace`, made from `main` before v0.12.0 was released |
 | v0.11.2 | 3 | not here; see below | The v0.11 Workspace is `fixtures/v0.11-workspace` in #520 (PR #574, branch `v1-520-first-open-backup-tests`) |
 
 ## Made to hold everything
@@ -22,7 +22,7 @@ Three more Workspaces serve the upgrade comparison (#524, `internal/testenv/upgr
 | Folder | What it is | How it was made |
 | --- | --- | --- |
 | `v0.11.2-full/` | A schema 3 Workspace with rows in every table | [`generate-v0.11.2-full.go.txt`](generate-v0.11.2-full.go.txt), run inside a checkout of the `v0.11.2` tag as `cmd/genfull/main.go`: `CGO_ENABLED=0 go run -tags nogui ./cmd/genfull <new folder>`. It calls that release's own `store` functions. |
-| `v0.12-full/` | A schema 4 Workspace with all that `v0.11.2-full/` has, and what v0.12 adds | [`generate-v0.12-full.go.txt`](generate-v0.12-full.go.txt), run the same way inside a checkout of `main` at `d6db5f03`, just before v0.12.0 was released. |
+| `v0.12-full/` | A schema 5 Workspace with all that `v0.11.2-full/` has, and what v0.12 adds | [`generate-v0.12-full.go.txt`](generate-v0.12-full.go.txt), run the same way inside a checkout of `main` at `2041f6e4`, just before v0.12.0 was released. |
 | `v0.7.4-full/` | A Workspace from before the database that **mixes several periods** | **Written by hand** to the file layout in `docs/reference/SCHEMA.md`. No release made it. v0.7.4 itself wrote no `sent/manifest.yml`, attached files, `form-answers.yml` or `.previous/`. |
 
 All hold phone form answers, an attached Resume and cover letter, Resume and Cover letter Template overrides, a note of over 400 lines, passages that are not in English, and a file whose name starts like the database's.
@@ -31,9 +31,9 @@ Only the two with a database hold what a database alone keeps: a deleted attache
 
 Each generator walks slices, not Go maps, so two runs give the same history. Clock times, and the names the release picks at random (submission folders and `resume-sources/`), still differ. A random `resume-sources` name of ten digits matches the personal-data phone pattern, so run `scripts/check-personal-data.py .` after regenerating.
 
-`v0.12-full/` also holds Skipped ads with their details, one of them kept with a deleted Track, a deleted Source, a Source the Owner confirmed, and what a Sweep last read of a board.
+`v0.12-full/` also holds Skipped ads with their details, one of them kept with a deleted Track, a deleted Source, a Source the Owner confirmed, and what a Sweep last read of a board. It has four form records: one waiting for approval, one approved, one waiting for the Owner's answers, and one the Owner submitted themselves, whose PDFs have v0.12's names. The comparison also opens it as schema 4, with the form tables dropped in the test's copy.
 
-If v0.12.0 changes the database format after `d6db5f03`, make both v0.12 Workspaces again from its tag.
+If v0.12.0 changes the database format after `2041f6e4`, make both v0.12 Workspaces again from its tag.
 
 The `.gitignore` in each of the two ignores everything, so add files under it with `git add -f`.
 
@@ -71,7 +71,7 @@ Run each release with `HOME` and `XDG_*` set to a scratch folder, and `--dir` se
 
 **v0.12 (made here)**
 
-- `fixtures/v0.12-workspace` is a copy of `fixtures/v0.11-workspace` that `store.OpenWorkspace` of `main` at `d6db5f03` opened, which upgraded it to schema 4. The backup it saved beside the folder and `.rolecall-lock` are left out.
+- `fixtures/v0.12-workspace` is a copy of `fixtures/v0.11-workspace` that `store.OpenWorkspace` of `main` at `2041f6e4` opened, which upgraded it to schema 5. The backup it saved beside the folder and `.rolecall-lock` are left out.
 
 ## Personal-data guard
 

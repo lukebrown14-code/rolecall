@@ -25,12 +25,13 @@ const (
 	entryDates    = "Dates"
 	entryTitle    = "Canonical title"
 	entryVariants = "Approved variants"
+	entrySchedule = "Work schedule"
 )
 
 var profileEntryKinds = map[string]ProfileEntryKind{
-	"Experience": {keys: []string{entryDates, entryTitle, entryVariants}},
-	"Education":  {keys: []string{entryDates}},
-	"Projects":   {bullets: true},
+	ExperienceHeading: {keys: []string{entryDates, entryTitle, entryVariants, entrySchedule}},
+	"Education":       {keys: []string{entryDates}},
+	"Projects":        {bullets: true},
 }
 
 // ProfileEntryKindOf is how the section under heading writes its entries, or false when it is
@@ -47,6 +48,7 @@ type ProfileEntry struct {
 	// From and To are the dates as written. Current is an entry with no end yet, whose To is "".
 	From, To string
 	Current  bool
+	Schedule string
 	Title    string   // a job's canonical title
 	Variants []string // the other titles a resume may use for it
 	Points   []string // what was done, one bullet each; a line break is a wrapped or nested line
@@ -87,9 +89,10 @@ const (
 )
 
 var (
-	entryLine   = regexp.MustCompile(`^(\*\*([^*:]+)(?::\*\*|\*\*:)\s*)(.*?)(\s*)$`)
-	projectLine = regexp.MustCompile(`^([-*+] )\*\*([^*]+?)(?:\*\*(\s+[—–-]\s+|:\s+|\s*$)|(:\*\*\s*))(.*)$`)
-	presentWord = regexp.MustCompile(`(?i)^(present|ongoing|current|now)$`)
+	compactDateRange = regexp.MustCompile(`^([0-9]{4}(?:-[0-9]{2})?)-([0-9]{4}(?:-[0-9]{2})?|(?i:present|ongoing|current|now))$`)
+	entryLine        = regexp.MustCompile(`^(\*\*([^*:]+)(?::\*\*|\*\*:)\s*)(.*?)(\s*)$`)
+	projectLine      = regexp.MustCompile(`^([-*+] )\*\*([^*]+?)(?:\*\*(\s+[—–-]\s+|:\s+|\s*$)|(:\*\*\s*))(.*)$`)
+	presentWord      = regexp.MustCompile(`(?i)^(present|ongoing|current|now)$`)
 )
 
 // ProfileSectionText is the index-th `##` section's Markdown as it stands, comments included,
@@ -192,7 +195,7 @@ func (e *ProfileEntry) setLine(key, value string) {
 	switch key {
 	case entryDates:
 		e.From = value
-		for _, sep := range []string{rangeDash, entryDash, " - ", " to ", "–"} {
+		for _, sep := range []string{rangeDash, entryDash, " - ", " to ", "–", "—"} {
 			from, to, ok := strings.Cut(value, sep)
 			if !ok {
 				continue
@@ -203,10 +206,18 @@ func (e *ProfileEntry) setLine(key, value string) {
 			}
 			return
 		}
+		if dates := compactDateRange.FindStringSubmatch(value); dates != nil {
+			e.From, e.To, e.sep = dates[1], dates[2], "-"
+			if presentWord.MatchString(e.To) {
+				e.Current, e.now, e.To = true, e.To, ""
+			}
+		}
 	case entryTitle:
 		e.Title = value
 	case entryVariants:
 		e.Variants = commaList(value)
+	case entrySchedule:
+		e.Schedule = value
 	}
 }
 
@@ -332,6 +343,9 @@ func (k ProfileEntryKind) write(old, e ProfileEntry) string {
 	if !slices.Equal(old.Variants, e.Variants) {
 		lines = k.setLine(lines, entryVariants, strings.Join(e.Variants, ", "))
 	}
+	if old.Schedule != e.Schedule {
+		lines = k.setLine(lines, entrySchedule, e.Schedule)
+	}
 	if !slices.Equal(old.Points, e.Points) {
 		points = nil
 		for i, point := range e.Points {
@@ -424,6 +438,7 @@ func (s *Store) AddProfileSection(heading, body, was string) (before []byte, wro
 		}
 		eol := lineEnding(text)
 		out := strings.TrimRight(text, "\r\n") + eol + eol + "## " + heading + eol + eol + profileBlock(body, eol)
+		out = carryExperienceKeeps(text, out)
 		if writeErr := tx.replaceProfile(masterProfileName, []byte(out), was); writeErr != nil {
 			return writeErr
 		}

@@ -1,2 +1,2 @@
-{"at":"2026-12-31T07:25:01.013854902Z","event":"guardrail","source":"settings","guardrail":"Profile","mode":"block","outcome":"ok"}
-{"at":"2026-12-31T07:25:01.013963394Z","event":"guardrail","source":"settings","guardrail":"Tracks","mode":"allow","outcome":"ok"}
+{"at":"2026-12-31T10:47:31.534153602Z","event":"guardrail","source":"settings","guardrail":"Profile","mode":"block","outcome":"ok"}
+{"at":"2026-12-31T10:47:31.534288635Z","event":"guardrail","source":"settings","guardrail":"Tracks","mode":"allow","outcome":"ok"}

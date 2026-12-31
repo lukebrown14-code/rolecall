@@ -15,8 +15,14 @@ import (
 )
 
 // Keep the packet itself on disk. Pin every file, including attachments,
-// manifest and PDFs, to the bytes that were present at import or submission.
+// manifest and PDFs, to the bytes that were present at import.
 func (s *Store) indexSent(tx *sql.Tx, folder string, id int64) error {
+	return s.indexSentFiles(tx, folder, id, false)
+}
+
+// indexSentFiles pins the files in sent/. With listed, only those that its manifest lists and the
+// manifest itself: anything else there was not sent.
+func (s *Store) indexSentFiles(tx *sql.Tx, folder string, id int64, listed bool) error {
 	dir := filepath.Join(folder, sentDir)
 	info, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -32,10 +38,24 @@ func (s *Store) indexSent(tx *sql.Tx, folder string, id int64) error {
 	if err != nil {
 		return err
 	}
-	if err := s.recordPacket(tx, folder, id, files); err != nil {
+	if err := checkManifest(dir, files); err != nil {
 		return err
 	}
-	return checkManifest(dir, files)
+	if listed {
+		manifest := filepath.Join(dir, sentManifest)
+		data, err := readRegular(manifest)
+		if err != nil {
+			return err
+		}
+		entries, err := manifestEntries(manifest, data)
+		if err != nil {
+			return err
+		}
+		maps.DeleteFunc(files, func(name string, _ frozenFile) bool {
+			return name != sentManifest && !slices.ContainsFunc(entries, func(e manifestEntry) bool { return e.path == name })
+		})
+	}
+	return s.recordPacket(tx, folder, id, files)
 }
 
 // recordPacket records files as those of sent/.
