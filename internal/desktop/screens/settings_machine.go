@@ -3,8 +3,10 @@ package screens
 import (
 	"errors"
 	"html/template"
+	"io/fs"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +16,66 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
+
+func (a *app) whatsNewValue(_ *settingsRead) string {
+	if a.server == nil || a.server.updates == nil {
+		return "Release notes"
+	}
+	return "Rolecall " + strings.TrimPrefix(a.server.updates.version, "v")
+}
+
+func (a *app) whatsNewPage(page *settingsPage, _ *settingsRead) error {
+	if a.server == nil || a.server.updates == nil {
+		return nil
+	}
+	current := a.server.updates.version
+	if !stableReleaseVersion(current) {
+		return nil
+	}
+	entries, err := fs.ReadDir(templateFiles, "releasenotes")
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
+			continue
+		}
+		version := strings.TrimSuffix(entry.Name(), ".md")
+		if !stableReleaseVersion(version) {
+			continue
+		}
+		version = strings.TrimPrefix(version, "v")
+		newer, compareErr := newerRelease(version, current)
+		if compareErr != nil || newer {
+			continue
+		}
+		body, readErr := fs.ReadFile(templateFiles, "releasenotes/"+entry.Name())
+		if readErr != nil {
+			return readErr
+		}
+		if hasDraftNote(string(body)) {
+			continue
+		}
+		page.ReleaseNotes = append(page.ReleaseNotes, makeReleaseNote("v"+version, string(body), time.Time{}, securityRelease(string(body))))
+	}
+	slices.SortFunc(page.ReleaseNotes, func(left, right releaseNote) int {
+		newer, _ := newerRelease(left.Tag, right.Tag)
+		if newer {
+			return -1
+		}
+		return 1
+	})
+	return nil
+}
+
+func hasDraftNote(body string) bool {
+	for line := range strings.SplitSeq(body, "\n") {
+		if strings.TrimSpace(line) == "**Draft**" {
+			return true
+		}
+	}
+	return false
+}
 
 // Machine is this computer's config.toml as the Settings screen shows and changes it:
 // where the file is, and how to read it afresh. serve passes config.Path(home); a test

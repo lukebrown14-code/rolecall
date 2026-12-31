@@ -31,6 +31,7 @@ const (
 	pageReminders  = "reminders"
 	pageFiles      = "folders-and-editor"
 	pageBackup     = "backup-and-export"
+	pageWhatsNew   = "whats-new"
 )
 
 // settingsPageSpec is one page of the directory: how it is named, what it says at the top,
@@ -63,6 +64,7 @@ var settingsSections = []struct {
 		{Slug: pageAppearance, Name: "Appearance", Machine: true, Intro: "How Rolecall looks on this computer.", Value: (*app).appearanceValue, Build: (*app).appearancePage},
 		{Slug: pageReminders, Name: "Reminders", Machine: true, Intro: "When Rolecall prompts you on this computer.", Value: (*app).remindersValue, Build: (*app).remindersPage},
 		{Slug: pageFiles, Name: "Folders and editor", Machine: true, Intro: "What Rolecall opens and where it saves on this computer.", Value: (*app).filesValue, Build: (*app).filesPage},
+		{Slug: pageWhatsNew, Name: "What's new", Machine: true, Intro: "Release notes for this version and earlier releases.", Value: (*app).whatsNewValue, Build: (*app).whatsNewPage},
 		{Slug: pageBackup, Name: "Backup and export", Intro: "Both copies contain private data and are not encrypted. Keep them somewhere private.",
 			Value: func(*app, *settingsRead) string { return "Back up, restore, export" }, Build: (*app).backupPage},
 	}},
@@ -121,6 +123,7 @@ type settingsPage struct {
 	SourceFilters *sourceFilters
 	ConnectAI     *connectAIView
 	Updates       *updateView
+	ReleaseNotes  []releaseNote
 	// Empty says what a page with nothing in it holds and how to add the first, or "".
 	Empty string
 	// Add is the button under the settings that adds one more, or nil.
@@ -234,6 +237,8 @@ func (a *app) buildSettings(view settingsView) (*settingsPage, error) {
 	case spec.Slug == pageConnectAI:
 		page.ConnectAI, err = a.connectAIPage(view.Client, read)
 		return page, err
+	case spec.Slug == pageWhatsNew:
+		return page, a.whatsNewPage(page, read)
 	case spec.Machine:
 		page.Saved = savedIn{"In config.toml on this computer. It does not move with the Workspace.", a.configFile()}
 		if read.cfgErr != nil {

@@ -12,17 +12,18 @@ import (
 )
 
 type Config struct {
-	AutomaticUpdates *bool  `toml:"automatic_update_checks"`
-	LastUpdateCheck  string `toml:"last_automatic_update_check"`
-	DeadlineAlert    string `toml:"deadline_alert"`
-	FollowUpAlert    string `toml:"follow_up_alert"`
-	InterviewAlert   string `toml:"interview_alert"`
-	AssessmentAlert  string `toml:"assessment_alert"`
-	Workspace        string `toml:"workspace"`
-	Editor           string `toml:"editor"`
-	FollowUpDays     int    `toml:"follow_up_days"`
-	Downloads        string `toml:"downloads"`
-	Plugin           string `toml:"plugin"`
+	AutomaticUpdates  *bool  `toml:"automatic_update_checks"`
+	LastUpdateCheck   string `toml:"last_automatic_update_check"`
+	LastOpenedVersion string `toml:"last_opened_version"`
+	DeadlineAlert     string `toml:"deadline_alert"`
+	FollowUpAlert     string `toml:"follow_up_alert"`
+	InterviewAlert    string `toml:"interview_alert"`
+	AssessmentAlert   string `toml:"assessment_alert"`
+	Workspace         string `toml:"workspace"`
+	Editor            string `toml:"editor"`
+	FollowUpDays      int    `toml:"follow_up_days"`
+	Downloads         string `toml:"downloads"`
+	Plugin            string `toml:"plugin"`
 	// CompactRows draws list rows on one line at wide sizes.
 	CompactRows bool `toml:"compact_rows"`
 	// Theme and TextSize are the Desktop app's appearance: which colour scheme to draw

@@ -11,6 +11,7 @@
   const notices = document.getElementById("corner-pop-ups");
   let pendingCard = false;
   let attemptedClaim = "";
+  let checkedAfterOpen = false;
 
   function rememberedCard(version) {
     try {
@@ -106,6 +107,22 @@
     }
   }
 
+  async function offerAfterOpen() {
+    if (checkedAfterOpen || document.hidden) return;
+    checkedAfterOpen = true;
+    try {
+      const element = await fragment(corner.dataset.afterOpenUrl, {
+        method: "POST",
+        headers: { "X-Rolecall-Token": corner.dataset.postToken },
+      });
+      if (element && !notices.firstElementChild && !card()) {
+        notices.dispatchEvent(new CustomEvent("rolecall:show-pop-up", { detail: element }));
+      }
+    } catch {
+      // The app stays usable if local Settings cannot record the opened version.
+    }
+  }
+
   document.addEventListener("click", async event => {
     if (event.target.closest("[data-update-open]")) {
       await openCard(true);
@@ -137,7 +154,11 @@
   });
 
   document.addEventListener("htmx:afterSettle", offerUpdate);
-  document.addEventListener("visibilitychange", offerUpdate);
+  window.addEventListener("DOMContentLoaded", offerAfterOpen, { once: true });
+  document.addEventListener("visibilitychange", () => {
+    offerUpdate();
+    offerAfterOpen();
+  });
   window.addEventListener("pageshow", event => {
     if (!event.persisted) return;
     if (card() && rememberedCard() !== trigger()?.dataset.version) {
@@ -147,4 +168,5 @@
     offerUpdate();
   });
   offerUpdate();
+  offerAfterOpen();
 })();

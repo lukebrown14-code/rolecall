@@ -98,6 +98,51 @@ func (a *app) updateCardRoutes(r router, t *template.Template) {
 		}
 		draw(w, t, "update-pop-up", popup)
 	})
+	r.post("/updates/after-open", func(w http.ResponseWriter, req *http.Request) {
+		if a.server == nil || a.server.updates == nil || a.machine == nil || a.machine.Path == "" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		current := a.server.updates.version
+		if !stableReleaseVersion(current) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		show := false
+		_, _, err := configfile.Edit(a.machine.Path, func(held map[string]any) (map[string]any, error) {
+			previous, _ := held["last_opened_version"].(string)
+			if previous == "" || !releaseVersion.MatchString(previous) || strings.Contains(previous, "-") {
+				return map[string]any{"last_opened_version": current}, nil
+			}
+			show = shouldShowWhatsNew(previous, current)
+			if show {
+				return map[string]any{"last_opened_version": current}, nil
+			}
+			return nil, nil
+		})
+		if err != nil || !show || !configfile.ClaimUpdateNotice(a.machine.Path, "opened-"+strings.TrimPrefix(current, "v")) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		popup := cornerPopUp{
+			Title: "Rolecall was updated", Message: "See what changed in this version.",
+			ActionLabel: "See what's new", ActionHref: a.settingsHref(settingsView{Page: pageWhatsNew}), ReturnFocus: "main",
+		}
+		draw(w, t, "update-pop-up", popup)
+	})
+}
+
+func stableReleaseVersion(version string) bool {
+	parts := releaseVersion.FindStringSubmatch(version)
+	return parts != nil && parts[4] == ""
+}
+
+func shouldShowWhatsNew(previous, current string) bool {
+	if !stableReleaseVersion(previous) || !stableReleaseVersion(current) {
+		return false
+	}
+	newer, err := newerRelease(current, previous)
+	return err == nil && newer
 }
 
 func (a *app) updateNoticeReceipt(found releaseInfo) string {

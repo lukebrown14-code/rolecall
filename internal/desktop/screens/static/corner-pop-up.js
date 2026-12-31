@@ -103,4 +103,5 @@
       closeCurrent?.(true);
     }
   });
+  restore();
 })();

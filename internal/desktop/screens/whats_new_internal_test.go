@@ -1,0 +1,33 @@
+package screens
+
+import "testing"
+
+func TestVersionAfterOpen(t *testing.T) {
+	for _, test := range []struct {
+		name, previous, current string
+		show                    bool
+	}{
+		{"first open", "", "v1.0.0", false},
+		{"same version", "v1.0.0", "v1.0.0", false},
+		{"upgrade", "v1.0.0", "v1.1.0", true},
+		{"skipped versions", "v1.0.0", "v1.3.0", true},
+		{"downgrade", "v1.3.0", "v1.1.0", false},
+		{"development build", "v1.0.0", "dev", false},
+		{"invalid previous", "garbage", "v1.1.0", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := shouldShowWhatsNew(test.previous, test.current); got != test.show {
+				t.Fatalf("shouldShowWhatsNew(%q, %q) = %t, want %t", test.previous, test.current, got, test.show)
+			}
+		})
+	}
+}
+
+func TestDraftReleaseNotesAreNotEligibleForWhatsNew(t *testing.T) {
+	if !hasDraftNote("**Draft**\nNotes not approved yet") {
+		t.Fatal("draft release notes were eligible for display")
+	}
+	if hasDraftNote("Approved notes\n\n**Security update**") {
+		t.Fatal("approved release notes were mistaken for a draft")
+	}
+}
