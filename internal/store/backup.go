@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -330,7 +331,7 @@ func (s *Store) backup(dest string) (made savedCopy, err error) {
 			return fmt.Errorf("the backup did not read back: %w", err)
 		}
 		return nil
-	}, s.confirmDatabase)
+	}, func(bool) error { return s.confirmDatabase() })
 	return made, err
 }
 
@@ -350,7 +351,11 @@ func copyActivity(root, stage string, held map[string]backupEntry) error {
 		case errors.As(err, &unread):
 			held[name] = backupEntry{kind: notHeld, stored: name, why: reason(unread.err)}
 		case err != nil:
-			return err
+			why := cannotStore(stage, filepath.Join(stage, name), err)
+			if why == "" {
+				return err
+			}
+			held[name] = backupEntry{kind: notHeld, stored: name, why: why}
 		default:
 			held[name] = backupEntry{kind: heldFile, is: sum, stored: name}
 		}
@@ -495,6 +500,10 @@ func (r RestoreReport) Rest() string {
 	return note.String()
 }
 
+var errBackupAside = errors.New("this backup may be incomplete or out of date: Rolecall could not finish saving it. Choose another backup")
+
+var errRestoreFull = errors.New("the disk for the restored Workspace is full, so nothing was restored. The backup is as it was. Free some space, or choose a folder on another disk, then try again")
+
 // RestoreBackupReport is RestoreBackup, and reports what it changed. Before the Workspace is
 // published, and after the seal is verified, every Guardrail at Allow is set to Ask in the
 // staged copy. The backup is never written.
@@ -507,6 +516,13 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 	if leadsInsideWSL(dest) {
 		return report, fmt.Errorf("%w Choose a new folder on a Windows disk for the restored Workspace.", ErrInsideWSL)
 	}
+	name := filepath.Base(filepath.Clean(source))
+	if real, err := resolve(source); err == nil {
+		name = filepath.Base(real)
+	}
+	if unfinishedName.MatchString(name) {
+		return report, errBackupAside
+	}
 	var listExposed error // why others may read RenamedList, which is beside the Workspace
 	made, err := publishCopy(append(protected, source), dest, func(stage string) error {
 		seal, err := readRegular(filepath.Join(source, backupSeal))
@@ -514,7 +530,7 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 			return fmt.Errorf("expected a Rolecall backup folder: %w", err)
 		}
 		if string(seal) == asideSeal {
-			return errors.New("this backup may be incomplete or out of date: Rolecall could not finish saving it. Choose another backup")
+			return errBackupAside
 		}
 		folds := windowsNames
 		if !folds {
@@ -565,6 +581,9 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 	if err != nil {
 		if report.RenamedList != "" {
 			_ = os.Remove(report.RenamedList) // it names a folder that was not made
+		}
+		if diskFull(err) && !made.aside {
+			err = errRestoreFull
 		}
 		return RestoreReport{}, err
 	}
@@ -652,13 +671,16 @@ type publishedCopy struct {
 	// unconfirmed is true when its disk has no way to confirm it. It is then no reason to delete
 	// or replace anything that has no other safe copy.
 	unconfirmed bool
+	// aside is true for one that failed once it had its name, and is still there.
+	aside bool
 }
 
 // publishCopy makes a new folder at dest from what copyFiles puts in the empty one it is given. A
 // disk that fails to confirm it is an error. So is one from still, which runs just before the
-// folder gets its name and again after, unless it is nil. Once the folder has its name it is never
-// deleted: after an error it is put aside.
-func publishCopy(protected []string, dest string, copyFiles func(string) error, still func() error) (made publishedCopy, err error) {
+// folder gets its name and again after, with named, unless it is nil. A backup has no seal that a restore accepts
+// until that last look is over, so one that a stopped program left is refused. Once the folder has
+// its name it is never deleted: after an error it is put aside.
+func publishCopy(protected []string, dest string, copyFiles func(string) error, still func(named bool) error) (made publishedCopy, err error) {
 	if !filepath.IsAbs(dest) {
 		return made, errors.New("choose an absolute path for a new folder")
 	}
@@ -685,7 +707,7 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error, 
 			return made, errors.New("choose a folder outside the Workspace and backup")
 		}
 	}
-	stage, exposed, err := private.MkdirTemp(parent, ".rolecall-copy-")
+	stage, exposed, err := private.MkdirTemp(parent, stagePrefix)
 	made.exposed = exposed
 	if err != nil {
 		return made, err
@@ -703,6 +725,12 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error, 
 	if err = copyFiles(stage); err != nil {
 		return made, tooLong(err)
 	}
+	unsealed := "" // the name of the seal until then
+	if still != nil {
+		if unsealed, err = holdSeal(stage); err != nil {
+			return made, err
+		}
+	}
 	// Every folder again: some was written after the rest was synced, and one that cannot be
 	// confirmed makes the whole copy so.
 	confirmed, err := confirmTree(stage)
@@ -713,9 +741,9 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error, 
 		return made, err
 	}
 	if still == nil {
-		still = func() error { return nil }
+		still = func(bool) error { return nil }
 	}
-	if err = errors.Join(reachable(stage, dest), still()); err != nil {
+	if err = errors.Join(reachable(stage, dest), still(false)); err != nil {
 		return made, err
 	}
 	if err = publishNew(stage, dest); err != nil {
@@ -727,18 +755,42 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error, 
 		err = atStep(dest, stepPublished)
 	}
 	if err == nil {
-		err = still()
+		err = still(true)
+	}
+	if err == nil && unsealed != "" {
+		if err = os.Rename(filepath.Join(dest, unsealed), filepath.Join(dest, backupSeal)); err == nil {
+			_, err = confirmFolders(nil, dest)
+		}
 	}
 	if err != nil {
+		made.aside = true
 		return made, fmt.Errorf("%w. %s", tooLong(err), putAside(dest, mine))
 	}
 	return made, nil
 }
 
+// holdSeal gives the backup's seal at stage another name, and puts asideSeal in its place.
+func holdSeal(stage string) (name string, err error) {
+	seal := filepath.Join(stage, backupSeal)
+	name = backupSeal + "." + rand.Text()
+	if err := os.Rename(seal, filepath.Join(stage, name)); err != nil {
+		return "", err
+	}
+	return name, writeNew(seal, []byte(asideSeal))
+}
+
 // asidePrefix begins the name of a copy that failed once it had its name. No name of a backup does.
 const asidePrefix = "do-not-use-"
 
-// asideSeal takes the place of a failed backup's seal, so that a restore refuses it under any name.
+// stagePrefix begins the name of a copy that is being made.
+const stagePrefix = ".rolecall-copy-"
+
+// unfinishedName is a name that putAside gives, or publishCopy before a copy is whole. A restore refuses
+// it: the program may have been stopped before it wrote asideSeal.
+var unfinishedName = regexp.MustCompile("^(" + asidePrefix + "[A-Z2-7]{26}-|" + regexp.QuoteMeta(stagePrefix) + "[0-9]+$)")
+
+// asideSeal takes the place of a failed backup's seal, or of one that is not checked yet, so that a
+// restore refuses it under any name.
 const asideSeal = "This backup may be incomplete or out of date. Do not restore it.\n"
 
 // putAside gives the failed copy at dest a name that is not taken for a good one, and says where

@@ -47,7 +47,7 @@ func (a *app) changeMaster(read *profileRead, c masterChange) (*undoAction, erro
 	undo := a.undoLog.changeOf(undoTarget{setting: c.id}, func() (string, undoFunc) {
 		before, wrote, err := c.write(read.revision)
 		writeErr = err
-		if err != nil || wrote == read.revision {
+		if err != nil && !store.Made(err) || wrote == read.revision {
 			return "", nil
 		}
 		return "Profile · " + c.label, a.profileUndo(before, wrote)
@@ -101,11 +101,11 @@ func (a *app) saveProfileSection(t *template.Template) http.HandlerFunc {
 			return
 		}
 		undo, err := a.changeMaster(read, masterChange{id: part.id(), label: part.Name + " saved", write: a.sectionWrite(read, part, text)})
-		if err != nil {
+		if err != nil && !store.Made(err) {
 			refuse(w, t, part.id(), errors.New(profileRefusal(err)))
 			return
 		}
-		a.answerProfile(w, t, at, feedback{Message: part.Name + " saved", Undo: undo})
+		a.answerProfile(w, t, at, feedback{Message: part.Name + " saved" + a.warning(err), Undo: undo})
 	}
 }
 
@@ -191,21 +191,22 @@ func (a *app) saveProfileContact(t *template.Template) http.HandlerFunc {
 		}
 		if !read.Exists {
 			// Nothing existed, so there is nothing to undo to.
-			if err := a.workspace.StartMasterProfile(typed); err != nil {
+			err := a.workspace.StartMasterProfile(typed)
+			if err != nil && !store.Made(err) {
 				refuse(w, t, id, errors.New(profileRefusal(err)))
 				return
 			}
-			a.answerProfile(w, t, url.Values{}, feedback{Message: "Profile started"})
+			a.answerProfile(w, t, url.Values{}, feedback{Message: "Profile started" + a.warning(err)})
 			return
 		}
 		undo, err := a.changeMaster(read, masterChange{id: id, label: "Contact saved", write: func(revision string) ([]byte, string, error) {
 			return a.workspace.SetProfileContact(typed, revision)
 		}})
-		if err != nil {
+		if err != nil && !store.Made(err) {
 			refuse(w, t, id, errors.New(profileRefusal(err)))
 			return
 		}
-		a.answerProfile(w, t, url.Values{}, feedback{Message: "Contact saved", Undo: undo})
+		a.answerProfile(w, t, url.Values{}, feedback{Message: "Contact saved" + a.warning(err), Undo: undo})
 	}
 }
 
@@ -232,13 +233,14 @@ func profileContactWarning(missing []string) string {
 // profileUndo takes back a write to master-profile.md.
 func (a *app) profileUndo(before []byte, wrote string) undoFunc {
 	return func() (string, error) {
-		if err := a.workspace.PutMasterProfileBack(before, wrote); err != nil {
-			if errors.Is(err, store.ErrProfileChanged) {
-				return "", lostUndo("Profile · Not undone · the file changed since.")
-			}
-			return "", errors.New("Profile · Not undone · " + a.problem(err))
+		err := a.workspace.PutMasterProfileBack(before, wrote)
+		switch {
+		case err == nil, store.Made(err):
+			return "", err
+		case errors.Is(err, store.ErrProfileChanged):
+			return "", lostUndo("Profile · Not undone · the file changed since.")
 		}
-		return "", nil
+		return "", errors.New("Profile · Not undone · " + a.problem(err))
 	}
 }
 

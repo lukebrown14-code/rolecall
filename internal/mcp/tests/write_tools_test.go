@@ -755,6 +755,19 @@ func TestUnsentApplicationCannotBeClosed(t *testing.T) {
 	}
 }
 
+// The client is told that the move was made, in a normal result, so that it does not try again.
+func TestAMoveThatTheDiskDoesNotConfirmIsToldAsMade(t *testing.T) {
+	session, root := workspaceCopy(t)
+	testenv.LastFlushFails(t)
+	out := decode[moveOut](t, callTool(t, session, "move_application", map[string]any{"id": "SWE/status-draft", "status": "Applied", "force": true}))
+	if !out.Moved || !out.SentSaved || !strings.Contains(out.Warning, "the disk did not confirm it") || currentStatus(t, session, "SWE/status-draft") != "Applied" {
+		t.Errorf("move = %+v", out)
+	}
+	if manifest := read(t, inJobs(root, "SWE/status-draft/sent/manifest.yml")); manifest == "" {
+		t.Error("sent/ has no manifest")
+	}
+}
+
 func TestMoveToAppliedFreezesWhatWasSent(t *testing.T) {
 	t.Parallel()
 	session, root := workspaceCopy(t)

@@ -83,10 +83,10 @@ func (s *Store) ChangeFormAnswer(key string, value *string, was string) (revisio
 		revision = profileRevision([]byte(next))
 		return tx.Commit()
 	})
-	if err != nil {
+	if err != nil && !Made(err) {
 		return "", err
 	}
-	return revision, nil
+	return revision, err
 }
 
 // formAnswerName splits key into its section, "" at the top, and field. The schema and

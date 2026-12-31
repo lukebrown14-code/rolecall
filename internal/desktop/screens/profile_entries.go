@@ -267,11 +267,11 @@ func (a *app) changeProfileEntry(t *template.Template) http.HandlerFunc {
 		}
 		after := store.ParseProfileEntries(kind, entries.Text()).List
 		undo, err := a.changeMaster(read, masterChange{id: c.saved(after), label: about, write: a.sectionWrite(read, part, entries.Text())})
-		if err != nil {
+		if err != nil && !store.Made(err) {
 			refuse(w, t, c.status(), errors.New(profileRefusal(err)))
 			return
 		}
-		a.answerProfile(w, t, at, feedback{Message: about, Undo: undo}, func(page *profilePage) {
+		a.answerProfile(w, t, at, feedback{Message: about + a.warning(err), Undo: undo}, func(page *profilePage) {
 			if c.do == entryAdd && page.Entries != nil {
 				page.Entries.openFirst()
 			}

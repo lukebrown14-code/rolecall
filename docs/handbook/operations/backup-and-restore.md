@@ -10,9 +10,12 @@ A Workspace backup is a copy of the whole Workspace folder, with `rolecall.sqlit
 | Your own files | Anything else you keep in the folder, such as certificates, and a `.git/` folder |
 | The list | `rolecall-backup-files.txt` names every file, folder and link that was there |
 
-It leaves out, on purpose, Rolecall's lock and update-in-use files, SQLite's working files, the random ID that names update backups and the warnings you have dismissed.
+It leaves out, on purpose, Rolecall's lock and update-in-use files, SQLite's working files, the random ID that names update backups and the privacy warnings you have dismissed.
 
-Some things cannot be held in full: a link that leads out of the folder (the backup holds the link, not what it leads to), a file or folder that cannot be read, a file that keeps changing or is moved away while the backup is saved, or a pipe or other special file.
+- **Privacy warnings start again in a restored Workspace.** They are about one folder on one disk.
+- **The other two notices stay dismissed**, because what you dismissed travels with the backup. One is about old record files that changed after the import (kept in `.rolecall-original/changed-records.json`). The other says where your Workspace was backed up before its first open (kept in the database).
+
+Some things cannot be held in full: a link that leads out of the folder (the backup holds the link, not what it leads to), a file or folder that cannot be read, a file that keeps changing or is moved away while the backup is saved, or a pipe or other special file. A disk can also be the reason: a USB stick formatted as exFAT or FAT cannot store a name such as `What next?.txt`, two names that differ only in capitals, or, with FAT, a file of 4 GB or more.
 
 - **If it is one of your own files**, the backup is saved. The message after **Save backup** names each one and why, and so does the list.
 - **If it is one of Rolecall's files**, nothing is saved. The message names it and says what to do. A missing or edited submitted file also stops **Save backup**.
@@ -35,7 +38,7 @@ Keep backup folders private: backups are unencrypted. Machine preferences (`conf
 
 1. Finish and save open Editor changes so files do not change mid-copy.
 2. Open **More › Settings › Backup and export**, enter a new destination folder path outside the Workspace, and select **Save backup**. Read the message: it names anything the backup does not hold in full. With more than 20, it gives the number and folds the names away.
-3. If saving fails once the folder has its name, Rolecall renames the folder to `do-not-use-…` and never deletes it. It may be out of date and cannot be restored. Delete it when a later backup succeeds.
+3. If saving fails once the folder has its name, Rolecall renames the folder to `do-not-use-…` and never deletes it. It may be out of date and cannot be restored. Delete it when a later backup succeeds. If Rolecall itself is stopped before the backup is finished, the folder may keep its own name, and restore refuses it too.
 4. When copying backups across drives, include hidden files and preserve file modification times so PDF freshness checks stay valid.
 
 ## Restore a backup
@@ -49,7 +52,7 @@ rolecall restore ~/backups/rolecall-december ~/rolecall-recovered
 rolecall --dir ~/rolecall-recovered
 ```
 
-Restore names what did not come back: files the backup does not hold in full, and files that were not where or as Rolecall had recorded them when it was saved. It accepts backups saved by earlier releases.
+Restore names what did not come back: files the backup does not hold in full, and files that were not where or as Rolecall had recorded them when it was saved. It accepts backups saved by earlier releases. If the disk for the restored copy is full, nothing is restored and the backup stays as it was.
 
 A file of your own named `rolecall-backup.sha256` is restored as `rolecall-backup.sha256.yours`, or another name like it when that one is taken, and the message says so. Links to it follow. Rolecall does not open a folder with a file of the first name, because it takes it for a backup: if you added such a file to your Workspace, rename it and open the Workspace again.
 

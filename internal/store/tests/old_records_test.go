@@ -388,3 +388,24 @@ func TestANoticeIsDismissedInAWorkspaceThatNoImportMade(t *testing.T) {
 		})
 	}
 }
+
+func TestWhatTheOwnerDismissedTravelsWithABackup(t *testing.T) {
+	root := filesWorkspace(t)
+	s := openRecords(t, root)
+	addTo(t, root, oldProfile, "An older Rolecall's line\n")
+	told(t, s, oldProfile)
+	dismiss(t, s)
+	first := s.FirstOpenBackup()
+	if first.Backup == "" || first.Seen {
+		t.Fatalf("FirstOpenBackup = %+v", first)
+	}
+	backup, restored := filepath.Join(t.TempDir(), "backup"), filepath.Join(t.TempDir(), "restored")
+	if err := errors.Join(s.DismissFirstOpenBackup(), s.Backup(backup), store.RestoreBackup(backup, restored)); err != nil {
+		t.Fatal(err)
+	}
+	s = openRecords(t, restored)
+	told(t, s)
+	if again := s.FirstOpenBackup(); again.Backup != first.Backup || !again.Seen {
+		t.Errorf("FirstOpenBackup in the restored copy = %+v, want it dismissed", again)
+	}
+}

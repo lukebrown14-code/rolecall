@@ -3,6 +3,7 @@ package tracker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -213,7 +214,8 @@ type MoveOptions struct {
 // nothing, and without Force it refuses Documents that are not Ready with a *NotReadyError.
 // A result with Wrote false means a was already at status: nothing was written and there is
 // nothing to undo. An error with Wrote true means the Status moved but o.NextStep was not
-// written; the move can still be undone.
+// written, or, when store.Made reports it, that all was written with a warning; the move can still be
+// undone.
 func (s *Session) Move(a store.Application, status string, o MoveOptions) (store.MoveResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -281,13 +283,22 @@ func (s *Session) moveIn(tx *store.Store, a store.Application, status string, o 
 	return r, u, nil
 }
 
+// stopped is the failure err of one of several changes, with the warning of one made before it.
+func stopped(err, warning error) error {
+	if warning == nil {
+		return err
+	}
+	return fmt.Errorf("%w. Before that: %v", err, warning) // not wrapped: err is not made
+}
+
 // SetCloseReason records one reason on every Application a move to Rejected or Withdrawn
 // just closed. Asking is optional and follows the move, so it is no undo entry of its own:
 // undoing the move takes the reason away again. apps may be as they were before that move:
 // what counts is the Status on disk, and one that is neither Rejected nor Withdrawn now, or
-// whose folder is gone, is skipped. It stops at the first failure. written is the folders
-// that took the reason, so with no error the rest of apps were skipped.
-func (s *Session) SetCloseReason(apps []store.Application, reason string) (written []string, err error) {
+// whose folder is gone, is skipped. It stops at the first failure, which a warning (store.Made) is
+// not; the last warning is returned. written is the folders that took the reason, so with no error
+// the rest of apps were skipped.
+func (s *Session) SetCloseReason(apps []store.Application, reason string) (written []string, warning error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, a := range apps {
@@ -309,11 +320,13 @@ func (s *Session) SetCloseReason(apps []store.Application, reason string) (writt
 			written = append(written, a.Folder)
 			return nil
 		})
-		if err != nil {
-			return written, err
+		if store.Made(err) {
+			warning = err
+		} else if err != nil {
+			return written, stopped(err, warning)
 		}
 	}
-	return written, nil
+	return written, warning
 }
 
 // RecordFollowUp records that the Owner followed up today on an Applied or Interviewing

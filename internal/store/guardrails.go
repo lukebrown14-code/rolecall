@@ -193,13 +193,13 @@ func (s *Store) setGuardrailModes(was, change map[Guardrail]GuardrailMode) error
 		}
 		return tx.changeSetting(guardrailsKey, value)
 	})
-	if err != nil {
+	if err != nil && !Made(err) {
 		return err
 	}
 	for _, g := range changed {
 		s.RecordActivity(Activity{Event: "guardrail", Source: "settings", Guardrail: g.Name(), Mode: change[g], Outcome: "ok"})
 	}
-	return nil
+	return err
 }
 
 // askInsteadOfAllow sets every Guardrail stored as exactly "allow" to "ask" in the staged

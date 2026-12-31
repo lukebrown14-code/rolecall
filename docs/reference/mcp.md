@@ -161,7 +161,8 @@ local user and may use your Harness's provider according to that Harness's setti
   website answered, is never repeated.
 - **Done, with a warning.** A change that was made while a later step failed, such as a disk that
   did not confirm it, is a normal result: it has its usual fields and recovery numbers, and
-  `warning` says what to tell the Owner. Do not repeat the change. A change that was made only in
+  `warning` says what to tell the Owner. Do not repeat the change. A tool whose result has no
+  `warning` gives an error, `external_failed`, that starts `done, but not finished`: do not repeat that change either. A change that was made only in
   part is an error, `external_failed`. Its message says what is done, what is left, which deleted
   item or version holds the older files, and what to do next.
 - **Size.** A Markdown argument over 1 MiB is `invalid`. So is a `meta.yml` text value over 300
@@ -407,6 +408,9 @@ The `reason` of an `unchecked` row is one word, never the page's own:
 | `not_a_lead`, `no_url`, `not_found`, `invalid`, `malformed`, `refused`, `external_failed` | the id is not a Lead with an ad address that can be written |
 | `changed` | it stopped being that Lead with that `url` while the ad was fetched |
 | `write_failed` | `meta.yml` could not be written |
+
+A `live`, `gone` or `closed` row has the `reason` `saved_but_disk_did_not_confirm` when it was written and the disk
+did not confirm it.
 
 One call runs at a time, for at most 5 minutes, fetching 4 pages at once and one at a time
 from any host, a second apart, each for at most 20 seconds, with `fetch_ad`'s public-address
@@ -938,7 +942,7 @@ Every subsequent change requires that attempt. `cancel` discards a prepared revi
 `approve` requires `approved: true` and `form_revision`, the revision of the
 [form record](#form-records) the Owner reviewed. It is refused unless that is the current
 revision and the record is `ready_for_approval`. It durably marks the attempt `verify` before
-returning `submit_once`. While unresolved, `get_application.submission_state` shows
+returning `submit_once`. If the disk does not confirm the mark, the call fails: do not submit the form. While unresolved, `get_application.submission_state` shows
 `verify` and conflicting Status moves are refused. Only `confirm` or `not_received`
 with `confirmed: true` resolve it. Confirmation saves just the staged PDFs the form record lists and the optional
 receipt, with the form record as text, in the sent packet and records Applied. If that is

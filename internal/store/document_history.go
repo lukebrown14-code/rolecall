@@ -188,6 +188,9 @@ func (d *managedDocument) confirmKept(data []byte) error {
 	if data == nil {
 		return d.s.confirmRecords()
 	}
+	if err := d.s.recordsFlushed(); err != nil {
+		return err
+	}
 	digest := sumDocument(data)
 	file, err := d.snapshot(digest, d.s.fs())
 	if err != nil {

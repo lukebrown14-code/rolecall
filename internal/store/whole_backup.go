@@ -16,8 +16,10 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"modernc.org/sqlite"
@@ -89,6 +91,77 @@ type unreadable struct{ err error }
 func (u unreadable) Error() string { return u.err.Error() }
 func (u unreadable) Unwrap() error { return u.err }
 
+// unwritable is a failure to write the copy.
+type unwritable struct{ err error }
+
+func (u unwritable) Error() string { return u.err.Error() }
+func (u unwritable) Unwrap() error { return u.err }
+
+// Why the disk that a backup is on cannot store something, whatever is tried.
+const (
+	noSuchName = "the disk the backup is on cannot store its name"
+	sameName   = "the disk the backup is on cannot tell its name from another there, such as one that differs only in capitals"
+	tooLarge   = "it is larger than the disk the backup is on can store"
+	noFolder   = "the disk the backup is on cannot store the folder it is in"
+)
+
+const (
+	opOpen  = "open"
+	opMkdir = "mkdir"
+)
+
+// cannotStore is which of these err, from storing target in stage, says, or "".
+func cannotStore(stage, target string, err error) string {
+	at, ok := errors.AsType[*os.PathError](err)
+	switch {
+	case !ok:
+	case at.Op == opWrite && errors.Is(err, syscall.EFBIG):
+		return tooLarge
+	case at.Op != opOpen && at.Op != opMkdir:
+	case errors.Is(err, os.ErrExist):
+		return sameName // the backup's folder was empty
+	case errors.Is(err, syscall.ENAMETOOLONG):
+		// The name, and not the path.
+		if _, err := os.Lstat(filepath.Join(stage, filepath.Base(target))); errors.Is(err, syscall.ENAMETOOLONG) {
+			return noSuchName
+		}
+	case badName(err):
+		return noSuchName
+	}
+	return ""
+}
+
+// badName reports that a disk said err of a name that it cannot store.
+func badName(err error) bool {
+	return errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.EILSEQ) || errors.Is(err, syscall.ENAMETOOLONG) ||
+		runtime.GOOS == windowsOS && errors.Is(err, errInvalidName)
+}
+
+// errInvalidName is what Windows says of a name that a disk cannot store.
+const errInvalidName = syscall.Errno(123)
+
+// storing, when a test sets it, is what the disk of a copy says of each file and folder about to be
+// made there.
+var storing func(op, target string) error
+
+func atStoring(op, target string) error {
+	if storing != nil {
+		return storing(op, target)
+	}
+	return nil
+}
+
+func makeCopyFolder(target string) error {
+	err := atStoring(opMkdir, target)
+	if err == nil {
+		err = os.Mkdir(target, privateDirMode)
+	}
+	if err != nil {
+		return unwritable{err}
+	}
+	return nil
+}
+
 type sourceReader struct{ io.Reader }
 
 func (r sourceReader) Read(p []byte) (int, error) {
@@ -109,7 +182,8 @@ func reason(err error) string {
 }
 
 // copyHashed is the SHA-256 of the file at path, copied to target unless that is "". The copy
-// is private, and keeps the modification time and whether the Owner can run it.
+// is private, and keeps the modification time and whether the Owner can run it. An error is
+// unreadable or unwritable.
 func copyHashed(path, target string, batch *durableBatch) (string, error) {
 	in, err := os.OpenFile(path, os.O_RDONLY|openOwn, 0)
 	if err != nil {
@@ -128,18 +202,30 @@ func copyHashed(path, target string, batch *durableBatch) (string, error) {
 		_, err = io.Copy(h, sourceReader{in})
 		return hex.EncodeToString(h.Sum(nil)), err
 	}
+	if err := atStoring(opOpen, target); err != nil {
+		return "", unwritable{err}
+	}
 	const ownerRuns = 0o100
 	out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, privateFileMode|info.Mode()&ownerRuns)
 	if err != nil {
+		return "", unwritable{err}
+	}
+	if err = atStoring(opWrite, target); err == nil {
+		_, err = io.Copy(io.MultiWriter(out, h), sourceReader{in})
+	}
+	if unread := (unreadable{}); errors.As(err, &unread) {
+		_, _ = out.Close(), os.Remove(target)
 		return "", err
 	}
-	_, err = io.Copy(io.MultiWriter(out, h), sourceReader{in})
 	if err = errors.Join(err, out.Close()); err != nil {
-		return "", errors.Join(err, os.Remove(target))
+		return "", unwritable{errors.Join(err, os.Remove(target))}
 	}
 	batch.file(target)
 	batch.dir(filepath.Dir(target))
-	return hex.EncodeToString(h.Sum(nil)), os.Chtimes(target, info.ModTime(), info.ModTime())
+	if err := os.Chtimes(target, info.ModTime(), info.ModTime()); err != nil {
+		return "", unwritable{err}
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // wholeCopy copies one Workspace folder to one stage.
@@ -317,7 +403,7 @@ func (w *wholeCopy) stored(rel string) string {
 }
 
 // copyListed lists what is in the folder now, and copies it to stage unless that is "". What
-// cannot be read is listed with the reason. An error is a failure to write the copy, or to
+// cannot be read, or stored there, is listed with the reason. An error is a failure to write the copy, or to
 // read the folder at all.
 func (w *wholeCopy) copyListed(stage string) (map[string]backupEntry, error) {
 	found := map[string]backupEntry{}
@@ -337,7 +423,9 @@ func (w *wholeCopy) copyListed(stage string) (map[string]backupEntry, error) {
 		if walkErr != nil {
 			// A folder, listed and made a moment ago.
 			e := found[name]
-			e.why = reason(walkErr)
+			if !e.unstorable() {
+				e.why = reason(walkErr)
+			}
 			found[name] = e
 			return nil
 		}
@@ -360,13 +448,22 @@ func (w *wholeCopy) copyListed(stage string) (map[string]backupEntry, error) {
 		target := ""
 		if stage != "" {
 			target = filepath.Join(stage, filepath.FromSlash(e.stored))
+			if i := strings.LastIndex(name, "/"); i > 0 && found[name[:i]].unstorable() {
+				e.why = noFolder // and never in a folder of the same name
+				found[name] = e
+				return nil
+			}
 		}
 		switch {
 		case entry.IsDir():
 			e.kind = heldFolder
 			if stage != "" {
-				if err := os.Mkdir(target, privateDirMode); err != nil {
-					return err
+				if err := makeCopyFolder(target); err != nil {
+					if e.why = cannotStore(stage, target, err); e.why == "" {
+						return err
+					}
+					e.kind = notHeld
+					break
 				}
 				batch.dir(filepath.Dir(target))
 				batch.dir(target)
@@ -377,7 +474,9 @@ func (w *wholeCopy) copyListed(stage string) (map[string]backupEntry, error) {
 			case errors.As(err, &unread):
 				e.why = reason(unread.err)
 			case err != nil:
-				return err
+				if e.why = cannotStore(stage, target, err); e.why == "" {
+					return err
+				}
 			default:
 				e.kind, e.is = heldFile, sum
 			}
@@ -435,6 +534,7 @@ func (w *wholeCopy) copyTo(stage string, keep []string) (map[string]backupEntry,
 			backupListed()
 		}
 		now, err := w.copyListed("")
+		keepUnstorable(now, held)
 		if err != nil || maps.Equal(held, now) {
 			return held, err
 		}
@@ -453,6 +553,16 @@ func (w *wholeCopy) copyTo(stage string, keep []string) (map[string]backupEntry,
 		}
 		if err := emptyBut(stage, keep); err != nil {
 			return nil, err
+		}
+	}
+}
+
+// keepUnstorable gives now, a list of what is in the folder, what held says of each entry that the
+// backup's disk cannot store.
+func keepUnstorable(now, held map[string]backupEntry) {
+	for name, e := range held {
+		if _, there := now[name]; there && e.unstorable() {
+			now[name] = e
 		}
 	}
 }
@@ -514,11 +624,18 @@ func (e backupEntry) changing() bool {
 	return slices.Contains([]string{keptChanging, appearedLate, movedAway, changedKind}, e.why)
 }
 
+// unstorable reports an entry that the disk of the backup cannot store.
+func (e backupEntry) unstorable() bool {
+	return e.kind == notHeld && slices.Contains([]string{noSuchName, sameName, tooLarge, noFolder}, e.why)
+}
+
 // fix is what the Owner can do about an entry that is not held in full.
 func (e backupEntry) fix() string {
 	switch {
 	case e.changing():
 		return "Close the program that is changing it."
+	case e.unstorable():
+		return "Save the backup on another disk."
 	case e.kind == heldLink:
 		return "Put the file or folder it leads to in its place."
 	case e.why == noFile:
@@ -539,9 +656,16 @@ type savedBackup struct {
 	publishedCopy
 }
 
-// stillThere is errChanged when the backup is not where it was saved, as it was checked.
-func (b *savedBackup) stillThere() error {
-	if now, err := b.list.stamps(b.path); err != nil || !maps.Equal(now, b.stamps) {
+// stillThere is errChanged when the backup is not where it was saved, as it was checked, but for the
+// files called but.
+func (b *savedBackup) stillThere(but ...string) error {
+	now, err := b.list.stamps(b.path)
+	for _, name := range but {
+		if err == nil {
+			now[name] = b.stamps[name]
+		}
+	}
+	if err != nil || !maps.Equal(now, b.stamps) {
 		return fmt.Errorf("the backup at %s %w", DisplayText(b.path), errChanged)
 	}
 	return nil
@@ -655,9 +779,15 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading, reuse bool,
 	if forUpdate {
 		reserved = []string{updateBackupMarker}
 	}
-	var still func() error // opening has a watch, and tries again
+	var still func(named bool) error // opening has a watch, and tries again
 	if forUpdate {
-		still = s.refuseIfReplaced
+		still = func(named bool) error {
+			if err := s.refuseIfReplaced(); err != nil || !named {
+				return err
+			}
+			// Its seal is not in place yet.
+			return errors.Join(saved.stillHolds(root, nil), saved.stillThere(backupSeal), watch.unchanged())
+		}
 	}
 	made, err := publishCopy([]string{root}, dest, func(stage string) error {
 		w, err := newWholeCopy(root, reserved...)
@@ -767,6 +897,9 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading, reuse bool,
 	}
 	if err := atStep(root, stepSaved); err != nil {
 		return nil, err
+	}
+	if forUpdate {
+		return saved, nil
 	}
 	return saved, errors.Join(saved.stillHolds(root, nil), saved.stillThere(), watch.unchanged())
 }
@@ -1065,6 +1198,17 @@ func notDamage(err error) error {
 	return nil
 }
 
+// diskFull reports that err is from a disk with no room left, or none left for the Owner.
+func diskFull(err error) bool {
+	_, kind := sqliteCode(err)
+	if kind == sqlite3.SQLITE_FULL || errors.Is(err, errDiskFull) || errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
+		return true
+	}
+	// What Windows says: the disk is full, twice, and the quota is used up.
+	at, ok := errors.AsType[syscall.Errno](err)
+	return ok && runtime.GOOS == windowsOS && slices.Contains([]syscall.Errno{39, 112, 1295}, at)
+}
+
 // earlier is a whole backup at version, saved beside the Workspace before dest, that still
 // holds exactly what is in the folder and database, or nil. It passes over one that a restore
 // would not accept, or that others can read, and makes sure that all of it is on disk: the try
@@ -1078,6 +1222,7 @@ func (w *wholeCopy) earlier(dest string, version int, database map[string]backup
 	same := func(list backupList) (bool, error) {
 		now, err := w.copyListed("")
 		maps.Copy(now, database)
+		keepUnstorable(now, list.entries)
 		// Nor may anything have been there since this save started that the backup does not name.
 		accounted := maps.Clone(list.entries)
 		w.account(accounted)
@@ -1239,10 +1384,14 @@ func checkWhole(source, stage string, seal, data []byte, to map[string]string) (
 		at, options = stage, "&_pragma=journal_mode(TRUNCATE)"
 	}
 	db, err := openWorkspaceDB(at, options)
-	if err != nil {
-		return list, nil, err
+	if err == nil {
+		err = errors.Join(checkDatabase(db, true), db.Close())
 	}
-	return list, unmade, errors.Join(checkDatabase(db, true), db.Close())
+	_, kind := sqliteCode(err)
+	if stage != "" && !notOurs(err) && slices.Contains([]int{sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_NOMEM}, kind) {
+		err = unwritable{err}
+	}
+	return list, unmade, err
 }
 
 // lostToWindows is the first entry the backup at source is missing because Windows cannot hold the
@@ -1296,6 +1445,9 @@ func restoreWhole(source, stage string, seal, data []byte, folds bool, report *R
 			}
 			return plan, fmt.Errorf("Windows cannot store the name %q, so this copy of the backup is missing it. "+
 				"Restore the original backup on the computer that made it. Nothing was restored here", name)
+		}
+		if errors.As(err, new(unwritable)) {
+			return plan, fmt.Errorf("the restored Workspace could not be written: %w. The backup is as it was", err)
 		}
 		return plan, fmt.Errorf("backup is damaged or incomplete: %w", err)
 	}

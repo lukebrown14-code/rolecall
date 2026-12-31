@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/private"
@@ -165,6 +166,12 @@ func isUpdateBackup(id, path, original string, handedOver bool) bool {
 		stored := filepath.Join(path, filepath.FromSlash(entry.stored))
 		switch entry.kind {
 		case notHeld:
+			if entry.unstorable() {
+				if !list.isNothingNew(path, stored) {
+					return false
+				}
+				continue
+			}
 			// Under what the backup holds as no folder, there is nothing to look for.
 			if i := strings.LastIndex(name, "/"); i > 0 && list.entries[name[:i]].kind != heldFolder {
 				continue
@@ -186,6 +193,24 @@ func isUpdateBackup(id, path, original string, handedOver bool) bool {
 	}
 	_, err = list.checkCopy(path, "", nil)
 	return err == nil
+}
+
+// isNothingNew reports that at, the place in backup of what its disk could not store, has nothing, or
+// what the backup holds under a name that the disk takes for the same one.
+func (l backupList) isNothingNew(backup, at string) bool {
+	info, err := identify(at)
+	if err != nil {
+		return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || badName(err)
+	}
+	for _, e := range l.entries {
+		if e.kind == notHeld {
+			continue
+		}
+		if held, err := identify(filepath.Join(backup, filepath.FromSlash(e.stored))); err == nil && os.SameFile(held, info) {
+			return true
+		}
+	}
+	return false
 }
 
 const updateBackupMarkHead = "Rolecall update backup v"
