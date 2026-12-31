@@ -61,6 +61,11 @@ the Workspace writable, then open it again. Rolecall tells you where the first b
 notice and under **Settings → Backup and export**. It never removes these backups. Delete old ones
 yourself; keep them as private as the Workspace. A new Workspace needs none.
 
+Some disks, such as some network and removable ones, cannot confirm that a backup was saved. Rolecall
+still opens the Workspace there and says so in the notice; keep a copy of the backup on another disk.
+It does not change the database format there. Copy the Workspace folder to this computer's own disk
+and open it there.
+
 The number after `-backup-v` is the Workspace version, and `-v0-` is from before the database
 (v0.7.4 and earlier). Restore any of them with `rolecall restore`.
 
