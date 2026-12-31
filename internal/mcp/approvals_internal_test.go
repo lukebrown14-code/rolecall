@@ -101,7 +101,10 @@ func TestNoAnswerInTimeWritesNothing(t *testing.T) {
 	})
 	t.Run("asked in the result", func(t *testing.T) {
 		s, client := slowOwner(t, "2026-07-28", time.Nanosecond, &sdk.ClientOptions{
-			ElicitationHandler: func(context.Context, *sdk.ElicitRequest) (*sdk.ElicitResult, error) { return accept, nil }})
+			ElicitationHandler: func(context.Context, *sdk.ElicitRequest) (*sdk.ElicitResult, error) {
+				time.Sleep(50 * time.Millisecond) // the Windows clock can stand still for 16 ms
+				return accept, nil
+			}})
 		result, err := client.CallTool(t.Context(), create)
 		refusedLate(t, s, result, err, "unapproved")
 		// The server still knew what it had asked, so the record names the Guardrail.
