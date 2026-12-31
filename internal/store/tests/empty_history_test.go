@@ -182,22 +182,10 @@ func TestRecordSentNeverLeavesARecordBroken(t *testing.T) {
 		t.Fatalf("sent/ was made: %v", err)
 	}
 
-	// Outside an import, a bad manifest is still named with its line and what to do.
-	manifest := filepath.Join(folder, "sent", "manifest.yml")
-	if err := os.Mkdir(filepath.Dir(manifest), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	putText(t, manifest, "files:\n  - nope\n")
-	_, err := s.AppendStatus(folder, store.StatusApplied, time.Now())
-	if err == nil || !strings.Contains(err.Error(), manifest+":2: ") || !strings.Contains(err.Error(), "Correct that line") {
-		t.Fatalf("a move with a bad manifest = %v", err)
-	}
-	requireEmptyHistoryLead(t, s, folder)
-	if err = os.RemoveAll(filepath.Dir(manifest)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.Move(folder, store.StatusApplied, time.Now()); err != nil {
-		t.Fatal(err)
+	// A sent/ with a bad manifest is set aside, and never recorded.
+	putText(t, filepath.Join(folder, "sent", "manifest.yml"), "files:\n  - nope\n")
+	if r, err := s.Move(folder, store.StatusApplied, time.Now()); err != nil || !r.MadeSent || r.SetAside == "" {
+		t.Fatalf("Move = %+v, %v", r, err)
 	}
 	if a, err := s.Rescan(folder); err != nil || a.Status != store.StatusApplied || a.Malformed != nil {
 		t.Fatalf("moved = %+v, %v", a, err)

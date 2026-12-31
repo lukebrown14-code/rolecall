@@ -837,7 +837,7 @@ history is not part of any version, so no restore changes it.
 
 | Tool | Input | Notes |
 |---|---|---|
-| `move_application` | `id`, `status`, `application_id?`, `force?` | `destructiveHint`. Freezes `sent/` on Applied and requires Ready documents, including current PDFs (SCHEMA.md), unless `force` is set. Dismisses only a Lead or Draft that was never sent (below) |
+| `move_application` | `id`, `status`, `application_id?`, `force?` | `destructiveHint`. Freezes `sent/` on Applied, moving one with other documents to `sent.earlier-<date>/` with a `warning`, and requires Ready documents, including current PDFs (SCHEMA.md), unless `force` is set. Dismisses only a Lead or Draft that was never sent (below) |
 
 **Dismissing.** `move_application` and `apply_rules` refuse an Application whose `status_log` holds
 `Applied` or any later Status, whatever its Status is now, so moving it back to Lead first changes
@@ -929,6 +929,7 @@ owns the browser and attests to approval and employer confirmation. Rolecall nev
 clicks Submit. See the [Harness procedure](../../plugin/skills/rolecall/references/submit.md).
 
 Pass the Application `id` and `action`. Use `status` to recover an attempt.
+When `prepare` returns `set_aside`, a `sent/` that no submission made is now in that folder: tell the Owner.
 `prepare` returns private local PDF paths for browser upload only and an `attempt`.
 Every subsequent change requires that attempt. `cancel` discards a prepared review.
 `approve` requires `approved: true` and durably marks the attempt `verify` before
