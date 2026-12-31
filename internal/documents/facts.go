@@ -8,7 +8,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 const notAvailableTitle = "Facts that are NOT available"
@@ -37,7 +40,7 @@ func (g Gates) FactErrors(text string, letter bool, company string) []string {
 // factErrors is every reason the text breaks the fact rules. company is the employer
 // a letter is to: its own digits ("4-Sight") are part of the name, not a claim.
 func (g Gates) factErrors(text string, letter bool, company string) []string {
-	profile := universalNewlines(g.Profile.Master)
+	profile := store.WithoutExperienceKeeps(universalNewlines(g.Profile.Master))
 	errs := numberErrors(text, profile+"\n"+universalNewlines(g.Profile.Projects)+"\n"+universalNewlines(g.Profile.Evidence), letter, company)
 	for _, term := range notAvailableTerms(profile) {
 		haystack, starts := findTerm(text, term)
@@ -491,7 +494,19 @@ func profileRoles(profile string) []role {
 	return roles
 }
 
+var isoExperienceMonth = regexp.MustCompile(`\b[0-9]{4}-(?:0[1-9]|1[0-2])\b`)
+
+var longExperienceMonth = regexp.MustCompile(`(?i)\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(\s+[0-9]{4})\b`)
+
 func normalDates(s string) string {
+	s = isoExperienceMonth.ReplaceAllStringFunc(s, func(value string) string {
+		month, _ := time.Parse("2006-01", value)
+		return month.Format("Jan 2006")
+	})
+	s = longExperienceMonth.ReplaceAllStringFunc(s, func(value string) string {
+		fields := strings.Fields(value)
+		return fields[0][:len("Jan")] + " " + fields[1]
+	})
 	return dashWithSpace.ReplaceAllString(spaceRun.ReplaceAllString(lower(strip(s)), " "), "-")
 }
 

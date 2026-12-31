@@ -69,9 +69,13 @@ in the order asked:
   relocation, a licence): answer only from the Profile, the form answers or applicable facts in `rolecall://settings`.
   When none holds the fact, or they disagree, write `[Owner to answer: <what is needed>]` and
   ask. Never default to "yes".
+- **Common questions** (visa expiry, criminal convictions, travel, current pay, privacy policy,
+  relatives at the company, a declaration that the answers are true): `read_form_answers` lists
+  their `state` in `common`. Only a `saved` one is known. Mark the rest `[Owner to answer]`, and
+  offer [the short interview](common-questions.md) for `unanswered` and `out_of_date` ones.
 - **Form details** come from the form answers as written. `declarations.default` answers only a
-  standard declaration (conflict of interest, criminal record, background check) with no key of
-  its own. Give a diversity answer only when `diversity` holds it, never one worked out from
+  standard declaration (conflict of interest, background check) with no key of its own, never
+  criminal convictions or that the answers are true. Give a diversity answer only when `diversity` holds it, never one worked out from
   anything else. For a privacy statement or opt-in, say what `consents` chooses.
 - **Where the Profile has no evidence** for what the question wants (a gap, or a selection
   criterion with no matching fact), do not stretch. Say what the Owner can honestly say, with the

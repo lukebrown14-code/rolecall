@@ -150,16 +150,14 @@ func sentPlanOf(a store.Application) sentPlan {
 		if d.Attached != nil {
 			files.Names = append(files.Names, store.DisplayText(d.Attached.Name)+" · attached")
 		}
-		for _, name := range a.BuiltPDFs(d.Document) {
-			if !listed[name] {
-				files.Names = append(files.Names, store.DisplayText(name)+" · built PDF")
-				listed[name] = true
-			}
+		if name := a.CurrentBuiltPDF(d.Document); name != "" {
+			files.Names = append(files.Names, store.DisplayText(name)+" · built PDF")
+			listed[name] = true
 		}
 		p.Files = append(p.Files, files)
 	}
 	other := sentFiles{Document: "Other PDFs"}
-	for _, name := range a.PDFs {
+	for _, name := range a.PDFsToFreeze() {
 		if !listed[name] {
 			other.Names = append(other.Names, store.DisplayText(name))
 		}

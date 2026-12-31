@@ -416,7 +416,7 @@ func TestAnUnconfirmedPacketIsNotCalledUntouched(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); err != nil {
+	if _, err = s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: reviewedForm(t, s, folder)}); err != nil {
 		t.Fatal(err)
 	}
 	confirm := SubmissionRequest{Action: submissionConfirm, Attempt: packet.Attempt, Confirmed: true}

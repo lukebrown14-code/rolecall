@@ -142,11 +142,12 @@ var formSections = map[string]string{
 	"address":      "street city state postcode country",
 	"phone":        "display compact",
 	"links":        "linkedin github website",
-	"work_rights":  "visa needs_sponsorship notice",
+	"work_rights":  "visa visa_expiry needs_sponsorship notice",
 	"declarations": "",
 	"consents":     "privacy_statement marketing_opt_ins",
 	"diversity":    "",
 	"questions":    "",
+	"answered":     "travel_plans current_pay",
 }
 
 // formAnswers is every answer form-answers.yml gives, worked out from its text, as a fact
@@ -221,7 +222,7 @@ func manifest(f facts, rel string, data []byte) error {
 			}
 			f.set(at.UTC().Format(time.RFC3339), "sentat", rel)
 			listing = false
-		case slices.Contains(strings.Fields("schema url source application_id salary_expected salary_basis salary_stated_as"), line.key):
+		case slices.Contains(strings.Fields("schema url source application_id attempt salary_expected salary_basis salary_stated_as"), line.key):
 			f.set(line.value, "manifest", rel, line.key)
 			listing = false
 		default:

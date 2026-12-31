@@ -82,8 +82,14 @@ func TestWindowsBuildRealPDFs(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.builder.Plugin = plugin
-	const title = "Product Manager: Growth | Platform"
-	w.meta(title, "Acme", store.StatusLead, "")
+	// Another Application to the company puts the title in the PDF names too, so they are long and
+	// have the characters that Windows refuses taken out.
+	const title, company = "Product Manager: Growth | Platform", "Acme Élan"
+	w.meta("Tester", company, store.StatusApplied, "")
+	w.write("jobs/SWE/other/meta.yml", w.read("jobs/SWE/"+filepath.Base(w.folder)+"/meta.yml"))
+	w.write("jobs/SWE/other/jd.md", "Another ad.\n")
+	w.meta(title, company, store.StatusLead, "")
+	w.doc("cover-letter.md", strings.ReplaceAll(pipelineLetter, "Acme", company))
 	result, err := w.application(t.Context(), documents.Options{SkipURLCheck: true})
 	if err != nil {
 		t.Fatalf("build: %v\nnotes: %v", err, result.Notes)
@@ -96,8 +102,8 @@ func TestWindowsBuildRealPDFs(t *testing.T) {
 		t.Fatalf("title changed during the build: %v, %v", app, err)
 	}
 	for i, path := range result.PDFs {
-		want := []string{"Alex Quinn Resume Acme Product Manager - Growth - Platform.pdf",
-			"Alex Quinn Acme Product Manager - Growth - Platform Cover Letter.pdf"}[i]
+		want := []string{"resume-acme-élan-product-manager-growth-platform.pdf",
+			"cover-letter-acme-élan-product-manager-growth-platform.pdf"}[i]
 		if filepath.Base(path) != want {
 			t.Errorf("PDF name = %q, want %q", filepath.Base(path), want)
 		}
