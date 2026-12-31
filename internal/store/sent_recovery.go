@@ -135,8 +135,8 @@ func (r *sentRecord) look(dirs []string, read func(dir string) map[string]frozen
 				continue
 			}
 			free := slices.DeleteFunc(copies(dir), func(other string) bool { return good[other] })
-			// Several with the recorded files and nothing else are one copy.
-			if len(free) == 0 || len(free) > 1 && slices.ContainsFunc(free, func(other string) bool { return len(is[other]) != len(r.digests[dir]) }) {
+			// Those with the recorded files and nothing else are one copy. More in one makes it unclear.
+			if len(free) == 0 || slices.ContainsFunc(free, func(other string) bool { return len(is[other]) != len(r.digests[dir]) }) {
 				continue
 			}
 			from := free[0]
@@ -228,7 +228,10 @@ func (s *Store) repairSent(r *sentRecord, quick bool) (sentLook, error) {
 		return sentLook{dirs: dirs}, nil
 	}
 	l := r.look(dirs, func(dir string) map[string]frozenFile {
-		files, _ := readSent(filepath.Join(folder, dir)) // what cannot be read is not as recorded
+		files, err := readSent(filepath.Join(folder, dir))
+		if err != nil {
+			files[""] = frozenFile{} // there may be more in it, so it is never exact
+		}
 		return files
 	})
 	if len(l.renames) == 0 {
@@ -269,12 +272,11 @@ func (s *Store) checkAllSent() {
 			if !slices.Contains(l.dirs, dir) {
 				state = name(dir) + " is missing"
 			}
-			s.NotePrivacy("The files that Rolecall recorded as sent are in "+name(l.unclear[dir])+". "+state+
-				". Rolecall changed nothing. Check which you sent. The next move to Applied keeps the old folders and makes a new copy.", false)
+			s.note(privacyNote{still: s.recordedStill(r.folder, dir, r.digests[dir]), text: "The files that Rolecall recorded as sent are in " + name(l.unclear[dir]) + ". " + state +
+				". Rolecall changed nothing. Check which you sent. The next move to Applied keeps the old folders and makes a new copy."})
 		}
 		for _, dir := range l.wrong {
-			s.NotePrivacy("The copy of what you sent in "+name(dir)+" is not as Rolecall saved it: a file there was changed, or is missing. Rolecall left it as it is, and "+
-				"cannot save a backup until it is put right. Put the files back as they were, from a backup, then open Rolecall again.", false)
+			s.noteWrong(r.folder, dir, r.digests[dir])
 		}
 		if r.digests[sentDir] == nil && slices.Contains(l.dirs, sentDir) {
 			s.noteUnrecorded(r)
@@ -282,6 +284,21 @@ func (s *Store) checkAllSent() {
 		for _, dir := range l.dirs {
 			s.noteSetAside(r.folder, dir)
 		}
+	}
+}
+
+// noteWrong tells the Owner that the files recorded in dir of folder, as rows, are not there.
+func (s *Store) noteWrong(folder, dir string, rows map[string][]byte) {
+	s.note(privacyNote{still: s.recordedStill(folder, dir, rows), text: "The copy of what you sent in `" + DisplayText(folder+"/"+dir) + "/` is not as Rolecall saved it: a file there was changed, or is missing. Rolecall left it as it is, and " +
+		"cannot save a backup until it is put right. Put the files back as they were, from a backup, then open Rolecall again."})
+}
+
+// recordedStill reports whether rows are still the records of dir in folder. A move to Applied
+// can give them to another folder, and what a note says to do in dir is then wrong.
+func (s *Store) recordedStill(folder, dir string, rows map[string][]byte) func() bool {
+	return func() bool {
+		now, err := sentRecords(s.db, folder)
+		return err != nil || len(now) == 1 && reflect.DeepEqual(now[0].digests[dir], rows)
 	}
 }
 
@@ -299,6 +316,17 @@ func (s *Store) noteUnrecorded(r *sentRecord) {
 			there, lost := lexists(filepath.Join(folder, sentDir))
 			return err != nil || lost != nil || there && !recorded
 		}})
+}
+
+// noteIfUnrecorded is noteUnrecorded for a sent/ that an Undo has just left without records.
+func (s *Store) noteIfUnrecorded(folder string) {
+	there, err := lexists(filepath.Join(folder, sentDir))
+	if err != nil || !there {
+		return
+	}
+	if records, err := sentRecords(s.db, s.relativePath(folder)); err == nil && len(records) == 1 && records[0].digests[sentDir] == nil {
+		s.noteUnrecorded(records[0])
+	}
 }
 
 // noteSetAside tells the Owner of the copy that a move set aside in dir of folder, a path as the
@@ -638,6 +666,7 @@ func (s *Store) unpublishSent(folder string, r MoveResult, at time.Time) error {
 type SentUndo struct {
 	made                 bool
 	kept                 bool   // a copy from before was used again
+	recorded             bool   // and it had no records before the move
 	sent                 string // sentPrint of sent/
 	earlier, earlierSent string // the folder set aside, and its sentPrint
 	err                  error  // why sent/ could not be read
@@ -645,7 +674,7 @@ type SentUndo struct {
 
 // SentAfter is the SentUndo of the move of the Application in folder that gave r just now.
 func (s *Store) SentAfter(folder string, r MoveResult) SentUndo {
-	u := SentUndo{made: r.MadeSent, kept: r.KeptSent, earlier: r.SetAside}
+	u := SentUndo{made: r.MadeSent, kept: r.KeptSent, recorded: r.recorded, earlier: r.SetAside}
 	u.sent, u.err = sentPrint(filepath.Join(folder, sentDir))
 	if u.earlier != "" && u.err == nil {
 		u.earlierSent, u.err = sentPrint(filepath.Join(folder, u.earlier))
@@ -677,7 +706,8 @@ func (u SentUndo) still(folder string) error {
 // UndoMove takes back a move of the Application in folder: it appends status, the one the move
 // left, and with it sets aside the sent/ that the move made and puts back the one that move set
 // aside. All of it is done or none. An Undo that needs a copy which is no longer the one u says is
-// refused with ErrSentChanged.
+// refused with ErrSentChanged. The records of sent/ are again what they were before the move: an
+// Undo never makes a copy one that was sent.
 func (s *Store) UndoMove(folder, status string, at time.Time, u SentUndo) (wrote bool, err error) {
 	if !validStatus(status) {
 		return false, fmt.Errorf("invalid Status %q", status)
@@ -691,14 +721,17 @@ func (s *Store) UndoMove(folder, status string, at time.Time, u SentUndo) (wrote
 				return false, err
 			}
 		}
-		if !u.made {
+		if !u.made && !u.recorded {
 			return s.editRecord(folder, "", statusChange(status, at))
 		}
-		undone, err := s.freeSentName(folder, sentUndonePrefix, at)
-		if err != nil {
-			return false, err
+		var renames []sentRename
+		if u.made {
+			undone, err := s.freeSentName(folder, sentUndonePrefix, at)
+			if err != nil {
+				return false, err
+			}
+			renames = append(renames, sentRename{sentDir, undone})
 		}
-		renames := []sentRename{{sentDir, undone}}
 		if u.earlier != "" {
 			renames = append(renames, sentRename{u.earlier, sentDir})
 		}
@@ -706,16 +739,26 @@ func (s *Store) UndoMove(folder, status string, at time.Time, u SentUndo) (wrote
 		if err != nil {
 			return false, err
 		}
+		want := was.renamed(renames...).moved(status, nil)
+		if u.recorded {
+			delete(want.digests, sentDir)
+		}
 		wrote, err := s.editRecord(folder, "", statusChange(status, at), func(tx *sql.Tx) error {
+			if u.recorded {
+				in := s.relativePath(filepath.Join(folder, sentDir)) + "/"
+				_, err := tx.Exec("DELETE FROM application_sent_files WHERE instr(path,?)=1", in)
+				return err
+			}
 			return s.carrySent(tx, folder, renames...)
 		})
 		if err != nil {
-			kept, back := s.carriedBack(folder, was, was.renamed(renames...).moved(status, nil), renames...)
-			if kept {
-				return true, nil
+			kept, back := s.carriedBack(folder, was, want, renames...)
+			if !kept {
+				return false, errors.Join(err, back)
 			}
-			return false, errors.Join(err, back)
+			wrote = true
 		}
+		s.noteIfUnrecorded(folder)
 		return wrote, nil
 	})
 }

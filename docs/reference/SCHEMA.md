@@ -309,20 +309,21 @@ and the database commit decides. The database has the digest of every sent file,
 the two leaves recorded files in a folder with another name. Opening the Workspace, or the next
 move to Applied, puts right only what the digests prove:
 
-- The folder that the database names is missing, and exactly one `sent` or `sent.*` folder beside it
-  has every recorded file. That folder gets the name back.
-- The same, but several folders have exactly the recorded files and nothing else. They are one copy:
-  one gets the name back and the rest stay.
+- The folder that the database names is missing, and one `sent` or `sent.*` folder beside it has
+  exactly the recorded files. That folder gets the name back.
+- The same, but several folders have exactly the recorded files. They are one copy: one gets the
+  name back and the rest stay.
 
-When `sent/` has other files and a complete copy of the recorded ones is in another folder, it is
-unclear which was sent. Rolecall chooses neither. The Owner is told which folder is which, and
+When a complete copy of the recorded files is in another folder, and `sent/` has other files or that
+folder has more in it or cannot be read in full, it is unclear what was sent. Rolecall chooses neither. The Owner is told which folder is which, and
 backups hold all of it. The next move to Applied keeps the old folders, gives the records to the
 folder that has their files, and makes a new `sent/`.
 
 Everything else also stays as it is, and the Owner is told which folder to look at: a sent file that
-was changed or is missing, and a `sent/` with no record. A Status or a date never decides, and no
-sent copy is deleted. If a move to Applied finds the recorded files nowhere, their records go to a new
-`sent.earlier-*` name, where the files can be put back.
+was changed or is missing, and a `sent/` with no record. A Status or a date never decides, and no sent
+copy is deleted. Undo gives back the records as they were before the move, or none. If a move to
+Applied finds the recorded files nowhere, their records go to a new `sent.earlier-*` name, where the
+files can be put back.
 
 Opening looks at whether each recorded file is there with the size its manifest gives, and reads the
 files only when that, or an unrecorded `sent.*` folder, gives a reason. Reading a sent file and saving

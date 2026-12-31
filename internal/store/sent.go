@@ -2,11 +2,13 @@ package store
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -23,6 +25,7 @@ const sentStagingPrefix = "sent.tmp-"
 type MoveResult struct {
 	Wrote, MadeSent, KeptSent bool
 	SetAside                  string
+	recorded                  bool // the sent/ kept had no records until this move
 }
 
 // ErrNoNewSent reports an application ID that no sent/ would record.
@@ -71,7 +74,10 @@ func (s *Store) move(folder, status string, at time.Time, applicationID string) 
 	}
 	was, err := s.sentStateOf(folder)
 	if err == nil {
-		r.Wrote, err = s.AppendStatus(folder, status, at)
+		// Only this and a confirmed submission record what is in sent/ as sent.
+		r.Wrote, err = s.editRecord(folder, "", statusChange(status, at), func(tx *sql.Tx) error {
+			return s.registerPacket(tx, folder, packet)
+		})
 	}
 	if err != nil {
 		moved, unknown := false, error(nil)
@@ -109,11 +115,11 @@ func (s *Store) RecordSent(folder string) error {
 			return err
 		}
 		at := time.Now()
-		r, _, err := s.publishSent(folder, at, "")
+		r, packet, err := s.publishSent(folder, at, "")
 		if err != nil {
 			return err
 		}
-		if err := s.registerSent(folder); err != nil {
+		if err := s.registerSent(folder, packet); err != nil {
 			return errors.Join(err, s.unpublishSent(folder, r, at))
 		}
 		return nil
@@ -164,7 +170,7 @@ func (s *Store) publishSent(folder string, at time.Time, applicationID string) (
 	if err != nil {
 		return r, nil, err
 	}
-	if there && applicationID == "" && look.unclear[sentDir] == "" {
+	if there && applicationID == "" {
 		now, err := readSent(staging)
 		if err != nil {
 			return r, nil, err
@@ -173,7 +179,7 @@ func (s *Store) publishSent(folder string, at time.Time, applicationID string) (
 			if record.digests[sentDir] != nil {
 				was = nil // its records stay
 			}
-			return MoveResult{KeptSent: true}, was, nil
+			return MoveResult{KeptSent: true, recorded: was != nil}, was, nil
 		}
 	}
 	err = s.writeManifest(folder, staging, at, applicationID, copies)
@@ -192,6 +198,9 @@ func (s *Store) publishSent(folder string, at time.Time, applicationID string) (
 	if there {
 		if r.SetAside, err = s.setAsideSent(folder, sentEarlierPrefix, at); err != nil {
 			return r, nil, err
+		}
+		if slices.Contains(look.wrong, sentDir) {
+			s.noteWrong(record.folder, r.SetAside, record.digests[sentDir]) // its files belong there now
 		}
 	}
 	// A rename onto an existing empty folder would replace it, so look once more.

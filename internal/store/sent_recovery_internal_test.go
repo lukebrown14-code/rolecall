@@ -1,8 +1,10 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -74,5 +76,41 @@ func TestAMoveCountsOnlyWhenAllOfItIsRecorded(t *testing.T) {
 		if made, err := s.committed(folder, tc.want); err != nil || made != tc.made {
 			t.Errorf("%s: committed = %v, %v", name, made, err)
 		}
+	}
+}
+
+// unflushed is the OS with a disk that cannot confirm folder.
+type unflushed struct {
+	osFiles
+	folder string
+}
+
+var errUnflushed = errors.New("injected flush failure")
+
+func (f unflushed) SyncDir(path string) error {
+	if path == f.folder {
+		return errUnflushed
+	}
+	return nil
+}
+
+// A repair at opening that the disk does not confirm is told to the Owner.
+func TestARepairThatIsNotOnDiskIsReported(t *testing.T) {
+	s, folder := lockBench(t)
+	if _, err := s.Move(folder, StatusApplied, time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(folder, sentDir), filepath.Join(folder, sentUndonePrefix+"2026-10-02")); err != nil {
+		t.Fatal(err)
+	}
+	was := s.files
+	s.files = unflushed{folder: folder}
+	s.checkAllSent()
+	s.files = was
+	if notes := strings.Join(s.NewPrivacyNotes(), "\n"); !strings.Contains(notes, errUnflushed.Error()) {
+		t.Errorf("notes = %q", notes)
+	}
+	if _, err := s.ReadText(folder, sentDir+"/"+jdFile); err != nil {
+		t.Error(err)
 	}
 }

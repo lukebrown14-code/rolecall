@@ -32,14 +32,22 @@ func (s *Store) indexSent(tx *sql.Tx, folder string, id int64) error {
 	if err != nil {
 		return err
 	}
+	if err := s.recordPacket(tx, folder, id, files); err != nil {
+		return err
+	}
+	return checkManifest(dir, files)
+}
+
+// recordPacket records files as those of sent/.
+func (s *Store) recordPacket(tx *sql.Tx, folder string, id int64, files map[string]frozenFile) error {
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		sum := files[name].sum
 		if _, err := tx.Exec("INSERT INTO application_sent_files(application_id,path,digest) VALUES(?,?,?)",
-			id, s.relativePath(filepath.Join(dir, filepath.FromSlash(name))), sum[:]); err != nil {
+			id, s.relativePath(filepath.Join(folder, sentDir, filepath.FromSlash(name))), sum[:]); err != nil {
 			return err
 		}
 	}
-	return checkManifest(dir, files)
+	return nil
 }
 
 func notSentFolder(path string) error {
@@ -114,18 +122,23 @@ func (s *Store) verifySent(f *os.File) error {
 	return err
 }
 
-func (s *Store) registerSent(folder string) error {
+// registerSent records the packet that publishSent returned.
+func (s *Store) registerSent(folder string, packet map[string]frozenFile) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var id int64
-	if err = tx.QueryRow("SELECT id FROM applications WHERE folder=?", s.relativePath(folder)).Scan(&id); err != nil {
-		return err
-	}
-	if err = s.indexSent(tx, folder, id); err != nil {
+	if err = s.registerPacket(tx, folder, packet); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+func (s *Store) registerPacket(tx *sql.Tx, folder string, packet map[string]frozenFile) error {
+	var id int64
+	if err := tx.QueryRow("SELECT id FROM applications WHERE folder=?", s.relativePath(folder)).Scan(&id); err != nil {
+		return err
+	}
+	return s.recordPacket(tx, folder, id, packet)
 }
