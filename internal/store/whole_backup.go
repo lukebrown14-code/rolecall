@@ -896,7 +896,11 @@ func (w *wholeCopy) earlier(dest string, version int, database map[string]backup
 		} else if err != nil {
 			return nil, err
 		}
-		confirmed, err := confirmFolders(nil, path, parent)
+		confirmed, err := confirmTree(path)
+		if err != nil {
+			return nil, err
+		}
+		named, err := confirmFolders(nil, parent)
 		if err != nil {
 			return nil, err
 		}
@@ -907,7 +911,7 @@ func (w *wholeCopy) earlier(dest string, version int, database map[string]backup
 		if ok, err := same(list); err != nil {
 			return nil, err
 		} else if ok {
-			return &savedBackup{path: path, list: list, stamps: stamps, publishedCopy: publishedCopy{unconfirmed: !confirmed}}, nil
+			return &savedBackup{path: path, list: list, stamps: stamps, publishedCopy: publishedCopy{unconfirmed: !confirmed || !named}}, nil
 		}
 	}
 	return nil, nil

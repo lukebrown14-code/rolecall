@@ -377,8 +377,9 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error) 
 	if err = copyFiles(stage); err != nil {
 		return made, tooLong(err)
 	}
-	// For what was written after the rest was synced.
-	confirmed, err := confirmFolders(nil, stage)
+	// Every folder again: some was written after the rest was synced, and one that cannot be
+	// confirmed makes the whole copy so.
+	confirmed, err := confirmTree(stage)
 	if err != nil {
 		return made, err
 	}
@@ -398,6 +399,21 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error) 
 		return made, errors.Join(tooLong(err), publishNew(dest, stage))
 	}
 	return made, nil
+}
+
+// confirmTree is confirmFolders for dir and every folder in it.
+func confirmTree(dir string) (confirmed bool, err error) {
+	var dirs []string
+	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			dirs = append(dirs, path)
+		}
+		return err
+	})
+	if err != nil {
+		return false, err
+	}
+	return confirmFolders(nil, dirs...)
 }
 
 // reachable is an error for a copy with a path that cannot be used: its name may be longer
