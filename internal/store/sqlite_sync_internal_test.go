@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"database/sql/driver"
 	"os"
 	"path/filepath"
@@ -104,5 +105,23 @@ func TestWorkspaceConnectionsUseDurableSQLiteSettings(t *testing.T) {
 		}) {
 			break
 		}
+	}
+}
+
+func TestASnapshotWaitsForTheDiskAsTheWorkspaceDoes(t *testing.T) {
+	for goos, full := range map[string]string{"linux": "0", "darwin": "1"} {
+		db, err := sql.Open("sqlite", snapshotURL(filepath.Join(t.TempDir(), databaseName), goos))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for pragma, want := range map[string]string{"journal_mode": "truncate", "synchronous": "3", "fullfsync": full} {
+			inspectConnection = func(sqlite.ExecQuerierContext, string) {} // leaves the settings as they are
+			var got string
+			if err := db.QueryRow("PRAGMA " + pragma).Scan(&got); err != nil || got != want {
+				t.Errorf("%s: %s = %q, %v, want %q", goos, pragma, got, err, want)
+			}
+		}
+		inspectConnection = nil
+		_ = db.Close()
 	}
 }

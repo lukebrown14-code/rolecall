@@ -83,6 +83,15 @@ func (s *Store) BackupReport(dest string) (note string, err error) {
 	return note, nil
 }
 
+// snapshotURL makes the database at path wait for the disk as the Workspace's own does.
+func snapshotURL(path, goos string) string {
+	query := "mode=rwc&_pragma=journal_mode(TRUNCATE)&_pragma=synchronous(EXTRA)"
+	if goos == "darwin" {
+		query += "&_pragma=fullfsync(ON)"
+	}
+	return DatabaseURL(filepath.ToSlash(path), query)
+}
+
 // snapshotDatabase configures the destination before SQLite writes its first page.
 func snapshotDatabase(db *sql.DB, path string) error {
 	path, err := Absolute(path)
@@ -95,10 +104,6 @@ func snapshotDatabase(db *sql.DB, path string) error {
 		return err
 	}
 	defer func() { _ = conn.Close() }()
-	query := "mode=rwc&_pragma=journal_mode(TRUNCATE)&_pragma=synchronous(EXTRA)"
-	if runtime.GOOS == "darwin" {
-		query += "&_pragma=fullfsync(ON)"
-	}
 	err = conn.Raw(func(raw any) error {
 		writer, ok := raw.(interface {
 			NewBackup(string) (*sqlite.Backup, error)
@@ -106,7 +111,7 @@ func snapshotDatabase(db *sql.DB, path string) error {
 		if !ok {
 			return errors.New("SQLite connection cannot take a snapshot")
 		}
-		snapshot, err := writer.NewBackup(DatabaseURL(filepath.ToSlash(path), query))
+		snapshot, err := writer.NewBackup(snapshotURL(path, runtime.GOOS))
 		if err != nil {
 			return err
 		}

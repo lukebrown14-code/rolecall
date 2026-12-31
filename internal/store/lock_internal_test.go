@@ -1201,3 +1201,31 @@ func takePlace(t *testing.T, s *Store) (release func()) {
 	}
 	return func() { leave(); _ = f.Close() }
 }
+
+// lateContext has a deadline that has passed and has not been told, as on a computer that stalled.
+type lateContext struct {
+	context.Context
+	end time.Time
+}
+
+func (c lateContext) Deadline() (time.Time, bool) { return c.end, true }
+
+// A caller's own time limit stops its write and no other: only a wait in vain for the lock
+// refuses the next one while Rolecall is closing.
+func TestACallersPassedLimitDoesNotRefuseTheNextWrite(t *testing.T) {
+	t.Parallel()
+	s, _ := lockBench(t)
+	s.Ending()
+	// The deadline passes while the lock file is opened. A Context of another type is told of it
+	// only by the clock.
+	ctx := lateContext{t.Context(), time.Now().Add(50 * time.Millisecond)}
+	s.lock.looked = func() { time.Sleep(100 * time.Millisecond) }
+	err := s.Exclusively(ctx, func(*Store) error { t.Error("the change ran"); return nil })
+	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrLocked) {
+		t.Errorf("Exclusively = %v, want the caller's own limit", err)
+	}
+	s.lock.looked = nil
+	if err := s.AddTrack("Next"); err != nil {
+		t.Error(err)
+	}
+}
