@@ -6,12 +6,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"golang.org/x/sys/windows"
 )
 
 // The renamed test executable stands in for programs that open visible windows.
@@ -31,15 +28,6 @@ func init() {
 		if err != nil || writeWindowsDesktopMarker(dir, "opened.json", data) != nil {
 			os.Exit(1)
 		}
-	case "powershell.exe":
-		if !strings.Contains(strings.Join(os.Args[1:], " "), "CreateToastNotifier") ||
-			os.Getenv("ROLECALL_REMINDER_BODY") != "Interview reminder. Open Rolecall for details." {
-			os.Exit(2)
-		}
-		if writeWindowsDesktopMarker(dir, "started", []byte(strconv.Itoa(os.Getpid()))) != nil {
-			os.Exit(3)
-		}
-		time.Sleep(time.Minute)
 	default:
 		return
 	}
@@ -101,37 +89,5 @@ func TestWindowsBrowserModeOpensThePrivateSignInPage(t *testing.T) {
 	}
 	if _, err := os.Stat(args[1]); err != nil {
 		t.Fatalf("browser handoff page: %v", err)
-	}
-}
-
-func TestWindowsDesktopPipeStopsItsReminderProcess(t *testing.T) {
-	dir := windowsDesktopCommand(t, "powershell.exe")
-	workspace, home := workspaceWithDueInterview(t)
-	p := startParent(t, home, "--dir", workspace)
-	p.open()
-	pid, err := strconv.ParseUint(string(waitForWindowsDesktopMarker(t, filepath.Join(dir, "started"))), 10, 32)
-	if err != nil {
-		t.Fatal(err)
-	}
-	handle, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_TERMINATE, false, uint32(pid))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer windows.CloseHandle(handle)
-	defer func() {
-		// Reap the test helper even if the shutdown assertion fails.
-		if state, _ := windows.WaitForSingleObject(handle, 0); state == uint32(windows.WAIT_TIMEOUT) {
-			_ = windows.TerminateProcess(handle, 1)
-			_, _ = windows.WaitForSingleObject(handle, 5000)
-		}
-	}()
-	if err := p.stdin.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.waitForExit(); err != nil {
-		t.Fatal(err)
-	}
-	if state, err := windows.WaitForSingleObject(handle, 0); err != nil || state != windows.WAIT_OBJECT_0 {
-		t.Fatalf("notification process still running after Go exited: state %d, error %v", state, err)
 	}
 }

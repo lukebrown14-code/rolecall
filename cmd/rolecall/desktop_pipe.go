@@ -90,7 +90,7 @@ func desktopPipeCommand(args []string, stdin, stdout *os.File) error {
 		server.Close()
 		return shell.Err()
 	}
-	stopReminders := startReminders(runCtx, server)
+	stopReminders := startReminders(runCtx, server, runReminders)
 	defer stopReminders()
 	return errors.Join(server.Serve(runCtx), shell.Err())
 }

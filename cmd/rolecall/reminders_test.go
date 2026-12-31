@@ -220,3 +220,31 @@ func TestNativeReminderSmoke(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStopRemindersWaitsForTheWorker(t *testing.T) {
+	cancelled, release, ended := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	stop := startReminders(t.Context(), nil, func(ctx context.Context, _ *screens.Server) {
+		defer close(ended)
+		<-ctx.Done()
+		close(cancelled)
+		<-release
+	})
+	stopped := make(chan struct{})
+	go func() {
+		stop()
+		close(stopped)
+	}()
+	<-cancelled
+	select {
+	case <-stopped:
+		t.Error("stop returned before the reminder worker ended")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	<-stopped
+	select {
+	case <-ended:
+	default:
+		t.Error("stop returned with the reminder worker still running")
+	}
+}
