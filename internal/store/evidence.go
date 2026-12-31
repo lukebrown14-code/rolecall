@@ -203,6 +203,15 @@ func (s *Store) changeRecord(c ProfileChange) error {
 			return ErrProfileChanged
 		}
 		v.Text, v.Removed = previous.String, !previous.Valid
+		if answers {
+			doc, err := sqlProfile(tx, formAnswersFile)
+			if err != nil {
+				return err
+			}
+			if reintroducesOnForm(string(doc.data), v.Text) {
+				return ErrFormRestoreOnForm
+			}
+		}
 		if current.Kind == profileDocument {
 			var data []byte
 			if previous.Valid {

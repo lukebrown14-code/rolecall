@@ -452,8 +452,8 @@ mode, and no mode relaxes a rule in this section.
 **Form answers, Documents and attached files through MCP** (ADR-0022), only when the Owner asks:
 
 - `set_form_answer` and `remove_form_answer` change one answer of `profile/form-answers.yml` at
-  the revision read, and keep every other line. A `consents`, `declarations` or `diversity`
-  answer needs the Owner's explicit instruction for that value (`confirmed: true`), as does a
+  the revision read, and keep every other line. A `consents`, `declarations`, `diversity` or
+  common question answer needs the Owner's explicit instruction for that value (`confirmed: true`), as does a
   `restore_profile_version` that would change one.
 - `delete_document` removes `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`,
   `prep.md`, `answers.md` or a built PDF in `out/`. `attach_file` and `remove_attached_file`
@@ -645,11 +645,12 @@ unknown_policy: ask
 | `address` | `street`, `city`, `state`, `postcode`, `country` |
 | `phone` | `display`, and `compact` for forms that refuse spaces |
 | `links` | `linkedin`, `github`, `website` |
-| `work_rights` | `visa`, `needs_sponsorship` (`true` · `false`), `notice` |
-| `declarations` | any key. `default` is the Owner's answer to a standard declaration (conflict of interest, criminal record, background check) with no key of its own |
-| `consents` | `privacy_statement`, `marketing_opt_ins`: each `accept` · `decline` |
+| `work_rights` | `visa`, `visa_expiry`, `needs_sponsorship` (`true` · `false`), `notice` |
+| `declarations` | any key. `default` is the Owner's answer to a standard declaration (conflict of interest, criminal record, background check) with no key of its own. `criminal_convictions` is a common question (below), which `default` never answers |
+| `consents` | `privacy_statement`, `marketing_opt_ins`: each `accept` · `decline` · `always_ask` |
 | `diversity` | any key: only what the Owner chooses to give |
 | `questions` | any key: a recurring question no other section covers. The key names the question (`drivers_licence`), the value is the answer |
+| `answered` | `travel_plans`, `current_pay`: the day (`YYYY-MM-DD`) Rolecall saved that answer. Only Rolecall writes it |
 
 - Top level: `schema` (`1`; missing means 1), `flexible_work` (text) and `unknown_policy`,
   whose one value is `ask`.
@@ -663,6 +664,26 @@ unknown_policy: ask
   line and key. It never quotes an answer.
 - The reader returns `needs_sponsorship` as a boolean and every other answer as text. A blank
   answer is left out. A missing file is `not_found`.
+
+**Common questions.** Forms often ask these, and a client may not guess them. For each, the Owner
+chooses to save an answer, to be asked every time (the value `always_ask`), or to skip it, which
+saves nothing: `work_rights.visa_expiry`, `declarations.criminal_convictions`,
+`questions.travel_plans`, `questions.current_pay` and `consents.privacy_statement`.
+`questions.relatives_at_company` and `declarations.answers_true` are asked on each form and never
+saved through MCP.
+
+- The reader leaves out of `answers` every `always_ask` value, the `answered` days, a hand-written
+  answer to a question asked on each form, and travel plans or current pay saved 30 days ago or
+  more. Travel plans or pay with no `answered` day (written by hand) is out of date.
+- Saving or changing a common question's answer needs the Owner's explicit instruction
+  (`confirmed: true`), as does a `restore_profile_version` that would change one or its
+  `answered` day.
+- No restore, from Desktop or MCP, brings back an answer to a question asked on each form.
+- An answer switched to `always_ask` stays in the Profile history and in backups.
+- Whether an answer may be kept elsewhere, such as in a record of a form, is one check:
+  `FormAnswers.MayKeep` in `internal/store`. It says no for a question asked on each form or
+  marked `always_ask`, and for a consent, declaration, diversity or common question with no saved
+  answer.
 
 ## `workspace.json` (read by the desktop app, which writes `tracks`, `search_area`, `search_rules`, `sources` and the gates)
 

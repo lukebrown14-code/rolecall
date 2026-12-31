@@ -123,7 +123,7 @@ type restoreProfileInput struct {
 	Was     int64  `json:"was" jsonschema:"the newest version of the file or fact, from profile_history"`
 	Version int64  `json:"version" jsonschema:"the earlier version to bring back, from profile_history"`
 	// Confirmed is only for form-answers.yml.
-	Confirmed bool `json:"confirmed,omitempty" jsonschema:"required when the restore changes a consents, declarations or diversity answer: true only on the Owner's explicit instruction"`
+	Confirmed bool `json:"confirmed,omitempty" jsonschema:"required when the restore changes a consents, declarations, diversity or common question answer: true only on the Owner's explicit instruction"`
 }
 
 // profileChangeOutput names the version a change to a Profile record appended.
@@ -155,7 +155,7 @@ func profileTools(w *writer) []Tool {
 				return profileHistory(w.store, in)
 			}),
 		writeTool(w, "restore_profile_version", "Bring back an earlier version of a Profile file, form-answers.yml or a professional fact, a retired one included. was is the newest version, which stays in the history. A restore trusts no link it brings back: builds check one only once the Owner trusts it in Rolecall (Profile, Links to check, Trust this link)."+ownerAsked+
-			" A restore that changes a consents, declarations or diversity answer also needs confirmed.",
+			" A restore that changes a consents, declarations, diversity or common question answer also needs confirmed.",
 			Destructive, (*writer).restoreProfileVersion),
 	}
 }
@@ -286,6 +286,9 @@ func (w *writer) restoreProfileVersion(in restoreProfileInput) (profileChangeOut
 	err = w.store.ChangeProfileRecord(store.ProfileChange{Action: "restore", Kind: kind, Was: in.Was, Restore: in.Version})
 	if errors.Is(err, store.ErrProfileChanged) {
 		return profileChangeOutput{}, stale
+	}
+	if errors.Is(err, store.ErrFormRestoreOnForm) {
+		return profileChangeOutput{}, &Error{Code: Refused, Path: formAnswersPath, Reason: err.Error()}
 	}
 	if err != nil {
 		return profileChangeOutput{}, profileError(in.File, err)

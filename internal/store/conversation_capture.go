@@ -124,7 +124,7 @@ func (s *Store) CaptureFormAnswer(c ConversationCapture, key string, previous *s
 		if a, b, nested := strings.Cut(key, "."); nested {
 			section, field = a, b
 		}
-		if !reusableAnswerKey(section, field) || !utf8.ValidString(c.Text) || strings.ContainsFunc(c.Text, unicode.IsControl) {
+		if !reusableAnswerKey(section, field) || CommonFormQuestion(key) || !utf8.ValidString(c.Text) || strings.ContainsFunc(c.Text, unicode.IsControl) {
 			return CaptureReceipt{}, errInvalidFact
 		}
 		return locked.saveFormAnswer(v, section, field, previous)
