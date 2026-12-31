@@ -451,7 +451,11 @@ const (
 	keySourceType     = "type"
 	keySourceURL      = "url"
 	keySourceAccess   = "access"
+	keySourceRules    = "rules"
 )
+
+// sourceRuleKeys are the keys of a Source's rules.
+var sourceRuleKeys = []string{RuleMaxApplicants, RuleMaxPostingAge}
 
 // sourceFields is a Source's JSON keys and values; an empty optional key is absent.
 func sourceFields(src Source) (map[string]json.RawMessage, error) {
