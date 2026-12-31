@@ -11,6 +11,12 @@ import (
 // Windows moves no folder while anything in it is open, as an antivirus program has what was just
 // written, so it is tried again for a while.
 func publishNew(from, to string) error {
+	return whileInUse(func() error { return publishOnce(from, to) })
+}
+
+// publishOnce is publishNew for what can wait for another day: it gives up at once when anything
+// in from is open.
+func publishOnce(from, to string) error {
 	old, err := windows.UTF16PtrFromString(from)
 	if err != nil {
 		return err
@@ -19,10 +25,8 @@ func publishNew(from, to string) error {
 	if err != nil {
 		return err
 	}
-	return whileInUse(func() error {
-		if err := windows.MoveFileEx(old, name, windows.MOVEFILE_WRITE_THROUGH); err != nil {
-			return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
-		}
-		return nil
-	})
+	if err := windows.MoveFileEx(old, name, windows.MOVEFILE_WRITE_THROUGH); err != nil {
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
+	}
+	return nil
 }
