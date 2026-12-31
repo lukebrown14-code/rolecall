@@ -914,7 +914,23 @@ Every subsequent change requires that attempt. `cancel` discards a prepared revi
 returning `submit_once`. While unresolved, `get_application.submission_state` shows
 `verify` and conflicting Status moves are refused. Only `confirm` or `not_received`
 with `confirmed: true` resolve it. Confirmation saves just the staged PDFs and optional
-receipt in the sent packet and records Applied. Manual submissions retain their
+receipt in the sent packet and records Applied.
+
+`owner_submitted` records that the Owner submitted a `prepared` attempt themselves. It
+closes the attempt and moves the Application to Applied in one call.
+
+| Field | Rule |
+| --- | --- |
+| `confirmed` | Required `true`: the Owner said they submitted it. No success page is needed |
+| `sent` | Required: each prepared file the employer received, `resume`, `cover-letter` or both. Only those staged PDFs are saved in the sent packet. Refused with any other action |
+| `receipt` | Optional, as for `confirm` |
+
+An attempt in `verify` is refused and still needs `confirm` or `not_received`. A failed call
+leaves the attempt prepared and can be repeated. After an interruption, `approve` is refused:
+repeat `owner_submitted` or `cancel`. Repeating a call that succeeded returns `applied` when
+the sent packet holds the same files and receipt, and is refused when it does not.
+
+Manual submissions retain their
 existing Desktop route when no attempt is outstanding.
 
 For an interactive smoke test, run these commands from the repository root.
