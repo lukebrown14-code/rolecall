@@ -20,6 +20,13 @@ const goRunning = () => readdirSync("/proc").some((pid) => {
 const showMessageBox = dialog.showMessageBox;
 dialog.showMessageBox = async (...args) => {
   const options = args.at(-1);
+  if (process.env.ROLECALL_TEST_FAILED_NAVIGATION && options.message === "Open this link?") {
+    console.log("LINK-QUESTION");
+    return new Promise(resolve => options.signal?.addEventListener("abort", () => {
+      console.log("LINK-ABORTED");
+      resolve({ response: 0 });
+    }, { once: true }));
+  }
   // macOS holds up the whole program while an unparented message is open. Do the same for a
   // second, without one turn of the event loop, then see that Go has already been ended.
   const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -355,6 +362,22 @@ const commands = {
   followRedirect: (window) => followLink(window, "/redirect"),
   followRefusedRedirect: (window) => followLink(window, "/refuse"),
   followBrowserFailure: (window) => followLink(window, "https://example.test/browser-failure", "_blank"),
+  askAboutLink: (window) => inPage(window, 'void window.open("https://example.test/job")'),
+  failNavigationRecovery(window) {
+    let handlingFailure = false;
+    window.webContents.prependOnceListener("did-fail-load", () => {
+      handlingFailure = true;
+      queueMicrotask(() => { handlingFailure = false; });
+    });
+    const loadURL = window.loadURL.bind(window);
+    window.loadURL = (address) => {
+      if (handlingFailure) console.log("RECOVERY REENTERED");
+      return loadURL(address);
+    };
+    window.webContents.session.webRequest.onBeforeRequest({ urls: ["http://127.0.0.1/*"] },
+      ({ resourceType }, reply) => reply({ cancel: resourceType === "mainFrame" }));
+    void window.loadURL("about:srcdoc").catch(() => {});
+  },
   downloadLinks: (window) => {
     window.webContents.downloadURL(new URL("/local-download", window.webContents.getURL()).href);
     window.webContents.downloadURL(new URL("/foreign-download", window.webContents.getURL()).href);

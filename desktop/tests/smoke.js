@@ -92,7 +92,9 @@ async function waitFor(contents, expression, message) {
   const deadline = Date.now() + 15_000;
   do {
     if (!contents.isLoadingMainFrame()) {
-      const result = await contents.executeJavaScript(expression);
+      // Deferred scripts bind the initial controls, and HTMX binds replacement controls at settle.
+      const result = await contents.executeJavaScript(
+        `document.readyState === "complete" && !document.querySelector(".htmx-added, .htmx-settling") && (${expression})`);
       if (result) return result;
     }
     await delay(100);
@@ -276,7 +278,7 @@ async function openJobLink(contents) {
     assert.deepEqual(messages.map(m => m.message), ["Open this link?"]);
     assert.equal(messages[0].buttons[messages[0].defaultId], "Cancel");
     assert.equal(messages[0].cancelId, messages[0].defaultId);
-    assert.equal(messages[0].detail, "https://example.test/jobs/observatory");
+    assert.equal(messages[0].detail, "Host: example.test\nhttps://example.test/jobs/observatory");
     held = undefined;
     release();
     await requestLink();
@@ -334,6 +336,39 @@ async function openJobLink(contents) {
     await expectLink("Confirmed link", requestLink);
     answer = 0;
 
+    for (const address of [
+      "https://example.test/" + "a".repeat(700),
+      "https://example.test/" + "section/".repeat(100),
+    ]) {
+      input("Enter");
+      await expectLink("Reset refusals", requestLink);
+      await contents.executeJavaScript(`void (${link}.href = ${JSON.stringify(address)})`);
+      await expectConfirmation("Confirm a long address");
+      const lines = messages.at(-1).detail.split("\n");
+      assert.equal(lines[0], "Host: example.test");
+      assert.equal(lines.at(-1), "(Address shortened)");
+      assert.ok(lines.every(line => line.length <= 80));
+      await contents.executeJavaScript(`void (${link}.href = "https://example.test/jobs/observatory")`);
+    }
+
+    input("Enter");
+    await expectLink("Reset refusals", requestLink);
+    const beforeRefusals = messages.length;
+    for (const address of ["http://example.test/", "mailto:jobs" + "@example.test",
+      "https://example.test/".padEnd(8001, "a")]) {
+      await contents.executeJavaScript(`void (${link}.href = ${JSON.stringify(address)})`);
+      await requestLink();
+    }
+    assert.equal(messages.length, beforeRefusals + 2, "Invalid links share the refusal limit");
+    assert.ok(messages.slice(-2).every(message => message.buttons.includes("Copy address")));
+    assert.deepEqual(opened, []);
+    input("Enter");
+    await contents.executeJavaScript(`void (${link}.href = "https://example.test/jobs/observatory")`);
+    await expectLink("Reset refusals", requestLink);
+    await contents.executeJavaScript(`void (${link}.href = "https://example.test/".padEnd(8001, "a"))`);
+    await requestLink();
+    assert.equal(messages.at(-1).message, "This link is too long to open.");
+
     for (const length of [8000, 8001]) {
       const url = "https://example.test/".padEnd(length, "a");
       await contents.executeJavaScript(`void (${link}.href = ${JSON.stringify(url)})`);
@@ -363,13 +398,12 @@ async function openJobLink(contents) {
 
 async function changeTheme(window, mode) {
   const contents = window.webContents;
-  const clicked = await contents.executeJavaScript(`(() => {
+  await waitFor(contents, `(() => {
     const button = document.querySelector('#more-theme button[value="${mode}"]');
     if (!button) return false;
     button.click();
     return true;
-  })()`);
-  assert.ok(clicked, `The ${mode} theme choice is missing`);
+  })()`, `The ${mode} theme choice is missing`);
   await until(async () => nativeTheme.themeSource === mode &&
     await contents.executeJavaScript(`document.documentElement.classList.contains(${JSON.stringify(mode)}) === ${mode !== "system"}`),
   `The window did not apply the ${mode} theme`);
@@ -700,6 +734,7 @@ async function test(window) {
   const href = await waitFor(contents, `${leadLink}?.href`, "The Lead link did not appear through live refresh");
   console.log("Leads refreshed after an MCP write.");
   await readAd(contents, href);
+  contents.emit("before-input-event", {}, { type: "keyDown", key: "Enter", isAutoRepeat: false });
   await contents.executeJavaScript('document.querySelector(\'nav[aria-label="Work"] a[href$="/today"]\').click()');
   await waitFor(contents, screen("Today"), "Navigation back to Today did not work");
   await openJobLink(contents);

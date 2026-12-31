@@ -202,7 +202,9 @@ async function test(window) {
   window.close();
 }
 
-app.once("browser-window-created", (_event, window) => {
+app.on("browser-window-created", function mainWindow(_event, window) {
+  if (window.getTitle() !== "Rolecall") return;
+  app.off("browser-window-created", mainWindow);
   test(window).catch((error) => {
     // Electron load errors can contain the single-use sign-in link.
     console.error(error instanceof assert.AssertionError ? error.message : "The refused save test failed.");
