@@ -3,6 +3,8 @@ package main_test
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -11,9 +13,14 @@ import (
 )
 
 // An AI client starts `rolecall mcp` as a child process, reads one Application and saves a change to
-// it. This runs on every system CI covers, Windows included, through the built program and its stdio.
+// it. The Workspace sits in a folder with a space and a non-English letter, so the path that Windows
+// passes on is exercised too. The change is read back from a fresh open of the Workspace after the
+// server has stopped.
 func TestTheMCPServerReadsAnApplicationAndSavesAChange(t *testing.T) {
-	workspace := legacyWorkspace(t)
+	workspace := filepath.Join(t.TempDir(), "Owner files résumé")
+	if err := os.CopyFS(workspace, os.DirFS("../../../fixtures/restart-workspace")); err != nil {
+		t.Fatal(err)
+	}
 	owner, err := store.OpenWorkspace(workspace)
 	if err != nil {
 		t.Fatal(err)
@@ -49,13 +56,21 @@ func TestTheMCPServerReadsAnApplicationAndSavesAChange(t *testing.T) {
 	if err != nil || saved.IsError {
 		t.Fatalf("update_application: %v %+v", err, saved)
 	}
-
-	again, err := session.CallTool(t.Context(), &sdk.CallToolParams{Name: "get_application", Arguments: map[string]any{"id": id}})
-	if err != nil || again.IsError {
-		t.Fatalf("get_application after the change: %v %+v", err, again)
+	if err := session.Close(); err != nil {
+		t.Fatal(err)
 	}
-	meta, _ := again.StructuredContent.(map[string]any)["meta"].(map[string]any)
-	if got := meta["title"]; got != title {
-		t.Fatalf("title after the change = %v, want %q", got, title)
+
+	fresh, err := store.OpenWorkspace(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = fresh.Close() })
+	meta, err := fresh.ReadText(filepath.Join(workspace, "jobs", filepath.FromSlash(id)), "meta.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The store may quote a scalar, so either spelling of the same value passes.
+	if !regexp.MustCompile(`(?m)^title: "?` + title + `"?$`).Match(meta) {
+		t.Fatalf("meta.yml after the change in a fresh open:\n%s", meta)
 	}
 }

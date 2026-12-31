@@ -36,14 +36,21 @@ with your Workspace's absolute path and keep the quotes around it.
 | [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/) | `gemini mcp add --scope user rolecall rolecall mcp -- --dir '/path/to/Workspace'` | `gemini mcp list` |
 | [opencode 2](https://opencode.ai/docs/mcp-servers/) | `opencode mcp add rolecall --global -- rolecall mcp --dir '/path/to/Workspace'` | `opencode mcp list` |
 
-In Windows PowerShell, put single quotes around the standalone `--` as well:
+In Windows PowerShell, run the client through `cmd /c`. That finds the client's `.exe` or
+`.cmd` and never a PowerShell script, so you do not need to change your PowerShell execution
+policy. Keep the `--%` exactly as shown:
 
 ```powershell
-claude mcp add --scope user rolecall '--' rolecall mcp --dir 'C:\Rolecall Files\Workspace'
-codex mcp add rolecall '--' rolecall mcp --dir 'C:\Rolecall Files\Workspace'
-gemini mcp add --scope user rolecall rolecall mcp '--' --dir 'C:\Rolecall Files\Workspace'
-opencode mcp add rolecall --global '--' rolecall mcp --dir 'C:\Rolecall Files\Workspace'
+cmd /c --% claude mcp add --scope user rolecall -- rolecall mcp --dir "C:\Rolecall Files\Workspace"
+cmd /c --% codex mcp add rolecall -- rolecall mcp --dir "C:\Rolecall Files\Workspace"
+cmd /c --% gemini mcp add --scope user rolecall rolecall mcp -- --dir "C:\Rolecall Files\Workspace"
+cmd /c --% opencode mcp add rolecall --global -- rolecall mcp --dir "C:\Rolecall Files\Workspace"
 ```
+
+The Workspace path cannot contain a percent sign, and it cannot end with a backslash. If your
+path does, Settings shows no command. Add the server in your client's settings file instead: give
+it the command `rolecall` with the arguments `mcp --dir` and your Workspace path. Each client's
+MCP documentation, linked in the table above, shows where that file is and its format.
 
 If the client requires a trusted folder before starting local servers, open the client in
 a folder you trust. The client and Desktop app can serve one Workspace at the same time.

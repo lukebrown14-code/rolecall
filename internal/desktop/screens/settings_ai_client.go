@@ -31,6 +31,9 @@ type connectAIView struct {
 	MCP, Skill       string
 	SkillDir, Config string
 	OnPath           bool
+	// Fallback is set when no command is safe for this Workspace's path on Windows: the
+	// Owner adds the server through the client's settings file instead (see the guide).
+	Fallback         bool
 	Claude, OpenCode bool
 	StatusURL        string
 	Last             *store.ClientConnection
@@ -78,7 +81,11 @@ func (a *app) connectAIPage(id string, read *settingsRead) (*connectAIView, erro
 		path, err := a.lookup("rolecall")
 		v.OnPath = err == nil && path != ""
 	}
-	v.MCP = addMCPCommand(chosen.add, v.Workspace, windows)
+	if windows && !windowsPathSafe(v.Workspace) {
+		v.Fallback = true
+	} else {
+		v.MCP = addMCPCommand(chosen.add, v.Workspace, windows)
+	}
 	plugin := a.setup.Plugin
 	if a.machine != nil && read.cfgErr == nil {
 		plugin = read.cfg.Plugin
@@ -127,10 +134,20 @@ func shellPath(path string, windows bool) string {
 	return "'" + strings.NewReplacer(`\`, `'\\'`, `'`, `'\''`).Replace(path) + "'"
 }
 
+// windowsPathSafe reports whether a Workspace path can sit in the Windows command. cmd.exe
+// expands %name% even inside double quotes, and a trailing backslash would escape the closing
+// quote. Windows file names cannot hold a double quote, so those need no check.
+func windowsPathSafe(path string) bool {
+	return !strings.Contains(path, "%") && !strings.HasSuffix(path, `\`)
+}
+
+// addMCPCommand is the command that adds the server. On Windows it runs the client through
+// cmd.exe, which finds the client's .exe or .cmd and never a PowerShell .ps1 script, so the
+// Owner's execution policy does not matter. `--%` makes PowerShell pass the rest of the line on
+// unchanged, so the quotes reach cmd.exe as written. Callers check windowsPathSafe first.
 func addMCPCommand(prefix, workspace string, windows bool) string {
 	if windows {
-		// Keep PowerShell's npm launcher from consuming the client's separator.
-		prefix = strings.Replace(prefix, " -- ", " '--' ", 1)
+		return "cmd /c --% " + prefix + `"` + workspace + `"`
 	}
 	return prefix + shellPath(workspace, windows)
 }
