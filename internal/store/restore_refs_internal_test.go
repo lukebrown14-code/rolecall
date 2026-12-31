@@ -259,8 +259,9 @@ func (newFileKeeper) NewFile(path string) (*os.File, error, error) {
 }
 
 // The list is beside the Workspace, so it is made private itself and says when it could not be.
+//
+// It does not run in parallel: private.Windows is a value every test reads.
 func TestTheListOfRenamesIsMadePrivate(t *testing.T) {
-	t.Parallel()
 	defer func(was private.Keeper) { private.Windows = was }(private.Windows)
 	private.Windows = newFileKeeper{}
 	at, exposed, err := writeRenamedList(filepath.Join(t.TempDir(), "restored"), []Renamed{{Path: "a:b", As: "a-b"}})

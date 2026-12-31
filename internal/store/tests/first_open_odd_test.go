@@ -654,6 +654,28 @@ func TestARetriedImportCopiesAgainWhenAnyFileChanged(t *testing.T) {
 
 // A file that another program never stops writing does not keep the Owner out.
 func TestAFileThatKeepsChangingDoesNotStopTheOpen(t *testing.T) {
+	// On a busy machine the writer may stand still while the file is read, and then the backup rightly
+	// holds it.
+	for range 10 {
+		s, root := openedWhileWritten(t)
+		named := paths(s.FirstOpenBackup().NotHeld)
+		if _, err := restoreOf(t, onlyBackup(t, root)); err != nil {
+			t.Fatal(err)
+		}
+		if slices.Equal(named, []string{"busy.log"}) {
+			return
+		}
+		if len(named) != 0 {
+			t.Fatalf("told that the backup lacks %q", named)
+		}
+	}
+	t.Error("the file never changed while it was read, so nothing was shown")
+}
+
+// openedWhileWritten is a Workspace after its first open, during which busy.log was written to
+// without a stop.
+func openedWhileWritten(t *testing.T) (*store.Store, string) {
+	t.Helper()
 	root := copyOf(t, v011)
 	busy := filepath.Join(root, "busy.log")
 	putText(t, busy, "0")
@@ -675,15 +697,8 @@ func TestAFileThatKeepsChangingDoesNotStopTheOpen(t *testing.T) {
 			}
 		}
 	}()
-	s := openAndClose(t, root)
-	close(stop)
-	<-stopped
-	if named := paths(s.FirstOpenBackup().NotHeld); !slices.Equal(named, []string{"busy.log"}) {
-		t.Errorf("told that the backup lacks %q", named)
-	}
-	if _, err := restoreOf(t, onlyBackup(t, root)); err != nil {
-		t.Error(err)
-	}
+	defer func() { close(stop); <-stopped }()
+	return openAndClose(t, root), root
 }
 
 func TestAWorkspaceWithAVeryLongNameIsBackedUp(t *testing.T) {

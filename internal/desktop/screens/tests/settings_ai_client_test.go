@@ -40,11 +40,11 @@ func TestSettingsConnectsTheOpenWorkspace(t *testing.T) {
 		{"opencode", "opencode mcp add rolecall --global -- rolecall mcp --dir"},
 	} {
 		page := s.page("/settings?page=connect-ai-client&client=" + test.client)
-		command := test.command
+		command := test.command + " '" + root + "'"
 		if runtime.GOOS == "windows" {
-			command = strings.Replace(command, " -- ", " '--' ", 1)
+			command = "cmd /d /v:off /c --% set NoDefaultCurrentDirectoryInExePath=1& " + test.command + ` "` + root + `"`
 		}
-		says(t, page, "Connect your AI client", "No client has connected yet", html.EscapeString(command), `<p class="ai-path"><code>`+root+`</code></p>`, "--dir &#39;"+root+"&#39;", skill, "Copy MCP command", "Copy skill command", `role="status"`)
+		says(t, page, "Connect your AI client", "No client has connected yet", html.EscapeString(command), `<p class="ai-path"><code>`+root+`</code></p>`, skill, "Copy MCP command", "Copy skill command", `role="status"`)
 		if runtime.GOOS == "windows" {
 			says(t, page, "PowerShell", "Junction")
 		}

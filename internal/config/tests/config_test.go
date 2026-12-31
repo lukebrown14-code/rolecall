@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func TestLoader(t *testing.T) {
@@ -175,54 +176,65 @@ func TestLoadFindsInstalledPluginWhenUnset(t *testing.T) {
 		return
 	}
 
-	root := t.TempDir()
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
+	// The Plugin sits in libexec for a Linux or macOS install, and beside rolecall in the archive
+	// a Windows install uses. The program is named as the installer names it, so on Windows
+	// it ends in .exe.
+	layouts := []struct{ name, plugin string }{
+		{"libexec", filepath.Join("libexec", "plugin")},
+		{"beside rolecall", filepath.Join("bin", "plugin")},
 	}
-	installedExecutable := filepath.Join(root, "bin", "rolecall.test")
-	if err := os.MkdirAll(filepath.Dir(installedExecutable), 0700); err != nil {
-		t.Fatal(err)
-	}
-	binary, err := os.ReadFile(executable)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(installedExecutable, binary, 0700); err != nil {
-		t.Fatal(err)
-	}
-	plugin := filepath.Join(root, "libexec", "plugin")
-	if err := os.MkdirAll(plugin, 0700); err != nil {
-		t.Fatal(err)
-	}
-	resolvedPlugin, err := filepath.EvalSymlinks(plugin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	home := t.TempDir()
-	configDir := filepath.Join(home, ".config", "rolecall")
-	if err := os.MkdirAll(configDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(configDir, "config.toml"), []byte("workspace = \"~/work\"\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	for _, layout := range layouts {
+		t.Run(layout.name, func(t *testing.T) {
+			root := t.TempDir()
+			executable, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			installedExecutable := filepath.Join(root, "bin", testenv.Exe("rolecall"))
+			if err := os.MkdirAll(filepath.Dir(installedExecutable), 0700); err != nil {
+				t.Fatal(err)
+			}
+			binary, err := os.ReadFile(executable)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(installedExecutable, binary, 0700); err != nil {
+				t.Fatal(err)
+			}
+			plugin := filepath.Join(root, layout.plugin)
+			if err := os.MkdirAll(plugin, 0700); err != nil {
+				t.Fatal(err)
+			}
+			resolvedPlugin, err := filepath.EvalSymlinks(plugin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			home := t.TempDir()
+			configDir := filepath.Join(home, ".config", "rolecall")
+			if err := os.MkdirAll(configDir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(configDir, "config.toml"), []byte("workspace = \"~/work\"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
 
-	cmd := exec.Command(installedExecutable, "-test.run=^TestLoadFindsInstalledPluginWhenUnset$")
-	cmd.Env = withoutEnvironment(os.Environ(), "ROLECALL_PLUGIN", "ROLECALL_PLUGIN_TEST_HELPER", "HOME")
-	cmd.Env = append(cmd.Env, "HOME="+home, "USERPROFILE="+home, "ROLECALL_PLUGIN_TEST_HELPER=1")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("installed config loader failed: %s (%v)", output, err)
-	}
-	got := ""
-	for _, line := range strings.Split(string(output), "\n") {
-		if value, ok := strings.CutPrefix(line, "PLUGIN="); ok {
-			got = value
-		}
-	}
-	if got != resolvedPlugin {
-		t.Fatalf("installed plugin = %q, want %q", got, resolvedPlugin)
+			cmd := exec.Command(installedExecutable, "-test.run=^TestLoadFindsInstalledPluginWhenUnset$")
+			cmd.Env = withoutEnvironment(os.Environ(), "ROLECALL_PLUGIN", "ROLECALL_PLUGIN_TEST_HELPER", "HOME")
+			cmd.Env = append(cmd.Env, "HOME="+home, "USERPROFILE="+home, "ROLECALL_PLUGIN_TEST_HELPER=1")
+			output, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("installed config loader failed: %s (%v)", output, err)
+			}
+			got := ""
+			for _, line := range strings.Split(string(output), "\n") {
+				if value, ok := strings.CutPrefix(line, "PLUGIN="); ok {
+					got = value
+				}
+			}
+			if got != resolvedPlugin {
+				t.Fatalf("installed plugin = %q, want %q", got, resolvedPlugin)
+			}
+		})
 	}
 }
 
