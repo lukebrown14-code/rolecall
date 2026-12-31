@@ -45,7 +45,7 @@
 <div class="field">
 <label for="{{.ID}}">{{.Label}}</label>
 {{template "backup-path-input" .}}
-<small class="field-hint" id="{{.ID}}-hint">{{.Hint}}</small>
+<small class="field-hint" id="{{.ID}}-hint">{{if hasHost}}Use the folder picker below.{{else}}{{.Hint}}{{end}}</small>
 {{if hasHost}}
 <button type="button" class="link" hx-post="{{path "/settings/backup/pick"}}?field={{.ID}}" hx-target="#{{.ID}}-picker-status" hx-disabled-elt="closest fieldset">{{.PickLabel}}</button>
 <small class="backup-pick-status" id="{{.ID}}-picker-status" role="status"></small>
@@ -54,7 +54,7 @@
 {{end}}
 
 {{define "backup-path-input"}}
-<input id="{{.ID}}" name="{{.Name}}" value="{{.Value}}" aria-describedby="{{.ID}}-hint" autocomplete="off" required{{if .Picked}} hx-swap-oob="outerHTML" data-draft{{end}}>
+<input id="{{.ID}}" name="{{.Name}}" value="{{.Value}}" aria-describedby="{{.ID}}-hint" autocomplete="off" {{if hasHost}}readonly{{else}}required{{end}}{{if .Picked}} hx-swap-oob="outerHTML" data-draft{{end}}>
 {{end}}
 
 {{define "backup-pick-reply"}}
