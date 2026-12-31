@@ -275,3 +275,45 @@ func TestTheDefaultHandSearchesCanBeConfirmed(t *testing.T) {
 		t.Errorf("a catalogue Source with no address: %q", got)
 	}
 }
+
+// With nothing saved and nothing blocked, a board's jobs found are the roles to assess, so
+// both must tell two postings apart by the same rules.
+func TestJobsFoundAndTheRolesToAssessAgree(t *testing.T) {
+	plugin := filepath.Join("..", "..", "..", "plugin")
+	text := strings.Repeat("Design and maintain the fictional payment platform. ", 6)
+	posting := func(title, id, place, text string) string {
+		return fmt.Sprintf(`{"text":%q,"hostedUrl":"https://jobs.example.test/acme/%s","categories":{"location":%q},"descriptionPlain":%q}`, title, id, place, text)
+	}
+	for name, c := range map[string]struct {
+		want     int
+		postings []string
+	}{
+		"two openings of one title": {2, []string{posting("Software Engineer", "4811", "Melbourne", ""), posting("Software Engineer", "4812", "Melbourne", "")}},
+		"one opening listed twice":  {1, []string{posting("Software Engineer", "4811", "Melbourne", ""), posting("Software Engineer", "4811", "Melbourne", "")}},
+		"a note after the title":    {1, []string{posting("Software Engineer", "careers", "Melbourne", ""), posting("Software Engineer (Payments)", "team", "Melbourne", "")}},
+		"one text, two titles":      {1, []string{posting("Software Engineer", "4811", "Melbourne", text), posting("Backend Engineer", "4812", "Melbourne", text)}},
+		"the first is elsewhere":    {1, []string{posting("Software Engineer", "careers", "Perth", ""), posting("Software Engineer", "team", "Melbourne", "")}},
+	} {
+		web := serve(func(r *http.Request) (*http.Response, error) {
+			return ok(r, "["+strings.Join(c.postings, ",")+"]"), nil
+		})
+		s, _ := openWorkspace(t, `{"tracks":["SWE"],"search_area":{"places":["Melbourne"]},"sources":[{"name":"lever","type":"api","platform":"lever","targets":["acme"]}]}`)
+		result, err := web.Run(t.Context(), s, sweep.Request{Plugin: plugin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if found := result.Health[0].Found; found != c.want || len(result.ToAssess) != c.want {
+			t.Errorf("%s: %d jobs found and %d to assess, want %d of each", name, found, len(result.ToAssess), c.want)
+		}
+		// Once saved, a role is still one the board showed.
+		if name == "one opening listed twice" {
+			role := result.ToAssess[0]
+			if _, err := s.Create(store.CreateFields{Company: role.Company, Title: role.Title, Track: "SWE", URL: role.URL}, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if result, err = web.Run(t.Context(), s, sweep.Request{Plugin: plugin}); err != nil || result.Health[0].Found != 1 || result.Known != 1 {
+				t.Errorf("a saved role: %d jobs found and %d known (%v), want 1 of each", result.Health[0].Found, result.Known, err)
+			}
+		}
+	}
+}

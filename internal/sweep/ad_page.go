@@ -29,6 +29,7 @@ const (
 	scriptElement = "script"
 	styleElement  = "style"
 	svgElement    = "svg"
+	titleElement  = "title"
 )
 
 // pageFacts are what a page states about its ad in structured form.

@@ -295,27 +295,53 @@ hourly `pay_min` of 300 or more looks like a day rate, a daily one of 5000 or mo
 annual figure, and an annual `pay_max` under 1000 like an hourly or daily rate. The flag is
 set even when there is no estimate.
 
-**Likely duplicate.** Two Applications are likely the same role when they have the same ad
-`url`, or when their titles match after
-normalising (lower case, a trailing `(…)` dropped, punctuation to spaces, the words `level`,
-`the`, `a` and `an` dropped) and they share an employer (`company` or `recruiter`, lower case
-with `pty`, `ltd`, `limited`, `inc`, `group` and `australia` dropped), or when their `jd.md`
-texts match (sha256 of the text lower-cased with whitespace collapsed, for texts of 200
-characters or more). `capture_lead` refuses a likely duplicate unless given
-`allow_duplicate`; desktop Add asks before saving one; `apply_rules` dismisses the later
-of two duplicate Leads; the Sweep skips a role whose employer and title are already saved.
+**Likely duplicate.** Two Applications match when they have the same ad `url` or the same
+`jd.md` text. The text comparison hashes at least 200 characters after lowercasing and
+collapsing whitespace. The same employer and normalised title also match unless both URLs
+identify different jobs in the same way on the same host. For example, `/jobs/4811` and
+`/jobs/4812` identify separate jobs, as do `/view?jobid=4811` and `/view?jobid=4812`.
+The employer and title still match when either URL is missing, the IDs are ambiguous or
+use different routes or parameters, or the ads come from different hosts.
 
-**Ad URL.** Two web addresses are the same when their keys match: the host in lower case without
-`www.`, the path without its trailing slash, and the query parameters sorted, without the scheme,
-user, tracking parameters (`utm_*`, `gclid`, `fbclid`, `msclkid`, `mc_cid`, `mc_eid`, `trk`,
-`trackingid`, `refid`, `gh_src`, `lever-source`, `lever-origin`) or a plain `#anchor` (one holding
-`/` is kept). A **search page** is never a match: its URL names no ad (`jobid`, `job_id`,
-`gh_jid`, `currentjobid`, `jk`, `vjk`, `jid`, `id`, `reqid`, `req_id`, `requisitionid`, `adid`,
-`advertid`, or a number or UUID in the last path segment) and either has a `search`,
-`search-results`, `jobsearch`, `job-search` or `search-jobs` segment, or a `q`, `query`,
-`keyword`, `keywords`, `locationsearch`, `searchterm`, `what` or `where` parameter, or ends in
-`jobs`, `careers`, `vacancies` or `positions` with a `location`, `department`, `team`, `page` or
-`search` parameter. `capture_lead` saves a search-page `url` with a warning.
+Title matching lowercases the title, drops a trailing `(…)`, changes punctuation to spaces,
+and drops `level`, `the`, `a`, and `an`. Employer matching lowercases the company and
+recruiter names and drops `pty`, `ltd`, `limited`, `inc`, `group`, and `australia`. A
+company can match the other ad's recruiter. A shared recruiter alone leaves two
+companies separate.
+
+`capture_lead` refuses a likely duplicate unless given `allow_duplicate`. Desktop Add
+asks before saving one. `apply_rules` dismisses the later of two duplicate Leads. The Sweep
+uses the capture check to skip saved ads, including matches on `aggregator_url`. It also
+compares candidates it has already included in the report.
+
+**Ad URL.** Two web addresses match by their URL keys. The key lowercases the host, removes
+`www.`, drops trailing path slashes, and sorts query parameters. It drops the scheme,
+username, password, and tracking parameters (`utm_*`, `gclid`, `fbclid`, `msclkid`,
+`mc_cid`, `mc_eid`, `trk`, `trackingid`, `refid`, `gh_src`, `lever-source`, and
+`lever-origin`). It also drops Seek's `ref=search-standalone` on job links and `source`
+when the same set of parameters contains a job ID. LinkedIn's `/jobs/view/<slug>-<id>`
+uses the same key as `/jobs/view/<id>`. The key keeps client-side routes containing `/`
+and fragments with a job ID such as `#!job=4811`. It drops plain anchors.
+
+Comparable job IDs are numbers or UUIDs at the end of the same path pattern, or values
+under the same job ID parameter on the same path or client-side route. A query
+parameter that repeats the path ID counts as one ID. SmartRecruiters puts the ID before
+the title slug. Workday uses requisition numbers such as `_R12345`, `_JR12345`, and
+`_R-12345-1`. A Workday requisition keeps its ID across variants ending in `-1` or `-2`.
+Recognised parameters are `jobid`, `job_id`, `gh_jid`, `currentjobid`, `jk`, `vjk`, `jid`,
+`id`, `reqid`, `req_id`, `requisitionid`, `adid`, and `advertid`, plus `job` in fragments.
+
+A **search page** URL never matches by address. A URL looks like a search page when it
+has no job ID, numbered detail path, or client-side route, and has one of these markers:
+
+- A `search`, `search-results`, `jobsearch`, `job-search`, or `search-jobs` path segment.
+  A `/search/jobs/<slug>` path without search or list parameters counts as a detail page.
+- A `q`, `query`, `keyword`, `keywords`, `locationsearch`, `searchterm`, `what`, or
+  `where` parameter.
+- A path ending in `jobs`, `careers`, `vacancies`, or `positions` with a `location`,
+  `department`, `team`, `page`, or `search` parameter.
+
+`capture_lead` saves a search-page `url` with a warning.
 
 A **Filtered** Application is one whose Status is `Dismissed` and that has a `filter_reason`.
 The desktop app lists it under Leads → Filtered with its reason. Restoring it (back to the
@@ -955,5 +981,4 @@ showcase tests listed in `examples/README.md`, which check it still covers what 
 this file updates it in the same commit too.
 
 `fixtures/conformance.json` holds this file's rules as vectors that the Go tests
-assert: `meta.yml` lines and whole texts (malformed or not), folder names, Follow-up due
-and posting age. The expected values follow this file, not the implementation.
+assert for metadata, folder names, Follow-up due, posting age, ad URLs, and likely duplicates. The expected values follow this file, not the implementation.
