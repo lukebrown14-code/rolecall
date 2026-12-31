@@ -28,6 +28,7 @@ const (
 	// The elements that hold raw text, and are never part of an ad.
 	scriptElement = "script"
 	styleElement  = "style"
+	svgElement    = "svg"
 )
 
 // pageFacts are what a page states about its ad in structured form.
@@ -38,8 +39,8 @@ type pageFacts struct {
 // The elements whose text is not part of an ad. ATS pages often put the ad inside
 // <header>, so the lenient set keeps it.
 var (
-	skippedElements        = []string{scriptElement, styleElement, "nav", "footer", "header", "svg", "noscript"}
-	skippedElementsLenient = []string{scriptElement, styleElement, "svg", "noscript", "nav", "footer"}
+	skippedElements        = []string{scriptElement, styleElement, "nav", "footer", "header", svgElement, "noscript"}
+	skippedElementsLenient = []string{scriptElement, styleElement, svgElement, "noscript", "nav", "footer"}
 	breakingElements       = []string{"p", "br", "li", "div", "h1", "h2", "h3", "h4", "tr"}
 )
 

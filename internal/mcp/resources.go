@@ -216,6 +216,7 @@ type searchRulesResource struct {
 	AmbiguousAgeLabels map[string]string `json:"ambiguous_age_labels,omitempty"`
 	MaxApplicants      map[string]int    `json:"max_applicants,omitempty"`
 	MaxContractMonths  int               `json:"max_contract_months,omitempty"`
+	ExcludeTitles      []string          `json:"exclude_titles,omitempty"`
 }
 
 type settingsResource struct {
@@ -252,6 +253,7 @@ func settingsText(s *store.Store) (string, error) {
 			AmbiguousAgeLabels: ws.Rules.AmbiguousAgeLabels,
 			MaxApplicants:      ws.Rules.MaxApplicants,
 			MaxContractMonths:  ws.Rules.MaxContractMonths,
+			ExcludeTitles:      ws.Rules.ExcludeTitles,
 		},
 	}
 	paused, err := s.PausedTracks()

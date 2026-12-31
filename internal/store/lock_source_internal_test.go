@@ -23,6 +23,8 @@ var unlocked = map[string]bool{
 	// Appends to the activity log, which has a lock of its own so a record never waits for
 	// a write (ADR-0019). A call to it is not a write of the Workspace's records either.
 	"RecordActivity": true,
+	// Writes nothing: it opens a kept ad read-only, with OpenFile so a link is not followed.
+	"FetchedAd": true,
 }
 
 // ownLock are the functions in unlocked a locked or unlocked caller may call freely: they

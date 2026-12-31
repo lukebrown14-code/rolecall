@@ -321,6 +321,24 @@ func TestImportRefusesASourceAgeLimitUnderOne(t *testing.T) {
 	}
 }
 
+// exclude_titles is typed as a comma list of words, set and cleared with empty text.
+func TestSetSearchRuleExcludeTitles(t *testing.T) {
+	s := settingsStore(t, `{"tracks":["SWE"]}`)
+	if err := s.SetSearchRule(store.RuleExcludeTitles, "Lead,  Staff ,Principal"); err != nil {
+		t.Fatal(err)
+	}
+	ws, _ := s.Settings()
+	if !reflect.DeepEqual(ws.Rules.ExcludeTitles, []string{"Lead", "Staff", "Principal"}) || !ws.Rules.Set[store.RuleExcludeTitles] {
+		t.Fatalf("rules = %+v", ws.Rules)
+	}
+	if err := s.SetSearchRule(store.RuleExcludeTitles, ""); err != nil {
+		t.Fatal(err)
+	}
+	if ws, _ = s.Settings(); ws.Rules.Set[store.RuleExcludeTitles] {
+		t.Fatal("exclude_titles not cleared")
+	}
+}
+
 // One board's limit, or one vague age, changes without touching the others.
 func TestSetApplicantCapAndAgeLabelKeepTheRest(t *testing.T) {
 	s := settingsStore(t, `{"search_rules":{"max_applicants":{"LinkedIn":100,"seek":50},"ambiguous_age_labels":{"1mo ago":"keep"}}}`)
@@ -353,7 +371,7 @@ func TestSetApplicantCapAndAgeLabelKeepTheRest(t *testing.T) {
 // Every Search rule can be cleared with empty text, and a name that is no rule cannot.
 func TestSetSearchRuleClearsEachRuleAndRefusesAnUnknownOne(t *testing.T) {
 	s := settingsStore(t, `{"tracks":["SWE"]}`)
-	for _, key := range []string{store.RuleMaxPostingAge, store.RuleExpiryWarning, store.RuleAmbiguousLabels, store.RuleMaxApplicants, store.RuleMaxContract} {
+	for _, key := range []string{store.RuleMaxPostingAge, store.RuleExpiryWarning, store.RuleAmbiguousLabels, store.RuleMaxApplicants, store.RuleMaxContract, store.RuleExcludeTitles} {
 		if err := s.SetSearchRule(key, ""); err != nil {
 			t.Errorf("clearing %s: %v", key, err)
 		}
