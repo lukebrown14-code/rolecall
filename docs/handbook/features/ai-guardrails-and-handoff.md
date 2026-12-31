@@ -24,7 +24,7 @@ Every MCP replacement saves previous drafts in `.previous/` and SQLite Document/
 
 ## Audit `.rolecall-activity.log`
 
-Rolecall appends one private (`0600`) JSON line per MCP write, web fetch (`fetch_ad`, `capture_lead` from a URL, `check_listings`, `run_sweep`, `build_documents`), guardrail prompt/refusal, and Desktop error to `<workspace>/.rolecall-activity.log` (rotating to `.1` at 256 KiB). It logs tool names, Application IDs, contacted hostnames, changed setting keys, and guardrail outcomes—never file contents or full URLs—and no MCP tool can read or alter it.
+Rolecall appends one private (`0600`) JSON line per MCP write, web fetch (`fetch_ad`, `check_listings`, `run_sweep`, `build_documents`), guardrail prompt/refusal, and Desktop error to `<workspace>/.rolecall-activity.log` (rotating to `.1` at 256 KiB). It logs tool names, Application IDs, contacted hostnames, changed setting keys, and guardrail outcomes—never file contents or full URLs—and no MCP tool can read or alter it.
 
 ## Opt-in Desktop handoff
 

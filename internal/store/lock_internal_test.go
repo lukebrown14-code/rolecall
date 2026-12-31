@@ -139,6 +139,7 @@ var writers = map[string]func(s *Store, folder string) error{
 	"RecordSent":     func(s *Store, f string) error { return s.RecordSent(sibling(f, "sent")) },
 	"SetAsideSent":   func(s *Store, f string) error { return setAside(s, f) },
 	"WriteDocument":  func(s *Store, f string) error { return s.WriteDocument(f, "resume.md", []byte("New.\n")) },
+	"SaveFetchedAd":  func(s *Store, _ string) error { return only(s.SaveFetchedAd([]byte("{}"))) },
 	"ReplaceJD":      func(s *Store, f string) error { return s.ReplaceJD(f, "# New\n", "full") },
 	"ReplaceFit":     func(s *Store, f string) error { return s.ReplaceFit(f, []byte("Fits.\n"), "Good") },
 	"EnsureNotes":    func(s *Store, f string) error { return s.EnsureNotes(f) },

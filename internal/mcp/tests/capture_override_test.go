@@ -249,7 +249,7 @@ func TestGetApplicationReturnsEveryWritableKey(t *testing.T) {
 		"pay_min": 90, "pay_max": 110, "pay_unit": "hour", "currency": "AUD",
 	}
 	arguments := inputsOf(t, "capture_lead")
-	for _, option := range []string{"jd_markdown", "allow_duplicate", "ignore_search_rules"} {
+	for _, option := range []string{"jd_markdown", "ad_ref", "allow_duplicate", "ignore_search_rules"} {
 		delete(arguments, option)
 	}
 	if got, want := slices.Sorted(maps.Keys(captured)), slices.Sorted(maps.Keys(arguments)); !slices.Equal(got, want) {

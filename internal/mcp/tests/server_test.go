@@ -420,7 +420,7 @@ func TestOpenWorldHintIsTrueOnlyWhereARequestIsMade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	requests := map[string]bool{"capture_lead": true, "fetch_ad": true, "run_sweep": true, "check_listings": true, "build_documents": true, "build_cv": true}
+	requests := map[string]bool{"fetch_ad": true, "run_sweep": true, "check_listings": true, "build_documents": true, "build_cv": true}
 	for _, tool := range listed.Tools {
 		a := tool.Annotations
 		if a == nil || a.OpenWorldHint == nil {

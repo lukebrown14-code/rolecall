@@ -77,14 +77,16 @@ func (a Ad) SavedCompleteness() string {
 	return ""
 }
 
-// teaserRe matches the marks of text that carries on somewhere else.
-var teaserRe = regexp.MustCompile(`(?im)(?:…|\.\.\.)[ \t]*$|^[ \t]*(?:read|show|see|view) (?:more|full (?:job )?description)\b`)
+// teaserRe matches the marks of text that carries on somewhere else, wherever they are.
+var teaserRe = regexp.MustCompile(`(?im)(?:…|\.\.\.)[ \t]*$|\[(?:…|\.\.\.)\]|` +
+	`\b(?:continue reading|(?:read|show|see|view) (?:more|(?:the )?full (?:job )?(?:description|ad)|the rest)|(?:sign|log) ?in to (?:read|see|view|continue))\b`)
 
-// wholeAd reports that the JobPosting data of a page holds a description long enough to
-// be an ad, that text holds all of it, and that neither trails off. A page without that
-// data may give only part of its ad, which nothing here could tell.
-func wholeAd(text, description string) bool {
-	if utf8.RuneCountInString(description) < blurbLength ||
+// wholeAd reports that the JobPosting data of page holds a description long enough to be
+// an ad, that text holds all of it, that neither trails off and that the page offers no
+// sign-in. A page without that data may give only part of its ad, which nothing here could
+// tell, and one with a sign-in may be a preview.
+func wholeAd(page, text, description string) bool {
+	if utf8.RuneCountInString(description) < blurbLength || loginTitleRe.MatchString(page) || passwordRe.MatchString(page) ||
 		teaserRe.MatchString(text) || teaserRe.MatchString(description) {
 		return false
 	}
@@ -127,26 +129,31 @@ func (f Fetcher) FetchAd(ctx context.Context, s *store.Store, link string) (Ad, 
 	if err != nil {
 		return Ad{}, err
 	}
-	text, facts := readAdPage(first.body, IsATS(link))
+	text, facts := readAdPage(first.body, IsATS(first.url))
 	ad := Ad{URL: first.url}
 	// used is the page text was read from, and asked the address it was asked for.
 	used, asked := first, link
 	followedOriginal := false
+	// What the text is depends on the address that gave it, not the one asked for: a short
+	// link can lead to a listing.
 	switch {
 	case IsAggregator(link) && !IsAggregator(first.url):
 		// The listing link itself answered with a redirect to the employer's page, which is
 		// what was read: the listing is where the Owner found it, not a cut-down copy.
 		ad.ListingURL = link
-		text, facts = readAdPage(first.body, IsATS(first.url))
-	case IsAggregator(link):
-		original := OriginalLink(first.body, link)
+	case IsAggregator(first.url):
+		listing := first.url
+		if IsAggregator(link) {
+			listing = link
+		}
+		original := OriginalLink(first.body, first.url)
 		if original != "" {
 			if second, err := f.fetchAdPage(ctx, original); err == nil {
-				originalText, originalFacts := readAdPage(second.body, IsATS(original))
-				if utf8.RuneCountInString(originalText) >= minAdText {
+				originalText, originalFacts := readAdPage(second.body, IsATS(second.url))
+				if utf8.RuneCountInString(originalText) >= minAdText && !IsAggregator(second.url) {
 					text, facts, followedOriginal = originalText, originalFacts, true
 					used, asked = second, original
-					ad.URL, ad.ListingURL = second.url, link
+					ad.URL, ad.ListingURL = second.url, listing
 				}
 			}
 		}
@@ -171,10 +178,12 @@ func (f Fetcher) FetchAd(ctx context.Context, s *store.Store, link string) (Ad, 
 		ad.Completeness = store.JDBlurb
 	}
 	ad.Text = text
-	ad.SignIn = isLoginAddress(asked, used.url) || isLoginPage(used.body)
+	// A sign-in title over a password form is a sign-in page, whatever preview it carries.
+	ad.SignIn = isLoginAddress(asked, used.url) || isLoginPage(used.body) ||
+		loginTitleRe.MatchString(used.body) && passwordRe.MatchString(used.body)
 	ad.Cut = used.cut
 	// JSON-LD alone: facts.description is empty for a page without a JobPosting.
-	ad.Whole = wholeAd(text, facts.description)
+	ad.Whole = wholeAd(used.body, text, facts.description)
 	ad.Title, ad.Company = line(facts.role, MaxField), line(facts.company, MaxField)
 	ad.Pay, ad.Closes = line(facts.salary, MaxField), line(facts.closes, MaxField)
 	ad.Posted, ad.Employment = line(facts.posted, MaxField), line(facts.employment, MaxField)

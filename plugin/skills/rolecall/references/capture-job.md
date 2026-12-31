@@ -22,10 +22,10 @@ wants a second Application (a re-advertised role, for example) — then say so i
 Pasted text is the ad as it stands. For an Owner-supplied text or HTML file outside the Workspace, read it and keep the ad's words, dropping markup and page furniture; `fetch_ad` takes no file
 path.
 
-For a link, call `fetch_ad` with `url`; it saves nothing. It returns `text` (the ad), `facts`
+For a link, call `fetch_ad` with `url`; it saves no Application. It returns `text` (the ad), `facts`
 (what the page states: `title`, `company`, `pay`, `closes`, `posted`, `employment`,
 `seniority`, to check against the text), `signals` (visa, clearance and contract wording),
-`jd_completeness` when it can be judged, the final `url` and `warnings`.
+`jd_completeness` when it can be judged, the final `url`, an `ad_ref` for step 3 and `warnings`.
 
 **Fetch the raw page, always.** Never read the ad with your own web-fetch tool: that returns a
 summary, and the saved `jd.md` loses detail (a Jora copy held about half of the employer's own
@@ -55,12 +55,12 @@ A failed fetch's message starts with its kind:
 
 ## 3. Save it with `capture_lead`
 
-**For a web ad, send `track` and `url` and leave out `jd_markdown` and `jd_completeness`.**
-Rolecall reads the page and saves its whole text, so do not retype it. It takes `title`,
-`company`, `posted` and `closes` from the page; give any of them to add or correct it, and add
-the other facts below. Check what the warnings say was taken or could not be told. If the page
-cannot be read, send the pasted text as below. `url` may be a listing: Rolecall follows it as
-`fetch_ad` does.
+**For a web ad, send `track` and the `ad_ref` that `fetch_ad` returned, and leave out
+`jd_markdown` and `jd_completeness`.** Rolecall saves the whole text it read, so do not retype
+it. It takes `title`, `company`, `url`, `posted` and `closes` from the page; give any of them to
+add or correct it, and add the other facts below. Check what the warnings say was taken or
+could not be told. An `ad_ref` lasts an hour: if it has expired, call `fetch_ad` again. With no
+`ad_ref`, or if the page cannot be read, send the pasted text as below.
 
 With pasted or filed text, send:
 
