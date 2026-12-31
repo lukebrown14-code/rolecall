@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 // openedByV1 is the database's application_id once this Rolecall has made or opened it: "Rlc0"
@@ -232,28 +234,42 @@ func (e openingLocked) Unwrap() error { return e.err }
 // backupBeforeOpening saves a restorable copy beside the Workspace before this Rolecall
 // changes anything in it: a whole backup the first time it opens it (ADR-0025), and
 // otherwise an ordinary one before an upgrade step (ADR-0021). It returns the whole backup,
-// or nil when this is not the first open. Rolecall never removes these copies.
-func (s *Store) backupBeforeOpening(watch *databaseWatch) (*savedBackup, error) {
+// or nil when this is not the first open, and why others may read the copy, or nil. Rolecall
+// never removes these copies.
+func (s *Store) backupBeforeOpening(watch *databaseWatch) (first *savedBackup, exposed, err error) {
 	version, err := databaseVersion(s.db)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	opened, _, err := openedIn(s.db)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	upgrading := version < schemaVersion
 	if !opened {
-		return s.backupWhole(version, upgrading, watch)
+		if first, err = s.backupWhole(version, upgrading, watch); err != nil {
+			return nil, nil, err
+		}
+		return first, first.exposed, nil
 	}
 	if !upgrading {
-		return nil, nil
+		return nil, nil, nil
 	}
 	dest, err := s.nameBackup(version)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return nil, s.Backup(dest)
+	exposed, err = s.backup(dest)
+	return nil, exposed, err
+}
+
+// noteBackup notes for the Owner a backup beside the Workspace that others may read, unless what is
+// noted of the Workspace itself says it: the two are almost always on one disk.
+func (s *Store) noteBackup(exposed error) {
+	if private.CannotLimit(exposed) && slices.Contains(s.PrivacyNotes(), private.Note(thisWorkspace, exposed)) {
+		return
+	}
+	s.NotePrivacy(private.Note("The backup Rolecall saved beside this Workspace", exposed), private.CannotLimit(exposed))
 }
 
 // copyBeforeImport saves a whole backup of a Workspace from before the database, before the

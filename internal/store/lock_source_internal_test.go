@@ -16,7 +16,7 @@ import (
 var unlocked = map[string]bool{
 	// Takes its database snapshot under the lock, then copies to a new folder outside the
 	// Workspace without it.
-	"Backup":        true,
+	"Backup": true, "BackupReport": true,
 	"RestoreBackup": true, "RestoreBackupReport": true, // publish a new folder, never write to a live Workspace
 	// These make a Workspace in an empty folder, so no one else has it open yet.
 	"InitializeWorkspace": true, "InitializeStarterWorkspace": true,

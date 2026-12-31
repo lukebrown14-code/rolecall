@@ -11,10 +11,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 // backupListName is the list in a whole backup of every file and folder the Workspace
@@ -294,14 +295,21 @@ func (l backupList) changeTimes(backup string) map[string]int64 {
 	return times
 }
 
-// private reports whether only the Owner can read the backup, as one just saved is. Windows
-// has no such permissions to look at: a folder there takes those of the one it is in.
+// private reports whether only the Owner can read the backup, as one just saved is. A disk that
+// cannot limit that has none better.
 func (l backupList) private(backup string) bool {
-	if runtime.GOOS == "windows" {
-		return true
-	}
 	files, folders := l.paths(backup)
-	for _, path := range slices.Concat(files, folders) {
+	for _, path := range slices.Concat(folders, files) {
+		if private.Windows != nil {
+			loose, err := private.Windows.Loose(path)
+			if private.CannotLimit(err) {
+				return true
+			}
+			if err != nil || loose {
+				return false
+			}
+			continue
+		}
 		if info, err := os.Lstat(path); err != nil || info.Mode().Perm()&othersBits != 0 {
 			return false
 		}
