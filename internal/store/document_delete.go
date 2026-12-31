@@ -45,9 +45,7 @@ func (s *Store) DeleteDocument(folder, name string, version int64) error {
 		if err := s.fs().Remove(d.file); err != nil {
 			return err
 		}
-		// Best effort: the file is gone; this only makes that durable.
-		_ = s.confirm(d.file)
-		return nil
+		return s.confirmDeleted(d.file, keptInHistory)
 	})
 }
 

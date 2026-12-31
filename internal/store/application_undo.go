@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,6 +94,12 @@ func (s *Store) PutEditBack(folder string, before, after EditFiles) error {
 		}
 		blank := FileBytes{data: withoutKey(after.Meta.data, keyJDCompleteness), has: true}
 		jdBack := now.JD.same(before.JD)
+		if jdBack {
+			// An earlier try may have left it unconfirmed.
+			if err := s.alreadySaved(filepath.Join(folder, jdFile), keptInHistory); err != nil {
+				return err
+			}
+		}
 		switch {
 		case jdBack && now.Meta.same(before.Meta):
 			return nil // already undone
@@ -105,10 +112,12 @@ func (s *Store) PutEditBack(folder string, before, after EditFiles) error {
 			if err := s.putBack(folder, metaFile, blank, now.Meta); err != nil {
 				return err
 			}
-			if err := s.putBack(folder, jdFile, before.JD, after.JD); err != nil {
-				return err
+			// One that is not finished has put jd.md back, so the record follows.
+			left := s.putBack(folder, jdFile, before.JD, after.JD)
+			if left != nil && !unfinished(left) {
+				return left
 			}
-			now.Meta = blank
+			return cmp.Or(s.putBack(folder, metaFile, before.Meta, blank), left)
 		}
 		return s.putBack(folder, metaFile, before.Meta, now.Meta)
 	})
@@ -161,7 +170,10 @@ func (s *Store) putBack(folder, name string, to, was FileBytes) error {
 		if err := unchanged(""); err != nil {
 			return err
 		}
-		return s.fs().Remove(path)
+		if err := s.fs().Remove(path); err != nil {
+			return err
+		}
+		return s.confirmDeleted(path, keptInHistory)
 	}
 	old, err := readEarlier(path)
 	if err != nil {

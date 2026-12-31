@@ -37,10 +37,12 @@ type watchedDisk struct {
 
 	step       int
 	failed     []string
-	changed    map[string]bool // folders with a name that is not confirmed
-	unflushed  map[string]bool // files whose contents are not confirmed
-	records    string          // what the database held when its folder was last flushed
-	placed     map[string]bool // files this change itself put where they are
+	changed    map[string]bool   // folders with a name that is not confirmed
+	asked      map[string]bool   // those a disk that cannot confirm was asked to flush since
+	had        map[string][]byte // the files as the change found them
+	unflushed  map[string]bool   // files whose contents are not confirmed
+	records    string            // what the database held when its folder was last flushed
+	placed     map[string]bool   // files this change itself put where they are
 	violations []string
 }
 
@@ -95,7 +97,7 @@ func (w *watchedDisk) Rename(from, to string) error {
 	if w.unflushed[from] {
 		w.violations = append(w.violations, "published before its contents were flushed: "+to)
 	}
-	w.changed[filepath.Dir(to)] = true
+	w.change(filepath.Dir(to))
 	w.placed[to] = true
 	return os.Rename(from, to)
 }
@@ -112,7 +114,7 @@ func (w *watchedDisk) Mkdir(path string, mode os.FileMode) error {
 	if err := w.next("mkdir", path); err != nil {
 		return err
 	}
-	w.changed[filepath.Dir(path)] = true
+	w.change(filepath.Dir(path))
 	return os.Mkdir(path, mode)
 }
 
@@ -122,7 +124,7 @@ func (w *watchedDisk) MkdirAll(path string, mode os.FileMode) error {
 	}
 	for dir := path; dir != w.root && dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
 		if _, err := os.Lstat(dir); err != nil {
-			w.changed[filepath.Dir(dir)] = true
+			w.change(filepath.Dir(dir))
 		}
 	}
 	return os.MkdirAll(path, mode)
@@ -139,14 +141,38 @@ func (w *watchedDisk) SyncDir(path string) error {
 	if err := w.next("flush", path); err != nil {
 		return err
 	}
-	delete(w.changed, path)
 	if path == w.root {
 		w.records = recordsOf(w.t, w.db)
 	}
 	if w.noFlush {
+		// Nothing is confirmed. All that can be asked of the store is that it tried.
+		w.asked[path] = true
 		return &os.PathError{Op: "sync", Path: path, Err: errors.ErrUnsupported}
 	}
+	delete(w.changed, path)
 	return nil
+}
+
+// change notes that a name in dir is not confirmed any more.
+func (w *watchedDisk) change(dir string) {
+	w.changed[dir] = true
+	delete(w.asked, dir)
+}
+
+// begin takes the Workspace as a change finds it. Nothing in it is known to be confirmed: the
+// machine may have stopped before the last change was.
+func (w *watchedDisk) begin() {
+	w.t.Helper()
+	w.records, w.had = "", filesUnder(w.t, w.root)
+	err := filepath.WalkDir(w.root, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			w.change(path)
+		}
+		return err
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
 }
 
 // recordsOf is what the database keeps of the Owner's files: deleted items and
@@ -195,15 +221,15 @@ func (w *watchedDisk) goes(path, next string) {
 	if strings.HasPrefix(filepath.Base(path), ".meta-") {
 		return // Rolecall's own temporary file
 	}
-	if w.placed[path] {
-		return // what a change that is refused had put there, not what the Owner had
-	}
 	data, err := os.ReadFile(path)
 	if err != nil || len(data) == 0 {
 		return
 	}
+	if w.placed[path] && !bytes.Equal(w.had[path], data) {
+		return // what a change that is refused had put there, not what the Owner had
+	}
 	if next != "" {
-		if now, err := os.ReadFile(next); err == nil && bytes.Contains(now, data) {
+		if now, err := os.ReadFile(next); err == nil && bytes.Equal(now, data) {
 			return // nothing of it goes
 		}
 	}
@@ -236,7 +262,7 @@ func (w *watchedDisk) confirmedCopy(path string, data []byte) bool {
 // confirmed reports whether every folder that leads to path was flushed since it changed.
 func (w *watchedDisk) confirmed(path string) bool {
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
-		if w.changed[dir] {
+		if w.changed[dir] && !w.asked[dir] {
 			return false
 		}
 		if dir == w.root || dir == filepath.Dir(dir) {
@@ -281,8 +307,13 @@ type guardedChange struct {
 	change  func(t *testing.T, s *Store, folder string) error
 	// loses are the texts that go from where they were.
 	loses []string
+	// now is the text in use afterwards, or "" for a deletion.
+	now string
 	// partial is a change of several files, of which a failure may leave some done.
 	partial bool
+	// again is a change that puts back what it loses, and goes on from where it stopped when it is
+	// asked for again.
+	again bool
 }
 
 func testPDF(text string) []byte { return []byte("%PDF-1.4\n" + text + "\n%%EOF\n") }
@@ -375,21 +406,23 @@ func deleteCV(text string) func(*testing.T, *Store, string) error {
 	}
 }
 
-// restoreNewest restores the item deleted last, over what is there now.
-func restoreNewest(was string) func(*testing.T, *Store, string) error {
-	return func(t *testing.T, s *Store, _ string) error {
-		t.Helper()
-		items, err := s.DeletedItems()
-		if err != nil {
-			return err
-		}
-		if len(items) == 0 {
-			t.Fatal("no deleted item")
-		}
-		newest := slices.MaxFunc(items, func(a, b DeletedItem) int { return cmp.Compare(a.ID, b.ID) })
-		_, err = s.RestoreDeleted(newest.ID, was)
+// restoreFirst restores the item deleted first, over what is there now.
+func restoreFirst(t *testing.T, s *Store, _ string) error {
+	t.Helper()
+	items, err := s.DeletedItems()
+	if err != nil {
 		return err
 	}
+	if len(items) == 0 {
+		t.Fatal("no deleted item")
+	}
+	text, err := readIfPresent(filepath.Join(s.root, cvDir, "general.md"))
+	if err != nil {
+		return err
+	}
+	first := slices.MinFunc(items, func(a, b DeletedItem) int { return cmp.Compare(a.ID, b.ID) })
+	_, err = s.RestoreDeleted(first.ID, string(revisionOf(text)))
+	return err
 }
 
 func restoreVersionHolding(name, text string) func(*testing.T, *Store, string) error {
@@ -417,11 +450,13 @@ func guardedChanges() map[string]guardedChange {
 			prepare: attachTo(slotForResume, "Old.pdf", "old file"),
 			change:  attachTo(slotForResume, "New.pdf", "new file"),
 			loses:   []string{"old file"},
+			now:     "new file",
 		},
 		"attach over the same name": {
 			prepare: attachTo(slotForResume, "Same.pdf", "old file"),
 			change:  attachTo(slotForResume, "Same.pdf", "new file"),
 			loses:   []string{"old file"},
+			now:     "new file",
 		},
 		"attach over two files": {
 			prepare: func(t *testing.T, s *Store, folder string) error {
@@ -433,12 +468,14 @@ func guardedChanges() map[string]guardedChange {
 			},
 			change:  attachTo(slotForResume, "New.pdf", "newest file"),
 			loses:   []string{"newer file", "older file"},
+			now:     "newest file",
 			partial: true,
 		},
 		"undo of an attached file": {
 			prepare: inOrder(attachTo(slotForResume, "Same.pdf", "old file"), attachTo(slotForResume, "Same.pdf", "new file")),
 			change:  restoreVersionHolding(attachmentHistoryName(AttachedResume), "old file"),
 			loses:   []string{"new file"},
+			now:     "old file",
 		},
 		"remove an attached file": {
 			prepare: attachTo(slotForResume, "Old.pdf", "old file"),
@@ -453,11 +490,13 @@ func guardedChanges() map[string]guardedChange {
 			prepare: attachTo(slotForCV, "Old.pdf", "old CV file"),
 			change:  attachTo(slotForCV, "New.pdf", "new CV file"),
 			loses:   []string{"old CV file"},
+			now:     "new CV file",
 		},
 		"attach a general CV over the same name": {
 			prepare: attachTo(slotForCV, "Same.pdf", "old CV file"),
 			change:  attachTo(slotForCV, "Same.pdf", "new CV file"),
 			loses:   []string{"old CV file"},
+			now:     "new CV file",
 		},
 		"remove the general CV": {
 			prepare: attachTo(slotForCV, "Old.pdf", "old CV file"),
@@ -474,6 +513,7 @@ func guardedChanges() map[string]guardedChange {
 				return err
 			},
 			loses: []string{"old CV file"},
+			now:   "new CV file",
 		},
 		"client removes the general CV": {
 			prepare: attachTo(slotForCV, "Old.pdf", "old CV file"),
@@ -487,11 +527,13 @@ func guardedChanges() map[string]guardedChange {
 			prepare: buildCV("Old.pdf", "old build"),
 			change:  buildCV("New.pdf", "new build"),
 			loses:   []string{string(testPDF("old build"))},
+			now:     string(testPDF("new build")),
 		},
 		"build a CV under the same name": {
 			prepare: buildCV("Same.pdf", "old build"),
 			change:  buildCV("Same.pdf", "new build"),
 			loses:   []string{string(testPDF("old build"))},
+			now:     string(testPDF("new build")),
 		},
 		"build a Document": {
 			prepare: func(_ *testing.T, s *Store, folder string) error {
@@ -503,11 +545,13 @@ func guardedChanges() map[string]guardedChange {
 				return err
 			},
 			loses: []string{string(testPDF("old build"))},
+			now:   string(testPDF("new build")),
 		},
 		"write a Document": {
 			prepare: writeResume("old resume"),
 			change:  writeResume("new resume"),
 			loses:   []string{"old resume"},
+			now:     "new resume",
 		},
 		"write a Document an Editor changed": {
 			prepare: func(t *testing.T, s *Store, folder string) error {
@@ -515,16 +559,27 @@ func guardedChanges() map[string]guardedChange {
 			},
 			change: writeResume("new resume"),
 			loses:  []string{"edited resume"},
+			now:    "new resume",
+		},
+		"write a Document whose kept copy has gone": {
+			prepare: func(t *testing.T, s *Store, folder string) error {
+				return errors.Join(writeResume("old resume")(t, s, folder), os.RemoveAll(filepath.Join(s.root, versionsDir)))
+			},
+			change: writeResume("new resume"),
+			loses:  []string{"old resume"},
+			now:    "new resume",
 		},
 		"write back an earlier text": {
 			prepare: inOrder(writeResume("old resume"), writeResume("new resume")),
 			change:  writeResume("old resume"),
 			loses:   []string{"new resume"},
+			now:     "old resume",
 		},
 		"client writes a Document": {
 			prepare: inOrder(clientWritesResume("first resume"), writeResume("second resume"), clientWritesResume("third resume"), writeResume("fourth resume")),
 			change:  clientWritesResume("fifth resume"),
 			loses:   []string{"fourth resume"},
+			now:     "fifth resume",
 		},
 		"client writes over a copy the history lacks": {
 			prepare: func(t *testing.T, s *Store, folder string) error {
@@ -534,6 +589,7 @@ func guardedChanges() map[string]guardedChange {
 			},
 			change: clientWritesResume("new resume"),
 			loses:  []string{"old resume", "much older resume"},
+			now:    "new resume",
 		},
 		"delete a Document": {
 			prepare: writeResume("old resume"),
@@ -550,16 +606,19 @@ func guardedChanges() map[string]guardedChange {
 			prepare: inOrder(writeResume("old resume"), writeResume("new resume")),
 			change:  restoreVersionHolding(resumeFile, "old resume"),
 			loses:   []string{"new resume"},
+			now:     "old resume",
 		},
 		"write a CV": {
 			prepare: writeCVText("old CV"),
 			change:  writeCVText("new CV"),
 			loses:   []string{"old CV"},
+			now:     "new CV",
 		},
 		"client writes a CV": {
 			prepare: inOrder(writeCVText("first CV"), clientWritesCV("second CV"), writeCVText("third CV")),
 			change:  clientWritesCV("fourth CV"),
 			loses:   []string{"first CV", "third CV"},
+			now:     "fourth CV",
 		},
 		"delete a CV": {
 			prepare: inOrder(writeCVText("old CV"), buildCV("Old.pdf", "old build")),
@@ -569,14 +628,17 @@ func guardedChanges() map[string]guardedChange {
 		},
 		"restore a deleted CV": {
 			prepare: inOrder(writeCVText("old CV"), buildCV("Old.pdf", "old build"), deleteCV("old CV")),
-			change:  restoreNewest(""),
+			change:  restoreFirst,
 			loses:   []string{"old CV", string(testPDF("old build"))},
+			now:     "old CV",
 			partial: true,
+			again:   true,
 		},
 		"restore a deleted CV over another": {
 			prepare: inOrder(writeCVText("old CV"), deleteCV("old CV"), writeCVText("new CV")),
-			change:  restoreNewest(string(RevisionOf([]byte("new CV")))),
+			change:  restoreFirst,
 			loses:   []string{"old CV", "new CV"},
+			now:     "old CV",
 		},
 		"write notes": {
 			prepare: func(_ *testing.T, s *Store, folder string) error {
@@ -587,6 +649,27 @@ func guardedChanges() map[string]guardedChange {
 				return err
 			},
 			loses: []string{"old notes"},
+			now:   "new notes",
+		},
+		"add a note": {
+			prepare: func(_ *testing.T, _ *Store, folder string) error {
+				return os.WriteFile(filepath.Join(folder, notesFile), []byte("old notes"), privateFileMode)
+			},
+			change: func(_ *testing.T, s *Store, folder string) error {
+				_, _, err := s.AddNote(folder, "1 Jan 2027", "a note", string(RevisionOf([]byte("old notes"))))
+				return err
+			},
+			loses: []string{"old notes"},
+			now:   "old notes\n\n## 1 Jan 2027\n\na note\n",
+		},
+		"undo a first note": {
+			prepare: func(_ *testing.T, _ *Store, folder string) error {
+				return os.WriteFile(filepath.Join(folder, notesFile), []byte("a first note"), privateFileMode)
+			},
+			change: func(_ *testing.T, s *Store, folder string) error {
+				return s.PutNotesBack(folder, Notes{}, string(RevisionOf([]byte("a first note"))))
+			},
+			loses: []string{"a first note"},
 		},
 		"undo a note": {
 			prepare: func(_ *testing.T, _ *Store, folder string) error {
@@ -597,6 +680,7 @@ func guardedChanges() map[string]guardedChange {
 				return s.PutNotesBack(folder, before, string(RevisionOf([]byte("old notes with a note"))))
 			},
 			loses: []string{"old notes with a note"},
+			now:   "old notes",
 		},
 		"undo a job ad": {
 			prepare: func(_ *testing.T, s *Store, folder string) error {
@@ -612,6 +696,7 @@ func guardedChanges() map[string]guardedChange {
 				return s.PutEditBack(folder, before, after)
 			},
 			loses: []string{"new ad"},
+			now:   "old ad",
 		},
 	}
 }
@@ -626,8 +711,8 @@ func openWatched(t *testing.T, root string) (*Store, *watchedDisk) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	disk := &watchedDisk{t: t, root: s.root, db: db, changed: map[string]bool{}, unflushed: map[string]bool{}, placed: map[string]bool{}}
-	// records stays empty: a crash may have come before anything was confirmed.
+	disk := &watchedDisk{t: t, root: s.root, db: db, changed: map[string]bool{}, unflushed: map[string]bool{}, placed: map[string]bool{}, asked: map[string]bool{}}
+	disk.begin()
 	s.files = disk
 	return s, disk
 }
@@ -693,7 +778,7 @@ func (c guardedChange) failsAt(t *testing.T, prepared string, at int, lasting bo
 		t.Fatal(err)
 	}
 	s, disk := openWatched(t, root)
-	defer disk.close(s)
+	defer func() { _ = errors.Join(disk.db.Close(), s.Close()) }()
 	folder := filepath.Join(s.root, fernFolder)
 	before := ownersFiles(t, s.root)
 	disk.failAt, disk.lasting = at, lasting
@@ -712,11 +797,7 @@ func (c guardedChange) failsAt(t *testing.T, prepared string, at int, lasting bo
 		}
 	}
 	if err == nil {
-		for path := range disk.placed {
-			if _, gone := os.Lstat(path); gone == nil && !disk.confirmed(path) {
-				complain("the change reported success, but the disk did not confirm %s", path)
-			}
-		}
+		disk.checkPlaced(complain)
 	}
 	if len(disk.failed) == 0 {
 		if err != nil {
@@ -731,15 +812,10 @@ func (c guardedChange) failsAt(t *testing.T, prepared string, at int, lasting bo
 			delete(after, name)
 		}
 	}
-	unfinishedChange, told := errors.AsType[*UnfinishedError](err)
+	left, told := errors.AsType[*UnfinishedError](err)
 	switch {
 	case told:
-		// The change is in place. It says so, and which file is used.
-		if unfinishedChange.InUse == "" || !slices.ContainsFunc(slices.Collect(maps.Keys(after)), func(name string) bool {
-			return strings.HasSuffix(name, "/"+unfinishedChange.InUse)
-		}) {
-			complain("%v; the files are %v", err, slices.Sorted(maps.Keys(after)))
-		}
+		c.checkTold(complain, disk, left, after)
 	case err != nil:
 		if !c.partial {
 			for name, text := range before {
@@ -748,30 +824,113 @@ func (c guardedChange) failsAt(t *testing.T, prepared string, at int, lasting bo
 				}
 			}
 		}
+	default:
+		c.checkDone(complain, after)
 	}
-	if !lasting {
-		return true
+	c.retry(t, s, disk, complain, err == nil || told)
+	return true
+}
+
+// checkDone holds a change that reports success to it.
+func (c guardedChange) checkDone(complain func(string, ...any), files map[string]string) {
+	if c.now != "" && !slices.Contains(slices.Collect(maps.Values(files)), c.now) {
+		complain("the change succeeded, but %q is in no file: %v", c.now, files)
 	}
-	// On a disk that is sound again the Owner's text is still there, and nothing stands in the way
-	// of a next change.
-	disk.failAt = 0
-	disk.violations = nil
-	clear(disk.placed)
-	if _, _, err := s.Attach(slotForResume(t, folder), textUpload(t, "Later.pdf", "later file"), heldIn(t, s, slotForResume(t, folder))); err != nil {
-		complain("a later change: %v", err)
+	for name, text := range files {
+		if !c.again && text != c.now && slices.Contains(c.loses, text) {
+			complain("the change succeeded, but %s still holds %q", name, text)
+		}
 	}
-	if err := s.WriteDocument(folder, resumeFile, []byte("later resume")); err != nil {
-		complain("a later save: %v", err)
+}
+
+// checkTold holds an UnfinishedError to what it says: which file is in use, what was deleted and
+// where the older text is.
+func (c guardedChange) checkTold(complain func(string, ...any), disk *watchedDisk, left *UnfinishedError, files map[string]string) {
+	holds := func(name, text string) bool {
+		for file, held := range files {
+			if strings.HasSuffix(file, "/"+name) && (text == "" || held == text) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case left.InUse == "" && left.Deleted == "":
+		complain("%v names no file", left)
+	case left.InUse != "" && !holds(left.InUse, c.now):
+		complain("%v, but no %s holds %q: %v", left, left.InUse, c.now, files)
+	case left.Deleted != "" && left.Deleted != left.InUse && holds(left.Deleted, ""):
+		complain("%v, but it is there", left)
+	case left.Kept == "" && left.Detail == "" && !c.again:
+		complain("%v does not say where the older file is", left)
+	}
+	for _, text := range c.loses {
+		if left.Kept != "" && !disk.keptIn(left.Kept, text) && text != c.now && !slices.Contains(slices.Collect(maps.Values(files)), text) {
+			complain("%q is not in %s", text, left.Kept)
+		}
+	}
+}
+
+// keptIn reports whether text is in the place an UnfinishedError names.
+func (w *watchedDisk) keptIn(place, text string) bool {
+	w.t.Helper()
+	records := recordsOf(w.t, w.db)
+	folder := map[string]string{keptInHistory: versionsDir, keptBeside: previousDir}[place]
+	if folder == "" {
+		return place == keptDeleted && strings.Contains(records, base64.StdEncoding.EncodeToString([]byte(text)))
+	}
+	if place == keptInHistory && !strings.Contains(records, hexOf(sumDocument([]byte(text)))) {
+		return false
+	}
+	for path, data := range filesUnder(w.t, w.root) {
+		if string(data) == text && strings.Contains(path, string(filepath.Separator)+folder+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+// retry makes the same change again once the disk is sound, in a Rolecall that was opened again.
+// What the first try left unconfirmed still is. A change that was made may be refused now, as what
+// it was asked of has changed.
+func (c guardedChange) retry(t *testing.T, s *Store, disk *watchedDisk, complain func(string, ...any), made bool) {
+	t.Helper()
+	disk.failAt, disk.violations = 0, nil
+	disk.had = filesUnder(t, disk.root)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := OpenWorkspace(disk.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = again.Close() }()
+	again.files = disk
+	err = c.change(t, again, filepath.Join(again.root, fernFolder))
+	if err != nil && (!made || c.again) {
+		complain("the same change again: %v", err)
+	}
+	if err == nil {
+		c.checkDone(complain, ownersFiles(t, disk.root))
+		disk.checkPlaced(complain)
 	}
 	for _, violation := range disk.violations {
-		complain("a later change: %s", violation)
+		complain("the same change again: %s", violation)
 	}
 	for _, text := range c.loses {
 		if !disk.keeps(text) {
-			complain("%q is gone after a later change", text)
+			complain("%q is gone after the same change again", text)
 		}
 	}
-	return true
+}
+
+// checkPlaced holds a change that reports success to having confirmed every file it put in place.
+func (w *watchedDisk) checkPlaced(complain func(string, ...any)) {
+	for path := range w.placed {
+		if _, gone := os.Lstat(path); gone == nil && !w.confirmed(path) {
+			complain("the change reported success, but the disk did not confirm %s", path)
+		}
+	}
 }
 
 // A disk that has no way to flush a folder is no disk that failed: every change goes through, by
@@ -790,6 +949,7 @@ func TestADiskThatCannotConfirmStillSaves(t *testing.T) {
 			}
 			disk.violations = nil
 			clear(disk.placed)
+			disk.begin()
 			if err := c.change(t, s, folder); err != nil {
 				t.Error(err)
 			}

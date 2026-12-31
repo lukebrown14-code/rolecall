@@ -44,16 +44,16 @@ func (s *Session) Attach(slot store.Slot, name string, r io.Reader, was string) 
 }
 
 // RemoveAttached deletes the Workspace's copy of the file in slot, and can be undone. was is
-// as for Attach.
+// as for Attach. With a store.UnfinishedError the file is gone all the same.
 func (s *Session) RemoveAttached(slot store.Slot, was string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	before, err := s.store.RemoveAttached(slot, was)
-	if err != nil {
+	if _, unfinished := errors.AsType[*store.UnfinishedError](err); err != nil && !unfinished {
 		return err
 	}
 	s.pushAttach(attachUndo{slot: slot, before: before})
-	return nil
+	return err
 }
 
 // pushAttach stacks the undo of a change to an attached file. The lock is held.

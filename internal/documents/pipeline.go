@@ -620,6 +620,9 @@ func (r *run) cv(ctx context.Context, name string, override *string) error {
 		published, err = s.PublishCVPDF(stem, d.pdfName, pdf)
 		if err != nil {
 			warning := pdfCleanupWarning(err)
+			if left, ok := errors.AsType[*store.UnfinishedError](err); ok && left.Deleted != "" {
+				warning = "The new PDF was saved, but the clean-up is " + left.Error()
+			}
 			if published == "" || warning == "" {
 				return pdfPublishError(err, false)
 			}

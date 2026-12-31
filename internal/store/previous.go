@@ -114,9 +114,15 @@ func (s *Store) replace(path string, data []byte, mode os.FileMode, kept string,
 }
 
 // alreadySaved answers a write of what path holds already. An earlier try may have left it there
-// unconfirmed, so it is confirmed now.
+// unconfirmed, with its copy in .previous/, so both are confirmed now.
 func (s *Store) alreadySaved(path, kept string) error {
-	if err := s.confirm(path); err != nil {
+	last := path
+	if older := filepath.Join(filepath.Dir(path), previousDir, filepath.Base(path)); s.unlinked(older) == nil {
+		if there, _ := lexists(older); there {
+			last = older // on the way to the Workspace folder are those that path needs
+		}
+	}
+	if err := s.confirm(last); err != nil {
 		return &UnfinishedError{InUse: filepath.Base(path), Kept: kept, Cause: err}
 	}
 	return nil

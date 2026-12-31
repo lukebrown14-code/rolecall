@@ -143,7 +143,7 @@ func (s *Store) restoreDeleted(id int64, was string) (DeletedItem, error) {
 		if err := json.Unmarshal(data, &kept); err != nil {
 			return item, err
 		}
-		return item, s.restoreCV(item.Name, kept, Revision(was))
+		return item, s.restoreCV(id, item.Name, kept, Revision(was))
 	case DeletedCVFile:
 		var kept keptFile
 		if err := json.Unmarshal(data, &kept); err != nil {
@@ -598,7 +598,7 @@ func (s *Store) keepOlderCV(name, path string) error {
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	if err != nil || len(bytes.TrimSpace(text.Data)) == 0 {
+	if err != nil || len(text.Data) == 0 {
 		return err
 	}
 	var known bool
@@ -627,9 +627,7 @@ func (s *Store) removeKept(path string, kept []byte) error {
 	if err := s.fs().Remove(path); err != nil {
 		return err
 	}
-	// Best effort: the file is gone; this only makes that durable.
-	_ = s.confirm(path)
-	return nil
+	return s.confirmDeleted(path, keptDeleted)
 }
 
 // DeleteCV removes cv/<name>.md and what was built from it, keeping all of it. was is the
@@ -672,16 +670,22 @@ func (s *Store) DeleteCV(name string, was Revision) (int64, error) {
 			return 0, err
 		}
 		// The CV goes last, so it stays listed, and can be deleted again, if a removal fails.
+		var unconfirmed error
 		for _, built := range kept.Built {
-			if err := s.removeKept(filepath.Join(out, built.Name), built.Data); err != nil {
+			if err := s.removeKept(filepath.Join(out, built.Name), built.Data); unfinished(err) {
+				unconfirmed = err
+			} else if err != nil {
 				return 0, err
 			}
 		}
-		return item, s.removeKept(path, kept.Text.Data)
+		if err := s.removeKept(path, kept.Text.Data); err != nil {
+			return item, err
+		}
+		return item, unconfirmed
 	})
 }
 
-func (s *Store) restoreCV(name string, kept cvSnapshot, was Revision) error {
+func (s *Store) restoreCV(id int64, name string, kept cvSnapshot, was Revision) error {
 	path, err := s.cvPath(name, s.fs())
 	if err != nil {
 		return err
@@ -735,28 +739,30 @@ func (s *Store) restoreCV(name string, kept cvSnapshot, was Revision) error {
 	if !restoresBuilt {
 		return nil
 	}
-	if err := s.restoreBuilt(out, kept.Built); err != nil {
-		// The text is there, and another restore of the same item goes on from here.
-		return &UnfinishedError{InUse: filepath.Base(path), Kept: keptDeleted, Cause: err}
+	if name, err := s.restoreBuilt(out, kept.Built); err != nil {
+		return &UnfinishedError{InUse: filepath.Base(path), Kept: keptDeleted, Cause: err, Detail: fmt.Sprintf(
+			"%s was restored, but the disk did not save %s, which was built from it. Deleted item %d still has both. Check the disk, read the CV again, then restore item %d once more with the CV's revision as it is now",
+			filepath.Base(path), name, id, id)}
 	}
 	return nil
 }
 
-// restoreBuilt puts back what had been built from a CV in the folder out.
-func (s *Store) restoreBuilt(out string, files []keptFile) error {
+// restoreBuilt puts back what had been built from a CV in the folder out. failed is the file it
+// stopped at.
+func (s *Store) restoreBuilt(out string, files []keptFile) (failed string, err error) {
 	for _, built := range files {
 		if !builtName(built.Name) {
-			return fmt.Errorf("%w: unexpected built file name", ErrRestoreBlocked)
+			return built.Name, fmt.Errorf("%w: unexpected built file name", ErrRestoreBlocked)
 		}
 		target := filepath.Join(out, built.Name)
 		// What has been built there since is newer, so it is left as it is.
 		if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
 			if err != nil {
-				return err
+				return built.Name, err
 			}
 			// Or an earlier try left it, unconfirmed.
 			if err := s.confirm(target); err != nil {
-				return err
+				return built.Name, err
 			}
 			continue
 		}
@@ -764,10 +770,10 @@ func (s *Store) restoreBuilt(out string, files []keptFile) error {
 			return dateFile(temp, time.Unix(0, built.At))
 		})
 		if err != nil {
-			return err
+			return built.Name, err
 		}
 	}
-	return nil
+	return "", nil
 }
 
 // keepCVFiles keeps every file in the general CV's Slot, confirmed, once it holds what was read
@@ -824,9 +830,7 @@ func (s *Store) RemoveCVFile(was string) (int64, error) {
 		if err := s.clear(dir, held); err != nil {
 			return 0, err
 		}
-		// Best effort: the file is gone; this only makes that durable.
-		_ = s.fs().SyncDir(dir)
-		return item, nil
+		return item, s.confirmDeleted(filepath.Join(dir, held[0].Name), keptDeleted)
 	})
 }
 

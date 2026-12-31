@@ -230,7 +230,7 @@ func (d *managedDocument) keepOlderCopy() error {
 		return err
 	}
 	data, err := readIfPresent(path)
-	if err != nil || len(bytes.TrimSpace(data)) == 0 {
+	if err != nil || len(data) == 0 {
 		return err
 	}
 	older := *d

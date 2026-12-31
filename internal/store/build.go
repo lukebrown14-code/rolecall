@@ -4,6 +4,7 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -209,15 +210,15 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// On a filesystem that ignores case, the one replaced may be spelled otherwise.
+	// The one replaced. On a filesystem that ignores case it may be spelled otherwise.
 	var before *earlierFile
 	if was, err := identify(path); err == nil {
-		for _, old := range olds {
-			if os.SameFile(was, old.info) {
-				if before, err = readEarlier(old.path); err != nil {
-					return "", err
-				}
-			}
+		i := sameEntry(path, was, len(olds), func(i int) (string, os.FileInfo) { return filepath.Base(olds[i].path), olds[i].info })
+		if i < 0 {
+			return "", &os.PathError{Op: opWrite, Path: path, Err: errNoCopy}
+		}
+		if before, err = readEarlier(olds[i].path); err != nil {
+			return "", err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
@@ -225,7 +226,7 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 	var written os.FileInfo
 	err = s.exchange(path, data, privateFileMode, before, keptBeside, func(temp string) (err error) {
 		now, err := readIfPresent(path)
-		if err == nil && before != nil && !bytes.Equal(now, before.data) {
+		if err == nil && ((now == nil) != (before == nil) || before != nil && !bytes.Equal(now, before.data)) {
 			err = &os.PathError{Op: opWrite, Path: path, Err: ErrReplacedChanged}
 		}
 		if err != nil {
@@ -234,19 +235,30 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 		written, err = identify(temp) // before the rename takes the temporary name away
 		return err
 	})
+	if left, ok := errors.AsType[*UnfinishedError](err); ok && before == nil && len(olds) > 0 {
+		left.Kept, left.Both = keptBeside, true // the older one has another name, and is still there
+	}
 	if err != nil {
 		return "", err
 	}
 	if err := s.removeBuiltPDFs(olds, written); err != nil {
+		if left, ok := errors.AsType[*UnfinishedError](err); ok {
+			left.InUse = name
+			return path, left // the build is saved, and the older one is gone
+		}
 		if runtime.GOOS == windowsOS {
 			return path, err
 		}
-		return "", &UnfinishedError{InUse: name, Cause: err}
+		return "", &UnfinishedError{InUse: name, Kept: keptBeside, Both: true, Cause: err}
 	}
 	return path, nil
 }
 
-// keepBuiltPDFs makes a confirmed copy of every PDF in dir and returns them.
+// errNoCopy refuses to replace what is no file, such as a link or a folder: it has no copy.
+var errNoCopy = errors.New("is taken by something that Rolecall did not build and cannot copy. Move it away, then build again")
+
+// keepBuiltPDFs makes a confirmed copy of every PDF file in dir and returns them. A link or a folder
+// is not copied, so it is not among them.
 func (s *Store) keepBuiltPDFs(dir string) ([]builtPDF, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -254,7 +266,7 @@ func (s *Store) keepBuiltPDFs(dir string) ([]builtPDF, error) {
 	}
 	var olds []builtPDF
 	for _, entry := range entries {
-		if !strings.HasSuffix(entry.Name(), pdfExt) {
+		if !strings.EqualFold(filepath.Ext(entry.Name()), pdfExt) {
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())
@@ -265,17 +277,18 @@ func (s *Store) keepBuiltPDFs(dir string) ([]builtPDF, error) {
 		if err != nil {
 			return nil, err
 		}
-		if info.Mode().IsRegular() {
-			old, err := readEarlier(path)
-			if err != nil {
-				return nil, err
-			}
-			if old == nil {
-				continue
-			}
-			if err := s.keepBeside(old); err != nil {
-				return nil, err
-			}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		old, err := readEarlier(path)
+		if err != nil {
+			return nil, err
+		}
+		if old == nil {
+			continue
+		}
+		if err := s.keepBeside(old); err != nil {
+			return nil, err
 		}
 		olds = append(olds, builtPDF{path, info})
 	}
@@ -283,8 +296,10 @@ func (s *Store) keepBuiltPDFs(dir string) ([]builtPDF, error) {
 }
 
 // removeBuiltPDFs removes the PDFs that written replaces. One that is not the file that was
-// copied, because another has taken its name since, stays.
+// copied, because another has taken its name since, stays. An UnfinishedError is a removal that was
+// made and not confirmed.
 func (s *Store) removeBuiltPDFs(olds []builtPDF, written os.FileInfo) error {
+	var unconfirmed error
 	for _, old := range olds {
 		now, err := identify(old.path)
 		if errors.Is(err, os.ErrNotExist) {
@@ -299,10 +314,9 @@ func (s *Store) removeBuiltPDFs(olds []builtPDF, written os.FileInfo) error {
 		if err := s.fs().Remove(old.path); err != nil {
 			return err
 		}
-		// Best effort: the file is gone; this only makes that durable.
-		_ = s.confirm(old.path)
+		unconfirmed = cmp.Or(unconfirmed, s.confirmDeleted(old.path, keptBeside))
 	}
-	return nil
+	return unconfirmed
 }
 
 // makePDFFolder makes dir, private if it is new, for a PDF called name. dir must lie in the

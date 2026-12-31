@@ -27,7 +27,6 @@ const (
 	keptInHistory = "its version history"
 	keptBeside    = "the .previous folder beside it"
 	keptDeleted   = "the list of deleted items, which an AI client can restore from"
-	keptInNotes   = "the same file, above the new note"
 )
 
 // cannotConfirm reports err as that of a file system with no way to flush a folder. A flush that
@@ -156,10 +155,59 @@ func (s *Store) exchange(path string, data []byte, mode os.FileMode, old *earlie
 	if !errors.Is(err, ErrNotDurable) {
 		return err
 	}
-	if back := s.putFileBack(path, data, old); back != nil {
+	back := s.putFileBack(path, data, old)
+	if back == nil {
+		back = isBack(path, old)
+	}
+	if back != nil {
+		if old == nil {
+			kept = ""
+		}
 		return &UnfinishedError{InUse: filepath.Base(path), Kept: kept, Cause: errors.Join(err, back)}
 	}
 	return err
+}
+
+// isBack is an error unless path has what old had, or nothing for a nil old.
+func isBack(path string, old *earlierFile) error {
+	now, err := readEarlier(path)
+	if err != nil {
+		return err
+	}
+	if (now == nil) != (old == nil) || old != nil && !bytes.Equal(now.data, old.data) {
+		return &os.PathError{Op: opWrite, Path: path, Err: errors.New("the older file is not back in its place")}
+	}
+	return nil
+}
+
+// sameEntry finds which of n files is the one at path, which info identifies: the one of exactly
+// that name, or else the same file under a name that the disk takes for it, by its letter case or
+// how its accents are written. Two names can be links to one file, so the name comes first. It is
+// -1 for none.
+func sameEntry(path string, info os.FileInfo, n int, file func(i int) (name string, info os.FileInfo)) int {
+	found := -1
+	for i := range n {
+		name, at := file(i)
+		if !os.SameFile(info, at) {
+			continue
+		}
+		if name == filepath.Base(path) {
+			return i
+		}
+		if found < 0 || strings.EqualFold(name, filepath.Base(path)) {
+			found = i
+		}
+	}
+	return found
+}
+
+// confirmDeleted flushes the folder of a file that was just deleted. The file stays deleted, so a
+// flush that failed is an UnfinishedError with where its copy is.
+func (s *Store) confirmDeleted(path, kept string) error {
+	if err := s.confirm(path); err != nil {
+		return &UnfinishedError{Deleted: filepath.Base(path), Kept: kept, Cause: err}
+	}
+	return nil
 }
 
 // putFileBack undoes the publishing of data at path, unless another program has changed the file
@@ -197,7 +245,8 @@ func (s *Store) putFileBack(path string, data []byte, old *earlierFile) error {
 func dateFile(temp string, at time.Time) error { return os.Chtimes(temp, at, at) }
 
 // keepBeside makes a confirmed copy of old in .previous/ beside it, for a file that has no other
-// history. The name has part of the contents' digest, so a copy never replaces another.
+// history. The name has part of the contents' digest. One that is taken by anything else, such as a
+// copy that was edited since, is left, and the new copy gets another.
 func (s *Store) keepBeside(old *earlierFile) error {
 	const longestStem, digestBytes = 200, 6
 	dir, err := realDir(filepath.Dir(old.path), s.fs(), previousDir)
@@ -210,9 +259,38 @@ func (s *Store) keepBeside(old *earlierFile) error {
 		stem = strings.ToValidUTF8(stem[:longestStem], "")
 	}
 	sum := sha256.Sum256(old.data)
-	path := filepath.Join(dir, fmt.Sprintf("%s-%x%s", stem, sum[:digestBytes], ext))
-	// Written anew even when it is there: an earlier try may have left it unconfirmed.
-	return s.publishFile(path, old.data, privateFileMode, func(temp string) error { return dateFile(temp, old.at) })
+	name := fmt.Sprintf("%s-%x", stem, sum[:digestBytes])
+	for n := 1; ; n++ {
+		path := filepath.Join(dir, name+ext)
+		if n > 1 {
+			path = filepath.Join(dir, fmt.Sprintf("%s-%d%s", name, n, ext))
+		}
+		// Written anew when the same copy is there: an earlier try may have left it unconfirmed.
+		if free, err := freeOrSame(path, old.data); err != nil {
+			return err
+		} else if !free {
+			continue
+		}
+		return s.publishFile(path, old.data, privateFileMode, func(temp string) error {
+			if free, err := freeOrSame(path, old.data); err != nil || !free {
+				return errors.Join(err, &os.PathError{Op: opWrite, Path: path, Err: ErrReplacedChanged})
+			}
+			return dateFile(temp, old.at)
+		})
+	}
+}
+
+// freeOrSame reports whether nothing is at path, or a file that holds exactly data.
+func freeOrSame(path string, data []byte) (bool, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return false, err
+	}
+	now, err := readRegular(path)
+	return err == nil && bytes.Equal(now, data), err
 }
 
 // unfinished reports a change that was made while a step after it failed.

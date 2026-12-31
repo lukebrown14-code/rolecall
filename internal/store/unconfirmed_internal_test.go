@@ -346,3 +346,388 @@ func (replacedAfter) MkdirAll(path string, mode os.FileMode) error {
 	return osFiles{}.MkdirAll(path, mode)
 }
 func (replacedAfter) SyncDir(string) error { return nil }
+
+// One folder that cannot be confirmed makes the whole backup unconfirmed, wherever it is.
+func TestOneUnconfirmedFolderMakesTheBackupUnconfirmed(t *testing.T) {
+	except := func(folder string) func(string) error {
+		return func(path string) error {
+			if strings.HasSuffix(filepath.ToSlash(path), folder) && strings.Contains(path, "rolecall-copy-") {
+				return errors.ErrUnsupported
+			}
+			return nil
+		}
+	}
+	withBuild := func(root string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(root, cvDir, outDir), privateDirMode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, folder := range []string{"cv/out", "cv"} {
+		for _, first := range []bool{false, true} {
+			root := oldShape(t, first)
+			withBuild(root)
+			flushes(t, except(folder))
+			if s, err := OpenWorkspace(root); err == nil {
+				_ = s.Close()
+				t.Errorf("%s, first open %v: upgraded with a backup that is not all confirmed", folder, first)
+			}
+			if v := versionOf(t, root); v != 1 {
+				t.Errorf("%s, first open %v: version = %d, want 1", folder, first, v)
+			}
+		}
+		s, _ := sqliteFern(t)
+		withBuild(s.root)
+		flushes(t, except(folder))
+		saved := filepath.Join(t.TempDir(), "saved")
+		if note, err := s.BackupReport(saved); err != nil || !strings.Contains(note, "cannot confirm") {
+			t.Errorf("%s: the backup said %q, %v", folder, note, err)
+		}
+		if report, err := RestoreBackupReport(saved, saved+"-restored"); err != nil || !report.Unconfirmed {
+			t.Errorf("%s: the restore said %+v, %v", folder, report, err)
+		}
+		if backup, err := s.BackupForUpdate(t.Context()); err != nil || !backup.unconfirmed {
+			t.Errorf("%s: the update backup is unconfirmed = %v, %v", folder, backup.unconfirmed, err)
+		}
+	}
+}
+
+// A first backup that is used again is as unconfirmed as its folders are now.
+func TestAReusedBackupIsConfirmedAgain(t *testing.T) {
+	root := oldShape(t, true)
+	if err := os.MkdirAll(filepath.Join(root, cvDir, outDir), privateDirMode); err != nil {
+		t.Fatal(err)
+	}
+	flushes(t, neverConfirms)
+	for _, answer := range []func(string) error{neverConfirms, func(path string) error {
+		if strings.HasSuffix(filepath.ToSlash(path), "cv/out") {
+			return errors.ErrUnsupported
+		}
+		return nil
+	}} {
+		flushes(t, answer)
+		if s, err := OpenWorkspace(root); err == nil {
+			_ = s.Close()
+			t.Fatal("upgraded with a backup that is not confirmed")
+		}
+		if found := backupsOf(t, root); len(found) != 1 {
+			t.Fatalf("backups = %v, want the first used again", found)
+		}
+	}
+	flushes(t, func(string) error { return nil })
+	s, err := OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+}
+
+// A copy in .previous/ that was edited is somebody's only one, so the next copy gets another name.
+func TestAnEditedCopyIsNotReplaced(t *testing.T) {
+	for _, c := range []struct {
+		name, dir string
+		put       func(*testing.T, *Store, string)
+	}{
+		{"build", "cv/out/general", func(t *testing.T, s *Store, text string) {
+			if err := buildCV("A.pdf", text)(t, s, ""); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"general CV", "cv/attached", func(t *testing.T, s *Store, text string) {
+			if err := attachTo(slotForCV, "A.pdf", text)(t, s, ""); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, _ := sqliteFern(t)
+			c.put(t, s, "one")
+			c.put(t, s, "two")
+			previous := filepath.Join(s.root, filepath.FromSlash(c.dir), previousDir)
+			copies, err := filepath.Glob(filepath.Join(previous, "A-*.pdf"))
+			if err != nil || len(copies) != 1 {
+				t.Fatalf("copies = %v, %v", copies, err)
+			}
+			if err := os.WriteFile(copies[0], []byte("edited by hand"), privateFileMode); err != nil {
+				t.Fatal(err)
+			}
+			c.put(t, s, "one")
+			c.put(t, s, "three")
+			c.put(t, s, "one")
+			c.put(t, s, "three")
+			if data, err := os.ReadFile(copies[0]); err != nil || string(data) != "edited by hand" {
+				t.Errorf("the edited copy holds %q, %v", data, err)
+			}
+			// one, twice the same, has one more copy, and so have two and three.
+			if all, err := filepath.Glob(filepath.Join(previous, "A-*.pdf")); err != nil || len(all) != 4 {
+				t.Errorf("copies = %v, %v; want 4", all, err)
+			}
+		})
+	}
+}
+
+func TestAPDFWhoseExtensionIsInCapitalsIsKept(t *testing.T) {
+	s, _ := sqliteFern(t)
+	dir := filepath.Join(s.root, cvDir, outDir, "general")
+	if err := os.MkdirAll(dir, privateDirMode); err != nil {
+		t.Fatal(err)
+	}
+	// On a disk that ignores case this is the very file that the build replaces.
+	if err := os.WriteFile(filepath.Join(dir, "General.PDF"), []byte("by hand"), privateFileMode); err != nil {
+		t.Fatal(err)
+	}
+	if err := buildCV("General.pdf", "new build")(t, s, ""); err != nil {
+		t.Fatal(err)
+	}
+	copies, err := filepath.Glob(filepath.Join(dir, previousDir, "General-*"))
+	if err != nil || len(copies) != 1 {
+		t.Fatalf("copies = %v, %v; want one", copies, err)
+	}
+	if data, err := os.ReadFile(copies[0]); err != nil || string(data) != "by hand" {
+		t.Errorf("the copy holds %q, %v", data, err)
+	}
+}
+
+// Two names can be links to one file. A failed change puts back the one it replaced.
+func TestAFailedChangePutsBackTheNameItReplaced(t *testing.T) {
+	failed := errors.New("injected I/O error")
+	for name, c := range map[string]struct {
+		dir string
+		put func(text string) func(*testing.T, *Store, string) error
+	}{
+		"build": {"cv/out/general", func(text string) func(*testing.T, *Store, string) error { return buildCV("A.pdf", text) }},
+		"attachment": {fernFolder + "/attached/resume", func(text string) func(*testing.T, *Store, string) error {
+			return attachTo(slotForResume, "A.pdf", text)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, folder := sqliteFern(t)
+			if err := c.put("old")(t, s, folder); err != nil {
+				t.Fatal(err)
+			}
+			a := filepath.Join(s.root, filepath.FromSlash(c.dir), "A.pdf")
+			for _, other := range []string{"0.pdf", "B.pdf"} {
+				if err := os.Link(a, filepath.Join(filepath.Dir(a), other)); err != nil {
+					t.Skip("this disk makes no hard links:", err)
+				}
+			}
+			before, err := os.ReadFile(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			placed := false
+			s.files = &hookedFiles{renamed: func(path string) { placed = placed || path == a }, flush: func(string) error {
+				if placed {
+					placed = false
+					return failed
+				}
+				return nil
+			}}
+			if err := c.put("new")(t, s, folder); !errors.Is(err, ErrNotDurable) {
+				t.Errorf("the change gave %v, want ErrNotDurable", err)
+			}
+			if now, err := os.ReadFile(a); err != nil || string(now) != string(before) {
+				t.Errorf("A.pdf holds %q, %v; the error said that the old file is still in use", now, err)
+			}
+		})
+	}
+}
+
+// What was not copied is neither deleted nor replaced, whatever kind of entry it is.
+func TestWhatIsNotCopiedStays(t *testing.T) {
+	entries := map[string]func(path string) error{
+		"link":   func(path string) error { return os.Symlink("nowhere", path) },
+		"folder": func(path string) error { return os.Mkdir(path, privateDirMode) },
+	}
+	for kind, make := range entries {
+		t.Run(kind, func(t *testing.T) {
+			s, folder := sqliteFern(t)
+			out := filepath.Join(s.root, cvDir, outDir, "general")
+			slot := filepath.Join(s.root, cvDir, attachedDir)
+			for _, dir := range []string{out, slot} {
+				if err := os.MkdirAll(dir, privateDirMode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			notes := filepath.Join(folder, notesFile)
+			if err := os.RemoveAll(notes); err != nil {
+				t.Fatal(err)
+			}
+			at := []string{filepath.Join(out, "Beside.pdf"), filepath.Join(out, "Taken.pdf"), filepath.Join(slot, "Taken.pdf"), notes}
+			for _, path := range at {
+				if err := make(path); err != nil {
+					t.Skip("this system makes none:", err)
+				}
+			}
+			if err := buildCV("Real.pdf", "a build")(t, s, ""); err != nil {
+				t.Error(err)
+			}
+			if err := buildCV("Taken.pdf", "a build")(t, s, ""); err == nil {
+				t.Error("a build replaced it")
+			}
+			if err := attachTo(slotForCV, "Taken.pdf", "a file")(t, s, ""); !errors.Is(err, ErrAttachedName) {
+				t.Errorf("attach gave %v, want ErrAttachedName", err)
+			}
+			_ = s.EnsureNotes(folder)
+			for _, path := range at {
+				if info, err := os.Lstat(path); err != nil || info.Mode().IsRegular() {
+					t.Errorf("%s is gone or replaced: %v", path, err)
+				}
+			}
+		})
+	}
+	t.Run("empty file", func(t *testing.T) {
+		s, _ := sqliteFern(t)
+		path := filepath.Join(s.root, cvDir, attachedDir, "X.pdf")
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), privateDirMode), os.WriteFile(path, nil, privateFileMode)); err != nil {
+			t.Fatal(err)
+		}
+		if err := attachTo(slotForCV, "X.pdf", "a file")(t, s, ""); !errors.Is(err, ErrAttachedName) {
+			t.Errorf("attach gave %v, want ErrAttachedName", err)
+		}
+	})
+}
+
+// hookedFiles is the disk with something said of each rename, and an answer to each flush.
+type hookedFiles struct {
+	osFiles
+	renamed func(path string)
+	removed func(path string)
+	flush   func(folder string) error
+}
+
+func (h *hookedFiles) Rename(from, to string) error {
+	err := h.osFiles.Rename(from, to)
+	if err == nil && h.renamed != nil {
+		h.renamed(to)
+	}
+	return err
+}
+
+func (h *hookedFiles) Remove(path string) error {
+	err := h.osFiles.Remove(path)
+	if err == nil && h.removed != nil {
+		h.removed(path)
+	}
+	return err
+}
+
+func (h *hookedFiles) SyncDir(folder string) error { return h.flush(folder) }
+
+// A deletion that the disk did not confirm is done, and says that it may not last. One on a disk
+// that cannot confirm is only done.
+func TestAnUnconfirmedDeletionIsTold(t *testing.T) {
+	for name, c := range map[string]deletion{
+		"Document":             guardedDeletion("delete a Document", resumeFile, "", keptInHistory),
+		"attached file":        guardedDeletion("remove an attached file", "Old.pdf", "", keptInHistory),
+		"general CV":           guardedDeletion("remove the general CV", "Old.pdf", "", keptBeside),
+		"client's general CV":  guardedDeletion("client removes the general CV", "Old.pdf", "", keptDeleted),
+		"CV":                   guardedDeletion("delete a CV", "general.md", "", keptDeleted),
+		"first note":           guardedDeletion("undo a first note", notesFile, "", keptInHistory),
+		"older build":          guardedDeletion("build a CV under another name", "Old.pdf", "New.pdf", keptBeside),
+		"attachment, new name": guardedDeletion("attach over another name", "Old.pdf", "New.pdf", keptInHistory),
+		"general CV, new name": guardedDeletion("attach a general CV over another name", "Old.pdf", "New.pdf", keptBeside),
+	} {
+		for _, answer := range []error{errors.New("injected I/O error"), errors.ErrUnsupported} {
+			t.Run(name+"/"+answer.Error(), func(t *testing.T) {
+				s, folder := sqliteFern(t)
+				if err := c.prepare(t, s, folder); err != nil {
+					t.Fatal(err)
+				}
+				var gone string
+				s.files = &hookedFiles{removed: func(path string) {
+					if filepath.Base(path) == c.file {
+						gone = path
+					}
+				}, flush: func(string) error {
+					if gone != "" {
+						return answer
+					}
+					return nil
+				}}
+				err := c.change(t, s, folder)
+				if there, _ := lexists(gone); gone == "" || there {
+					t.Fatalf("%s was not deleted: %v", c.file, err)
+				}
+				if cannotConfirm(answer) {
+					if err != nil {
+						t.Error(err)
+					}
+					return
+				}
+				left, ok := errors.AsType[*UnfinishedError](err)
+				if !ok {
+					t.Fatalf("the deletion gave %v, want an UnfinishedError", err)
+				}
+				if left.Deleted != c.file || left.InUse != c.inUse || left.Kept != c.kept || !strings.Contains(err.Error(), c.kept) || !strings.Contains(err.Error(), "power cut") {
+					t.Errorf("%+v: %v", left, err)
+				}
+			})
+		}
+	}
+}
+
+// deletion is a guardedChange that deletes file, whose copy is then in kept. inUse is what it put in
+// its place, if anything.
+type deletion struct {
+	guardedChange
+	file, inUse, kept string
+}
+
+func guardedDeletion(name, file, inUse, kept string) deletion {
+	return deletion{guardedChanges()[name], file, inUse, kept}
+}
+
+// A restore that stops at a built file says which one, and how to go on. Doing so works.
+func TestAStoppedRestoreSaysHowToGoOn(t *testing.T) {
+	s, _ := sqliteFern(t)
+	c := guardedChanges()["restore a deleted CV"]
+	if err := c.prepare(t, s, ""); err != nil {
+		t.Fatal(err)
+	}
+	s.files = &replaceFails{name: "Old.pdf"}
+	err := c.change(t, s, "")
+	if !unfinished(err) || !strings.Contains(err.Error(), "general.md was restored") || !strings.Contains(err.Error(), "did not save Old.pdf") || !strings.Contains(err.Error(), "eleted item 1") {
+		t.Errorf("the restore gave %v", err)
+	}
+	s.files = nil
+	if err := c.change(t, s, ""); err != nil {
+		t.Error(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(s.root, cvDir, outDir, "general", "Old.pdf")); err != nil || string(data) != string(testPDF("old build")) {
+		t.Errorf("the built file holds %q, %v", data, err)
+	}
+}
+
+type replaceFails struct {
+	osFiles
+	name string
+}
+
+func (r *replaceFails) Rename(from, to string) error {
+	if filepath.Base(to) == r.name {
+		return errDiskFailed
+	}
+	return r.osFiles.Rename(from, to)
+}
+
+// A Document is not replaced while the copy of it in the history is not what it was.
+func TestADamagedCopyStopsTheChange(t *testing.T) {
+	s, folder := sqliteFern(t)
+	if err := writeResume("old resume")(t, s, folder); err != nil {
+		t.Fatal(err)
+	}
+	for path, data := range filesUnder(t, s.root) {
+		if strings.Contains(path, versionsDir) && string(data) == "old resume" {
+			if err := os.WriteFile(path, []byte("damaged"), privateFileMode); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := writeResume("new resume")(t, s, folder); !errors.Is(err, errDamagedSnapshot) {
+		t.Errorf("the change gave %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(folder, resumeFile)); err != nil || string(data) != "old resume" {
+		t.Errorf("resume.md holds %q, %v", data, err)
+	}
+}
