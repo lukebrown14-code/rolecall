@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
@@ -227,5 +228,26 @@ func TestLegacyFirstOpenBackupShowsWhatsNewButStarterWorkspaceDoesNot(t *testing
 	newOwner := signedInMover(t, newRun, newRoot)
 	if got := newOwner.request("/updates/after-open", "", newOwner.token, url.Values{}).Code; got != http.StatusNoContent {
 		t.Fatalf("new Owner after-open status = %d", got)
+	}
+}
+
+func TestWhatsNewPendingNoticeExpires(t *testing.T) {
+	home := t.TempDir()
+	path := config.Path(home)
+	if _, err := config.Patch(path, "last_opened_version", "v1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	machine := screens.Machine{Path: path, Read: func() (config.Config, error) { return config.Load(home, "") }}
+	s := settingsStart(t, screens.WithMachine(machine), screens.WithUpdates("v1.1.0", ""), screens.WithClock(func() time.Time { return now }))
+	if first := s.post("/updates/after-open", nil); !strings.Contains(first, "Rolecall was updated") {
+		t.Fatalf("first candidate = %s", first)
+	}
+	if pending := s.answer(s.request("/updates/after-open", nil)); pending.Code != http.StatusNoContent {
+		t.Fatalf("pending candidate status = %d", pending.Code)
+	}
+	now = now.Add(6 * time.Second)
+	if retry := s.post("/updates/after-open", nil); !strings.Contains(retry, "Rolecall was updated") {
+		t.Fatalf("expired pending candidate = %s", retry)
 	}
 }

@@ -67,6 +67,8 @@ type cornerPopUp struct {
 	Title, Message, Label, ActionLabel, ActionHref, ReturnFocus, Receipt string
 }
 
+const whatsNewPendingTTL = 5 * time.Second
+
 func (a *app) updateCardRoutes(r router, t *template.Template) {
 	r.get("/updates/card", func(w http.ResponseWriter, req *http.Request) {
 		found := a.updateView().Available
@@ -84,6 +86,10 @@ func (a *app) updateCardRoutes(r router, t *template.Template) {
 			return
 		}
 		receipt := a.updateNoticeReceipt(found)
+		if configfile.UpdateNoticeClaimed(a.machine.Path, receipt) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		popup := cornerPopUp{
 			Title: "Rolecall " + found.DisplayVersion() + " is ready", Message: "See what changes in the new version.",
 			ActionLabel: "See what changes", ReturnFocus: "update-trigger",
@@ -107,9 +113,13 @@ func (a *app) updateCardRoutes(r router, t *template.Template) {
 		}
 		a.whatsNewMu.Lock()
 		defer a.whatsNewMu.Unlock()
+		now := a.clock()
 		if a.whatsNewPending == current {
-			w.WriteHeader(http.StatusNoContent)
-			return
+			if now.Sub(a.whatsNewPendingAt) < whatsNewPendingTTL {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			a.whatsNewPending = ""
 		}
 		show := false
 		_, err := configfile.Edit(a.machine.Path, func(held map[string]any) (map[string]any, error) {
@@ -130,6 +140,7 @@ func (a *app) updateCardRoutes(r router, t *template.Template) {
 			return
 		}
 		a.whatsNewPending = current
+		a.whatsNewPendingAt = now
 		popup := cornerPopUp{
 			Title: "Rolecall was updated", Message: "See Settings → What's new for the release notes.",
 			ActionLabel: "See what's new", ActionHref: a.settingsHref(settingsView{Page: pageWhatsNew}), ReturnFocus: "main",
@@ -171,6 +182,7 @@ func (a *app) updateCardRoutes(r router, t *template.Template) {
 			})
 			if err != nil || !show {
 				a.whatsNewPending = ""
+				a.whatsNewPendingAt = time.Time{}
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
@@ -181,12 +193,14 @@ func (a *app) updateCardRoutes(r router, t *template.Template) {
 		if !configfile.ClaimUpdateNotice(a.machine.Path, receipt) {
 			if strings.HasPrefix(receipt, "opened-") {
 				a.whatsNewPending = ""
+				a.whatsNewPendingAt = time.Time{}
 			}
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		if strings.HasPrefix(receipt, "opened-") {
 			a.whatsNewPending = ""
+			a.whatsNewPendingAt = time.Time{}
 		}
 		w.WriteHeader(http.StatusOK)
 	})
