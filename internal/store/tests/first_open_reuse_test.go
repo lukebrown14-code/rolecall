@@ -114,7 +114,7 @@ func modesOf(t *testing.T, root string) map[string]fs.FileMode {
 
 // Reusing a backup that holds a database leaves no files of SQLite's beside it.
 func TestReusingABackupChangesNothingInIt(t *testing.T) {
-	root := copyOf(t, v011)
+	root := copyOf(t, lastRelease)
 	path := filepath.Join(root, database)
 	if err := os.Chmod(path, 0o400); err != nil { // so that each open is a first one
 		t.Fatal(err)
@@ -148,7 +148,7 @@ func TestALongPathGivesABackupThatRestoresOrARefusal(t *testing.T) {
 	}
 	var refused, saved atomic.Int32
 	t.Run("each", func(t *testing.T) {
-		for _, name := range []string{v011, beforeV08} {
+		for _, name := range []string{lastRelease, beforeV08} {
 			// How far each length is from that at which the longest path in the copy no longer fits.
 			for spare := 0; spare <= 70; spare += 10 {
 				t.Run(fmt.Sprintf("%s/%d to spare", name, spare), func(t *testing.T) {
@@ -204,7 +204,7 @@ func TestALongPathGivesABackupThatRestoresOrARefusal(t *testing.T) {
 
 // SQLite takes shorter paths than the system does. One that opens has a backup that restores.
 func TestALongWayToTheWorkspaceGivesABackupThatRestores(t *testing.T) {
-	for _, name := range []string{v011, beforeV08} {
+	for _, name := range []string{lastRelease, beforeV08} {
 		for length := 400; length <= 520; length += 15 {
 			t.Run(fmt.Sprintf("%s/%d", name, length), func(t *testing.T) {
 				t.Parallel()

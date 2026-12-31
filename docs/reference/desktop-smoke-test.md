@@ -61,9 +61,9 @@ TMPDIR="$TMPDIR_CHECK" /tmp/rolecall --dir "$WS"
   - Confirm `class: dev.rolecall.Rolecall` (matching `dev.rolecall.Rolecall.desktop` for
     Linux packaging in #384).
 - [ ] **Every screen and navigation**
-  - Switch across Today, Leads, Applications, Profile, Stats, Settings, and Help.
-  - Open an Application detail screen and switch tabs (Overview, JD, Fit, Gaps, Notes,
-    Activity).
+  - Switch across Today, Leads, Drafts, Submitted, Pipeline, Search all, Profile, Stats, Settings, and Help.
+  - Open an Application detail screen and switch tabs (Overview, Description, Fit, Gaps, Notes,
+    Activity, Interviews).
 - [ ] **AI guardrails warning**
   - Open Settings › AI guardrails. Press **Block** on Tracks: it saves at once, with no warning.
   - Press **Allow** on Tracks. A dialog opens with focus on **Cancel**; Tab reaches
@@ -150,9 +150,9 @@ TMPDIR="$TMPDIR_CHECK" /tmp/rolecall --dir "$WS"
     Cmd+Z (and Shift+Cmd+Z) all work.
   - Cmd+M minimises the window and Cmd+H hides the app.
 - [ ] **Every screen and navigation**
-  - Switch across Today, Leads, Applications, Profile, Stats, Settings, and Help.
-  - Open an Application detail screen and switch tabs (Overview, JD, Fit, Gaps, Notes,
-    Activity).
+  - Switch across Today, Leads, Drafts, Submitted, Pipeline, Search all, Profile, Stats, Settings, and Help.
+  - Open an Application detail screen and switch tabs (Overview, Description, Fit, Gaps, Notes,
+    Activity, Interviews).
 - [ ] **AI guardrails warning**
   - Open Settings › AI guardrails. Press **Block** on Tracks: it saves at once, with no warning.
   - Press **Allow** on Tracks. A dialog opens with focus on **Cancel**; Tab reaches

@@ -103,13 +103,13 @@ func TestDeleteAndRestoreTrack(t *testing.T) {
 	}
 	skipped := func() string {
 		t.Helper()
-		reason, err := s.DiscoverySkip("Design", "https://example.test/jobs/9", "Fern", "Designer", "An ad.", "")
+		reason, err := s.DiscoverySkip(store.SkippedAd{Track: "Design", URL: "https://example.test/jobs/9", Company: "Fern", Title: "Designer", Reason: ""}, "An ad.")
 		if err != nil {
 			t.Fatal(err)
 		}
-		return reason
+		return reason.Reason
 	}
-	if _, err := s.DiscoverySkip("Design", "https://example.test/jobs/9", "Fern", "Designer", "An ad.", "too junior"); err != nil {
+	if _, err := s.DiscoverySkip(store.SkippedAd{Track: "Design", URL: "https://example.test/jobs/9", Company: "Fern", Title: "Designer", Reason: "too junior"}, "An ad."); err != nil {
 		t.Fatal(err)
 	}
 	before := listTracks(t, session)

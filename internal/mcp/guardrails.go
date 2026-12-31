@@ -76,7 +76,7 @@ func init() {
 			"attach_general_cv_file", "remove_general_cv_file"},
 		GuardrailTracks: {"create_track", "rename_track", "reorder_tracks", "set_track_paused", "delete_track", "save_target_role",
 			"delete_target_role", "save_track_positioning", "apply_track_suggestion"},
-		GuardrailSettings: {"save_search_preferences", "update_settings", "restore_setting", "set_template_preset"},
+		GuardrailSettings: {"save_search_preferences", "update_settings", "edit_source", "restore_setting", "set_template_preset"},
 	} {
 		for _, name := range names {
 			guardings[name] = classification{every: covered(guardrail)}
@@ -85,6 +85,8 @@ func init() {
 	for _, name := range []string{"capture_lead", "discover_lead", "import_applications", "update_jd", "set_fit", "set_role_assessment",
 		"write_document", "write_cv", "build_documents", "build_cv", "run_sweep", "check_listings", "fetch_ad", "record_manual_search",
 		"save_interview_preparation", "record_feedback",
+		// export_pdf copies a PDF out to Downloads and changes nothing in the Workspace.
+		"export_pdf",
 		// document_history only records the versions of files it finds changed outside Rolecall.
 		"document_history"} {
 		guardings[name] = classification{every: kind(Everyday)}
@@ -126,6 +128,8 @@ func init() {
 				return covered(GuardrailDocuments)
 			case store.DeletedTrack, store.DeletedRole:
 				return covered(GuardrailTracks)
+			case store.DeletedSource:
+				return covered(GuardrailSettings)
 			}
 		}
 		return Guarding{Kind: Guarded, Err: deletedError("", store.ErrNoDeletedItem)}

@@ -197,14 +197,37 @@ func isLoginAddress(link, final string) bool {
 }
 
 var (
-	loginTitleRe = regexp.MustCompile(`(?is)<title[^>]*>[^<]*\b(?:sign[ -]?in|log[ -]?in)\b[^<]*</title>`)
+	loginTitleRe = regexp.MustCompile(`(?i)\b(?:sign[ -]?in|log[ -]?in)\b`)
 	passwordRe   = regexp.MustCompile(`(?i)<input\b[^>]*\btype\s*=\s*["']?password\b`)
 )
+
+// signInTitle reports that the page's own title asks the reader to sign in. An icon's
+// <title> inside an <svg> names the icon, not the page.
+func signInTitle(page string) bool {
+	var title strings.Builder
+	icons, inTitle, done := 0, false, false
+	pageTokens(page, func(t pageToken) {
+		switch {
+		case done:
+		case t.start == svgElement:
+			icons++
+		case t.end == svgElement && icons > 0:
+			icons--
+		case t.start == titleElement && icons == 0:
+			inTitle = true
+		case t.end == titleElement && inTitle:
+			done = true
+		case inTitle:
+			title.WriteString(t.text)
+		}
+	})
+	return loginTitleRe.MatchString(title.String())
+}
 
 // isLoginPage reports that a page asks the reader to sign in. A page that describes a job
 // posting is the ad, whatever sign-in box it also carries.
 func isLoginPage(page string) bool {
-	return (loginTitleRe.MatchString(page) || passwordRe.MatchString(page)) && jobPosting(page) == nil
+	return (signInTitle(page) || passwordRe.MatchString(page)) && jobPosting(page) == nil
 }
 
 // The wordings that say this ad is closed. A sentence is one of them when it is nothing but

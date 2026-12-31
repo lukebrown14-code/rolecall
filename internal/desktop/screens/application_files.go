@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/downloads"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
@@ -386,7 +387,7 @@ func (a *app) download(w http.ResponseWriter, q *http.Request) {
 // attachmentHeader is the Content-Disposition of a download under a name no system will
 // read as a path or an instruction.
 func attachmentHeader(name string) string {
-	if v := mime.FormatMediaType("attachment", map[string]string{"filename": safeDownloadName(name)}); v != "" {
+	if v := mime.FormatMediaType("attachment", map[string]string{"filename": downloads.SafeName(name)}); v != "" {
 		return v
 	}
 	return "attachment"

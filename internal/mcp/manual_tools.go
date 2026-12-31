@@ -22,7 +22,8 @@ type recordManualSearchOutput struct {
 func recordManualSearch(w *writer) Tool {
 	return writeTool(w, "record_manual_search", "Record how this run's searches by hand went, for the Sources run_sweep cannot fetch: the next report shows when each was last searched. "+
 		"Give every Source tried, with status searched and its count, or blocked or skipped and a note. One bad result refuses them all. "+
-		"query and location take at most 300 characters, note 2000, and a call 500 results.", Additive,
+		"For each search give results_url, jobs and site_total too, so that the Owner can compare the search with the site: until they do, the Source stays Unconfirmed, and no tool can confirm it. "+
+		"query and location take at most 300 characters, note 2000, a results_url or job url 2000, a search 100 jobs, and a call 500 results.", Additive,
 		func(w *writer, in recordManualSearchInput) (recordManualSearchOutput, error) {
 			var out recordManualSearchOutput
 			run, err := sweep.RecordManual(w.store, in.Results, time.Now())

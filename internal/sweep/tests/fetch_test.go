@@ -53,6 +53,21 @@ func TestFetchCapsTheBody(t *testing.T) {
 	}
 }
 
+func TestFetchRefusesABodyOverTheLimit(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, strings.Repeat("x", 5000))
+	}))
+	defer server.Close()
+	web := openTestServer(server)
+	_, err := web.Fetch(t.Context(), server.URL+"/big", sweep.FetchOptions{MaxBytes: 1000, RefuseOverLimit: true})
+	fe := fetchErrorOf(t, err)
+	if fe.Kind != "too_large" || !strings.Contains(fe.Message, "1 KB") || !strings.Contains(fe.Message, "larger") {
+		t.Fatalf("fetch error = %+v", fe)
+	}
+}
+
 func TestFetchReportsHTTPStatusAndBody(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

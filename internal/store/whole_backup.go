@@ -547,6 +547,12 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch 
 				return err
 			}
 			if earlier != nil {
+				if upgrading {
+					// The try that saved it may not have been upgrading, and so let this through.
+					if _, err := disagreements(stage, earlier.list, len(database) > 0, upgrading); err != nil {
+						return err
+					}
+				}
 				saved = earlier
 				return errKept
 			}

@@ -22,12 +22,14 @@ func copyOf(t *testing.T, name string) string {
 }
 
 const (
-	v011       = "v0.11-workspace"
-	v011Sent   = "jobs/SWE/ironbark-energy-software-engineer-grid-systems-2026-09-29/sent/resume.md"
-	handEdited = "# Edited by hand after it was sent\n"
+	// lastRelease is the Workspace of the last release before V1, whose database this build
+	// does not upgrade.
+	lastRelease = "v0.12-workspace"
+	lastSent    = "jobs/SWE/ironbark-energy-software-engineer-grid-systems-2026-09-29/sent/resume.md"
+	handEdited  = "# Edited by hand after it was sent\n"
 )
 
-var oldReleases = []string{"old-releases/v0.7.4", "old-releases/v0.8.0", "old-releases/v0.9.0", "old-releases/v0.10.1"}
+var oldReleases = []string{"old-releases/v0.7.4", "old-releases/v0.8.0", "old-releases/v0.9.0", "old-releases/v0.10.1", "v0.11-workspace"}
 
 func putText(t *testing.T, path, text string) {
 	t.Helper()
@@ -80,7 +82,7 @@ func TestNoSettingStandsInForTheFirstOpen(t *testing.T) {
 		onlyBackup(t, root)
 	})
 	t.Run("in the database", func(t *testing.T) {
-		root := copyOf(t, v011)
+		root := copyOf(t, lastRelease)
 		db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
 		if err != nil {
 			t.Fatal(err)
@@ -101,12 +103,12 @@ func TestNoSettingStandsInForTheFirstOpen(t *testing.T) {
 // The release before this one opens a Workspace whose files have drifted from its records,
 // so this one does too, with a backup of them as they are.
 func TestAWorkspaceWithAHandEditedSentFileOpensWithAFaithfulBackup(t *testing.T) {
-	root := copyOf(t, v011)
-	putText(t, filepath.Join(root, v011Sent), handEdited)
+	root := copyOf(t, lastRelease)
+	putText(t, filepath.Join(root, lastSent), handEdited)
 	before := testenv.RecordBefore(t, root)
 	s := openAndClose(t, root)
 	backup := onlyBackup(t, root)
-	if got := fileText(t, filepath.Join(backup, v011Sent)); got != handEdited {
+	if got := fileText(t, filepath.Join(backup, lastSent)); got != handEdited {
 		t.Errorf("backup holds %q", got)
 	}
 	testenv.RequireFullBackup(t, root, backup, before)
@@ -115,14 +117,14 @@ func TestAWorkspaceWithAHandEditedSentFileOpensWithAFaithfulBackup(t *testing.T)
 		t.Error("an ordinary backup accepted a changed sent file")
 	}
 	// Damage to the as-found backup itself is still noticed.
-	putText(t, filepath.Join(backup, v011Sent), "damaged")
+	putText(t, filepath.Join(backup, lastSent), "damaged")
 	if err := store.RestoreBackup(backup, filepath.Join(t.TempDir(), "restored")); err == nil {
 		t.Error("restored a damaged backup")
 	}
 }
 
 func TestAMissingDocumentVersionDoesNotLockTheOwnerOut(t *testing.T) {
-	root := copyOf(t, v011)
+	root := copyOf(t, lastRelease)
 	versions, err := filepath.Glob(filepath.Join(root, ".versions", "*", "*"))
 	if err != nil || len(versions) == 0 {
 		t.Fatal(versions, err)
@@ -155,7 +157,7 @@ func TestAnUpgradeStillRefusesAHandEditedSentFile(t *testing.T) {
 }
 
 func TestTheOwnersOwnFilesAreBackedUpAndRestored(t *testing.T) {
-	for _, name := range []string{v011, "old-releases/v0.10.1"} {
+	for _, name := range []string{lastRelease, "old-releases/v0.10.1"} {
 		t.Run(name, func(t *testing.T) {
 			root := copyOf(t, name)
 			putText(t, filepath.Join(root, "extra.txt"), "extra")
@@ -230,7 +232,7 @@ func TestAFolderNotKnownToBeAWorkspaceHasOnlyItsPartsCopied(t *testing.T) {
 // Neither stops the release before this one opening the Workspace.
 func TestALinkOrAnUnreadableFileOfTheOwnersDoesNotLockThemOut(t *testing.T) {
 	t.Run("a link among the parts", func(t *testing.T) {
-		root := copyOf(t, v011)
+		root := copyOf(t, lastRelease)
 		if err := os.Symlink("general.md", filepath.Join(root, "cv", "linked.md")); err != nil {
 			t.Skip("this system makes no symbolic links:", err)
 		}
@@ -244,7 +246,7 @@ func TestALinkOrAnUnreadableFileOfTheOwnersDoesNotLockThemOut(t *testing.T) {
 		}
 	})
 	t.Run("an unreadable file", func(t *testing.T) {
-		root := copyOf(t, v011)
+		root := copyOf(t, lastRelease)
 		locked := filepath.Join(root, "locked.txt")
 		putText(t, locked, "no")
 		if err := os.Chmod(locked, 0); err != nil {

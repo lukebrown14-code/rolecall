@@ -312,3 +312,19 @@ func TestEnsureCreatesMissingFileAndKeepsExisting(t *testing.T) {
 		t.Fatalf("existing file changed: %q", b)
 	}
 }
+
+func TestARelativeDownloadsFolderIsUnderHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", "")
+	path := config.Path(home)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("workspace = \"/ws\"\ndownloads = \"Saved/PDFs\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Load(home, "")
+	if err != nil || c.Downloads != filepath.Join(home, "Saved", "PDFs") {
+		t.Fatalf("downloads = %q, %v", c.Downloads, err)
+	}
+}
