@@ -1,7 +1,9 @@
 package store
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -353,5 +355,329 @@ func TestAReplacedDatabaseRefreshesTheScreens(t *testing.T) {
 	case <-refreshed:
 	case <-time.After(30 * time.Second):
 		t.Error("no refresh")
+	}
+}
+
+// changeRecords makes one change of each kind that has evidence of its own, by raw SQL as the
+// methods that make them do, but for the settings.
+var changeRecords = map[string]func(*Store) error{
+	"an Application's next step": func(s *Store) error {
+		_, err := s.db.Exec("UPDATE applications SET next_what='Call them back',revision=revision+1 WHERE id=(SELECT min(id) FROM applications)")
+		return err
+	},
+	"an interview's next step": func(s *Store) error {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.Exec("INSERT INTO application_events(id,application_id) SELECT 900,min(id) FROM applications"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("INSERT INTO application_event_revisions VALUES(900,1,'interview','First call','2031-01-02','','','','','','Send thanks')"); err != nil {
+			return err
+		}
+		return tx.Commit()
+	},
+	"a setting":   func(s *Store) error { return s.SetSearchArea([]string{"Example Town"}, "anywhere") },
+	"the Profile": func(s *Store) error { return addToProfile(s, "Mine") },
+}
+
+// Another computer changed other things, and more often, so only the record itself is missing.
+func TestACopyWithoutTheLastChangeIsNoticed(t *testing.T) {
+	for name, change := range changeRecords {
+		for _, when := range []string{"before the next save", "before the save ends"} {
+			t.Run(name+", "+when, func(t *testing.T) {
+				root := databaseCopy(t)
+				s := openCopy(t, root)
+				other := elsewhereDo(t, root, func(s *Store) error {
+					_, err := s.db.Exec("UPDATE applications SET next_what='Theirs',revision=revision+1 WHERE id=(SELECT max(id) FROM applications)")
+					for range 3 {
+						err = errors.Join(err, s.exclusively(func(s *Store) error {
+							_, err := s.db.Exec("UPDATE onboarding SET revision=revision+1")
+							return err
+						}))
+					}
+					return err
+				})
+				err := s.exclusively(func(s *Store) error {
+					err := change(s)
+					if when == "before the save ends" {
+						overwrite(t, root, other)
+					}
+					return err
+				})
+				if when == "before the save ends" {
+					if !errors.Is(err, ErrReplacedMeanwhile) {
+						t.Errorf("err = %v", err)
+					}
+				} else if err != nil {
+					t.Fatal(err)
+				} else {
+					overwrite(t, root, other)
+				}
+				savesNothing(t, s, root)
+			})
+		}
+	}
+}
+
+func elsewhereDo(t *testing.T, root string, change func(*Store) error) []byte {
+	t.Helper()
+	other := filepath.Join(t.TempDir(), "other")
+	if err := os.CopyFS(other, os.DirFS(root)); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenWorkspace(other)
+	if err == nil {
+		err = errors.Join(change(s), s.Close())
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return readDatabase(t, other)
+}
+
+// The save was committed, so it must not be reported as saved.
+func TestTheEarlierBytesWrittenOverASaveAreNoticed(t *testing.T) {
+	for name, change := range changeRecords {
+		t.Run(name, func(t *testing.T) {
+			root := databaseCopy(t)
+			s := openCopy(t, root)
+			before := readDatabase(t, root)
+			err := s.exclusively(func(s *Store) error {
+				err := change(s)
+				overwrite(t, root, before)
+				return err
+			})
+			if !errors.Is(err, ErrReplacedMeanwhile) {
+				t.Errorf("err = %v", err)
+			}
+			savesNothing(t, s, root)
+		})
+	}
+}
+
+// A sync program can give a file the time it had elsewhere.
+func TestAnOlderCopyWithTheSameSizeAndTimeIsNoticed(t *testing.T) {
+	root := databaseCopy(t)
+	s := openCopy(t, root)
+	save := func(place string) (os.FileInfo, []byte) {
+		if err := s.SetSearchArea([]string{place}, "anywhere"); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(filepath.Join(root, databaseName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info, readDatabase(t, root)
+	}
+	_, older := save("Place 1")
+	now, _ := save("Place 2")
+	if int64(len(older)) != now.Size() {
+		t.Fatalf("the sizes are %d and %d", len(older), now.Size())
+	}
+	overwrite(t, root, older)
+	if err := os.Chtimes(filepath.Join(root, databaseName), now.ModTime(), now.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	savesNothing(t, s, root)
+}
+
+// A copy from before the newest records, whatever it says its count is.
+func TestADatabaseWithoutItsNewestRecordsIsRefused(t *testing.T) {
+	root := databaseCopy(t)
+	s := openCopy(t, root)
+	if err := addToProfile(s, "Mine"); err != nil {
+		t.Fatal(err)
+	}
+	other := elsewhereDo(t, root, func(s *Store) error {
+		var version int64
+		if err := s.db.QueryRow("SELECT max(id) FROM profile_versions").Scan(&version); err != nil {
+			return err
+		}
+		_, err := s.db.Exec("DELETE FROM profile_versions WHERE id=?", version)
+		return err
+	})
+	overwrite(t, root, other)
+	savesNothing(t, s, root)
+}
+
+// Other programs may keep the database healthy in ways that Rolecall does not. A backup of one
+// that got a write-ahead log while it was open does not read back, which is not looked at here.
+func TestAHealthyDatabaseIsNotRefused(t *testing.T) {
+	outside := func(t *testing.T, root, options string, queries ...string) {
+		t.Helper()
+		db, err := openWorkspaceDB(root, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, query := range queries {
+			if _, err := db.Exec(query); err != nil {
+				t.Errorf("%s: %v", query, err)
+			}
+		}
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}
+	const change = "UPDATE onboarding SET draft=draft||hex(zeroblob(20000)),revision=revision+1"
+	for name, disturb := range map[string]func(t *testing.T, root string){
+		"VACUUM": func(t *testing.T, root string) {
+			outside(t, root, "", change, "UPDATE onboarding SET draft=''", "VACUUM")
+		},
+		"left with a write-ahead log": func(t *testing.T, root string) {
+			outside(t, root, "", "PRAGMA journal_mode=WAL", change)
+		},
+		"a checkpoint of a write-ahead log": func(t *testing.T, root string) {
+			outside(t, root, "", "PRAGMA journal_mode=WAL", change, "PRAGMA wal_checkpoint(TRUNCATE)", change)
+		},
+		"a large change and nothing else": func(t *testing.T, root string) { outside(t, root, "", change) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := databaseCopy(t)
+			s := openCopy(t, root)
+			for i := range 3 {
+				if err := addToProfile(s, "A line"); err != nil {
+					t.Fatalf("save %d: %v", i, err)
+				}
+				disturb(t, root)
+				if err := s.SetSearchArea([]string{fmt.Sprint("Place ", i)}, "anywhere"); err != nil {
+					t.Fatalf("setting %d: %v", i, err)
+				}
+			}
+			disturb(t, root)
+			for range 2 {
+				_, updateErr := s.BackupForUpdate(t.Context())
+				if err := errors.Join(updateErr, s.Backup(filepath.Join(t.TempDir(), "backup"))); errors.Is(err, ErrDatabaseReplaced) || err != nil && !strings.Contains(name, "log") {
+					t.Errorf("backup: %v", err)
+				}
+				if err := s.Close(); err != nil {
+					t.Fatal(err)
+				}
+				s, name = openCopy(t, root), "opened again" // which ends the log
+			}
+		})
+	}
+	t.Run("a write-ahead log held open meanwhile", func(t *testing.T) {
+		root := databaseCopy(t)
+		s := openCopy(t, root)
+		db, err := openWorkspaceDB(root, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = db.Close() }()
+		for i, query := range []string{"PRAGMA journal_mode=WAL", change, "PRAGMA wal_checkpoint(TRUNCATE)", change, "PRAGMA wal_checkpoint(TRUNCATE)"} {
+			if _, err := db.Exec(query); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.SetSearchArea([]string{fmt.Sprint("Place ", i)}, "anywhere"); err != nil {
+				t.Fatalf("after %s: %v", query, err)
+			}
+		}
+	})
+}
+
+func TestADatabaseReplacedAsABackupIsPublishedStopsIt(t *testing.T) {
+	disturbs := map[string]func(t *testing.T, root string, older []byte){
+		"a rename": func(t *testing.T, root string, older []byte) { swap(t, root, older) },
+		"a removal": func(t *testing.T, root string, _ []byte) {
+			if runtime.GOOS == "windows" {
+				t.Skip("Windows does not let a program remove a file that SQLite has open")
+			}
+			if err := os.Remove(filepath.Join(root, databaseName)); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"an older copy written over it": overwrite,
+	}
+	backups := map[string]func(s *Store, dest string) error{
+		"Save backup": func(s *Store, dest string) error { return s.Backup(dest) },
+		"update backup": func(s *Store, _ string) error {
+			_, err := s.BackupForUpdate(context.Background())
+			return err
+		},
+	}
+	for how, disturb := range disturbs {
+		for kind, backup := range backups {
+			for _, step := range []string{stepPublishing, stepPublished} {
+				t.Run(kind+", "+how+", "+step, func(t *testing.T) {
+					root := databaseCopy(t)
+					s := openCopy(t, root)
+					older := readDatabase(t, root)
+					if err := addToProfile(s, "Mine"); err != nil {
+						t.Fatal(err)
+					}
+					beside := filepath.Dir(root)
+					done := false
+					HookOpening(beside, OpeningHooks{Step: func(_, at string) error {
+						if at == step && !done {
+							done = true
+							disturb(t, root, older)
+						}
+						return nil
+					}})
+					defer HookOpening(beside, OpeningHooks{})
+					if err := backup(s, filepath.Join(beside, "backup")); !errors.Is(err, ErrDatabaseReplaced) || !done {
+						t.Errorf("err = %v, replaced = %v", err, done)
+					}
+					entries, err := os.ReadDir(beside)
+					if err != nil || len(entries) != 1 {
+						t.Errorf("beside the Workspace: %v, %v", entries, err)
+					}
+				})
+			}
+		}
+	}
+}
+
+// Another folder that took the backup's name is not Rolecall's to withdraw.
+func TestOnlyTheBackupItselfIsWithdrawn(t *testing.T) {
+	root := databaseCopy(t)
+	s := openCopy(t, root)
+	older := readDatabase(t, root)
+	if err := addToProfile(s, "Mine"); err != nil {
+		t.Fatal(err)
+	}
+	beside := filepath.Dir(root)
+	dest, theirs := filepath.Join(beside, "backup"), filepath.Join(beside, "backup", "theirs.txt")
+	HookOpening(beside, OpeningHooks{Step: func(_, at string) error {
+		if at != stepPublished {
+			return nil
+		}
+		overwrite(t, root, older)
+		return errors.Join(os.Rename(dest, dest+"-moved"), os.Mkdir(dest, 0o700), os.WriteFile(theirs, []byte("theirs"), 0o600))
+	}})
+	defer HookOpening(beside, OpeningHooks{})
+	if err := s.Backup(dest); !errors.Is(err, ErrDatabaseReplaced) {
+		t.Errorf("err = %v", err)
+	}
+	if data, err := os.ReadFile(theirs); err != nil || string(data) != "theirs" {
+		t.Errorf("the other folder: %q, %v", data, err)
+	}
+}
+
+// The Owner can put the right file back without opening the Workspace again.
+func TestTheDatabasePutBackIsWrittenAgain(t *testing.T) {
+	root := databaseCopy(t)
+	s := openCopy(t, root)
+	older := readDatabase(t, root)
+	if err := addToProfile(s, "Mine"); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, databaseName)
+	mine := readDatabase(t, root)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	overwrite(t, root, older)
+	savesNothing(t, s, root)
+	overwrite(t, root, mine)
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := addToProfile(s, "More"); err != nil || s.DatabaseReplaced() {
+		t.Errorf("err = %v, replaced = %v", err, s.DatabaseReplaced())
 	}
 }

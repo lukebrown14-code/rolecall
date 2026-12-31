@@ -73,11 +73,80 @@ func TestAnEditDuringTheImportIsImportedOrNamed(t *testing.T) {
 					t.Fatal(err)
 				}
 				imported := strings.Contains(string(doc.Bytes()), line)
-				named := slices.Contains(s.ChangedOldRecords(), "profile/master-profile.md")
+				named := slices.ContainsFunc(s.ChangedOldRecords(), func(r store.OldRecord) bool { return r.Path == "profile/master-profile.md" })
 				if imported == named {
 					t.Errorf("imported = %v, named = %v", imported, named)
 				}
 			})
 		}
 	}
+}
+
+// An import that a stop left ready says what to do about each kind of change, and that works.
+func TestAReadyImportSaysWhatToDoAboutEachChange(t *testing.T) {
+	const name = "profile/master-profile.md"
+	for how, test := range map[string]struct {
+		change, follow func(file, kept string) error
+		name           string
+		want, not      string
+	}{
+		"edited": {
+			change: func(file, _ string) error { return os.WriteFile(file, []byte("New text\n"), 0o600) },
+			follow: copyFile, name: name, want: "Your new text is still in it", not: "was removed",
+		},
+		"added": {
+			change: func(file, _ string) error { return os.WriteFile(file, []byte("New text\n"), 0o600) },
+			follow: func(file, _ string) error {
+				return os.Rename(file, filepath.Join(filepath.Dir(file), "..", "..", "kept.md"))
+			},
+			name: "profile/added.md", want: "Move it to another folder", not: "put the file back",
+		},
+		"removed": {
+			change: func(file, _ string) error { return os.Remove(file) },
+			follow: copyFile, name: name, want: "Put it back from the copy", not: "still in it",
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "workspace")
+			if err := os.CopyFS(root, os.DirFS("../../fixtures/old-releases/v0.7.4")); err != nil {
+				t.Fatal(err)
+			}
+			stop := errors.New("the computer stopped")
+			hook(filepath.Dir(root), store.OpeningHooks{Step: func(_, at string) error {
+				if at == "recovery folder published" {
+					return stop
+				}
+				return nil
+			}})
+			if _, err := store.OpenWorkspace(root); !errors.Is(err, stop) {
+				t.Fatalf("err = %v", err)
+			}
+			hook(filepath.Dir(root), store.OpeningHooks{})
+			file := filepath.Join(root, filepath.FromSlash(test.name))
+			kept := filepath.Join(root, ".rolecall-original", filepath.FromSlash(test.name))
+			if err := test.change(file, kept); err != nil {
+				t.Fatal(err)
+			}
+			_, err := store.OpenWorkspace(root)
+			if err == nil || !strings.Contains(err.Error(), test.name) || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), test.not) {
+				t.Fatalf("err = %v", err)
+			}
+			if err := test.follow(file, kept); err != nil {
+				t.Fatal(err)
+			}
+			s, err := store.OpenWorkspace(root)
+			if err != nil {
+				t.Fatalf("after doing as it says: %v", err)
+			}
+			_ = s.Close()
+		})
+	}
+}
+
+func copyFile(to, from string) error {
+	data, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(to, data, 0o600)
 }

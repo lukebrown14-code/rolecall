@@ -40,7 +40,7 @@ var openingShapes = map[string]struct {
 }
 
 var backupSteps = map[string][]string{
-	"fresh": {"database copied", "files copied", "list and seal written", "backup read back", "backup about to be saved", "backup saved"},
+	"fresh": {"database copied", "files copied", "list and seal written", "backup read back", "backup about to be saved", "copy named", "backup saved"},
 	"reuse": {"database copied", "earlier backup matches", "earlier backup verified", "backup saved"},
 }
 

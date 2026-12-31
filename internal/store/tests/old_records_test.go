@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -63,8 +64,30 @@ func addTo(t *testing.T, root, name, text string) {
 // told checks which old records the Owner is told of.
 func told(t *testing.T, s *store.Store, want ...string) {
 	t.Helper()
-	if got := s.ChangedOldRecords(); !slices.Equal(got, want) {
+	var got []string
+	for _, record := range s.ChangedOldRecords() {
+		if record.Unread {
+			record.Path += " unread"
+		}
+		got = append(got, record.Path)
+	}
+	if !slices.Equal(got, want) {
 		t.Errorf("told of %q, want %q", got, want)
+	}
+}
+
+func keysOf(records []store.OldRecord) (keys []string) {
+	for _, record := range records {
+		keys = append(keys, record.Key)
+	}
+	return keys
+}
+
+// dismiss dismisses all that the Owner is told of now.
+func dismiss(t *testing.T, s *store.Store) {
+	t.Helper()
+	if err := s.DismissOldRecords(keysOf(s.ChangedOldRecords())); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -82,9 +105,7 @@ func TestTheOwnerIsToldOnceOfEachOldRecordThatChanges(t *testing.T) {
 
 	s = openRecords(t, root) // still, until dismissed
 	told(t, s, newMeta, oldProfile)
-	if err := s.DismissOldRecords(); err != nil {
-		t.Fatal(err)
-	}
+	dismiss(t, s)
 	told(t, s)
 	closeRecords(t, s)
 
@@ -97,17 +118,112 @@ func TestTheOwnerIsToldOnceOfEachOldRecordThatChanges(t *testing.T) {
 	}
 }
 
-// Only what the Owner was told of is dismissed.
-func TestAChangeAfterTheNoticeIsNotDismissedWithIt(t *testing.T) {
+// Only what the notice showed is dismissed, though another page has been drawn since.
+func TestAChangeThatTheNoticeDidNotShowIsNotDismissed(t *testing.T) {
 	root := filesWorkspace(t)
 	s := openRecords(t, root)
 	addTo(t, root, oldProfile, "One\n")
-	told(t, s, oldProfile)
+	addTo(t, root, "workspace.json", "\n")
+	shown := keysOf(s.ChangedOldRecords())
 	addTo(t, root, oldProfile, "Two\n")
-	if err := s.DismissOldRecords(); err != nil {
+	addTo(t, root, newMeta, "title: Later\n")
+	told(t, s, newMeta, oldProfile, "workspace.json") // a partial refresh
+	if err := s.DismissOldRecords(shown); err != nil {
 		t.Fatal(err)
 	}
+	told(t, s, newMeta, oldProfile)
+}
+
+// Another imported file can have held the same text all along.
+func TestAFileThatNowEqualsAnotherIsNamed(t *testing.T) {
+	const other = "profile/interview-stories.md"
+	root := filesWorkspace(t)
+	write := func(name string) {
+		t.Helper()
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(other)
+	s := openRecords(t, root)
+	told(t, s)
+	write(oldProfile)
 	told(t, s, oldProfile)
+}
+
+// A renamed Track, or a restore, moves a file and changes nothing in it.
+func TestAMovedOldRecordIsNotNamedUntilItChanges(t *testing.T) {
+	root := filesWorkspace(t)
+	s := openRecords(t, root)
+	found, err := filepath.Glob(filepath.Join(root, "jobs", "*", "*", "meta.yml"))
+	if err != nil || len(found) == 0 {
+		t.Fatalf("no record: %v", err)
+	}
+	folder := filepath.Dir(found[0])
+	if err := os.Rename(folder, folder+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	told(t, s)
+	name, err := filepath.Rel(root, filepath.Join(folder+"-moved", "meta.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	name = filepath.ToSlash(name)
+	addTo(t, root, name, "# more\n")
+	told(t, s, name)
+}
+
+func TestARecordThatCannotBeReadDoesNotHideTheOthers(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("file modes do not stop this user from reading")
+	}
+	lock := func(t *testing.T, path string) (unlock func()) {
+		t.Helper()
+		info, err := os.Stat(path)
+		if err == nil {
+			err = os.Chmod(path, 0)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		unlock = func() { _ = os.Chmod(path, info.Mode().Perm()) }
+		t.Cleanup(unlock)
+		return unlock
+	}
+	for name, unread := range map[string]string{"a file": "workspace.json", "a folder": "jobs/Platform"} {
+		t.Run(name, func(t *testing.T) {
+			root := filesWorkspace(t)
+			s := openRecords(t, root)
+			addTo(t, root, oldProfile, "One\n")
+			path := filepath.Join(root, filepath.FromSlash(unread))
+			if err := os.Chtimes(path, time.Now(), time.Now().Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			unlock := lock(t, path)
+			want := []string{oldProfile, unread + " unread"}
+			slices.Sort(want)
+			told(t, s, want...)
+			dismiss(t, s)
+			told(t, s)
+			unlock()
+			told(t, s)
+			if name == "a file" {
+				addTo(t, root, unread, "\n")
+				told(t, s, unread)
+			}
+		})
+	}
+	t.Run("the import's copy", func(t *testing.T) {
+		root := filesWorkspace(t)
+		closeRecords(t, openRecords(t, root))
+		addTo(t, root, oldProfile, "One\n")
+		unlock := lock(t, filepath.Join(root, ".rolecall-original", "workspace.json"))
+		s := openRecords(t, root)
+		told(t, s, oldProfile, "workspace.json unread")
+		unlock()
+		told(t, s, oldProfile)
+	})
 }
 
 func TestOldRecordsThatDidNotChangeAreNotNamed(t *testing.T) {
@@ -115,9 +231,7 @@ func TestOldRecordsThatDidNotChangeAreNotNamed(t *testing.T) {
 	s := openRecords(t, root)
 	addTo(t, root, oldProfile, "One\n")
 	told(t, s, oldProfile)
-	if err := s.DismissOldRecords(); err != nil {
-		t.Fatal(err)
-	}
+	dismiss(t, s)
 	backup, restored := filepath.Join(t.TempDir(), "backup"), filepath.Join(t.TempDir(), "restored")
 	if err := errors.Join(s.Backup(backup), store.RestoreBackup(backup, restored)); err != nil {
 		t.Fatal(err)
@@ -196,9 +310,7 @@ func TestOldRecordsThatAppearInANewWorkspaceAreNamed(t *testing.T) {
 	}
 	s = openRecords(t, root)
 	told(t, s, newMeta)
-	if err := s.DismissOldRecords(); err != nil {
-		t.Fatal(err)
-	}
+	dismiss(t, s)
 	closeRecords(t, s)
 	told(t, openRecords(t, root))
 }

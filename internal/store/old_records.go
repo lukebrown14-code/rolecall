@@ -27,21 +27,43 @@ const oldRecordsVersion = 1
 
 type seenOldRecords struct {
 	Version int `json:"version"`
-	// Seen has the recordSum of each file that the Owner knows of, by its path with slashes.
+	// Seen has the recordSum of each file that the Owner knows of, by its path with slashes, or
+	// unreadSum after unreadMark for one that they know cannot be read.
 	Seen map[string]string `json:"seen"`
 }
 
 // oldRecords is what is known of the files. Every Store handed out for a Workspace shares it.
 type oldRecords struct {
 	mu sync.Mutex
-	// imported is the recordSum of every file that the import read, or nil before the first look.
-	imported map[string]bool
+	// imported is what the import read, or nil before the first look that could read it all.
+	imported map[string]string
 	// looked is each file as it was last read, so that one is read again only when it changed.
 	looked map[string]lookedRecord
 	// start is what seenOldRecords should hold and could not be written.
 	start map[string]string
-	// told is what the last look found.
-	told map[string]string
+}
+
+// unreadSum stands for the recordSum of what cannot be read. In seenOldRecords its name ends with
+// unreadMark, which no file's does, so that it takes no other sum's place.
+const (
+	unreadSum  = "unread"
+	unreadMark = "/"
+)
+
+// OldRecord is an old record file that the Owner is told of.
+type OldRecord struct {
+	// Path is as a message shows it.
+	Path string
+	// Unread is true when the file, or the folder at Path, cannot be read, so that nobody knows
+	// whether it changed.
+	Unread bool
+	// Key is for DismissOldRecords. It stands for the file with the text that it had.
+	Key string
+}
+
+func oldRecord(name, sum string) OldRecord {
+	key := sha256.Sum256([]byte(name + "\x00" + sum))
+	return OldRecord{Path: DisplayText(name), Unread: sum == unreadSum, Key: hex.EncodeToString(key[:])}
 }
 
 type lookedRecord struct {
@@ -56,135 +78,157 @@ func recordSum(data []byte) string {
 }
 
 // oldRecordFiles are the files under root that an import reads records from, by their path with
-// slashes. Documents, notes and the rest that stays in use are not among them.
-func oldRecordFiles(root string) (map[string]fileStamp, error) {
-	found := map[string]fileStamp{}
-	look := func(name string) error {
+// slashes. Documents, notes and the rest that stays in use are not among them. unread are the
+// files and folders that could not be looked at.
+func oldRecordFiles(root string) (found map[string]fileStamp, unread []string) {
+	found = map[string]fileStamp{}
+	look := func(name string) {
 		info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(name)))
-		if errors.Is(err, os.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
-			return nil
-		}
-		if err == nil {
+		switch {
+		case err == nil && info.Mode().IsRegular():
 			found[name] = fileStamp{size: info.Size(), modTime: info.ModTime().UnixNano()}
+		case err != nil && !errors.Is(err, os.ErrNotExist):
+			unread = append(unread, name)
 		}
-		return err
 	}
 	names := []string{legacyWorkspaceFile, path.Join(jobsSegment, rolesFile)}
 	for _, name := range append(ProfileDocuments(), formAnswersFile) {
 		names = append(names, path.Join(profileDir, name))
 	}
 	for _, name := range names {
-		if err := look(name); err != nil {
-			return nil, err
-		}
+		look(name)
 	}
-	folders := func(dir string) ([]string, error) {
+	folders := func(dir string) (names []string) {
 		entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir)))
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			unread = append(unread, dir)
 		}
-		var names []string
 		for _, entry := range entries {
 			if entry.IsDir() && entry.Name() != ManualSweepsDir { // so no link is followed
 				names = append(names, path.Join(dir, entry.Name()))
 			}
 		}
-		return names, err
+		return names
 	}
-	tracks, err := folders(jobsSegment)
-	if err != nil {
-		return nil, err
-	}
-	for _, track := range tracks {
-		applications, err := folders(track)
-		if err != nil {
-			return nil, err
-		}
-		for _, application := range applications {
-			if err := look(path.Join(application, metaFile)); err != nil {
-				return nil, err
-			}
+	for _, track := range folders(jobsSegment) {
+		for _, application := range folders(track) {
+			look(path.Join(application, metaFile))
 		}
 	}
-	return found, nil
+	return found, unread
 }
 
-// sums is the recordSum of each of the files in the Workspace now.
-func (o *oldRecords) sums(root string) (map[string]string, error) {
-	files, err := oldRecordFiles(root)
-	if err != nil {
-		return nil, err
-	}
+// sums is the recordSum of each of the files in the Workspace now, or unreadSum.
+func (o *oldRecords) sums(root string) map[string]string {
+	files, unread := oldRecordFiles(root)
 	now, looked := map[string]string{}, make(map[string]lookedRecord, len(files))
+	for _, name := range unread {
+		now[name] = unreadSum
+	}
 	for name, stamp := range files {
 		is, ok := o.looked[name]
 		if !ok || is.stamp != stamp {
 			data, err := readRegular(filepath.Join(root, filepath.FromSlash(name)))
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 			if err != nil {
-				return nil, err
+				now[name] = unreadSum // and it is tried again at the next look
+				continue
 			}
 			is = lookedRecord{stamp, recordSum(data)}
 		}
 		looked[name], now[name] = is, is.sum
 	}
 	o.looked = looked
-	return now, nil
+	return now
 }
 
-// ChangedOldRecords are the old record files, by their path as a message shows it, that are not as the
-// import read them, but for what the Owner has dismissed. What cannot be read now is left for
-// the next look.
-func (s *Store) ChangedOldRecords() []string {
+// ChangedOldRecords are the old record files that are not as the import read them, or that cannot be
+// read, but for what the Owner has dismissed.
+func (s *Store) ChangedOldRecords() []OldRecord {
 	if !s.Imported() || s.old == nil {
 		return nil
 	}
 	s.old.mu.Lock()
 	defer s.old.mu.Unlock()
-	if s.old.imported == nil {
-		kept, err := (&oldRecords{}).sums(filepath.Join(s.root, originalDir))
-		if err != nil {
-			return nil
-		}
-		s.old.imported = map[string]bool{}
-		for _, sum := range kept {
-			s.old.imported[sum] = true
-		}
+	now := s.old.changed(s.root, s.oldRecordsSeen())
+	var told []OldRecord
+	for _, name := range slices.Sorted(maps.Keys(now)) {
+		told = append(told, oldRecord(name, now[name]))
 	}
-	now, err := s.old.sums(s.root)
-	if err != nil {
-		return nil
-	}
-	seen := s.oldRecordsSeen()
-	// By content too, as a restore can give a folder another name.
-	maps.DeleteFunc(now, func(name, sum string) bool {
-		return s.old.imported[sum] || seen[name] == sum || s.old.start[name] == sum
-	})
-	s.old.told = now
-	return displayed(slices.Sorted(maps.Keys(now)))
+	return told
 }
 
-// DismissOldRecords records that the Owner knows of what ChangedOldRecords last gave. A file that
-// changes again is told of again.
-func (s *Store) DismissOldRecords() error {
+// changed are the sums of the files to tell the Owner of. The caller holds mu.
+func (o *oldRecords) changed(root string, seen map[string]string) map[string]string {
+	imported := o.imported
+	if imported == nil {
+		imported = (&oldRecords{}).sums(filepath.Join(root, originalDir))
+		if !slices.Contains(slices.Collect(maps.Values(imported)), unreadSum) {
+			o.imported = imported
+		}
+	}
+	now := o.sums(root)
+	// A restore can give a folder another name where the disk cannot hold its own, and a
+	// renamed Track moves the folders in it. The file is then where the import read none, and
+	// what the import read there is gone from its own place.
+	moved := map[string]bool{}
+	for name, sum := range imported {
+		if _, there := now[name]; !there {
+			moved[sum] = true
+		}
+	}
+	changed := map[string]string{}
+	for name, sum := range now {
+		was, read := imported[name]
+		for in := path.Dir(name); !read && in != "."; in = path.Dir(in) {
+			read = imported[in] == unreadSum // the folder that its copy is in
+			was = imported[in]
+		}
+		switch {
+		case sum == unreadSum && seen[name+unreadMark] == unreadSum:
+		case was == unreadSum:
+			if seen[name+unreadMark] != unreadSum && seen[name] != sum {
+				changed[name] = unreadSum
+			}
+		case was == sum, !read && moved[sum], seen[name] == sum, o.start[name] == sum:
+		default:
+			changed[name] = sum
+		}
+	}
+	return changed
+}
+
+// DismissOldRecords records that the Owner knows of the files with these Keys. One that has
+// changed since it was shown, or was not shown, is still told of.
+func (s *Store) DismissOldRecords(keys []string) error {
 	return s.exclusively(func(s *Store) error {
 		s.old.mu.Lock()
 		defer s.old.mu.Unlock()
-		if len(s.old.told) == 0 {
+		seen := s.oldRecordsSeen()
+		next := map[string]string{}
+		maps.Copy(next, s.old.start)
+		maps.Copy(next, seen)
+		known := false
+		for name, sum := range s.old.changed(s.root, seen) {
+			if !slices.Contains(keys, oldRecord(name, sum).Key) {
+				continue
+			}
+			known = true
+			if sum == unreadSum {
+				name += unreadMark
+			}
+			next[name] = sum
+		}
+		if !known {
 			return nil
 		}
 		// A Workspace that no import made gets the folder at its next open too.
 		if _, err := s.markImported(); err != nil {
 			return err
 		}
-		next := map[string]string{}
-		maps.Copy(next, s.old.start)
-		maps.Copy(next, s.oldRecordsSeen())
-		maps.Copy(next, s.old.told)
-		if err := s.saveOldRecordsSeen(next); err != nil {
-			return err
-		}
-		s.old.told = nil
-		return nil
+		return s.saveOldRecordsSeen(next)
 	})
 }
 
@@ -205,10 +249,8 @@ func (s *Store) startOldRecords(appeared bool) {
 	defer s.old.mu.Unlock()
 	now := map[string]string{}
 	if !appeared {
-		var err error
-		if now, err = s.old.sums(s.root); err != nil {
-			return
-		}
+		now = s.old.sums(s.root)
+		maps.DeleteFunc(now, func(_, sum string) bool { return sum == unreadSum })
 	}
 	if s.saveOldRecordsSeen(now) != nil {
 		s.old.start = now

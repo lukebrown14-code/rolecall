@@ -63,8 +63,30 @@ func (a *app) dismissPrivacyNotes(w http.ResponseWriter, _ *http.Request) {
 	dismissed(a, w, a.workspace.DismissPrivacyNotes())
 }
 
-func (a *app) dismissOldRecords(w http.ResponseWriter, _ *http.Request) {
-	dismissed(a, w, a.workspace.DismissOldRecords())
+func (a *app) dismissOldRecords(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		dismissed(a, w, err)
+		return
+	}
+	dismissed(a, w, a.workspace.DismissOldRecords(r.PostForm[oldRecordParam]))
+}
+
+// oldRecordParam holds the key of each old record that the notice shows, so that its button
+// dismisses those and no others.
+const oldRecordParam = "record"
+
+type oldRecordsNotice struct{ All, Changed, Unread []store.OldRecord }
+
+func (a *app) oldRecordsNotice() (n oldRecordsNotice) {
+	n.All = a.workspace.ChangedOldRecords()
+	for _, record := range n.All {
+		if record.Unread {
+			n.Unread = append(n.Unread, record)
+		} else {
+			n.Changed = append(n.Changed, record)
+		}
+	}
+	return n
 }
 
 // dismissed answers a notice's button: with nothing, which takes the notice away, or with err.

@@ -14,24 +14,48 @@ Rolecall never synchronises subsequent edits back to those records.
 
 It does tell the Owner of them. The files an import reads are `workspace.json`, `jobs/roles.json`,
 each `meta.yml`, `profile/form-answers.yml` and the four Profile Markdown files. Each page, and
-`check_workspace`, compares them with the copies in `.rolecall-original/` and names every one whose
-text is in none of them, new files included. File times and line endings do not count, nor does a
-file that is gone. **Got it** writes the SHA-256 of the files it named to
+`check_workspace`, compares each with its own copy in `.rolecall-original/` and names every one whose
+text differs, new files included. File times and line endings do not count, nor does a
+file that is gone. A file that only moved, as with a renamed Track or a restore, is not named: the
+import read no file at its place, and its text is that of an imported file that is gone. A file or folder
+that cannot be read is named apart. **Got it** writes the SHA-256 of the files that the notice showed to
 `.rolecall-original/changed-records.json`, so each change is told once. Backups and copies carry
-that file. Where an import kept no copies, it notes the files as they were when Rolecall first
+that file. A file is read again only when its size or time changes, so an edit that keeps both may
+stay unseen until Rolecall starts again. Where an import kept no copies, it notes the files as they were when Rolecall first
 looked. This is also how the Owner learns of a file edited while the import ran or was stopped:
 the import keeps the text it read, and the edited file stays.
 
 ### When another program replaces the database
 
-A Store remembers the file it opened as `rolecall.sqlite`: its file number, and after each write its
-size, time, change counter and the newest rows of `status_history`, `profile_versions` and
-`document_versions`. Before a write or a backup, under the Workspace lock, it looks again. It refuses
-when another file has the name, or none. It also refuses when the same file has a change counter
-that went back, or lacks one of those rows: an older or a diverged copy was written over it. A later copy
-that has them all is taken as the same database. The look is repeated after a write, and before a
-backup is published. On a disk that gives a file a new number at each look, only the content counts.
-A refusal lasts until the Workspace is opened again. SQLite's own files are not looked at.
+A Store remembers the file it opened as `rolecall.sqlite`: its file number, its size and time, and
+
+- SQLite's change counter;
+- the newest row of `status_history`, `profile_versions`, `document_versions`,
+  `application_event_revisions`, `interview_preparation`, `deleted_items` and the settings history;
+- the revision and next step of each Application.
+
+Before a write or a backup, under the Workspace lock, it looks again. It refuses when another file has
+the name, or none. It also refuses when the same file has a change counter that went back, lacks one
+of those rows, or has an Application with an earlier revision or with another next step at the same
+revision: an older or a diverged copy was written over it. Each commit notes at once what it left, and the look
+after the write compares with that. A backup is looked at just before it gets its name and once more
+after, when it is withdrawn if the database was replaced. On a disk that gives a file a new number at each look, only
+the content counts.
+
+A copy that passes all of this is taken as the same database. That takes a copy which was changed at least as often
+elsewhere and still has all of the above. It can lose, unnoticed, changes made only here to:
+
+- **Applications:** any field of one that the copy changed more often, and any field but the next step of one that it
+  changed as often; saved application forms, prepared submissions and the record of sent files;
+- **Settings without a history:** Tracks and their order, pauses and positioning, Target roles, search
+  preferences, discovery thresholds, skipped ads, trusted links and guardrails;
+- **Onboarding:** the draft, CV sources and answered topics.
+
+A copy that lands in the microseconds between a commit and its note is missed too, as it is itself what
+is noted. So is one with the same size, time and change counter. An overwritten database is found at the
+next write or backup, not by a page.
+
+A refusal lasts until the Workspace is opened again, or the file that was there is put back. SQLite's own files are not looked at.
 
 `.rolecall-last-client.json` keeps the latest MCP connection for Settings. It holds
 only the client-supplied `name` and the connection time `at` in UTC. The server

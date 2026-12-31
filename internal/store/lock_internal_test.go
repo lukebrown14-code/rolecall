@@ -177,7 +177,11 @@ var writers = map[string]func(s *Store, folder string) error{
 		return s.DismissFirstOpenBackup()
 	},
 	"DismissOldRecords": func(s *Store, _ string) error {
-		return s.DismissOldRecords()
+		var keys []string
+		for _, record := range s.ChangedOldRecords() {
+			keys = append(keys, record.Key)
+		}
+		return s.DismissOldRecords(keys)
 	},
 	"DismissPrivacyNotes": func(s *Store, _ string) error {
 		return s.DismissPrivacyNotes()

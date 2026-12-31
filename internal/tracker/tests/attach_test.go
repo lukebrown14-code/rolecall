@@ -223,7 +223,7 @@ func TestUndoAcrossAMoveAndAnAttachedFile(t *testing.T) {
 	if r, err := b.Move(b.read("role"), store.StatusApplied, tracker.MoveOptions{}); err != nil || !r.MadeSent {
 		t.Fatalf("Move = %+v, %v", r, err)
 	}
-	b.attach(slot, "Later.pdf", "zinc")
+	b.attach(slot, "Later.pdf", "later")
 	sent := filepath.Join(b.root, "jobs", "SWE", "role", "sent", "attached", "resume", "Sent.pdf")
 	if text, err := os.ReadFile(sent); err != nil || string(text) != "sent" {
 		t.Errorf("sent/ = %q, %v", text, err)

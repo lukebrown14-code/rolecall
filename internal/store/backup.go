@@ -328,8 +328,8 @@ func (s *Store) backup(dest string) (made savedCopy, err error) {
 		if _, err := readWhole(stage); err != nil {
 			return fmt.Errorf("the backup did not read back: %w", err)
 		}
-		return s.confirmDatabase()
-	})
+		return nil
+	}, s.confirmDatabase)
 	return made, err
 }
 
@@ -557,7 +557,7 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 			return err
 		}
 		return finishStagedDatabase(stage)
-	})
+	}, nil)
 	if err != nil {
 		if report.RenamedList != "" {
 			_ = os.Remove(report.RenamedList) // it names a folder that was not made
@@ -651,8 +651,9 @@ type publishedCopy struct {
 }
 
 // publishCopy makes a new folder at dest from what copyFiles puts in the empty one it is given. A
-// disk that fails to confirm it is an error.
-func publishCopy(protected []string, dest string, copyFiles func(string) error) (made publishedCopy, err error) {
+// disk that fails to confirm it is an error. So is one from still, which runs just before the
+// folder gets its name and again after, unless it is nil.
+func publishCopy(protected []string, dest string, copyFiles func(string) error, still func() error) (made publishedCopy, err error) {
 	if !filepath.IsAbs(dest) {
 		return made, errors.New("choose an absolute path for a new folder")
 	}
@@ -697,6 +698,16 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error) 
 	if err = atStep(dest, stepPublishing); err != nil {
 		return made, err
 	}
+	if still == nil {
+		still = func() error { return nil }
+	}
+	if err = still(); err != nil {
+		return made, err
+	}
+	mine, err := identify(stage)
+	if err != nil {
+		return made, err
+	}
 	if err = publishNew(stage, dest); err != nil {
 		return made, tooLong(err)
 	}
@@ -705,8 +716,18 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error) 
 		named, err = confirmFolders(nil, parent)
 		made.unconfirmed = !confirmed || !named
 	}
+	if err == nil {
+		err = atStep(dest, stepPublished)
+	}
+	if err == nil {
+		err = still()
+	}
 	if err != nil {
-		// Taken back, so that no later try takes it for one that is on disk.
+		// Taken back, so that no later try takes it for one that is on disk. Another folder that
+		// has its name meanwhile stays.
+		if _, moved, lookErr := lookAt(dest, mine); moved || lookErr != nil {
+			return made, tooLong(err)
+		}
 		return made, errors.Join(tooLong(err), publishNew(dest, stage))
 	}
 	return made, nil

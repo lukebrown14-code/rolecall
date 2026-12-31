@@ -423,7 +423,11 @@ func (s *Store) openDatabase(writer bool) error {
 	if err != nil {
 		return err
 	}
-	db, err := workspaceDB(s.root)
+	address, err := workspaceDBAddress(s.root, rollbackJournal)
+	if err != nil {
+		return err
+	}
+	db, err := openNoticed(address, opened)
 	if err != nil {
 		return err
 	}
@@ -545,10 +549,10 @@ func (s *Store) cutover(report func(ImportProgress), saved *savedBackup, made *m
 	if err != nil {
 		return "", err
 	}
-	if changed, err := importChanged(s.root, files); err != nil {
+	if changed, how, err := importChanged(s.root, files); err != nil {
 		return "", err
 	} else if changed != "" {
-		return "", fmt.Errorf("Workspace files changed during migration: %s is not as it was imported. Your new text is still in it. Copy that to another folder, put the file back as it is in %s, open the Workspace again, then make the change in Rolecall", DisplayText(changed), originalDir)
+		return "", fmt.Errorf("Workspace files changed during migration: %s "+how, DisplayText(changed), originalDir)
 	}
 	if err = saved.importsSame(files); err != nil {
 		return "", err
@@ -738,7 +742,7 @@ func (s *Store) prepareOriginal(original string, report func(ImportProgress), sa
 		return "", err
 	}
 	report(ImportProgress{Step: ImportChecking})
-	if changed, err := importChanged(s.root, files); err != nil {
+	if changed, _, err := importChanged(s.root, files); err != nil {
 		return "", err
 	} else if changed != "" {
 		return "", fmt.Errorf("%s %w", DisplayText(changed), errChanged)
@@ -830,22 +834,35 @@ func (s *Store) hasLegacyRecords() (bool, error) {
 	return legacy, nil
 }
 
-// importChanged is the first file or folder under root that is not as the import read it into
-// files, or "".
-func importChanged(root string, files map[string][sha256.Size]byte) (string, error) {
+// How a file is not as the import read it, and what the Owner does about it.
+const (
+	importEdited  = "is not as it was imported. Your new text is still in it. Copy that to another folder, put the file back as it is in %s, open the Workspace again, then make the change in Rolecall"
+	importAdded   = "was added after the import read the files, so it is not in %s or in your records. Move it to another folder, open the Workspace again, then add what is in it in Rolecall"
+	importRemoved = "was removed or renamed after the import read it. Put it back from the copy in %s, open the Workspace again, then make the change in Rolecall"
+)
+
+// importChanged is the first file under root that is not as the import read it into files, and
+// how it differs, or "".
+func importChanged(root string, files map[string][sha256.Size]byte) (name, how string, err error) {
 	now, err := workspaceFiles(root, "")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	for _, sums := range []map[string][sha256.Size]byte{files, now} {
 		for _, name := range slices.Sorted(maps.Keys(sums)) {
 			was, before := files[name]
-			if is, after := now[name]; was != is || before != after {
-				return filepath.ToSlash(name), nil
+			is, after := now[name]
+			switch name := filepath.ToSlash(name); {
+			case !after:
+				return name, importRemoved, nil
+			case !before:
+				return name, importAdded, nil
+			case was != is:
+				return name, importEdited, nil
 			}
 		}
 	}
-	return "", nil
+	return "", "", nil
 }
 
 // Copy the Workspace contract, including managed and submitted files. Never
