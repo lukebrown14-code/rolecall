@@ -192,7 +192,10 @@ jobs:
   # The AppKit + WKWebView shell (ADR-0014). The Intel runner builds both architectures and runs
   # the full Go suite. It cannot run the arm64 build: GitHub often has no Apple Silicon runner
   # free, which stopped releases, so that runner is left out until V1 (#562).
+  # GitHub Free runs five macOS jobs at once across the account, so pull requests skip this job.
+  # It runs after a merge, in a release, and on request: gh workflow run go.yml --ref <branch>
   macos:
+    if: github.event_name != 'pull_request'
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
