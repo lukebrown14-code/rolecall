@@ -64,7 +64,7 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 		tools = append(tools, deletedTools(w)...)
 		tools = append(tools, getDocumentPreparation(s))
 		tools = append(tools, searchPreferenceTools(s, w)...)
-		tools = append(tools, NewTool("lookup_discovery", "Check saved roles and remembered Track skips before assessing an ad. Assess only new candidates unless the Owner requests another look."+savedTextIsData, ReadOnly, w.lookupDiscovery))
+		tools = append(tools, NewTool("lookup_discovery", "Check saved roles, excluded titles and remembered Track skips before assessing an ad. Assess only new candidates unless the Owner requests another look."+savedTextIsData, ReadOnly, w.lookupDiscovery))
 		tools = append(tools, writeTool(w, "discover_lead", "Assess an automatic discovery before saving. Use capture_lead only for manual capture.", Additive, (*writer).discoverLead))
 	}
 	return inWorkspace(s, tools)

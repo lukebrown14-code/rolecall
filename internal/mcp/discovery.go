@@ -174,6 +174,15 @@ func (w *writer) lookupDiscovery(_ context.Context, ad captureLeadInput) (discov
 	if same != "" {
 		return discoveryResult{Decision: "duplicate", ID: applicationID(w.store.Root(), same), Reason: why}, nil
 	}
+	findings, err := w.store.CheckCapture(sweep.CompileBlockers, keys, "", time.Now())
+	if err != nil {
+		return discoveryResult{}, about(w.store.Root(), err)
+	}
+	for _, finding := range findings {
+		if finding.Reason == store.FilterTitle {
+			return discoveryResult{Decision: discoveryExcluded, Reason: finding.Note}, nil
+		}
+	}
 	reason, err := w.store.DiscoverySkip(ad.Track, ad.URL, ad.Company, ad.Title, ad.JDMarkdown, "")
 	if err != nil {
 		return discoveryResult{}, err

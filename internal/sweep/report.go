@@ -256,6 +256,9 @@ func ruleLines(rules store.SearchRules, filtered []FilteredRole) []string {
 		active = append(active, fmt.Sprintf("%s: at most %d applicants (checked by hand; APIs give no count)",
 			flat(name), rules.MaxApplicants[name]))
 	}
+	if len(rules.ExcludeTitles) > 0 {
+		active = append(active, "titles matching "+strings.Join(rules.ExcludeTitles, ", "))
+	}
 	if len(active) == 0 {
 		return append(lines, "No Search rules set (workspace.json `search_rules`).", "")
 	}
