@@ -23,7 +23,7 @@ import (
 )
 
 // moveFS is the OS with writes that can be made to fail: fail sees the path a file is
-// published to, or a folder renamed to.
+// published to, a folder renamed to or a folder flushed.
 type moveFS struct {
 	fail func(path string) error
 	// lost, when it names a file, fails every folder flush once that file is deleted.
@@ -49,11 +49,11 @@ func (f moveFS) Remove(p string) error {
 func (moveFS) MkdirAll(p string, mode os.FileMode) error { return os.MkdirAll(p, mode) }
 func (moveFS) Mkdir(p string, mode os.FileMode) error    { return os.Mkdir(p, mode) }
 func (moveFS) RemoveAll(p string) error                  { return os.RemoveAll(p) }
-func (f moveFS) SyncDir(string) error {
+func (f moveFS) SyncDir(p string) error {
 	if *f.lost == lostNow {
 		return errDisk
 	}
-	return nil
+	return f.fail(p)
 }
 
 const lostNow = "/"
@@ -454,21 +454,22 @@ func TestAppliedFreezesSentAndUndoSetsItAside(t *testing.T) {
 	}
 }
 
-// A sent/ from before the move is kept by the move and by its undo; and an application ID
-// no new sent/ would hold refuses the move.
-func TestAnEarlierSentIsNeverTouched(t *testing.T) {
+// A sent/ from before the move that has other documents is set aside whole, and the undo puts it
+// back.
+func TestAnEarlierSentIsSetAsideAndComesBack(t *testing.T) {
 	t.Parallel()
 	b := newMoveBench(t)
 	a := b.add("role", store.StatusRejected, "", append([]string{"sent/resume.md"}, ready...)...)
-	before := b.tree()
-	if _, err := b.Move(a, store.StatusApplied, tracker.MoveOptions{ApplicationID: "X"}); !errors.Is(err, store.ErrNoNewSent) || b.tree() != before || b.UndoCount() != 0 {
-		t.Fatalf("an application ID was dropped: %v", err)
-	}
-	if r := b.move(a, store.StatusApplied); !r.KeptSent || r.MadeSent {
+	const aside = "sent.earlier-2026-10-01"
+	if r := b.move(a, store.StatusApplied); r.KeptSent || !r.MadeSent || r.SetAside != aside {
 		t.Fatalf("%+v", r)
 	}
-	if res, err := b.Undo(); err != nil || res.Items[0].SentSetAside || !b.exists("role", "sent/resume.md") || b.exists("role", "sent/manifest.yml") {
-		t.Fatalf("undo touched the earlier sent/: %+v %v", res, err)
+	if !b.exists("role", "sent/manifest.yml") || !b.exists("role", aside+"/resume.md") || b.exists("role", aside+"/manifest.yml") {
+		t.Fatal("the earlier sent/ was not set aside whole")
+	}
+	if res, err := b.Undo(); err != nil || !res.Items[0].SentSetAside || b.exists("role", aside) ||
+		!b.exists("role", "sent/resume.md") || b.exists("role", "sent/manifest.yml") || !b.exists("role", "sent.undone-2026-10-01/manifest.yml") {
+		t.Fatalf("undo did not put the earlier sent/ back: %+v %v", res, err)
 	}
 }
 

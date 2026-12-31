@@ -113,18 +113,16 @@ func TestNotDamage(t *testing.T) {
 	}
 }
 
-// stopOnceAt fails the first open at step, once.
-func stopOnceAt(t *testing.T, step string) {
-	t.Helper()
+// stopOnceAt fails the first open of root at step, once.
+func stopOnceAt(root, step string) {
 	stopped := false
-	openingStep = func(_, at string) error {
+	HookOpening(filepath.Dir(root), OpeningHooks{Step: func(_, at string) error {
 		if at != step || stopped {
 			return nil
 		}
 		stopped = true
 		return errors.New("stopped for the test")
-	}
-	t.Cleanup(func() { openingStep = nil })
+	}})
 }
 
 // After an open that upgraded the database and then stopped, the next one saves a backup that
@@ -137,11 +135,15 @@ func TestAStoppedUpgradeNamesTheBackupFromBeforeIt(t *testing.T) {
 		"an import":  {"old-releases/v0.7.4", stepImported, "-backup-v0-"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root := filepath.Join(t.TempDir(), "workspace")
+			beside, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := filepath.Join(beside, "workspace")
 			if err := os.CopyFS(root, os.DirFS(filepath.Join("..", "..", "fixtures", filepath.FromSlash(c.fixture)))); err != nil {
 				t.Fatal(err)
 			}
-			stopOnceAt(t, c.step)
+			stopOnceAt(root, c.step)
 			if s, err := OpenWorkspace(root); err == nil {
 				_ = s.Close()
 				t.Fatal("did not stop")

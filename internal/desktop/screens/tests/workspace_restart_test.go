@@ -364,11 +364,11 @@ func TestApplicationsCapture(t *testing.T) {
 		}
 	}
 	check()
-	if _, err = ws.SetAsideSent(folder, now); err != nil {
+	if _, err = ws.Move(folder, "Draft", now); err != nil {
 		t.Fatal(err)
 	}
-	if err = ws.RecordSent(folder); err != nil {
-		t.Fatal(err)
+	if r, err := ws.MoveWithID(folder, "Applied", now, "REF-1"); err != nil || !r.MadeSent || r.SetAside == "" {
+		t.Fatalf("Move = %+v, %v", r, err)
 	}
 	check()
 	if _, err = os.Stat(filepath.Join(folder, "meta.yml")); !errors.Is(err, os.ErrNotExist) {

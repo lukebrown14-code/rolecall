@@ -511,10 +511,11 @@ func (s *Store) backupWhole(version int, upgrading bool, watch *databaseWatch) (
 	if err != nil {
 		return nil, err
 	}
-	return s.saveWholeBackup(dest, version, upgrading, watch, "")
+	return s.saveWholeBackup(dest, version, upgrading, true, watch, "")
 }
 
-func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch *databaseWatch, updateID string) (*savedBackup, error) {
+// saveWholeBackup is backupWhole to dest. Only with reuse may it return an earlier backup instead.
+func (s *Store) saveWholeBackup(dest string, version int, upgrading, reuse bool, watch *databaseWatch, updateID string) (*savedBackup, error) {
 	root, err := resolve(s.root)
 	if err != nil {
 		return nil, err
@@ -570,7 +571,7 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch 
 		if err := atStep(w.root, stepDatabase); err != nil {
 			return err
 		}
-		if !forUpdate {
+		if reuse {
 			earlier, err := w.earlier(dest, version, database)
 			if err != nil {
 				return err
@@ -998,8 +999,8 @@ func (w *wholeCopy) earlier(dest string, version int, database map[string]backup
 }
 
 // disagreements are the files the list holds under stage that are not as its database records
-// them. copied is false for a database that SQLite could not copy. With upgrading, the first
-// one is an error.
+// them. copied is false for a database that SQLite could not copy. With upgrading, one
+// that checkSnapshot does not let through is an error.
 func disagreements(stage string, list backupList, copied, upgrading bool) ([]string, error) {
 	if !copied {
 		if upgrading {
@@ -1014,7 +1015,7 @@ func disagreements(stage string, list backupList, copied, upgrading bool) ([]str
 	defer func() { _ = db.Close() }()
 	files := list.sums()
 	if upgrading {
-		return nil, validateSnapshot(db, files)
+		return checkSnapshot(db, files)
 	}
 	var found []string
 	if checkIntegrity(db) != nil {
