@@ -144,6 +144,9 @@ The Status of an Application the Owner has committed to but not yet sent.
 The Status of a sent Application the employer turned down.
 _Avoid_: dismissed (for this)
 
+**Skipped ads**:
+Ads the AI client skipped or excluded before saving an Application. Each Track lists them with reasons. The Owner can save an identified ad as a Lead that Search rules leave alone.
+
 **Dismissed**:
 The Status of an unsent Application the Owner chose not to pursue. Kept and restorable, and skipped by future Sweeps.
 _Avoid_: rejected, deleted, passed (for this)

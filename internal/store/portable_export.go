@@ -18,7 +18,7 @@ import (
 const exportReadme = `# Rolecall portable export
 
 Extract this ZIP with any ZIP reader. Open applications.json in a text editor,
-applications.csv in a spreadsheet, and profile/ in a Markdown editor.
+skipped-ads.json for Skipped ads, applications.csv in a spreadsheet, and profile/ in a Markdown editor.
 The documents/ directory contains byte-for-byte copies under their Workspace paths.
 
 Handle this archive as private. It can contain contact details, career evidence
@@ -70,6 +70,29 @@ func (s *Store) writePortableExport(ctx context.Context, z *zip.Writer, root *os
 	}
 	if err := writePortableApplications(z, apps); err != nil {
 		return err
+	}
+	if s.Imported() {
+		tracks, err := s.Tracks()
+		if err != nil {
+			return err
+		}
+		ads := []SkippedAd{}
+		for _, track := range tracks {
+			records, err := s.SkippedAds(track)
+			if err != nil {
+				return err
+			}
+			ads = append(ads, records...)
+		}
+		out, err := z.Create("skipped-ads.json")
+		if err != nil {
+			return err
+		}
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		if err = enc.Encode(ads); err != nil {
+			return err
+		}
 	}
 	if err := s.writePortableProfile(z); err != nil {
 		return err
