@@ -317,9 +317,12 @@ uses the same key as `/jobs/view/<id>`. The key keeps client-side routes contain
 and fragments with a job ID such as `#!job=4811`. It drops plain anchors.
 
 Comparable job IDs are numbers or UUIDs at the end of the same path pattern, or values
-under the same job ID parameter on the same path or client-side route. Recognised
-parameters are `jobid`, `job_id`, `gh_jid`, `currentjobid`, `jk`, `vjk`, `jid`, `id`,
-`reqid`, `req_id`, `requisitionid`, `adid`, and `advertid`, plus `job` in fragments.
+under the same job ID parameter on the same path or client-side route. A query
+parameter that repeats the path ID counts as one ID. SmartRecruiters puts the ID before
+the title slug. Workday uses requisition numbers such as `_R12345`, `_JR12345`, and
+`_R-12345-1`. A Workday requisition keeps its ID across variants ending in `-1` or `-2`.
+Recognised parameters are `jobid`, `job_id`, `gh_jid`, `currentjobid`, `jk`, `vjk`, `jid`,
+`id`, `reqid`, `req_id`, `requisitionid`, `adid`, and `advertid`, plus `job` in fragments.
 
 A **search page** URL never matches by address. A URL looks like a search page when it
 has no job ID, numbered detail path, or client-side route, and has one of these markers:

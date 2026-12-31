@@ -27,9 +27,11 @@ var (
 	listSegments   = []string{jobsSegment, "careers", "vacancies", "positions"}
 	listParams     = []string{"location", "department", "team", "page", searchSegment}
 	// adNumber is a last path segment holding an ad's number or UUID.
-	adNumber   = regexp.MustCompile(`[0-9]{4,}|[0-9a-f]{8}-[0-9a-f]{4}-`)
-	pathAdID   = regexp.MustCompile(`(?i)(?:^|-)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9]+)$`)
-	linkedInID = regexp.MustCompile(`(?:^|-)([0-9]+)$`)
+	adNumber          = regexp.MustCompile(`[0-9]{4,}|[0-9a-f]{8}-[0-9a-f]{4}-`)
+	pathAdID          = regexp.MustCompile(`(?i)(?:^|-)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9]+)$`)
+	linkedInID        = regexp.MustCompile(`(?:^|-)([0-9]+)$`)
+	smartRecruitersID = regexp.MustCompile(`^(/[^/]+/)([0-9]+)(-[^/]+)$`)
+	workdayID         = regexp.MustCompile(`_(?:JR|R-?)([0-9]+)(?:-[0-9]+)?$`)
 )
 
 // WebURL parses an http or https address with a host, spaces around it ignored; nil for
@@ -157,11 +159,27 @@ func pathPostingID(base, path string) postingID {
 	return postingID{}
 }
 
+// boardPathID recognises IDs in the detail routes of boards with a fixed path format.
+func boardPathID(host, path string) postingID {
+	if host == "jobs.smartrecruiters.com" {
+		if m := smartRecruitersID.FindStringSubmatch(path); m != nil {
+			return postingID{host + m[1] + m[3], m[2]}
+		}
+	}
+	if strings.HasSuffix(host, ".myworkdayjobs.com") && strings.Contains(path, "/job/") {
+		if m := workdayID.FindStringSubmatchIndex(path); m != nil {
+			// Workday can append a variant number to the same requisition.
+			return postingID{host + path[:m[2]], path[m[2]:m[3]]}
+		}
+	}
+	return pathPostingID(host, path)
+}
+
 func postingOf(u *url.URL) postingID {
 	path := adPath(u)
 	host := strings.TrimPrefix(strings.ToLower(u.Host), "www.")
 	base := host + path
-	pathID := pathPostingID(host, path)
+	pathID := boardPathID(host, path)
 	queryName, queryID := adParam(u.RawQuery, false)
 	route, query := fragmentParts(u.EscapedFragment())
 	fragmentName, fragmentID := adParam(query, true)
@@ -176,7 +194,7 @@ func postingOf(u *url.URL) postingID {
 		}
 		return routeID
 	}
-	if queryName != "" {
+	if queryName != "" && queryID != pathID.id {
 		if pathID.id != "" {
 			return postingID{}
 		}

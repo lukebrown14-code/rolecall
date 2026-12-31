@@ -279,6 +279,29 @@ func TestRunKeepsDistinctOpeningsWithTheSameTitle(t *testing.T) {
 	}
 }
 
+func TestRunKeepsGreenhouseOpeningsWithIDsInBothPathAndQuery(t *testing.T) {
+	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"greenhouse","type":"api","platform":"greenhouse","targets":["acme"]}]}`)
+	const first = "https://jobs.example.test/careers/4811001?gh_jid=4811001"
+	const second = "https://jobs.example.test/careers/4822002?gh_jid=4822002"
+	web := serve(func(r *http.Request) (*http.Response, error) {
+		return ok(r, fmt.Sprintf(`{"jobs":[
+			{"title":"Software Engineer (Payments)","absolute_url":%q},
+			{"title":"Software Engineer (Search)","absolute_url":%q}
+		]}`, first, second)), nil
+	})
+	result, err := web.Run(t.Context(), s, sweep.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, role := range result.ToAssess {
+		kept = append(kept, role.URL)
+	}
+	if !slices.Equal(kept, []string{first, second}) {
+		t.Errorf("kept %v, want both openings", kept)
+	}
+}
+
 func TestRunMatchesTheStoreWhenOnlyAnotherHostHasTheOpening(t *testing.T) {
 	const settings = `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["acme"]}]}`
 	meta := "schema: 1\ntitle: Software Engineer\ncompany: Acme\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: " + time.Now().Format(time.DateOnly) + "}\n"
