@@ -43,6 +43,7 @@ if (process.env.ROLECALL_TEST_NATIVE_DONE) {
     if (url.endsWith("/browser-failure")) throw new Error("browser unavailable");
     console.log("EXTERNAL " + url);
   };
+  shell.showItemInFolder = (file) => console.log("REVEAL " + file);
   clipboard.writeText = (text) => console.log("COPIED " + text);
   dialog.showMessageBox = async (_window, options) => {
     if (options.buttons.includes("Copy address")) {

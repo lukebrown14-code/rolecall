@@ -11,11 +11,13 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -29,6 +31,7 @@ const (
 	actionReload       = "reload"
 	actionPickFolder   = "pick_folder"
 	actionOpenExternal = "open_external"
+	actionAppearance   = "set_appearance"
 
 	// replyTimeout bounds the wait for an action no person answers, so a parent that stops
 	// replying cannot hold a page, or the end of the run, for ever.
@@ -41,8 +44,6 @@ const (
 var (
 	// ErrClosed reports that the parent closed the pipe, which is how it ends the run.
 	ErrClosed = errors.New("the desktop pipe is closed")
-	// ErrUnsupported reports a native action the pipe does not carry yet.
-	ErrUnsupported = errors.New("this window cannot do that yet")
 )
 
 // outgoing is a message to the parent. Each type uses the fields the contract gives it.
@@ -55,6 +56,7 @@ type outgoing struct {
 	Title     string `json:"title,omitempty"`
 	Initial   string `json:"initial,omitempty"`
 	RequestID string `json:"request_id,omitempty"`
+	Mode      string `json:"mode,omitempty"`
 }
 
 // reply is the result of one native action.
@@ -351,8 +353,26 @@ func (p *Pipe) OpenExternal(rawURL string) error {
 	return p.shortRequest(outgoing{Action: actionOpenExternal, URL: rawURL})
 }
 
-// Reveal returns ErrUnsupported until the pipe carries reveal (#529).
-func (p *Pipe) Reveal(...string) error { return ErrUnsupported }
+// SetAppearance updates the parent's window appearance.
+func (p *Pipe) SetAppearance(mode string) error {
+	if mode != "system" && mode != "light" && mode != "dark" {
+		return errors.New("invalid appearance mode")
+	}
+	return p.shortRequest(outgoing{Action: actionAppearance, Mode: mode})
+}
 
-// SetAppearance returns ErrUnsupported until the pipe carries set_appearance (#529).
-func (p *Pipe) SetAppearance(string) error { return ErrUnsupported }
+func validateRevealPaths(paths []string) error {
+	if len(paths) == 0 {
+		return errors.New("no paths to reveal")
+	}
+	for _, path := range paths {
+		if !filepath.IsAbs(path) || path == "" || strings.IndexFunc(path, unicode.IsControl) >= 0 {
+			return errors.New("invalid reveal path")
+		}
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			return errors.New("reveal path is not a file")
+		}
+	}
+	return nil
+}
