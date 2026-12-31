@@ -116,6 +116,10 @@ func (u *updating) eachFile(visit func(path string, info fs.FileInfo)) error {
 		for _, entry := range entries {
 			path := filepath.Join(folder, entry.Name())
 			if entry.IsDir() {
+				// The app is deleting this old backup, and Windows refuses to open what is half gone.
+				if runtime.GOOS == "windows" && strings.HasPrefix(entry.Name(), ".rolecall-retiring-") {
+					continue
+				}
 				look(path)
 				continue
 			}
@@ -317,8 +321,9 @@ func (u *updating) swapWhenChecked(inPlace bool) {
 	if err != nil {
 		u.t.Errorf("look for the update: %v", err)
 	}
-	if !inPlace {
-		// The file that is replaced lives on for a program that has it open.
+	if !inPlace && runtime.GOOS != "windows" {
+		// The file that is replaced lives on for a program that has it open. Windows has no
+		// open file to watch (see watch), and the path soon holds the other program's file.
 		for _, staged := range before {
 			if !staged.locked {
 				u.watch(m, staged.path, staged.held)
