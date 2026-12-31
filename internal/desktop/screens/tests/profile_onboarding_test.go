@@ -112,7 +112,7 @@ func TestOnboardingEarlierProfileDatabase(t *testing.T) {
 	t.Parallel()
 	root := restartWorkspace(t)
 	importWorkspace(t, root)
-	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}

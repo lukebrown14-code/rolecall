@@ -42,7 +42,7 @@ func (b *moveBench) remove(name string, path ...string) {
 // an Application, so the trigger that keeps its Status history is dropped first.
 func (b *moveBench) deleteRecord(folder string) {
 	b.t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(b.root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(b.root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		b.t.Fatal(err)
 	}
