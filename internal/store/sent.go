@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 )
 
@@ -169,39 +168,13 @@ func (s *Store) fillSent(folder, dir string) ([]sentCopy, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	var pdfs []string
-	var resume, letter newestPDF
-	for _, e := range entries {
-		// The entry's type is the link's own, so a symlinked PDF is not followed.
-		name := e.Name()
-		if !e.Type().IsRegular() || filepath.Ext(name) != pdfExt {
-			continue
-		}
-		var latest *newestPDF
-		switch {
-		case pdfOf(name, AttachedResume):
-			latest = &resume
-		case pdfOf(name, AttachedCoverLetter):
-			latest = &letter
-		default:
-			pdfs = append(pdfs, name)
-			continue
-		}
-		info, err := e.Info()
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		latest.see(name, info.ModTime())
+	var builds Application
+	resume, letter, err := builds.readBuiltPDFs(entries)
+	if err != nil {
+		return nil, err
 	}
-	for _, pdf := range []newestPDF{resume, letter} {
-		if pdf.name != "" {
-			pdfs = append(pdfs, pdf.name)
-		}
-	}
-	slices.Sort(pdfs)
+	builds.currentResumePDF, builds.currentLetterPDF = resume.name, letter.name
+	pdfs := builds.PDFsToFreeze()
 	if len(pdfs) > 0 {
 		if err := s.fs().Mkdir(filepath.Join(dir, outDir), privateDirMode); err != nil {
 			return nil, err
