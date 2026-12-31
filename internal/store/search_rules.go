@@ -22,6 +22,7 @@ const (
 	RuleAmbiguousLabels = "ambiguous_age_labels"
 	RuleMaxApplicants   = "max_applicants"
 	RuleMaxContract     = "max_contract_months"
+	RuleExcludeTitles   = "exclude_titles"
 )
 
 // What an ambiguous age label does to a Lead that shows it.
@@ -40,6 +41,9 @@ type SearchRules struct {
 	// MaxApplicants maps a Source name to the most applicants a Lead from it may have.
 	MaxApplicants     map[string]int
 	MaxContractMonths int
+	// ExcludeTitles are title patterns a role is ruled out by, matched as whole words in
+	// the title only, ignoring case.
+	ExcludeTitles []string
 	// Set names the keys search_rules sets itself.
 	Set map[string]bool
 	// SourceAge maps a Source name, lower case, to its own rules.max_posting_age_days,
@@ -130,6 +134,7 @@ func decodeSearchRules(raw json.RawMessage) (SearchRules, error) {
 		AmbiguousLabels map[string]string `json:"ambiguous_age_labels"`
 		MaxApplicants   map[string]int    `json:"max_applicants"`
 		MaxContract     *int              `json:"max_contract_months"`
+		ExcludeTitles   []string          `json:"exclude_titles"`
 	}
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return out, err
@@ -148,6 +153,9 @@ func decodeSearchRules(raw json.RawMessage) (SearchRules, error) {
 	}
 	if r.MaxApplicants != nil {
 		out.MaxApplicants, out.Set[RuleMaxApplicants] = r.MaxApplicants, true
+	}
+	if r.ExcludeTitles != nil {
+		out.ExcludeTitles, out.Set[RuleExcludeTitles] = r.ExcludeTitles, true
 	}
 	return out, nil
 }
@@ -303,6 +311,8 @@ func ruleValue(key, text string) (json.RawMessage, error) {
 			return nil, err
 		}
 		return json.Marshal(labels)
+	case RuleExcludeTitles:
+		return json.Marshal(ParseTitleExcludes(text))
 	}
 	return nil, fmt.Errorf("unknown Search rule %q", key)
 }
@@ -341,6 +351,23 @@ func ParseAgeLabels(text string) (map[string]string, error) {
 		out[label] = action
 	}
 	return out, nil
+}
+
+// ParseTitleExcludes reads "Lead, Staff Principal" as its list of title patterns, dropping
+// blanks.
+func ParseTitleExcludes(text string) []string {
+	var out []string
+	for _, t := range strings.Split(text, ",") {
+		if t = strings.TrimSpace(t); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// FormatTitleExcludes is exclude_titles as the Owner types it: "Lead, Staff, Principal".
+func FormatTitleExcludes(titles []string) string {
+	return strings.Join(titles, ", ")
 }
 
 // FormatApplicantCaps is max_applicants as the Owner types it: "linkedin 100, seek 50".

@@ -34,6 +34,7 @@ const (
 	FilterApplicantCap   = "applicant_cap"
 	FilterLocation       = "location"
 	FilterContractLength = "contract_length"
+	FilterTitle          = "title"
 	FilterClosed         = "closed"
 	FilterPulled         = "pulled"
 	FilterDuplicate      = "duplicate"
@@ -41,7 +42,7 @@ const (
 
 // FilterReasons are the valid filter_reason values.
 var FilterReasons = []string{FilterExpired, FilterBlocker, FilterApplicantCap, FilterLocation, FilterContractLength,
-	FilterClosed, FilterPulled, FilterDuplicate}
+	FilterTitle, FilterClosed, FilterPulled, FilterDuplicate}
 
 // The reasons a record is refused that the text reader and the SQLite row mapping share.
 var (

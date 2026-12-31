@@ -149,11 +149,12 @@ func (a *app) blockerSetting() setting {
 	return row
 }
 
-// searchRule is one typed number an ad is judged by: its key, its label, the unit it counts
-// and the value in effect while unset. Visa marks a visa limit rather than a Search rule.
+// searchRule is one typed rule an ad is judged by: its key, its label, the unit it counts
+// and the value in effect while unset. Text marks a rule typed as words rather than a
+// number. Visa marks a visa limit rather than a Search rule.
 type searchRule struct {
 	Key, Label, Why, Unit string
-	Visa                  bool
+	Visa, Text            bool
 	Default               int
 }
 
@@ -163,6 +164,7 @@ var searchRules = []searchRule{
 	{Key: store.RuleMaxPostingAge, Label: "Skip ads older than", Why: "Leave empty for no limit.", Unit: "days"},
 	{Key: store.RuleExpiryWarning, Label: "Warn before an ad expires", Why: "Shown on Leads.", Unit: "days before", Default: store.DefaultExpiryWarningDays},
 	{Key: store.RuleMaxContract, Label: "Longest contract", Why: "Longer contracts are filtered out. Leave empty for no limit.", Unit: "months"},
+	{Key: store.RuleExcludeTitles, Label: "Skip titles with these words", Why: "A job whose title contains one of these words is left out. Leave empty for no rule.", Text: true},
 }
 
 // ID is the rule's row. Visa has its own namespace: its contract limit shares a key with the
@@ -196,7 +198,7 @@ func (a *app) ruleSetting(ws store.WorkspaceSettings, rl searchRule) setting {
 		row.Controls = []control{choices(p, rl.Label, fieldValue, []choice{{Value: "true", Label: "Yes"}, {Value: "false", Label: "No"}}, value)}
 		return row
 	}
-	row.Controls = []control{typed(p, typedInput{Value: ruleShown(ws, rl), Label: rl.Label, Unit: rl.Unit, Number: true})}
+	row.Controls = []control{typed(p, typedInput{Value: ruleShown(ws, rl), Label: rl.Label, Unit: rl.Unit, Number: !rl.Text, Placeholder: "Lead, Staff, Principal"})}
 	return row
 }
 
@@ -267,6 +269,8 @@ func ruleWords(rl searchRule, value string) string {
 		return "no limit"
 	case rl.Key == store.VisaNeedsSponsorship:
 		return yesNo(value == "true")
+	case rl.Text:
+		return value
 	}
 	return value + " " + rl.Unit
 }

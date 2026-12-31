@@ -389,6 +389,8 @@ func FilterReasonLabel(reason string) string {
 		return "outside Search area"
 	case store.FilterContractLength:
 		return "contract too long"
+	case store.FilterTitle:
+		return "title matches an excluded word"
 	case store.FilterClosed:
 		return "closing date passed"
 	case store.FilterPulled:

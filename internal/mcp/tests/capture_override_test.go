@@ -114,6 +114,35 @@ func TestCaptureLeadOverrideAlone(t *testing.T) {
 	}
 }
 
+// A title an exclude_titles pattern rules out refuses a Lead the same way an age past the
+// limit does, and ignore_search_rules saves it anyway, as when the Owner asks for it.
+func TestCaptureLeadTitleExclusionCanBeOverridden(t *testing.T) {
+	t.Parallel()
+	session, root := workspaceCopyWith(t, `{"tracks":["SWE","Platform"],"search_rules":{"exclude_titles":["Lead"]},
+		"sources":[{"name":"greenhouse","type":"api","platform":"greenhouse","targets":["cultureamp"]}]}`)
+	got := refuses(t, session, root, "capture_lead", newLead(map[string]any{"title": "Lead Engineer"}), mcp.Refused)
+	for _, part := range []string{"Search rule", "title contains Lead", "ignore_search_rules", "ask the Owner"} {
+		if !strings.Contains(got.Message, part) {
+			t.Errorf("refusal %q does not say %q", got.Message, part)
+		}
+	}
+	// A title the pattern does not match is saved without one.
+	callOK(t, session, "capture_lead", newLead(map[string]any{"title": "Backend Engineer", "url": "https://example.test/acme/4822"}))
+	// The Owner asked for a matching ad to be saved anyway.
+	out := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{
+		"title": "Lead Engineer", "ignore_search_rules": true, "url": "https://example.test/acme/4823",
+	})))
+	said := strings.Join(out.Warnings, "\n")
+	for _, part := range []string{"ignore_search_rules", "title contains Lead", "no Search rule will dismiss " + out.ID} {
+		if !strings.Contains(said, part) {
+			t.Errorf("warnings %q do not say %q", said, part)
+		}
+	}
+	if meta := recordText(t, root, out.ID); !strings.Contains(meta, overruledLine) {
+		t.Errorf("meta.yml does not hold %s:\n%s", overruledLine, meta)
+	}
+}
+
 // overruledLine is how a new folder's meta.yml says no Search rule may dismiss it.
 const overruledLine = `filter_overruled: "true"` + "\n"
 

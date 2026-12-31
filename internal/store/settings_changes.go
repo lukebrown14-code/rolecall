@@ -391,7 +391,7 @@ func checkSearchArea(value, before json.RawMessage, restoring bool) (json.RawMes
 }
 
 // searchRuleKeys are the keys of search_rules.
-var searchRuleKeys = []string{RuleMaxPostingAge, RuleExpiryWarning, RuleAmbiguousLabels, RuleMaxApplicants, RuleMaxContract}
+var searchRuleKeys = []string{RuleMaxPostingAge, RuleExpiryWarning, RuleAmbiguousLabels, RuleMaxApplicants, RuleMaxContract, RuleExcludeTitles}
 
 // checkSearchRules holds search_rules to both readers, the Sweep's and the Settings
 // screen's. A new value also takes no key or name Desktop could not write.
@@ -424,6 +424,11 @@ func checkSearchRules(value, before, sources json.RawMessage, restoring bool) er
 	for label := range rules.AmbiguousAgeLabels {
 		if !plainText(label, ",=") {
 			return errors.New("each ambiguous_age_labels label is one line without commas or =")
+		}
+	}
+	for _, t := range rules.ExcludeTitles {
+		if !plainText(t, ",") {
+			return errors.New("each exclude_titles word is one line without commas")
 		}
 	}
 	return nil

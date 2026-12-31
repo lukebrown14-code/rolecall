@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -301,6 +302,18 @@ func strictSearchRules(raw, sources json.RawMessage) (SearchRules, error) {
 			out.MaxApplicants[sourceKey(name)] = n
 		}
 	}
+	if v := values[RuleExcludeTitles]; !empty(v) {
+		var titles []string
+		if json.Unmarshal(v, &titles) != nil {
+			return out, errors.New("search_rules.exclude_titles wants a list of words")
+		}
+		for _, t := range titles {
+			if strings.TrimSpace(t) == "" {
+				return out, errors.New("search_rules.exclude_titles wants a list of words")
+			}
+		}
+		out.ExcludeTitles = titles
+	}
 	return out, sourceRules(sources, &out)
 }
 
@@ -380,12 +393,30 @@ func (r SearchRules) findings(a Application, text string, blockers BlockerMatche
 	if limit, ok := r.MaxApplicants[sourceKey(a.Source)]; ok && a.Applicants != nil && *a.Applicants > limit {
 		certain(FilterApplicantCap, fmt.Sprintf("%d applicants; %s cap %d", *a.Applicants, sourceKey(a.Source), limit))
 	}
+	if p := r.excludedTitle(a.Title); p != "" {
+		certain(FilterTitle, "title contains "+p)
+	}
 	if text != "" {
 		if hits := blockers(text); len(hits) > 0 {
 			certain(FilterBlocker, strings.Join(hits, "; "))
 		}
 	}
 	return out
+}
+
+// excludedTitle is the first pattern in r.ExcludeTitles that title matches as a whole word,
+// ignoring case, or "". The title alone is matched: a word in the ad body never rules a role
+// out. "#" and "+" count as part of a word, so "C" is not found inside "C#" or "C++".
+func (r SearchRules) excludedTitle(title string) string {
+	if len(r.ExcludeTitles) == 0 {
+		return ""
+	}
+	for _, p := range r.ExcludeTitles {
+		if regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9])` + regexp.QuoteMeta(p) + `(?:[^A-Za-z0-9#+]|$)`).MatchString(title) {
+			return p
+		}
+	}
+	return ""
 }
 
 // expired is the finding for a posting at or past its age limit. A label whose range runs
