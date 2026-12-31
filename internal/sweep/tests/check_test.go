@@ -10,6 +10,7 @@ import (
 
 // A check never reaches this machine or a local network.
 func TestCheckSourceRefusesLocalAddresses(t *testing.T) {
+	t.Parallel()
 	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"local","type":"browser","url":"http://127.0.0.1:9/"}]}`)
 	check, err := guarded.CheckSource(t.Context(), s, "local")
 	if err != nil {
@@ -22,6 +23,7 @@ func TestCheckSourceRefusesLocalAddresses(t *testing.T) {
 
 // An api Source's boards are collected, and the count is every posting read.
 func TestCheckSourceCountsAReadableAPI(t *testing.T) {
+	t.Parallel()
 	web := serve(func(r *http.Request) (*http.Response, error) {
 		return ok(r, `{"jobs":[{"title":"A"},{"title":"B"}]}`), nil
 	})
@@ -37,6 +39,7 @@ func TestCheckSourceCountsAReadableAPI(t *testing.T) {
 
 // A name the registry does not hold is an error, not an empty check.
 func TestCheckSourceNeedsAListedName(t *testing.T) {
+	t.Parallel()
 	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"greenhouse","type":"api","platform":"greenhouse","targets":["one"]}]}`)
 	if _, err := guarded.CheckSource(t.Context(), s, "nope"); err == nil {
 		t.Fatal("checking an unlisted Source was allowed")

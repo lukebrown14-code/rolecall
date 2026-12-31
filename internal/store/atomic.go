@@ -29,8 +29,16 @@ type FileSystem interface {
 }
 type osFiles struct{}
 
+type flushedOSFile struct{ *os.File }
+
+func (f flushedOSFile) Sync() error { return flushFile(f.File) }
+
 func (osFiles) CreateTemp(dir, pattern string) (AtomicFile, error) {
-	return os.CreateTemp(dir, pattern)
+	f, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return nil, err
+	}
+	return flushedOSFile{f}, nil
 }
 func (osFiles) Rename(a, b string) error {
 	return whileInUse(func() error { return os.Rename(a, b) })
@@ -75,6 +83,22 @@ var (
 	flushFolder = flushDir
 	flushFile   = (*os.File).Sync
 )
+
+// SetUnsyncedForTest skips physical OS file and directory flushes in disposable test temp
+// folders when testenv.Main runs with ROLECALL_UNSYNCED_TEST_FS=1. Production binaries never
+// call it, and dir_sync_*_test.go tests flushDir directly.
+func SetUnsyncedForTest(v bool) {
+	if v {
+		flushFolder = func(path string) error {
+			_, err := os.Stat(path)
+			return err
+		}
+		flushFile = func(*os.File) error { return nil }
+		return
+	}
+	flushFolder = flushDir
+	flushFile = (*os.File).Sync
+}
 
 // fsOrOS returns the injected filesystem, or the OS when none is injected.
 func fsOrOS(files FileSystem) FileSystem {

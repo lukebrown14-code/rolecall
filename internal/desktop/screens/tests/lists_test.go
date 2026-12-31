@@ -143,7 +143,7 @@ var listScreens = []struct {
 }
 
 func TestEveryViewListsAndCountsWhatTheRulesDo(t *testing.T) {
-	root := testenv.SQLiteFixture(t, fixture)
+	root := testenv.ImportedFixture(t, fixture)
 	s := startLists(t, root)
 	apps, env, tracks := facts(t, root)
 	x := tracker.NewIndex(apps)
@@ -190,7 +190,7 @@ func TestEveryViewListsAndCountsWhatTheRulesDo(t *testing.T) {
 }
 
 func TestSearchAllListsEveryGroupAndGoesBack(t *testing.T) {
-	root := testenv.SQLiteFixture(t, fixture)
+	root := testenv.ImportedFixture(t, fixture)
 	s := startLists(t, root)
 	apps, env, _ := facts(t, root)
 	x := tracker.NewIndex(apps)
@@ -219,7 +219,7 @@ func TestSearchAllListsEveryGroupAndGoesBack(t *testing.T) {
 }
 
 func TestTodayListsWhatTheRulesDo(t *testing.T) {
-	root := testenv.SQLiteFixture(t, fixture)
+	root := testenv.ImportedFixture(t, fixture)
 	s := startLists(t, root)
 	apps, env, _ := facts(t, root)
 	today := tracker.TodayFor(apps, env)
@@ -251,7 +251,7 @@ func TestTodayListsWhatTheRulesDo(t *testing.T) {
 }
 
 func TestAnUnreadableApplicationKeepsItsPlaceAndNoCount(t *testing.T) {
-	root := testenv.SQLiteFixture(t, fixture)
+	root := testenv.ImportedFixture(t, fixture)
 	s := startLists(t, root)
 	damage(t, root, "SWE/fern")
 	page := s.get("/leads?app=SWE%2Ffern", "")

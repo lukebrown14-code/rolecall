@@ -106,6 +106,7 @@ func exampleStore(t *testing.T) *Store {
 }
 
 func TestScanMatchesScanFolderForEveryApplication(t *testing.T) {
+	t.Parallel()
 	s := exampleStore(t)
 	apps, err := s.Scan()
 	if err != nil {
@@ -144,6 +145,7 @@ func TestScanMatchesScanFolderForEveryApplication(t *testing.T) {
 }
 
 func TestScanMalformedRowMatchesScanFolder(t *testing.T) {
+	t.Parallel()
 	s := exampleStore(t)
 	if _, err := s.db.Exec("UPDATE applications SET fit='Superb' WHERE id=(SELECT min(id) FROM applications)"); err != nil {
 		t.Fatal(err)

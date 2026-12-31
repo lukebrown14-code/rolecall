@@ -1,10 +1,12 @@
 name: CI
 on:
-  # main pushes only: pull_request covers branch pushes on open PRs without running twice,
+  # main and v1 pushes only: pull_request covers branch pushes on open PRs without running twice,
   # and a tag push runs these same jobs through release.yml.
   push:
-    branches: [main]
+    branches: [main, v1]
   pull_request:
+    # ready_for_review starts the Windows tests that a draft skips.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
   # release.yml calls this workflow as its gate, so a release runs every CI check.
   workflow_call:
@@ -56,19 +58,28 @@ jobs:
         with:
           version: v2.15.0
       - run: scripts/check-go.sh
+      # Test the CGo GTK/WebKit window package with the race detector here, where GTK is
+      # already installed, so `go` and `coverage` need no apt-get or CGo window linking.
+      - name: Test native GTK window packages with race detector
+        run: |
+          TMPDIR=/dev/shm ROLECALL_UNSYNCED_TEST_FS=1 go test -race ./internal/desktop/window/... ./cmd/rolecall
+          TMPDIR=/dev/shm ROLECALL_UNSYNCED_TEST_FS=1 go test -race -run '^(TestCLINativeWindowWithoutDisplayExitsCleanly|TestCLIFirstRunAutoCreatesStarterWorkspace|TestCLIFirstRunMakesTheWorkspacePrivateUnderALooseUmask|TestANewWorkspaceNeedsNoFirstOpenBackup)$' ./cmd/rolecall/tests
       # A finding fails the job. govulncheck.yml repeats this weekly; keep the version in step.
       - name: Scan dependencies for known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...
 
-  # Every test with the race detector, split over three machines (scripts/ci-packages.sh).
+  # Every test with the race detector, split over four machines (scripts/ci-packages.sh).
   go:
     needs: changes
     if: needs.changes.outputs.app == 'true'
     strategy:
       fail-fast: false
       matrix:
-        group: [screens, store, other]
+        group: [screens, mcp, store, other]
     runs-on: ubuntu-latest
+    env:
+      TMPDIR: /dev/shm
+      ROLECALL_UNSYNCED_TEST_FS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -78,17 +89,15 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/go-build
-          key: gocache-race-${{ runner.os }}-${{ matrix.group }}-${{ hashFiles('go.mod', 'go.sum') }}
+          key: gocache-race-nogui-${{ runner.os }}-${{ matrix.group }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: |
-            gocache-race-${{ runner.os }}-${{ matrix.group }}-
-            gocache-race-${{ runner.os }}-
-      - name: Install GTK4 and WebKitGTK 6.0 development libraries
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
-      # On a slow runner the largest packages go past Go's 10-minute default.
+            gocache-race-nogui-${{ runner.os }}-${{ matrix.group }}-
+            gocache-race-nogui-${{ runner.os }}-
+      # On a slow runner the largest packages can run past Go's 10-minute default.
       - name: Test the ${{ matrix.group }} packages
         run: |
-          packages=$(scripts/ci-packages.sh ${{ matrix.group }})
-          go test -timeout 30m -race $packages
+          packages=$(scripts/ci-packages.sh ${{ matrix.group }} -tags nogui)
+          CGO_ENABLED=1 go test -timeout 30m -tags nogui -race $packages
 
   # Tests pin their own environment (internal/testenv); a developer shell with these
   # set must not change a result. Running in parallel with `go` keeps statement coverage
@@ -97,6 +106,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
+    env:
+      TMPDIR: /dev/shm
+      ROLECALL_UNSYNCED_TEST_FS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -106,18 +118,16 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/go-build
-          key: gocache-coverage-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          key: gocache-coverage-nogui-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: |
-            gocache-coverage-${{ runner.os }}-
-      - name: Install GTK4 and WebKitGTK 6.0 development libraries
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+            gocache-coverage-nogui-${{ runner.os }}-
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.x"
       - name: Test under a hostile environment, with coverage and a skipped-test list
         run: |
           status=0
-          go test -json -coverpkg=./... -coverprofile=cover.out ./... > test.json || status=$?
+          CGO_ENABLED=0 go test -tags nogui -json -coverpkg=./... -coverprofile=cover.out ./... > test.json || status=$?
           python3 scripts/test-report.py test.json
           total=$(go tool cover -func=cover.out | awk 'END { print $NF }')
           echo "Statement coverage across all packages: $total"
@@ -143,12 +153,23 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "24"
+          cache: "npm"
+          cache-dependency-path: desktop/package-lock.json
+      - name: Cache Electron binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/rolecall-electron
+          key: electron-${{ runner.os }}-${{ hashFiles('desktop/package-lock.json') }}
       - name: Install hidden display and Electron libraries
         run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgtk-3-0 libnss3 libasound2 libgbm1
       - name: Audit Electron and its build tools
         run: npm audit --prefix desktop --include=dev --audit-level=moderate
       - name: Check the Desktop app over the parent pipe
         if: ${{ !cancelled() }}
+        env:
+          NPM_CACHE: ${{ runner.temp }}/npm-cache
+          ELECTRON_CACHE: ~/.cache/rolecall-electron
+          ROLECALL_UNSYNCED_TEST_FS: "1"
         run: desktop/tests/smoke.sh
 
   # Pure-Go MCP-only builds need no GTK or WebKit packages installed.
@@ -156,6 +177,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
+    env:
+      TMPDIR: /dev/shm
+      ROLECALL_UNSYNCED_TEST_FS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -192,18 +216,20 @@ jobs:
           CGO_ENABLED=0 go test -tags nogui -run TestCLINoGUI ./cmd/rolecall/tests
 
   # The build without a window (ADR-0025). Tests of behaviour Windows does not have yet skip,
-  # and say which ticket adds it. The tests are split over three machines (scripts/ci-packages.sh),
+  # and say which ticket adds it. The tests are split over four machines (scripts/ci-packages.sh),
   # as on macOS; the other steps run on one of them.
+  # A draft pull request skips them.
   windows:
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app == 'true' && !github.event.pull_request.draft
     strategy:
       fail-fast: false
       matrix:
-        group: [screens, store, other]
+        group: [screens, mcp, store, other]
     runs-on: windows-latest
     env:
       CGO_ENABLED: "0"
+      ROLECALL_UNSYNCED_TEST_FS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -256,6 +282,8 @@ jobs:
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-24.04
     env:
+      TMPDIR: /dev/shm
+      ROLECALL_UNSYNCED_TEST_FS: "1"
       TYPST_VERSION: "0.15.1"
       TYPST_SHA256: a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c
       PANDOC_VERSION: "3.14"
@@ -310,14 +338,18 @@ jobs:
   # The AppKit + WKWebView shell (ADR-0014). The Intel runner builds both architectures and runs
   # the full Go suite. It cannot run the arm64 build: GitHub often has no Apple Silicon runner
   # free, which stopped releases, so that runner is left out until V1 (#562).
+  # GitHub Free runs five macOS jobs at once across the account, so pull requests skip this job.
+  # It runs after a merge, in a release, and on request: gh workflow run go.yml --ref <branch>
   macos:
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app == 'true' && github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
-        group: [screens, store, other]
+        group: [screens, mcp, store, other]
     runs-on: macos-15-intel
+    env:
+      ROLECALL_UNSYNCED_TEST_FS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7

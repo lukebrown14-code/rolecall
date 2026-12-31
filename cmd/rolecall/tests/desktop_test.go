@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/desktop/window"
 )
 
 func withoutDisplay(env []string) []string {
@@ -187,6 +189,9 @@ func TestCLIVersionWithoutDisplay(t *testing.T) {
 // With no display available, default `rolecall` exits cleanly with status 1 and a clear
 // error message (never crashing with SIGABRT/SIGSEGV), and writes no handoff file.
 func TestCLINativeWindowWithoutDisplayExitsCleanly(t *testing.T) {
+	if !window.BuiltWithGUI() {
+		t.Skip("nogui build has no native desktop window (tested by TestCLINoGUI)")
+	}
 	if runtime.GOOS == "darwin" {
 		t.Skip("macOS has no display variable to unset: a logged-in session always reaches the window server, so the window would open")
 	}
@@ -221,6 +226,9 @@ func TestCLINativeWindowWithoutDisplayExitsCleanly(t *testing.T) {
 // Launching default `rolecall` with no config.toml creates ~/.rolecall/workspace
 // and config.toml before attempting to open the native window.
 func TestCLIFirstRunAutoCreatesStarterWorkspace(t *testing.T) {
+	if !window.BuiltWithGUI() {
+		t.Skip("nogui build refuses default window mode before first-run starter setup")
+	}
 	binary := buildRolecall(t)
 	home := t.TempDir()
 	starter := filepath.Join(home, ".rolecall", "workspace")

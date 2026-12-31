@@ -10,6 +10,7 @@ import (
 )
 
 func TestDesktopFormsDeclareLocationAndWorkArrangement(t *testing.T) {
+	t.Parallel()
 	tracks := []string{"SWE"}
 	saved := store.Application{Track: "SWE", AdFacts: store.AdFacts{Location: "Melbourne, VIC", WorkArrangement: store.WorkHybrid}}
 	edit := tracker.EditFields(saved, tracks, fieldClock)
@@ -34,6 +35,7 @@ func TestDesktopFormsDeclareLocationAndWorkArrangement(t *testing.T) {
 }
 
 func TestAddAnswersCarryLocationAndWorkArrangementToTheStore(t *testing.T) {
+	t.Parallel()
 	typed := map[tracker.FieldKey]string{tracker.KeyTitle: "Engineer", tracker.KeyCompany: "Acme", tracker.KeyTrack: "SWE",
 		tracker.KeyLocation: "  Melbourne, VIC ", tracker.KeyWorkArrangement: "hybrid"}
 	create := tracker.ReadAnswers(func(k tracker.FieldKey) string { return typed[k] }, fieldWed).CreateFields()
@@ -48,6 +50,7 @@ func TestAddAnswersCarryLocationAndWorkArrangementToTheStore(t *testing.T) {
 }
 
 func TestEditPlanCarriesLocationAndWorkArrangement(t *testing.T) {
+	t.Parallel()
 	saved := store.Application{Title: "Engineer", Company: "Acme", Track: "SWE", Status: store.StatusLead,
 		AdFacts: store.AdFacts{Location: "Melbourne, VIC", WorkArrangement: store.WorkHybrid}}
 	plan := func(typed map[tracker.FieldKey]string) (tracker.EditPlan, []tracker.EditError) {
@@ -78,6 +81,7 @@ func TestEditPlanCarriesLocationAndWorkArrangement(t *testing.T) {
 // An Edit of the two fields is undone byte for byte, as every Edit is: the record reads as it
 // did, and no other file changes.
 func TestEditOfLocationAndWorkArrangementIsUndoneByteForByte(t *testing.T) {
+	t.Parallel()
 	for name, extra := range map[string]string{
 		"keys added":    editExtra,
 		"keys replaced": editExtra + "location: Melbourne\nwork_arrangement: hybrid\n",

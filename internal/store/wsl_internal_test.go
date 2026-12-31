@@ -6,6 +6,7 @@ import (
 )
 
 func TestWindowsPathLeadsIntoWSL(t *testing.T) {
+	t.Parallel()
 	// What a computer with WSL might say: links, drives and the system's own names.
 	links := map[string]string{
 		`C:\Users\sam\link`:     `\\wsl.localhost\Ubuntu\home\sam`,
@@ -86,6 +87,7 @@ func TestWindowsPathLeadsIntoWSL(t *testing.T) {
 }
 
 func TestRefuseWSLSaysHowToMove(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	t.Cleanup(SimulateInsideWSL(dir))
 	err := RefuseWSL(dir + "/ws")

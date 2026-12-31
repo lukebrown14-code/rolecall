@@ -8,6 +8,7 @@ import (
 // A change the Owner agreed to for the modes it was shown is written only if they are still
 // in force, and then all of it or none.
 func TestSetGuardrailModesFromChecksAndWritesTogether(t *testing.T) {
+	t.Parallel()
 	s, _ := sqliteFern(t)
 	both := map[Guardrail]GuardrailMode{GuardrailProfile: GuardrailAllow, GuardrailTracks: GuardrailAllow}
 	storeGuardrails(t, s, `{"profile":"block","tracks":"ask"}`)
@@ -40,6 +41,7 @@ func TestSetGuardrailModesFromChecksAndWritesTogether(t *testing.T) {
 // What is in force for a value that cannot be read is Block, and that is what the Owner was
 // shown, so replacing it is checked against Block.
 func TestSetGuardrailModesFromTakesADamagedModeAsBlock(t *testing.T) {
+	t.Parallel()
 	s, _ := sqliteFern(t)
 	storeGuardrails(t, s, `{"profile":"open"}`)
 	change := map[Guardrail]GuardrailMode{GuardrailProfile: GuardrailAllow}
@@ -55,6 +57,7 @@ func TestSetGuardrailModesFromTakesADamagedModeAsBlock(t *testing.T) {
 }
 
 func TestSetGuardrailModesFromIsTheOwnersAlone(t *testing.T) {
+	t.Parallel()
 	s, _ := sqliteFern(t)
 	was := map[Guardrail]GuardrailMode{GuardrailProfile: guardrailUnset}
 	err := s.AsHarness().SetGuardrailModesFrom(was, map[Guardrail]GuardrailMode{GuardrailProfile: GuardrailBlock})

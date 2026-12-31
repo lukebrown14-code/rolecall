@@ -24,6 +24,7 @@ func todayNames(items []tracker.TodayItem) []string {
 // DESIGN.md: follow-ups due first, then dated work through day six, and the expired unsent
 // apart. now is 15 June, so day six is 21 June.
 func TestTodayFor(t *testing.T) {
+	t.Parallel()
 	apps := []store.Application{
 		role("closes-day-six", store.StatusLead, "2026-06-10", closes("2026-06-21")),
 		role("closes-day-seven", store.StatusLead, "2026-06-10", closes("2026-06-22")),
@@ -57,6 +58,7 @@ func TestTodayFor(t *testing.T) {
 }
 
 func TestTodayForWithNoFollowUpPeriodListsNoFollowUps(t *testing.T) {
+	t.Parallel()
 	off := env
 	off.FollowUpDays = 0
 	if got := tracker.TodayFor([]store.Application{role("applied", store.StatusApplied, "2026-01-01")}, off); len(got.Due) != 0 {

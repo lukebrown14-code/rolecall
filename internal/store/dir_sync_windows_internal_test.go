@@ -18,6 +18,7 @@ func longFolder(t *testing.T) string {
 }
 
 func TestFlushDirFlushesAFolderWithALongPath(t *testing.T) {
+	t.Parallel()
 	// flushDir itself, so that no error an atomicWrite passes over is missed here.
 	if err := flushDir(longFolder(t)); err != nil {
 		t.Fatal(err)

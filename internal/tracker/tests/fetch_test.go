@@ -57,6 +57,7 @@ const password = "hunter2"
 
 // The words the Add form shows for each way a fetch fails.
 func TestFetchAdShowsAMessageForEachFailure(t *testing.T) {
+	t.Parallel()
 	const link = "https://example.test/a"
 	for _, tc := range []struct {
 		name, link, ctype, body string
@@ -91,6 +92,7 @@ func TestFetchAdShowsAMessageForEachFailure(t *testing.T) {
 
 // The real transport refuses this machine, so a server on it is never read.
 func TestFetchAdRefusesALocalServer(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("the local server was reached")
 	}))
@@ -102,6 +104,7 @@ func TestFetchAdRefusesALocalServer(t *testing.T) {
 }
 
 func TestFetchAdFillsTheForm(t *testing.T) {
+	t.Parallel()
 	ad := strings.Repeat("Plan the fictional sailings. ", 20) + "Closing date: 2030-01-02. Australian citizens only."
 	web := recorded(200, "text/html", `<title>Harbour Planner at Example Ferries</title><p>`+ad+`</p>`, nil)
 	got := tracker.FetchAd(t.Context(), web, emptyStore(t, ""), "https://example.test/a")
@@ -116,6 +119,7 @@ func TestFetchAdFillsTheForm(t *testing.T) {
 
 // A blocker list rolecall cannot read stops the fetch before anything is sent.
 func TestFetchAdSaysWhenTheBlockersCannotBeRead(t *testing.T) {
+	t.Parallel()
 	web := recorded(0, "", "", errors.New("fetched"))
 	got := tracker.FetchAd(t.Context(), web, emptyStore(t, `{"blockers": [["(", "broken"]]}`), "https://example.test/a")
 	if !strings.Contains(got.Failed, "rolecall.sqlite") || !strings.Contains(got.Failed, "blockers") {

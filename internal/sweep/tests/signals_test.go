@@ -35,6 +35,7 @@ func blockersIn(t *testing.T, text string) []string {
 }
 
 func TestScanFlagsCitizenshipAndClearance(t *testing.T) {
+	t.Parallel()
 	got := blockersIn(t, "Must be an Australian citizen with NV1 clearance.")
 	want := []string{
 		"requires Australian citizenship",
@@ -46,6 +47,7 @@ func TestScanFlagsCitizenshipAndClearance(t *testing.T) {
 }
 
 func TestScanLetsFalsePositivesThrough(t *testing.T) {
+	t.Parallel()
 	for _, text := range []string{
 		"Expect PR review and code review as part of the job.",
 		"We welcome applications from Australian citizens, permanent residents and visa holders. " +
@@ -59,6 +61,7 @@ func TestScanLetsFalsePositivesThrough(t *testing.T) {
 }
 
 func TestScanFavourableOnlyShortTerms(t *testing.T) {
+	t.Parallel()
 	blockers := defaultBlockers(t)
 	hits := sweep.Scan("A 6 month contract.", blockers, sweep.DefaultFavourable)
 	if len(hits) != 1 || hits[0].Kind != sweep.SignalFavourable {
@@ -71,6 +74,7 @@ func TestScanFavourableOnlyShortTerms(t *testing.T) {
 
 // plugin/tests/test_shared_modules.py::test_signals_own_blockers_add_to_the_defaults
 func TestOwnBlockersAddToTheDefaults(t *testing.T) {
+	t.Parallel()
 	defaults := defaultBlockers(t)
 	custom, err := sweep.BlockersFor([]any{[]any{"secret handshake", "custom"}}, nil)
 	if err != nil {
@@ -89,6 +93,7 @@ func TestOwnBlockersAddToTheDefaults(t *testing.T) {
 
 // plugin/tests/test_shared_modules.py::test_a_plain_text_blocker_matches_whole_words
 func TestPlainTextBlockerMatchesWholeWords(t *testing.T) {
+	t.Parallel()
 	blockers, err := sweep.BlockersFor([]any{".NET", "C#"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -114,6 +119,7 @@ func TestPlainTextBlockerMatchesWholeWords(t *testing.T) {
 
 // plugin/tests/test_shared_modules.py::test_a_default_blocker_is_dropped_by_name_or_replaced_by_label
 func TestDefaultBlockerDroppedByNameOrReplacedByLabel(t *testing.T) {
+	t.Parallel()
 	citizen := "You must be an Australian citizen."
 	dropped, err := sweep.BlockersFor(nil, []string{"citizenship"})
 	if err != nil {
@@ -142,6 +148,7 @@ func TestDefaultBlockerDroppedByNameOrReplacedByLabel(t *testing.T) {
 
 // plugin/tests/test_shared_modules.py::test_a_blocker_of_the_wrong_shape_is_named
 func TestBlockerOfTheWrongShapeIsNamed(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		configured []any
 		dropped    []string
@@ -162,6 +169,7 @@ func TestBlockerOfTheWrongShapeIsNamed(t *testing.T) {
 }
 
 func TestPlainBlockerIsCaseInsensitive(t *testing.T) {
+	t.Parallel()
 	blockers, err := sweep.BlockersFor([]any{"COBOL"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -172,6 +180,7 @@ func TestPlainBlockerIsCaseInsensitive(t *testing.T) {
 }
 
 func TestNegationReachesAcrossAnAbbreviation(t *testing.T) {
+	t.Parallel()
 	// The ".NET" blocker sits before a "not required" reach; the "." is not a sentence end.
 	blockers, err := sweep.BlockersFor([]any{".NET"}, nil)
 	if err != nil {
@@ -183,6 +192,7 @@ func TestNegationReachesAcrossAnAbbreviation(t *testing.T) {
 }
 
 func TestDefaultBlockersCompiled(t *testing.T) {
+	t.Parallel()
 	if len(sweep.DefaultBlockers) != 5 {
 		t.Fatalf("got %d default blockers", len(sweep.DefaultBlockers))
 	}
@@ -198,6 +208,7 @@ func TestDefaultBlockersCompiled(t *testing.T) {
 
 // A pattern RE2 refuses is named by its entry, counted from 1, and never quoted.
 func TestInvalidRE2BlockerNamesTheEntryAndNotThePattern(t *testing.T) {
+	t.Parallel()
 	for _, pattern := range []string{`ZEBRA(?!ok)`, `(?<!no )ZEBRA`, `(ZEBRA) \1`, `ZEBRA\Z`, `ZEBRA{2000}`} {
 		_, err := sweep.BlockersFor([]any{"fine", []any{pattern, "label"}}, nil)
 		want := `blockers entry 2 is not valid RE2: no lookahead, lookbehind, backreferences, \Z or repeat count over 1000`
@@ -219,6 +230,7 @@ func blockerHits(t *testing.T, text string) []string {
 // The 40-unit reach of "no ... needed" counts characters, as Python's does: a dash and
 // curly quotes are three bytes each but one unit each.
 func TestNegationWindowCountsCharactersNotBytes(t *testing.T) {
+	t.Parallel()
 	const waived = "No Australian citizenship \u2013 or \u201cPR\u201d \u2013 needed."
 	if got := blockerHits(t, waived); len(got) != 0 {
 		t.Errorf("hits = %v, want none: the requirement is waived", got)
@@ -232,6 +244,7 @@ func TestNegationWindowCountsCharactersNotBytes(t *testing.T) {
 
 // A ";" ends the reach of "no": the clause after it is a new one.
 func TestSemicolonEndsTheNegationWindow(t *testing.T) {
+	t.Parallel()
 	if got := blockerHits(t, "Australian citizens: no exceptions, required."); len(got) != 0 {
 		t.Errorf("with a comma, hits = %v, want none", got)
 	}

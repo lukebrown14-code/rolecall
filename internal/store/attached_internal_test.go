@@ -11,6 +11,7 @@ import (
 // Another process replaces the file after each listing and before the file listed is looked at,
 // many times running. The Slot is never empty, so it must not read as empty.
 func TestAFileReplacedWhileItIsListedIsStillFound(t *testing.T) {
+	t.Parallel()
 	for _, replacements := range []int{1, 4, 5, 6, 30} {
 		dir := t.TempDir()
 		file := func(n int) string { return filepath.Join(dir, fmt.Sprintf("File %d.pdf", n)) }
@@ -39,6 +40,7 @@ func TestAFileReplacedWhileItIsListedIsStillFound(t *testing.T) {
 
 // A name that is listed and never there does not hold a reader up for long, or hide the file beside it.
 func TestANameThatIsNeverThereIsLeftOut(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "Real.pdf"), []byte("x"), privateFileMode); err != nil {
 		t.Fatal(err)
@@ -55,6 +57,7 @@ func TestANameThatIsNeverThereIsLeftOut(t *testing.T) {
 
 // The file is replaced between being looked up and being opened.
 func TestOpeningAFileThatIsReplacedOpensTheNewOne(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "Resume.pdf")
 	replace := func(text string) {
@@ -87,6 +90,7 @@ func TestOpeningAFileThatIsReplacedOpensTheNewOne(t *testing.T) {
 
 // Directory enumeration can straddle a rename and miss both names.
 func TestConfirmEmptyAttachmentListing(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "Resume.pdf"), []byte("whole"), privateFileMode); err != nil {
 		t.Fatal(err)
