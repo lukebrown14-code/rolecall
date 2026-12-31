@@ -3,8 +3,10 @@ package store_test
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -126,6 +128,7 @@ func TestAChangedLeftoverIsSaidAgain(t *testing.T) {
 		"file rewritten": func(_ *testing.T, root string) error {
 			return os.WriteFile(beside(root, "rolecall.sqlite"), []byte("fictional and longer"), 0o600)
 		},
+		"permissions changed": func(_ *testing.T, root string) error { return os.Chmod(beside(root, "rolecall.sqlite"), 0o400) },
 		// The same names, sizes and times, in another folder.
 		"replaced": func(t *testing.T, root string) error {
 			other := filepath.Join(t.TempDir(), "other")
@@ -226,6 +229,78 @@ func TestAChoiceThatCannotBeSavedOrReadLeavesTheWarning(t *testing.T) {
 	}
 	if shown(t, root) == "" {
 		t.Error("not said with a broken file")
+	}
+}
+
+// An MCP server that runs on, and the app itself, go by what is saved now.
+func TestAChoiceThatCanNoLongerBeReadHidesNothing(t *testing.T) {
+	for name, spoil := range map[string]func(path string) error{
+		"removed": os.Remove,
+		"damaged": func(path string) error { return os.WriteFile(path, []byte("{broken"), 0o600) },
+		"another version": func(path string) error {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			changed := strings.Replace(string(data), `"version":1`, `"version":2`, 1)
+			if changed == string(data) {
+				return errors.New("no version in " + changed)
+			}
+			return os.WriteFile(path, []byte(changed), 0o600)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			testenv.UseKeeper(t, &testenv.Keeper{})
+			root := leftoverWorkspace(t)
+			running := openNoted(t, root)
+			if err := running.DismissPrivacyNotes(); err != nil {
+				t.Fatal(err)
+			}
+			client := openNoted(t, root)
+			if err := spoil(filepath.Join(root, ".rolecall-privacy-seen.json")); err != nil {
+				t.Fatal(err)
+			}
+			for _, notes := range [][]string{running.NewPrivacyNotes(), running.PrivacyNotes(), client.NewPrivacyNotes(), client.PrivacyNotes()} {
+				if withText(notes, leftoverNote) == "" {
+					t.Errorf("hidden: %q", notes)
+				}
+			}
+		})
+	}
+}
+
+func TestAMovedWorkspaceSaysItAgain(t *testing.T) {
+	testenv.UseKeeper(t, &testenv.Keeper{})
+	root := leftoverWorkspace(t)
+	gotIt(t, root)
+	moved := root + "-moved"
+	if err := os.Rename(root, moved); err != nil {
+		t.Fatal(err)
+	}
+	if shown(t, moved) == "" {
+		t.Error("not said")
+	}
+}
+
+func TestAnUpdateBackupLeavesTheChoiceOut(t *testing.T) {
+	testenv.UseKeeper(t, &testenv.Keeper{})
+	root := leftoverWorkspace(t)
+	gotIt(t, root)
+	s := openNoted(t, root)
+	if _, err := s.BackupForUpdate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	backups := slices.DeleteFunc(testenv.BackupsBeside(t, root), func(path string) bool { return !strings.Contains(path, "-update-") })
+	if len(backups) != 1 {
+		t.Fatalf("backups = %q", backups)
+	}
+	if err := filepath.WalkDir(backups[0], func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.Name() == ".rolecall-privacy-seen.json" {
+			t.Errorf("copied to %s", path)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -11,9 +11,9 @@ import (
 
 func system() Keeper { return nil }
 
-// Identity tells the file or folder at path from any other that has had its name. A link at path is
-// not followed.
-func Identity(path string) (string, error) {
+// Fingerprint tells the file or folder at path from any other that has had its name, and changes
+// with who may use it. A link at path is not followed.
+func Fingerprint(path string) (string, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return "", err
@@ -22,5 +22,5 @@ func Identity(path string) (string, error) {
 	if !ok {
 		return "", errors.New("the file has no identity")
 	}
-	return fmt.Sprintf("%d:%d", stat.Dev, stat.Ino), nil
+	return fmt.Sprintf("%d:%d:%o:%d:%d", stat.Dev, stat.Ino, stat.Mode, stat.Uid, stat.Gid), nil
 }

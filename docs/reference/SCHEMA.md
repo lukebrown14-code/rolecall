@@ -45,10 +45,12 @@ with what was built from it, or the general CV's attached file. Each row has its
 contents, who removed it and when. Rows are never removed. Backups carry them; the portable
 export does not.
 
-`.rolecall-privacy-seen.json` is a JSON list of the warnings that the Owner has dismissed (see below):
-the text of each note about the Workspace's disk, and for each leftover temporary copy its name and a
-hash of which folder or file it is and what is at its top level. It holds no paths. Backups made after
-the first one leave it out.
+`.rolecall-privacy-seen.json` records the warnings that the Owner has dismissed (see below), as
+`{"version": 1, "notes": [...], "leftovers": [...]}`. `notes` are the texts of notes about the
+Workspace's disk. `leftovers` has, for each leftover temporary copy, its name and a hash of the
+Workspace's location, which folder or file it is, who may use it and what is at its top level. It holds
+no paths. A file that is missing, damaged or of another version dismisses nothing. Backups and restored
+copies leave it out.
 
 ## Who can read it on Windows
 
@@ -105,8 +107,9 @@ it connects. A failure does, at the next start, until it is put right. Who was s
 the program that did it, until it closes.
 
 A dismissed warning about leftover temporary copies stays away, in `check_workspace` too, until a new
-one appears, or one is replaced or what is at its top level changes. A leftover that is a link or
-junction, or that cannot be read, is named every time. **Settings → Backup and export** always names
+one appears, one is replaced, its access list or what is at its top level changes, or the Workspace is
+moved or copied. File contents are not read, so a rewrite that keeps a file's length and time is not
+seen. A leftover that is a link or junction, or that cannot be read, is named at each start. **Settings → Backup and export** always names
 every leftover, also when the warning stops at 20. Rolecall reads no deeper than the top level, and
 never changes or deletes them.
 
