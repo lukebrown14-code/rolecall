@@ -257,3 +257,19 @@ func TestSetAppearanceSendsTheChosenMode(t *testing.T) {
 		}
 	}
 }
+
+func TestEditorRequiresExplicitNativeYes(t *testing.T) {
+	for _, answer := range []string{"", `,"approved":true`} {
+		p := connect(t)
+		done := make(chan bool, 1)
+		go func() {
+			approved, err := p.pipe.ConfirmEditor(context.Background(), `"code --wait"`)
+			done <- approved && err == nil
+		}()
+		p.hears(`{"type":"request","id":1,"action":"confirm_editor","command":"\"code --wait\""}`)
+		p.says(`{"type":"reply","id":1` + answer + `}`)
+		if <-done != (answer != "") {
+			t.Fatal("incorrect approval", answer)
+		}
+	}
+}

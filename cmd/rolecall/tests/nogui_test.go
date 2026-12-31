@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
@@ -281,4 +282,27 @@ func TestCLINoGUI(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestApproveEditorCommand(t *testing.T) {
+	home := t.TempDir()
+	editor := "code --wait\n" + strings.Repeat("x", 500) + "\x1b\u202eend"
+	run := func(answer string) string {
+		cmd := exec.Command(buildNoGUIRolecall(t), "approve-editor")
+		cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "XDG_CONFIG_HOME=", "VISUAL="+editor)
+		cmd.Stdin = strings.NewReader(answer + "\n")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatal(err, string(out))
+		}
+		return string(out)
+	}
+	t.Setenv("XDG_CONFIG_HOME", "")
+	if out := run(""); !strings.Contains(out, `code --wait\n`) || !strings.Contains(out, `\x1b\u202eend"`) || config.EditorApproved(config.Path(home), editor) {
+		t.Fatal("unsafe prompt or default", out)
+	}
+	run("yes")
+	if !config.EditorApproved(config.Path(home), editor) || config.EditorApproved(config.Path(home), editor+"x") {
+		t.Fatal("approval did not bind the exact Editor")
+	}
 }

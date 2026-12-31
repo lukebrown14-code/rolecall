@@ -27,6 +27,9 @@ func main() {
 			return
 		}
 		switch os.Args[1] {
+		case "approve-editor":
+			exitOn(approveEditorCommand(os.Args[2:]))
+			return
 		case "restore":
 			exitOn(restoreCommand(os.Args[2:]))
 			return
@@ -123,6 +126,7 @@ func usage() {
 	_, _ = fmt.Fprint(out, `usage: rolecall [--dir PATH]    open the Workspace in the Desktop app
        rolecall mcp [--dir PATH]
                                  run the MCP server over stdio for an AI client
+       rolecall approve-editor   review and approve the current Editor command
        rolecall restore BACKUP NEW-DIR
                                  restore a full backup without switching Workspaces
        rolecall export [--dir PATH] [--format csv|json | --ics] [--out FILE]

@@ -705,6 +705,30 @@ function startDesktop() {
     }
   }
 
+  // Keep every character visible even on systems that clip long native messages.
+  // Go sends quoted, printable ASCII. Only the last part offers approval.
+  async function confirmEditor(command) {
+    if (pickerOpen || !textValue(command) || /[^ -~]/.test(command)) return { error: "Cannot review this Editor command." };
+    pickerOpen = true;
+    try {
+      const parts = command.match(/.{1,160}/g);
+      for (const [i, part] of parts.entries()) {
+        const last = i === parts.length - 1;
+        const { response } = await dialog.showMessageBox(window, {
+          type: "warning", title: "Rolecall", defaultId: 0, cancelId: 0,
+          message: `Editor command (${i + 1} of ${parts.length}, escaped)\n` +
+            (last ? "Allow Rolecall to run this command until it changes?" : "Review the entire command before approving."),
+          detail: part.match(/.{1,32}/g).join("\n"),
+          buttons: ["Cancel", last ? "Approve" : "Next"],
+        });
+        if (response !== 1 || window.isDestroyed()) return {};
+      }
+      return { approved: true };
+    } finally {
+      pickerOpen = false;
+    }
+  }
+
   async function nativeAction(message) {
     const request = ["type", "id", "action"];
     if (message.action !== "set_appearance" && (!window || window.isDestroyed())) {
@@ -714,6 +738,9 @@ function startDesktop() {
         (typeof message.request_id !== "string" || !/^[1-9][0-9]*$/.test(message.request_id) ||
          !Number.isSafeInteger(Number(message.request_id)))) return { error: "Invalid browser request ID." };
     switch (message.action) {
+      case "confirm_editor":
+        if (fields(message, [...request, "command"])) return confirmEditor(message.command);
+        break;
       case "pick_folder":
         if (fields(message, [...request, "title"], ["initial", "request_id"])) return chooseFolder(message);
         break;

@@ -118,6 +118,7 @@ Each action is one method of [`screens.Host`](../../internal/desktop/screens/hos
 | Action | Request fields | Reply fields | Status |
 | --- | --- | --- | --- |
 | `reload` | `url`, a fresh sign-in link at the current loopback origin, optional `request_id` | none | Works |
+| `confirm_editor` | `command`, the full ASCII-quoted Editor command | `approved: true` only after native confirmation, absent on cancel | Works |
 | `pick_folder` | `title`, optional absolute `initial` path and `request_id` | Absolute `path`, absent if the Owner cancelled | Works |
 | `open_external` | `url`, an absolute HTTPS address without credentials | none | Works |
 | `reveal` | `paths`, one or more absolute paths | none | Works: Go selects files in Finder, Linux file managers and Explorer; paths are never sent to Electron |

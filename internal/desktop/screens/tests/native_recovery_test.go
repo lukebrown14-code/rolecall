@@ -407,9 +407,9 @@ func TestRecoveryBrokenConfigShowsPathAndErrorAndNeverRewritesFile(t *testing.T)
 		t.Error("broken-config recovery page leaked config value")
 	}
 
-	// Open in editor launches editor on config.toml without modifying it.
+	// The legacy window needs terminal approval even in recovery.
 	editRes := r.recoveryPost("/files/edit?kind=config&line=2", cookie, token)
-	if editRes.StatusCode != http.StatusOK || len(started) != 1 {
+	if editRes.StatusCode != http.StatusOK || len(started) != 0 || !strings.Contains(body(t, editRes), "rolecall approve-editor") {
 		t.Fatalf("Open in editor = %d, started=%d", editRes.StatusCode, len(started))
 	}
 

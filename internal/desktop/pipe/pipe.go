@@ -28,10 +28,11 @@ const (
 	typeRequest = "request"
 	typeReply   = "reply"
 
-	actionReload       = "reload"
-	actionPickFolder   = "pick_folder"
-	actionOpenExternal = "open_external"
-	actionAppearance   = "set_appearance"
+	actionReload        = "reload"
+	actionConfirmEditor = "confirm_editor"
+	actionPickFolder    = "pick_folder"
+	actionOpenExternal  = "open_external"
+	actionAppearance    = "set_appearance"
 
 	// replyTimeout bounds the wait for an action no person answers, so a parent that stops
 	// replying cannot hold a page, or the end of the run, for ever.
@@ -53,6 +54,7 @@ type outgoing struct {
 	URL       string `json:"url,omitempty"`
 	ID        uint64 `json:"id,omitempty"`
 	Action    string `json:"action,omitempty"`
+	Command   string `json:"command,omitempty"`
 	Title     string `json:"title,omitempty"`
 	Initial   string `json:"initial,omitempty"`
 	RequestID string `json:"request_id,omitempty"`
@@ -61,8 +63,9 @@ type outgoing struct {
 
 // reply is the result of one native action.
 type reply struct {
-	path string
-	err  string
+	approved bool
+	path     string
+	err      string
 }
 
 type pending struct {
@@ -208,6 +211,11 @@ func (p *Pipe) receiveReply(fields map[string]json.RawMessage) error {
 			if json.Unmarshal(value, &result.err) != nil || !textValue(result.err) {
 				return badReply
 			}
+		case "approved":
+			if string(value) != "true" {
+				return badReply
+			}
+			result.approved = true
 		case "path":
 			if json.Unmarshal(value, &result.path) != nil || !folderPath(result.path) {
 				return badReply
@@ -217,7 +225,7 @@ func (p *Pipe) receiveReply(fields map[string]json.RawMessage) error {
 		}
 	}
 	if waiting, ok := p.waiting[id]; ok {
-		if result.path != "" && waiting.action != actionPickFolder {
+		if (result.approved && waiting.action != actionConfirmEditor) || (result.path != "" && waiting.action != actionPickFolder) {
 			return badReply
 		}
 		delete(p.waiting, id)
@@ -322,6 +330,12 @@ func (p *Pipe) ReloadForRequest(requestID string) error {
 		return errors.New("the desktop server is not ready")
 	}
 	return p.shortRequest(outgoing{Action: actionReload, URL: windowURL(), RequestID: requestID})
+}
+
+// ConfirmEditor waits for the Owner. A reply without explicit approval cancels.
+func (p *Pipe) ConfirmEditor(ctx context.Context, command string) (bool, error) {
+	r, err := p.request(ctx, outgoing{Action: actionConfirmEditor, Command: command})
+	return r.approved, err
 }
 
 // PickFolder waits for the Owner, or until the page or pipe closes.

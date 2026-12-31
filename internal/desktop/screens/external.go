@@ -115,7 +115,7 @@ func (a *app) openInEditor(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, q *http.Request) {
 		say := func(message string) { draw(w, t, "feedback", feedback{Message: message}) }
 		if kind := q.URL.Query().Get(fieldKind); kind == editKindWorkspace || kind == editKindConfig {
-			a.openSettingsFile(say, kind, q.URL.Query())
+			a.openSettingsFile(w, q, say, kind, q.URL.Query())
 			return
 		}
 		folder := a.folderOf(q.URL.Query().Get(paramApp))
@@ -133,11 +133,11 @@ func (a *app) openInEditor(t *template.Template) http.HandlerFunc {
 			say(configProblemText(err))
 			return
 		}
-		a.startEditor(say, cfg.Editor, file, func() (tracker.Command, error) {
+		a.startEditor(w, q, say, cfg.Editor, file, func(editor string) (tracker.Command, error) {
 			if kind == editKindPage && path.Base(filepath.ToSlash(file)) == fileNotes {
-				return tracker.EditNotes(a.workspace, cfg.Editor, folder)
+				return tracker.EditNotes(a.workspace, editor, folder)
 			}
-			return tracker.EditFile(cfg.Editor, file, line), nil
+			return tracker.EditFile(editor, file, line), nil
 		})
 	}
 }
@@ -146,7 +146,7 @@ func (a *app) openInEditor(t *template.Template) http.HandlerFunc {
 // error when the page knows it. It is how the error state of a file that cannot be read
 // is fixed, so a config.toml that cannot be read must not stop it: the Editor then falls
 // back to $VISUAL, $EDITOR and vi.
-func (a *app) openSettingsFile(say func(string), kind string, query url.Values) {
+func (a *app) openSettingsFile(w http.ResponseWriter, r *http.Request, say func(string), kind string, query url.Values) {
 	var file string
 	switch kind {
 	case editKindWorkspace:
@@ -169,11 +169,11 @@ func (a *app) openSettingsFile(say func(string), kind string, query url.Values) 
 	}
 	cfg, _ := a.machineConfig()
 	line, _ := strconv.Atoi(query.Get(fieldLine))
-	a.startEditor(say, cfg.Editor, file, func() (tracker.Command, error) {
+	a.startEditor(w, r, say, cfg.Editor, file, func(editor string) (tracker.Command, error) {
 		if kind == editKindConfig {
-			return tracker.EditConfig(cfg.Editor, file)
+			return tracker.EditConfig(editor, file)
 		}
-		return tracker.EditFile(cfg.Editor, file, line), nil
+		return tracker.EditFile(editor, file, line), nil
 	})
 }
 
@@ -183,7 +183,7 @@ func (a *app) openSettingsFile(say func(string), kind string, query url.Values) 
 // app has no terminal of its own, so the Owner is told to choose a windowed Editor and given
 // the file's path instead (docs/archive/desktop-parity.md X4). An Editor that cannot be started
 // leaves the Owner the file's path.
-func (a *app) startEditor(say func(string), configured, file string, compose func() (tracker.Command, error)) {
+func (a *app) startEditor(w http.ResponseWriter, r *http.Request, say func(string), configured, file string, compose func(string) (tracker.Command, error)) {
 	editor := configfile.ResolveEditor(configured)
 	if tracker.TerminalEditor(editor) {
 		say(terminalEditorNote + " Open " + file + " in your editor.")
@@ -197,7 +197,11 @@ func (a *app) startEditor(say func(string), configured, file string, compose fun
 		say("The editor " + editor + " is not installed. Open " + file + " in your editor.")
 		return
 	}
-	cmd, err := compose()
+	if err := a.approveEditor(w, r, editor); err != nil {
+		say(err.Error())
+		return
+	}
+	cmd, err := compose(editor)
 	if err != nil {
 		say(filepath.Base(file) + " could not be created. Open " + file + " in your editor.")
 		return

@@ -39,6 +39,7 @@ dialog.showMessageBox = async (...args) => {
 };
 
 if (process.env.ROLECALL_TEST_NATIVE_DONE) {
+  let shown = "";
   shell.openExternal = async (url) => {
     if (url.endsWith("/browser-failure")) throw new Error("browser unavailable");
     console.log("EXTERNAL " + url);
@@ -46,6 +47,17 @@ if (process.env.ROLECALL_TEST_NATIVE_DONE) {
   shell.showItemInFolder = (file) => console.log("REVEAL " + file);
   clipboard.writeText = (text) => console.log("COPIED " + text);
   dialog.showMessageBox = async (_window, options) => {
+    if (options.message.includes("Editor command")) {
+      const assert = require("node:assert/strict");
+      assert.equal(options.defaultId, 0);
+      assert.equal(options.cancelId, 0);
+      assert.equal(options.buttons[0], "Cancel");
+      const part = options.detail.replaceAll("\n", "");
+      if (part === '"code"') return { response: options.defaultId };
+      shown += part;
+      if (options.buttons[1] === "Approve") assert.equal(shown, '"code ' + "x".repeat(500) + ' END"');
+      return { response: 1 };
+    }
     if (options.buttons.includes("Copy address")) {
       console.log("LINK-MESSAGE " + (options.message.includes("https") ? "https" : "browser"));
       return { response: options.buttons.indexOf("Copy address") };

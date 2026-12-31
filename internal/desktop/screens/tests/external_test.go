@@ -1,6 +1,7 @@
 package screens_test
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"os"
@@ -41,9 +42,9 @@ func externalStart(t *testing.T, root, editor string, installed ...string) (sign
 		e.installed[name] = true
 	}
 	cfg := config.Config{Editor: editor}
-	machine := screens.Machine{Path: "config.toml", Read: func() (config.Config, error) { return cfg, nil }}
+	machine := screens.Machine{Path: filepath.Join(t.TempDir(), "config.toml"), Read: func() (config.Config, error) { return cfg, nil }}
 	r := startIn(t, root, screens.WithClock(func() time.Time { return listNow }), screens.WithWatchWindow(10*time.Millisecond),
-		screens.WithMachine(machine), screens.WithExternal(e.external()))
+		screens.WithHost(&editorHost{fakeHost: &fakeHost{}, allow: true}), screens.WithMachine(machine), screens.WithExternal(e.external()))
 	return signed{r, r.signIn()}, e
 }
 
@@ -283,7 +284,7 @@ func TestBrokenSettingsFilesOfferOpenInEditor(t *testing.T) {
 		machine := screens.Machine{Path: path, Read: func() (config.Config, error) {
 			return config.Config{}, &config.FileError{Path: path, Line: 1, Reason: "no value"}
 		}}
-		r := startIn(t, root, screens.WithMachine(machine), screens.WithExternal(e.external()))
+		r := startIn(t, root, screens.WithHost(&editorHost{fakeHost: &fakeHost{}, allow: true}), screens.WithMachine(machine), screens.WithExternal(e.external()))
 		s := signed{r, r.signIn()}
 		page := s.get("/settings?page=folders-and-editor", "")
 		if !strings.Contains(page, "Open in editor config.toml") {
@@ -314,4 +315,135 @@ func TestBrokenSettingsFilesOfferOpenInEditor(t *testing.T) {
 			}
 		}
 	})
+}
+
+type editorHost struct {
+	*fakeHost
+	allow bool
+	asked []string
+	onAsk func()
+}
+
+func (h *editorHost) ConfirmEditor(_ context.Context, command string) (bool, error) {
+	h.asked = append(h.asked, command)
+	if h.onAsk != nil {
+		h.onAsk()
+	}
+	return h.allow, nil
+}
+
+func TestEditorNeedsOwnerApproval(t *testing.T) {
+	e := &recordingEditor{installed: map[string]bool{"code": true}}
+	h := &editorHost{fakeHost: &fakeHost{}}
+	s := startMachineSettingsWith(t, "", screens.WithHost(h), screens.WithExternal(e.external()))
+	says(t, s.post("/settings/config", url.Values{"key": {"editor"}, "value": {"code --wait"}}), "Saved")
+	edit := func() string { return s.post("/files/edit?kind=config", url.Values{"approved": {"true"}}) }
+	says(t, edit(), "cancelled")
+	if len(e.started) != 0 || len(h.asked) != 1 {
+		t.Fatal("unapproved Editor", len(e.started), h.asked)
+	}
+	h.allow = true
+	says(t, edit(), "Opening")
+	says(t, edit(), "Opening")
+	if len(h.asked) != 2 || len(e.started) != 2 {
+		t.Fatal("approval not remembered")
+	}
+	h.allow = false
+	s.setConfig("editor = \"code --new-window\"\n")
+	says(t, edit(), "cancelled")
+	s.setConfig("")
+	t.Setenv("VISUAL", "code --visual")
+	says(t, edit(), "cancelled")
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", "code --other")
+	says(t, edit(), "cancelled")
+	if len(e.started) != 2 || !slices.Equal(h.asked, []string{`"code --wait"`, `"code --wait"`, `"code --new-window"`, `"code --visual"`, `"code --other"`}) {
+		t.Fatal(h.asked)
+	}
+}
+
+func TestBrowserEditorRequiresTerminalApprovalBeforeCreatingNotes(t *testing.T) {
+	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
+	path := filepath.Join(t.TempDir(), "config.toml")
+	machine := screens.Machine{Path: path, Read: func() (config.Config, error) { return config.Config{Editor: "code"}, nil }}
+	e := &recordingEditor{installed: map[string]bool{"code": true}}
+	r := startIn(t, root, screens.WithMachine(machine), screens.WithExternal(e.external()))
+	s := signed{r, r.signIn()}
+	edit := func() string {
+		return editPost(t, s, url.Values{"app": {"SWE/fern"}, "kind": {"page"}, "name": {"notes.md"}})
+	}
+	says(t, edit(), "rolecall approve-editor")
+	if _, err := os.Stat(filepath.Join(root, "jobs", "SWE", "fern", "notes.md")); !os.IsNotExist(err) || len(e.started) != 0 {
+		t.Fatal("created notes or started an unapproved Editor")
+	}
+	if err := config.ApproveEditor(path, "code"); err != nil {
+		t.Fatal(err)
+	}
+	says(t, edit(), "Opening")
+	if len(e.started) != 1 {
+		t.Fatal("approved Editor did not start")
+	}
+}
+
+func TestEditorUndoAndUnreadableApproval(t *testing.T) {
+	e := &recordingEditor{installed: map[string]bool{"code": true}}
+	h := &editorHost{fakeHost: &fakeHost{}, allow: true}
+	s := startMachineSettingsWith(t, "editor = \"code\"\n", screens.WithHost(h), screens.WithExternal(e.external()))
+	edit := func() string { return s.post("/files/edit?kind=config", nil) }
+	says(t, edit(), "Opening")
+	save := s.post("/settings/config", url.Values{"key": {"editor"}, "value": {"code --wait"}})
+	says(t, edit(), "Opening")
+	says(t, s.post("/undo?n="+undoSeq(t, save), nil), "Undone")
+	h.allow = false
+	says(t, edit(), "cancelled")
+	if len(e.started) != 2 || len(h.asked) != 3 {
+		t.Fatal("Undo reused an old approval")
+	}
+	approval := filepath.Join(filepath.Dir(s.configPath), ".editor-approval")
+	if err := os.Rename(approval, approval+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(approval, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.allow = true
+	says(t, edit(), "Could not save Editor approval")
+	says(t, edit(), "Could not save Editor approval")
+	if len(e.started) != 2 || len(h.asked) != 5 {
+		t.Fatal("failed approval persisted")
+	}
+}
+
+func TestNativeDeclineCoversApplicationEditors(t *testing.T) {
+	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{"jd.md": "Fictional role", "attached/resume/fern.md": "Fictional resume"}})
+	machine := screens.Machine{Path: filepath.Join(t.TempDir(), "config.toml"), Read: func() (config.Config, error) { return config.Config{Editor: "code"}, nil }}
+	e := &recordingEditor{installed: map[string]bool{"code": true}}
+	h := &editorHost{fakeHost: &fakeHost{}}
+	r := startIn(t, root, screens.WithMachine(machine), screens.WithHost(h), screens.WithExternal(e.external()))
+	s := signed{r, r.signIn()}
+	for _, query := range []url.Values{
+		{"kind": {"page"}, "name": {"jd.md"}},
+		{"kind": {"page"}, "name": {"notes.md"}},
+		{"kind": {"meta"}},
+		{"kind": {"document"}, "document": {"resume"}},
+	} {
+		query.Set("app", "SWE/fern")
+		says(t, editPost(t, s, query), "cancelled")
+	}
+	if len(e.started) != 0 || len(h.asked) != 4 {
+		t.Fatal("unexpected Editor starts or prompts", len(e.started), h.asked)
+	}
+}
+
+func TestEditorRunsTheCommandShownEvenIfEnvironmentChanges(t *testing.T) {
+	t.Setenv("VISUAL", "code --shown")
+	e := &recordingEditor{installed: map[string]bool{"code": true}}
+	h := &editorHost{fakeHost: &fakeHost{}, allow: true, onAsk: func() { t.Setenv("VISUAL", "code --changed") }}
+	s := startMachineSettingsWith(t, "", screens.WithHost(h), screens.WithExternal(e.external()))
+	says(t, s.post("/files/edit?kind=config", nil), "Opening")
+	if len(e.started) != 1 || !slices.Equal(h.asked, []string{`"code --shown"`}) || !strings.Contains(strings.Join(e.started[0].Args, " "), "--shown") {
+		t.Fatal("started a different command", h.asked, commandText(e))
+	}
+	h.allow = false
+	says(t, s.post("/files/edit?kind=config", nil), "cancelled")
 }
