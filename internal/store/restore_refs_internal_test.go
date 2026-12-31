@@ -388,3 +388,192 @@ func TestRestoreNamesAFileLostInCopying(t *testing.T) {
 		}
 	}
 }
+
+// onWindowsAndMac runs test with each system's naming.
+func onWindowsAndMac(t *testing.T, test func(t *testing.T)) {
+	t.Helper()
+	needsCaseSensitiveDisk(t)
+	t.Run("Windows", func(t *testing.T) {
+		asWindows(t)
+		test(t)
+	})
+	t.Run("Mac", func(t *testing.T) {
+		was := diskFoldsCase
+		t.Cleanup(func() { diskFoldsCase = was })
+		diskFoldsCase = func(string) (bool, error) { return true, nil }
+		test(t)
+	})
+}
+
+// refusedNaming is refused, and checks that the Owner is told which files and what to do.
+func refusedNaming(t *testing.T, backup string, names ...string) {
+	t.Helper()
+	err := refused(t, backup)
+	for _, want := range append(names, "original Workspace", "save another backup") {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v does not say %q", err, want)
+		}
+	}
+}
+
+// A CV must keep the PDF it had.
+func TestRestoreNeverRenamesACV(t *testing.T) {
+	onWindowsAndMac(t, func(t *testing.T) {
+		refusedNaming(t, linuxBackup(t, map[string]string{
+			"cv/Go.md": "upper", "cv/go.md": "lower", "cv/out/go/new.pdf": "new", "cv/out/go-2/old.pdf": "old",
+		}), "cv/Go.md", "cv/go.md")
+	})
+}
+
+func TestRestoreRefusesTwoUsedFilesThatCollide(t *testing.T) {
+	onWindowsAndMac(t, func(t *testing.T) {
+		for _, pair := range [][2]string{
+			{acme + "/out/Resume.pdf", acme + "/out/resume.pdf"},
+			{acme + "/attached/resume/Mine.pdf", acme + "/attached/resume/mine.pdf"},
+			{"cv/attached/Mine.pdf", "cv/attached/mine.pdf"},
+			{"jobs/manual-sweeps/A.json", "jobs/manual-sweeps/a.json"},
+		} {
+			refusedNaming(t, linuxBackup(t, map[string]string{pair[0]: "one", pair[1]: "two"},
+				application("SWE", acme)...), pair[0], pair[1])
+		}
+	})
+}
+
+// A name Windows cannot hold is not changed when Rolecall reads it, nor is a file Rolecall
+// does not read renamed into one it would.
+func TestRestoreNeverChangesWhatIsRead(t *testing.T) {
+	asWindows(t)
+	refusedNaming(t, linuxBackup(t, map[string]string{"cv/a:b.md": "cv"}), "cv/a:b.md")
+	refusedNaming(t, linuxBackup(t, map[string]string{"jobs/manual-sweeps/a:b.json": "{}"}), "jobs/manual-sweeps/a:b.json")
+	refusedNaming(t, linuxBackup(t, map[string]string{"cv/attached/a:b.pdf": "not attached"}), "cv/attached/a:b.pdf")
+}
+
+// The one walk over every kind of path Rolecall uses, each beside a copy it does not use.
+func TestRestoreKeepsEveryUsedPathBesideAnUnusedCopy(t *testing.T) {
+	// A snapshot is named for what it holds.
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte("snapshot")))
+	snapshot := ".versions/1/" + digest
+	pairs := map[string]string{ // used: unused
+		acme + "/jd.md": acme + "/JD.md", acme + "/fit.md": acme + "/Fit.md", acme + "/gaps.md": acme + "/Gaps.md",
+		acme + "/resume.md": acme + "/Resume.md", acme + "/cover-letter.md": acme + "/Cover-Letter.md",
+		acme + "/follow-up.md": acme + "/Follow-Up.md", acme + "/prep.md": acme + "/Prep.md",
+		acme + "/answers.md": acme + "/Answers.md", acme + "/notes.md": acme + "/Notes.md", acme + "/meta.yml": acme + "/Meta.yml",
+		acme + "/out/Resume.pdf": acme + "/out/Resume.PDF", acme + "/out/Cover Letter.pdf": acme + "/out/Cover Letter.PDF",
+		acme + "/out/other.pdf": acme + "/Out/other.pdf", acme + "/.previous/resume.md": acme + "/.previous/Resume.md",
+		acme + "/sent/manifest.yml": acme + "/sent/Manifest.yml", acme + "/sent/resume.md": acme + "/Sent/resume.md",
+		acme + "/sent/out/Resume.pdf": acme + "/sent/Out/Resume.pdf", acme + "/attached/resume/a.pdf": acme + "/Attached/resume/a.pdf",
+		acme + "/sent/attached/resume/a.pdf": acme + "/sent/Attached/resume/a.pdf",
+		"cv/go.md":                           "cv/go.MD", "cv/out/go/built.pdf": "cv/out/GO/built.pdf", "cv/attached/a.pdf": "cv/Attached/a.pdf",
+		"profile/master-profile.md": "profile/Master-Profile.md", "profile/projects.md": "profile/Projects.md",
+		"profile/writing-preferences.md": "profile/Writing-Preferences.md", "profile/phrasing-bank.md": "profile/Phrasing-Bank.md",
+		"profile/form-answers.yml": "profile/Form-Answers.yml",
+		// brand.typ at the root has no copy: a backup holds no Brand.typ there.
+		"templates/brand.typ": "templates/Brand.typ", "templates/resume.typ": "templates/Resume.typ",
+		"templates/cover-letter.typ":  "templates/Cover-Letter.typ",
+		snapshot:                      ".versions/1/" + strings.ToUpper(digest),
+		"resume-sources/resume-1.pdf": "resume-sources/Resume-1.pdf",
+		"jobs/roles.json":             "jobs/Roles.json", "jobs/sweep-candidates.md": "jobs/Sweep-Candidates.md",
+		"jobs/manual-sweeps/a.json": "jobs/manual-sweeps/a.JSON",
+	}
+	onWindowsAndMac(t, func(t *testing.T) {
+		odd, want := map[string]string{}, map[string]string{}
+		for used, unused := range pairs {
+			want[used] = "used " + used
+			if used == snapshot {
+				want[used] = "snapshot"
+			}
+			odd[used], odd[unused] = want[used], "unused "+used
+		}
+		dest, report := restored(t, linuxBackup(t, odd, append(application("SWE", acme),
+			"INSERT INTO resume_sources(name,path) VALUES('CV.pdf','resume-1.pdf')")...))
+		holds(t, dest, want)
+		kept := 0
+		for _, r := range report.Renamed {
+			if _, ok := pairs[r.Path]; ok {
+				t.Errorf("%s, which is used, was renamed to %s", r.Path, r.As)
+			}
+			kept++
+		}
+		if kept == 0 {
+			t.Error("nothing was renamed")
+		}
+		if listed := renameList(t, report); !strings.Contains(listed, `uses the name "resume.md" for the active Document`) {
+			t.Errorf("the list does not say why Resume.md was renamed:\n%s", listed)
+		}
+	})
+}
+
+// A snapshot keeps its name, so its history can still be read and saved.
+func TestRestoreKeepsDocumentHistory(t *testing.T) {
+	onWindowsAndMac(t, func(t *testing.T) {
+		sum := sha256.Sum256([]byte("current"))
+		name := fmt.Sprintf(".versions/1/%x", sum)
+		dest, _ := restored(t, linuxBackup(t, map[string]string{
+			acme + "/resume.md": "current", acme + "/meta.yml": "schema: 1\n",
+			name: "current", fmt.Sprintf(".versions/1/%X", sum): "obsolete",
+		}, append(application("SWE", acme),
+			fmt.Sprintf("INSERT INTO document_versions(application_id,name,digest,actor,reason,recorded,pending) VALUES(1,'resume.md',X'%x','Owner','x','2026-01-01',0)", sum))...))
+		holds(t, dest, map[string]string{name: "current"})
+		s, err := OpenWorkspace(dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = s.Close() }()
+		if _, err := s.VersionCopy(filepath.Join(dest, filepath.FromSlash(acme)), "resume.md", 1); err != nil {
+			t.Errorf("reading the version: %v", err)
+		}
+		if err := s.Backup(filepath.Join(t.TempDir(), "again")); err != nil {
+			t.Errorf("saving a backup: %v", err)
+		}
+	})
+}
+
+// A folder of a backup that was swapped for a link is refused before anything is read
+// through it.
+func TestRestoreChecksFoldersBeforeReading(t *testing.T) {
+	backup := firstBackup(t, func(root string) {
+		at := filepath.Join(root, acme, "sent")
+		if err := errors.Join(os.MkdirAll(at, 0o700),
+			os.WriteFile(filepath.Join(at, "manifest.yml"), []byte("schema: 1\nfiles:\n"), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	})
+	sent := filepath.Join(backup, acme, "sent")
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := errors.Join(os.Rename(sent, outside), os.Symlink(outside, sent)); err != nil {
+		t.Fatal(err)
+	}
+	asWindows(t)
+	inside, err := filepath.EvalSymlinks(backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := readStored
+	t.Cleanup(func() { readStored = was })
+	readStored = func(at string) ([]byte, error) {
+		if real, err := filepath.EvalSymlinks(at); err == nil && !strings.HasPrefix(real, inside+string(filepath.Separator)) {
+			t.Errorf("read %s, outside the backup", real)
+		}
+		return was(at)
+	}
+	dest := filepath.Join(t.TempDir(), "restored")
+	if _, err := RestoreBackupReport(backup, dest); err == nil || !strings.Contains(err.Error(), "sent is not a folder") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// A Mac takes two forms of one accented letter for one name. A link stands for that here.
+func TestRestoreNamesBothFilesADiskTakesForOne(t *testing.T) {
+	stage := t.TempDir()
+	composed, apart := "profile-café.md", "profile-café.md"
+	if err := errors.Join(os.WriteFile(filepath.Join(stage, composed), nil, 0o600),
+		os.Link(filepath.Join(stage, composed), filepath.Join(stage, apart))); err != nil {
+		t.Fatal(err)
+	}
+	err := collided(&os.PathError{Op: "open", Path: apart, Err: os.ErrExist}, stage, []string{composed, apart},
+		func(name string) string { return name })
+	if !errors.Is(err, ErrRecordedName) || !strings.Contains(err.Error(), composed) || !strings.Contains(err.Error(), apart) ||
+		!strings.Contains(err.Error(), "save another backup") {
+		t.Errorf("err = %v", err)
+	}
+}

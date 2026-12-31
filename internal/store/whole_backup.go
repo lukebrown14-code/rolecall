@@ -985,11 +985,21 @@ func restoreWhole(source, stage string, seal, data []byte, folds bool, report *R
 	if err != nil {
 		return restorePlan{}, fmt.Errorf("backup is damaged or incomplete: %w", err)
 	}
+	// The planning reads what the list names, so no folder on the way may be a link.
+	real := map[string]bool{}
+	for _, name := range slices.Sorted(slices.Values(list.restored())) {
+		if err := inFolders(source, name, list.entries[name], real); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return restorePlan{}, fmt.Errorf("backup is damaged or incomplete: %w", err)
+		}
+	}
 	plan := planRestore(source, list.restored(), folds, func(name string) ([]byte, error) {
-		return readRegular(storedPath(source, list.entries[name].stored))
+		return readStored(storedPath(source, list.entries[name].stored))
 	})
 	_, unmade, err := checkWhole(source, stage, seal, data, plan.to)
 	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return plan, collided(err, stage, plan.names, func(name string) string { return plan.to[name] })
+		}
 		return plan, fmt.Errorf("backup is damaged or incomplete: %w", err)
 	}
 	report.NotHeld = append(list.notHeld(), unmade...)

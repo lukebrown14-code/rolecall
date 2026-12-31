@@ -905,19 +905,25 @@ A backup saved on Linux may hold names that Windows cannot keep: one with `< > :
 a control character, one ending in a dot or a space, a device name, or two that differ only in
 letter case. The backup is never written.
 
-- Names that Rolecall reads, and paths that `applications`, `application_sent_files`,
-  `resume_sources`, `document_versions`, `browser_submissions` or a sent `manifest.yml` refer
-  to, are given out first. Another name gets `_` for a character or `-2` for a clash.
-- A Track whose name is such a name keeps it. Its folder under `jobs/` is the safe name with a
-  short hash of the Track's name, for a restored and a new Application alike.
+- A path that Rolecall reads, derives or records is never given another name. That covers
+  Documents and their built and attached files, `.previous/` and `sent/`, CVs and
+  `cv/out/<name>/`, the Profile files, templates, `.versions/` snapshots, imported Resumes,
+  manual Sweeps, and every path in the database or a sent `manifest.yml`. Only another file
+  is renamed, with `_` for a character or `-2` for a clash.
+- If two such paths clash, or one has a name the computer cannot keep, nothing is restored.
+  Restore names the files. The Owner renames one in the original Workspace and saves another
+  backup.
+- The exception is the folder of a Track or an Application under `jobs/`, which is renamed
+  together with every record of it. A Track whose name Windows cannot keep keeps that name;
+  its folder is the safe name with a short hash, for a restored and a new Application alike.
   `applications.folder`, `application_sent_files.path` and `profile_versions.application`
   follow the folder.
-- Every referred path must then lead to what it led to in the backup, or nothing is restored.
 - Links inside the folder follow renames. One that no longer leads where it did is named.
 - Every rename is listed in `<restored folder>-renamed-files.txt`.
 
-A disk that takes names differing only in letter case for one, such as a Mac's, gets the same
-`-2` names for those clashes, and no other renames. Restore asks the disk. A Save backup also
+A disk that takes names differing only in letter case for one, such as a Mac's, follows the
+same rules for those clashes, and renames nothing else. Restore asks the disk. Two forms of
+one accented letter, which a Mac takes for one name, also stop the restore. A Save backup also
 holds `rolecall-backup-names.txt`, one quoted path to a line, so that restore can name a file
 lost in copying. The seal does not cover it and nothing is restored from it.
 

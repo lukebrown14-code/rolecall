@@ -369,7 +369,7 @@ var errDamaged = errors.New("backup is damaged or incomplete")
 func restoreSealed(source, stage string, seal []byte, folds bool) (restorePlan, error) {
 	if !windowsNames && !folds {
 		if _, err := workspaceFiles(source, stage, sealedNames...); err != nil {
-			return restorePlan{}, err
+			return restorePlan{}, collidedCopy(err, source, stage)
 		}
 		return restorePlan{}, verifyCopy(stage, seal)
 	}
@@ -390,13 +390,13 @@ func restoreSealed(source, stage string, seal []byte, folds bool) (restorePlan, 
 		disk[name] = rel
 	}
 	plan := planRestore(source, names, folds, func(name string) ([]byte, error) {
-		return readRegular(filepath.Join(onDisk, disk[name]))
+		return readStored(filepath.Join(onDisk, disk[name]))
 	})
 	_, err = copyWorkspaceFiles(onDisk, stage, func(rel string) string {
 		return filepath.FromSlash(plan.to[nameOf(slashName(rel))])
 	}, append(workspaceNames(), sealedNames...)...)
 	if err != nil {
-		return plan, err
+		return plan, collided(err, stage, plan.names, func(name string) string { return plan.to[name] })
 	}
 	// Read back, under the names the files had.
 	staged, err := workspaceFiles(stage, "", sealedNames...)
@@ -618,4 +618,22 @@ func submissionMismatches(db *sql.DB, files map[string][sha256.Size]byte) (wrong
 		}
 	}
 	return wrong, rows.Err()
+}
+
+// collidedCopy is collided for a copy of source that keeps every name.
+func collidedCopy(err error, source, stage string) error {
+	if !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	var names []string
+	walkErr := filepath.WalkDir(source, func(at string, _ fs.DirEntry, walkErr error) error {
+		if rel, err := filepath.Rel(source, at); err == nil && rel != "." {
+			names = append(names, filepath.ToSlash(rel))
+		}
+		return walkErr
+	})
+	if walkErr != nil {
+		return errors.Join(err, walkErr)
+	}
+	return collided(err, stage, names, func(name string) string { return name })
 }

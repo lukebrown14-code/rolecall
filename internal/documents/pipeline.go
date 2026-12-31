@@ -124,7 +124,7 @@ const (
 	fontsDir     = "fonts"
 )
 
-var templateNames = []string{brandTemplate, resumeTemplate, letterTemplate}
+var templateNames = store.TemplateNames
 
 // document is one Markdown file to build.
 type document struct {

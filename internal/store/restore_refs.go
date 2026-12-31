@@ -8,26 +8,46 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 )
 
-// A restore that renames must leave every name Rolecall reads, and every path its records
-// hold, leading to what it led to in the backup. Only a path under a folder of jobs/ is
-// rewritten to follow a rename; anything else that would lead elsewhere restores nothing.
+// A path that Rolecall reads, derives or records is never given another name: only a file
+// it does not use is renamed to make room. The one exception is a Track's or an
+// Application's folder, which is renamed together with every record of it.
 
-// ErrRecordedName reports a backup that cannot be restored under other names.
-var ErrRecordedName = errors.New("restoring it under another name would make Rolecall's records lead to other content")
+// ErrRecordedName reports a backup that cannot be restored without changing the name of
+// something Rolecall uses.
+var ErrRecordedName = errors.New("Rolecall gives no other name to a file it uses")
+
+// restoreAdvice is what the Owner does about a name that stops a restore.
+const restoreAdvice = "in the original Workspace and save another backup"
+
+// readStored reads a file of the backup being restored. A test sets it.
+var readStored = readRegular
 
 // applicationDepth is how many parts an Application folder's path has.
 const applicationDepth = 3
+
+// inFolder is how many parts the path of a file directly in a folder has.
+const inFolder = 2
 
 // Names and endings that more than one place uses.
 const (
 	answersFile = "answers.md"
 	textExt     = ".txt"
+	documentExt = ".md"
 )
+
+// snapshotName is what a Document's snapshot is called: the digest of what it holds.
+var snapshotName = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// TemplateNames are the files of templates/ that a build reads.
+var TemplateNames = []string{"brand.typ", "resume.typ", "cover-letter.typ"}
+
+const templatesDir = "templates"
 
 // inApplication are the files and folders Rolecall reads by name in an Application folder.
 var inApplication = []string{
@@ -161,13 +181,102 @@ func recordedPaths(db *sql.DB, names []string, read func(string) ([]byte, error)
 	return found, err
 }
 
+// usedPaths are the paths, with slashes, that Rolecall reads, derives or records among
+// names, the files and folders of a Workspace, and recorded, with the folders they are in.
+// It is the one place that says which names a restore keeps.
+func usedPaths(names, recorded []string) map[string]bool {
+	held := map[string]bool{}
+	for _, name := range names {
+		held[name] = true
+	}
+	used := map[string]bool{}
+	use := func(at string) {
+		for ; at != "." && !used[at]; at = path.Dir(at) {
+			used[at] = true
+		}
+	}
+	for _, at := range recorded {
+		use(at)
+	}
+	for _, name := range names {
+		if readsByName(name, held) {
+			use(name)
+		}
+		// A CV's PDF is looked for in the folder named for it, whether or not it is there yet.
+		if stem, ok := strings.CutSuffix(name, documentExt); ok && path.Dir(stem) == cvDir && path.Base(stem) != "" {
+			use(path.Join(cvDir, outDir, path.Base(stem)))
+		}
+	}
+	return used
+}
+
+// readsByName reports a path that Rolecall reads because of where it is and what it is
+// called. held are the paths of the Workspace.
+func readsByName(name string, held map[string]bool) bool {
+	parts := strings.Split(name, "/")
+	base := parts[len(parts)-1]
+	switch parts[0] {
+	case versionsDir:
+		return len(parts) == applicationDepth && snapshotName.MatchString(base)
+	case profileDir:
+		return len(parts) == inFolder && (base == masterProfileName || base == formAnswersFile || slices.Contains(profileFileNames, base))
+	case templatesDir:
+		return len(parts) == inFolder && slices.Contains(TemplateNames, base)
+	case cvDir:
+		switch {
+		case len(parts) == inFolder:
+			return strings.HasSuffix(base, documentExt) && base != documentExt
+		case len(parts) == applicationDepth && parts[1] == attachedDir:
+			return checkAttachedName(base) == nil
+		case len(parts) == applicationDepth+1 && parts[1] == outDir:
+			return strings.EqualFold(path.Ext(base), pdfExt) && held[path.Join(cvDir, parts[2]+documentExt)]
+		}
+	case jobsSegment:
+		switch {
+		case len(parts) == inFolder:
+			return base == "roles.json" || base == sweepReportFile
+		case len(parts) == applicationDepth && parts[1] == ManualSweepsDir:
+			return !strings.HasPrefix(base, ".") && strings.HasSuffix(base, ".json")
+		case len(parts) > applicationDepth:
+			return readsInApplication(parts[applicationDepth:])
+		}
+	}
+	return false
+}
+
+// readsInApplication is readsByName for what is in an Application folder.
+func readsInApplication(parts []string) bool {
+	base := parts[len(parts)-1]
+	switch dir := parts[0]; {
+	case len(parts) == 1:
+		return slices.Contains(inApplication, base)
+	case dir == outDir:
+		return len(parts) == inFolder && path.Ext(base) == pdfExt
+	case dir == previousDir:
+		return len(parts) == inFolder && managedName(base)
+	case dir == attachedDir:
+		return len(parts) == 3 && slices.Contains(attachedDocuments, parts[1]) && checkAttachedName(base) == nil
+	case dir == sentDir || strings.HasPrefix(dir, submissionPrefix):
+		if len(parts) == inFolder {
+			return base == sentManifest || slices.Contains(sentFiles, base)
+		}
+		return readsInApplication(parts[1:])
+	}
+	return false
+}
+
 // restoredPath is where a restore that gives names the places in to puts the record at.
 func restoredPath(at string, to map[string]string) string {
 	parts := strings.Split(at, "/")
 	if parts[0] != jobsSegment || len(parts) == 1 {
 		return at
 	}
-	for n := min(len(parts), applicationDepth); n > 1; n-- {
+	// A manual Sweep's log is a file where an Application's folder would be.
+	depth := applicationDepth
+	if parts[1] == ManualSweepsDir {
+		depth--
+	}
+	for n := min(len(parts), depth); n > 1; n-- {
 		if moved, ok := to[strings.Join(parts[:n], "/")]; ok {
 			return path.Join(moved, strings.Join(parts[n:], "/"))
 		}
@@ -189,11 +298,12 @@ type restorePlan struct {
 // to keep their names for them; they are checked again, in the copy, by settle. folds is as
 // for restoreNames.
 func planRestore(source string, names []string, folds bool, read func(string) ([]byte, error)) restorePlan {
-	used := map[string]bool{}
+	var used map[string]bool
 	renames := windowsNames || folds
 	if renames {
 		var db *sql.DB
-		if slices.Contains(names, databaseName) {
+		info, err := os.Lstat(filepath.Join(source, databaseName))
+		if slices.Contains(names, databaseName) && err == nil && info.Mode().IsRegular() {
 			// Unchanging, so that SQLite makes no files in the backup.
 			db, _ = openWorkspaceDB(source, "&immutable=1")
 		}
@@ -202,17 +312,14 @@ func planRestore(source string, names []string, folds bool, read func(string) ([
 		if db != nil {
 			_ = db.Close()
 		}
-		for _, at := range recorded {
-			for ; at != "." && !used[at]; at = path.Dir(at) {
-				used[at] = true
-			}
-		}
+		used = usedPaths(names, recorded)
 	}
 	return restorePlan{names, restoreNames(names, used, folds), renames}
 }
 
-// settle checks that every record in the copy at stage leads to what it did in the backup,
-// and rewrites those that follow a renamed folder.
+// settle checks the copy at stage: everything Rolecall uses leads to what it did in the
+// backup, and nothing else has taken a name it reads. It then rewrites the records of
+// renamed folders.
 func (p restorePlan) settle(stage string) (err error) {
 	if !p.renames {
 		return nil
@@ -230,29 +337,80 @@ func (p restorePlan) settle(stage string) (err error) {
 	if err != nil {
 		return err
 	}
-	held := map[string]bool{}
-	for _, name := range p.names {
-		held[name] = true
-	}
-	// Windows finds a file whatever the letter case it is asked for in.
-	from := map[string]string{}
-	for name, as := range p.to {
-		from[strings.ToUpper(as)] = name
-	}
-	for _, at := range recorded {
-		was := ""
-		if held[at] {
-			was = at
-		}
-		if now := from[strings.ToUpper(restoredPath(at, p.to))]; now != was {
-			return fmt.Errorf("this backup holds %s, which this computer cannot keep under that name, and %w. Nothing was restored",
-				DisplayText(at), ErrRecordedName)
-		}
+	if err := p.check(usedPaths(p.names, recorded)); err != nil {
+		return err
 	}
 	if db == nil {
 		return nil
 	}
 	return rewritePaths(db, p.to)
+}
+
+// check compares what is used with where the plan puts each name.
+func (p restorePlan) check(used map[string]bool) error {
+	held, staged := map[string]bool{}, map[string]bool{}
+	// Windows and a Mac find a file whatever the letter case it is asked for in.
+	from := map[string]string{}
+	for _, name := range p.names {
+		held[name], staged[p.to[name]] = true, true
+		from[strings.ToUpper(p.to[name])] = name
+	}
+	for _, at := range slices.Sorted(maps.Keys(used)) {
+		was := ""
+		if held[at] {
+			was = at
+		}
+		switch now := from[strings.ToUpper(restoredPath(at, p.to))]; {
+		case now == was:
+		case was != "" && now != "":
+			return bothNames(was, now)
+		case was != "":
+			return fmt.Errorf("this backup holds %s, which this computer cannot keep under that name, and %w. Nothing was restored. Rename it %s",
+				DisplayText(was), ErrRecordedName, restoreAdvice)
+		default:
+			return bothNames(at, now)
+		}
+	}
+	for _, name := range p.names {
+		if !used[name] && readsByName(p.to[name], staged) {
+			return fmt.Errorf("this backup holds %s, which Rolecall does not read, but would read as %s, the name this computer can keep, and %w. Nothing was restored. Rename it %s",
+				DisplayText(name), DisplayText(p.to[name]), ErrRecordedName, restoreAdvice)
+		}
+	}
+	return nil
+}
+
+// bothNames is the refusal of two names that cannot both be kept.
+func bothNames(a, b string) error {
+	return fmt.Errorf("this backup holds %s and %s, which this computer cannot keep apart, and %w. Nothing was restored. Rename one of them %s",
+		DisplayText(min(a, b)), DisplayText(max(a, b)), ErrRecordedName, restoreAdvice)
+}
+
+// collided says which two of names led to one file in stage, when err is a copy that found
+// its place already taken, as one does on a disk that takes two forms of a letter for one.
+// at is where each name was to go.
+func collided(err error, stage string, names []string, at func(string) string) error {
+	if !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	type file struct {
+		name string
+		info os.FileInfo
+	}
+	var seen []file
+	for _, name := range slices.Sorted(slices.Values(names)) {
+		info, lookErr := os.Lstat(filepath.Join(stage, filepath.FromSlash(at(name))))
+		if lookErr != nil {
+			continue
+		}
+		for _, other := range seen {
+			if at(other.name) != at(name) && os.SameFile(other.info, info) {
+				return bothNames(other.name, name)
+			}
+		}
+		seen = append(seen, file{name, info})
+	}
+	return err
 }
 
 // rewritePaths makes the database's paths follow the folders that were renamed.
@@ -307,7 +465,7 @@ func writeRenamedList(dest string, renamed []Renamed) (string, error) {
 	list.WriteString("Rolecall gave these files and folders another name when it restored " + strconv.Quote(dest) +
 		", because this computer cannot keep the old one. Each line has the old name and then the new one.\r\n\r\n")
 	for _, r := range renamed {
-		list.WriteString(strconv.Quote(r.Path) + " as " + strconv.Quote(r.As) + "\r\n")
+		list.WriteString(strconv.Quote(r.Path) + " as " + strconv.Quote(r.As) + whyRenamed(r.Path) + "\r\n")
 	}
 	for n := 1; ; n++ {
 		at := dest + "-renamed-files"
@@ -319,4 +477,19 @@ func writeRenamedList(dest string, renamed []Renamed) (string, error) {
 			return at, err
 		}
 	}
+}
+
+// whyRenamed explains the rename of a file that looks like one of an Application's
+// Documents.
+func whyRenamed(name string) string {
+	parts := strings.Split(name, "/")
+	if len(parts) != applicationDepth+1 || parts[0] != jobsSegment {
+		return ""
+	}
+	for _, document := range inApplication {
+		if base := parts[applicationDepth]; base != document && strings.EqualFold(base, document) && managedName(document) {
+			return ". Rolecall uses the name " + strconv.Quote(document) + " for the active Document, and this file is not it."
+		}
+	}
+	return ""
 }

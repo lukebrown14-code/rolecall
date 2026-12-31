@@ -53,16 +53,19 @@ folder, or a drive or link that leads there), and changes nothing in it. To move
 The copy in WSL stays as it is, so keep working in only one of the two.
 
 Windows cannot keep some names that Linux can, such as `notes:old.md`, `CON` or a name ending
-in a dot. Restore gives such a file a safe name, and saves the list of every rename in a
-`-renamed-files.txt` file beside the restored folder. A Track keeps its name, such as
-`Go: Backend`, and only its folder is renamed. If a renamed file would leave Rolecall's records
-pointing at other content, restore stops and makes nothing.
+in a dot. Restore gives a safe name only to a file Rolecall does not use, and saves the list of
+every rename in a `-renamed-files.txt` file beside the restored folder. A Track keeps its name,
+such as `Go: Backend`, and only its folder is renamed.
+
+Restore never renames a file Rolecall uses, such as a CV, a Document or a sent file. If two of
+them clash, or Windows cannot keep one's name, restore makes nothing and names them. Rename one
+in your WSL Workspace, save another backup and restore that.
 
 A Windows or Mac folder usually cannot hold two names that differ only in letter case, such as
 `a.md` and `A.md`. Rename one of them before you save the backup, or the copy in step 2 keeps
-only one and restore says which file is missing. To restore without renaming, skip the copy and
-enter the backup's `\\wsl.localhost\...` folder as the source. Restore only reads it, and gives
-one of the two files another name.
+only one and restore says which file is missing. If Rolecall uses neither file, you can instead
+skip the copy and enter the backup's `\\wsl.localhost\...` folder as the source. Restore only
+reads it, and gives one of the two files another name.
 
 ## The desktop app
 
