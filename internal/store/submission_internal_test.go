@@ -20,6 +20,7 @@ func (f interruptedSubmission) Rename(from, to string) error {
 }
 
 func TestBrowserSubmissionInterruptedConfirmation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS("../../fixtures/restart-workspace")); err != nil {
 		t.Fatal(err)
@@ -92,6 +93,7 @@ func submissionBench(t *testing.T) (*Store, string) {
 
 // status reports each step of a submission, and refuses nothing.
 func TestBrowserSubmissionStatusFollowsEachStep(t *testing.T) {
+	t.Parallel()
 	s, folder := submissionBench(t)
 	state := func(want string) {
 		t.Helper()
@@ -121,6 +123,7 @@ func TestBrowserSubmissionStatusFollowsEachStep(t *testing.T) {
 
 // Each step is refused out of turn, for another attempt, or without the Owner's word.
 func TestBrowserSubmissionRefusesOutOfTurn(t *testing.T) {
+	t.Parallel()
 	s, folder := submissionBench(t)
 	refused := func(why string, in SubmissionRequest) {
 		t.Helper()

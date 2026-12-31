@@ -12,8 +12,12 @@ import (
 	"testing"
 )
 
-// version2 makes root a version-2 database again, as the last release wrote it.
-var version2 = []string{"DROP TABLE deleted_items", "PRAGMA user_version=2"}
+// Project the table back to the three columns shipped through version 3.
+const oldSkipShape = `ALTER TABLE skipped_ads RENAME TO detailed_skips;` + discoverySchema + `
+INSERT INTO skipped_ads SELECT track_id,ad_key,reason FROM detailed_skips;
+DROP TABLE detailed_skips;`
+
+var version2 = []string{oldSkipShape, "DROP TABLE deleted_items", "PRAGMA user_version=2"}
 
 // populated is the example Workspace with something in the tables and folders a Track,
 // role family, CV and attached file live in, closed, and its root.
@@ -41,7 +45,7 @@ func populated(t *testing.T) string {
 		t.Fatal(err)
 	}
 	_, _, attach := s.Attach(CVSlot(), upload, held.Version())
-	_, skip := s.DiscoverySkip("SWE", "https://example.test/jobs/1", "Fern", "Engineer", "An ad.", "too junior")
+	_, skip := s.DiscoverySkip(SkippedAd{Track: "SWE", URL: "https://example.test/jobs/1", Company: "Fern", Title: "Engineer", Reason: "too junior"}, "An ad.")
 	_, write := s.WriteCV("second", []byte("# Alex Quinn\n"), false)
 	if err := errors.Join(attach, skip, write,
 		s.SetTrackPaused("SWE", true),
@@ -115,6 +119,7 @@ func databaseContents(t *testing.T, root string) map[string]string {
 // The step that adds deleted_items changes nothing that was there, and runs only once a
 // backup of the database as it was has been saved.
 func TestAddingDeletedItemsChangesNothingElse(t *testing.T) {
+	t.Parallel()
 	root := populated(t)
 	execAll(t, root, version2...)
 	rows, files := databaseContents(t, root), ownerFiles(t, root)
@@ -131,9 +136,10 @@ func TestAddingDeletedItemsChangesNothingElse(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if v := versionOf(t, root); v != 3 {
-		t.Fatalf("version = %d, want 3", v)
+	if v := versionOf(t, root); v != schemaVersion {
+		t.Fatalf("version = %d, want %d", v, schemaVersion)
 	}
+	execAll(t, root, oldSkipShape)
 	after := databaseContents(t, root)
 	if after["rows of deleted_items"] != "" || after["table deleted_items"] == "" {
 		t.Errorf("deleted_items = %q %q, want an empty table", after["table deleted_items"], after["rows of deleted_items"])
@@ -177,6 +183,7 @@ func TestAddingDeletedItemsChangesNothingElse(t *testing.T) {
 // DeleteTrack keeps the rows of these tables. One that refers to tracks and is not here
 // would be deleted with a Track and not restored.
 func TestEveryTableOfATrackIsKept(t *testing.T) {
+	t.Parallel()
 	root := currentDatabase(t)
 	db, err := workspaceDB(root)
 	if err != nil {
@@ -212,6 +219,7 @@ func (keepsFiles) Remove(string) error { return os.ErrPermission }
 // A CV is kept before it is removed. A removal that fails leaves the file, and the copy
 // does no harm.
 func TestAFailedCVRemovalLosesNothing(t *testing.T) {
+	t.Parallel()
 	root := populated(t)
 	s, err := OpenWorkspace(root)
 	if err != nil {
@@ -239,6 +247,7 @@ func TestAFailedCVRemovalLosesNothing(t *testing.T) {
 
 // Without a copy nothing is removed.
 func TestNothingIsRemovedWithoutACopy(t *testing.T) {
+	t.Parallel()
 	root := populated(t)
 	s, err := OpenWorkspace(root)
 	if err != nil {
@@ -274,6 +283,7 @@ func TestNothingIsRemovedWithoutACopy(t *testing.T) {
 
 // A CV whose built files cannot go back is not restored by halves.
 func TestACVIsNotRestoredWithoutItsBuiltFiles(t *testing.T) {
+	t.Parallel()
 	root := populated(t)
 	s, err := OpenWorkspace(root)
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // checkDay is the day the Python tests run the rules on.
@@ -35,12 +36,14 @@ func sweepBlockers(configured []any, dropped []string) (store.BlockerMatcher, er
 // rulesStore is an empty Workspace holding workspace.json as given.
 func settingsStore(t *testing.T, config string) *store.Store {
 	t.Helper()
-	root := t.TempDir()
-	writeWorkspaceJSON(t, root, config)
+	root := testenv.ImportedWorkspace(t, "settings:"+config, func(dir string) error {
+		return os.WriteFile(filepath.Join(dir, "workspace.json"), []byte(config), 0o600)
+	})
 	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
 
@@ -99,6 +102,7 @@ func snapshot(t *testing.T, root string) map[string]string {
 }
 
 func TestCheckRulesOnOneLead(t *testing.T) {
+	t.Parallel()
 	label := func(l string) string { return "posted_label: " + strconv.Quote(l) + "\n" }
 	expired := func(days, l string) []string {
 		return []string{`lead: expired certain: ` + days + ` ("` + l + `"); limit 1 days`}
@@ -175,6 +179,7 @@ func TestCheckRulesOnOneLead(t *testing.T) {
 }
 
 func TestCheckRulesIsADryRunOverLeadsAndDrafts(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, limit30)
 	writeLead(t, s, "accenture", savedMeta("Accenture", "posted_label: \"Posted 30+ Days Ago\"\n"))
 	writeLead(t, s, "heart", savedMeta("Heart Foundation", "posted_label: \"1mo ago\"\n"))
@@ -207,7 +212,54 @@ func TestCheckRulesIsADryRunOverLeadsAndDrafts(t *testing.T) {
 	}
 }
 
+// exclude_titles rules a role out by its title alone, as a whole word, ignoring case. A
+// word in the ad body never counts, and a pattern is not found inside a longer word.
+func TestCheckRulesExcludesByTitle(t *testing.T) {
+	t.Parallel()
+	const config = `{"search_rules":{"exclude_titles":["Lead","Staff Engineer","C++"]}}`
+	title := func(t *testing.T, title string) []string {
+		t.Helper()
+		s := settingsStore(t, config)
+		writeLead(t, s, "lead", savedMeta("Paper Kite", "title: "+strconv.Quote(title)+"\n"))
+		return verdictLines(t, s)
+	}
+	for name, c := range map[string]struct {
+		title string
+		want  []string
+	}{
+		"a whole word in the title": {"Lead Engineer", []string{"lead: title certain: title contains Lead"}},
+		"a phrase":                  {"Senior Staff Engineer", []string{"lead: title certain: title contains Staff Engineer"}},
+		"literal plus signs":        {"C++ Engineer", []string{"lead: title certain: title contains C++"}},
+		"longer plus sequence":      {"C+++ Engineer", nil},
+		"unicode suffix":            {"Leadé Engineer", nil},
+		"unicode prefix":            {"ÉLead Engineer", nil},
+		"combining mark":            {"Lead\u0301 Engineer", nil},
+		"leading hash":              {"#Lead Engineer", nil},
+		"trailing hash":             {"Lead# Engineer", nil},
+		"leading plus":              {"+Lead Engineer", nil},
+		"trailing plus":             {"Lead+ Engineer", nil},
+		"ordinary punctuation":      {"(Lead) Engineer", []string{"lead: title certain: title contains Lead"}},
+		"case is ignored":           {"lead developer", []string{"lead: title certain: title contains Lead"}},
+		"not inside a longer word":  {"Leadership Coordinator", nil},
+		"no pattern in the title":   {"Software Engineer", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := title(t, c.title); !slices.Equal(got, c.want) {
+				t.Fatalf("title %q: verdicts = %q, want %q", c.title, got, c.want)
+			}
+		})
+	}
+	// A word in the ad body alone never rules a role out.
+	s := settingsStore(t, config)
+	folder := writeLead(t, s, "lead", savedMeta("Acme", "title: Backend Engineer\n"))
+	mustWrite(t, filepath.Join(folder, "jd.md"), "Work alongside Lead and Staff engineers every day.\n")
+	if got := verdictLines(t, s); len(got) != 0 {
+		t.Fatalf("an ad body word ruled the role out: %q", got)
+	}
+}
+
 func TestCheckRulesListsOnlyTheLaterOfTwoDuplicateLeads(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{}`)
 	older := writeLead(t, s, "z-older", savedMeta("Hassett", "", "Lead 2026-11-01"))
 	writeLead(t, s, "a-newer", savedMeta("Hassett", "", "Lead 2026-11-05"))
@@ -225,6 +277,7 @@ func TestCheckRulesListsOnlyTheLaterOfTwoDuplicateLeads(t *testing.T) {
 // Saved in the same second, the one the Owner asked to have saved anyway came second,
 // whatever its folder is called, so the other is not its duplicate.
 func TestCheckRulesNeverTakesAnAdSavedAnywayForTheOriginal(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{}`)
 	writeLead(t, s, "z-original", savedMeta("Hassett", ""))
 	writeLead(t, s, "a-saved-anyway", savedMeta("Hassett", "filter_overruled: true\n"))
@@ -237,6 +290,7 @@ func TestCheckRulesNeverTakesAnAdSavedAnywayForTheOriginal(t *testing.T) {
 // when the rules are checked, so CheckRules reports those as a RulesError that names the
 // key and never the value.
 func TestCheckRulesRefusesRulesItCannotRead(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, config, key string
 		atImport          bool
@@ -245,6 +299,8 @@ func TestCheckRulesRefusesRulesItCannotRead(t *testing.T) {
 		{"a negative cap", `{"search_rules":{"max_applicants":{"linkedin":-1}}}`, "max_applicants", true},
 		{"an unknown label action", `{"search_rules":{"ambiguous_age_labels":{"1mo ago":"maybe"}}}`, "ambiguous_age_labels", true},
 		{"not an object", `{"search_rules":["30"]}`, "search_rules", true},
+		{"a title list that is not a list", `{"search_rules":{"exclude_titles":"Lead"}}`, "exclude_titles", true},
+		{"a blank title word", `{"search_rules":{"exclude_titles":["Lead",""]}}`, "exclude_titles", true},
 		{"a fraction", `{"search_rules":{"max_contract_months":6.5}}`, "max_contract_months", true},
 		{"a text number", `{"search_rules":{"expiry_warning_days":"5"}}`, "expiry_warning_days", true},
 		{"a source's own age", `{"sources":[{"name":"x","rules":{"max_posting_age_days":0}}]}`, "max_posting_age_days", true},
@@ -287,6 +343,7 @@ func TestCheckRulesRefusesRulesItCannotRead(t *testing.T) {
 }
 
 func TestImportRefusesAWorkspaceFileThatIsNotJSON(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWorkspaceJSON(t, root, "{")
 	if s, err := store.OpenWorkspace(root); err == nil {
@@ -296,6 +353,7 @@ func TestImportRefusesAWorkspaceFileThatIsNotJSON(t *testing.T) {
 }
 
 func TestDismissByRule(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 11, 16, 9, 30, 0, 0, time.UTC)
 	const keys = "posted_label: \"Posted 30+ Days Ago\"\n"
 	for _, c := range []struct {
@@ -334,6 +392,7 @@ func TestDismissByRule(t *testing.T) {
 }
 
 func TestDismissByRuleRefusesAnUnknownReason(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{}`)
 	folder := writeLead(t, s, "lead", savedMeta("Acme", ""))
 	if written, err := s.DismissByRule(folder, "bored", "x", checkDay); err == nil || written {

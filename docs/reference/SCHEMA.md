@@ -1,7 +1,7 @@
 # Workspace schema
 
 Desktop and MCP share `rolecall.sqlite`. Its schema version is SQLite's
-`user_version`, currently 3; [ADR 0018](../adr/0018-schema-version-ladder.md)
+`user_version`, currently 4. [ADR 0018](../adr/0018-schema-version-ladder.md)
 describes the upgrade steps and what an older or newer build does with it.
 It owns Applications, append-only Status history, sent-file references,
 Tracks, settings, Profile records and reusable answers. Managed Documents,
@@ -28,6 +28,12 @@ Rolecall writes it private (`0600`), only appends to it and renames it to
 `.1` at 256 KiB. Backups and restores carry it; no MCP tool, resource or
 export serves it.
 
+`.rolecall-fetched/` holds the ads `fetch_ad` read, so `capture_lead` can save one by its
+`ad_ref` ([MCP](mcp.md)): at most 20 private (`0600`) JSON files of up to 2 MiB, each usable
+for an hour. It is a cache: old files go when the next ad is kept, deleting it loses nothing
+saved, and backups leave it out. Its own `.gitignore` (`*`) keeps it out of Git, and
+`rolecall doctor` checks its permissions.
+
 `.rolecall-feedback.md` holds notes about improving Rolecall
 ([ADR 0020](../adr/0020-local-feedback-notes.md)): one Markdown list item each,
 with the date, app version and note. `record_feedback` creates it private
@@ -37,9 +43,24 @@ or export serves it. The Owner may edit or delete it.
 `rolecall.sqlite`'s `deleted_items` table (version 3,
 [ADR 0023](../adr/0023-keep-what-a-client-deletes.md)) holds what an MCP client deleted or
 replaced that has no version history: a Track with everything of its own, a role family, a CV
-with what was built from it, or the general CV's attached file. Each row has its kind, name,
+with what was built from it, or the general CV's attached file. It also holds each Source
+`edit_source` removed, so that one can come back without undoing later changes to the others. Each row has its kind, name,
 contents, who removed it and when. Rows are never removed. Backups carry them; the portable
 export does not.
+
+Version 4 extends `skipped_ads`. Each Track and ad digest identifies one row.
+A new skip replaces the reason, title, company, URL, local date and search
+preferences revision. Older rows keep their key and reason. Missing fields
+stay blank until the client records the ad again. Rolecall keeps no ad text
+and creates no Application or folder for a skip.
+
+Backups include these rows. The portable export lists them in `skipped-ads.json`.
+Deleting and restoring a Track takes its Skipped ads with it. Saving a Lead
+removes the matching skip from every Track. Undo and Restore leave out ads
+already saved on another Track. When neither record has a posting URL, they
+compare the company and title because the skip has no ad text.
+**Save as Lead** on the Track page sets `filter_overruled`
+so Search rules leave that Lead alone.
 
 ## Legacy import and field names
 
@@ -254,8 +275,8 @@ status_log:
 | `posted_label` | string | — | the age exactly as the Source showed it (`14d ago`, `Posted 30+ Days Ago`, `1mo ago`). Read when `posted` is absent |
 | `applicants` | int ≥ 0 | — | the applicant count the Source showed, when it shows one |
 | `source` | string | — | the Source registry `name` the Lead came from (`linkedin`, `greenhouse`) |
-| `filter_reason` | enum | — | why a Search rule dismissed it: `expired` · `closed` (its `closes` date passed) · `pulled` (the ad is gone or says closed) · `duplicate` · `blocker` · `applicant_cap` · `location` · `contract_length`. Set with the `Dismissed` entry it explains |
-| `filter_note` | string | — | the detail behind `filter_reason` ("Posted 30+ Days Ago; limit 30 days") |
+| `filter_reason` | enum | — | why a Search rule dismissed it: `expired` · `closed` (its `closes` date passed) · `pulled` (the ad is gone or says closed) · `duplicate` · `blocker` (ad text or excluded title) · `applicant_cap` · `location` · `contract_length`. Set with the `Dismissed` entry it explains |
+| `filter_note` | string | — | the detail behind `filter_reason`, such as "title contains Staff Engineer" |
 | `filter_overruled` | bool | — | `true` once the Owner restored a rule-dismissed Application, or asked for a refused ad to be saved. No rule dismisses it again |
 | `location` | string | — | where the role is, as the ad states it (`Melbourne, VIC`, `Sydney or remote`). Free text on one line, any place name or none; never normalised, never parsed. Empty or missing = not recorded. Shown in the desktop app's Add, Edit and Job ad |
 | `work_arrangement` | enum | — | how the role is worked: `on-site` · `hybrid` · `remote` (lower case, hyphen as shown). Empty or missing = not recorded; any other value makes the file malformed. The desktop app words them On-site, Hybrid and Remote |
@@ -291,27 +312,53 @@ hourly `pay_min` of 300 or more looks like a day rate, a daily one of 5000 or mo
 annual figure, and an annual `pay_max` under 1000 like an hourly or daily rate. The flag is
 set even when there is no estimate.
 
-**Likely duplicate.** Two Applications are likely the same role when they have the same ad
-`url`, or when their titles match after
-normalising (lower case, a trailing `(…)` dropped, punctuation to spaces, the words `level`,
-`the`, `a` and `an` dropped) and they share an employer (`company` or `recruiter`, lower case
-with `pty`, `ltd`, `limited`, `inc`, `group` and `australia` dropped), or when their `jd.md`
-texts match (sha256 of the text lower-cased with whitespace collapsed, for texts of 200
-characters or more). `capture_lead` refuses a likely duplicate unless given
-`allow_duplicate`; desktop Add asks before saving one; `apply_rules` dismisses the later
-of two duplicate Leads; the Sweep skips a role whose employer and title are already saved.
+**Likely duplicate.** Two Applications match when they have the same ad `url` or the same
+`jd.md` text. The text comparison hashes at least 200 characters after lowercasing and
+collapsing whitespace. The same employer and normalised title also match unless both URLs
+identify different jobs in the same way on the same host. For example, `/jobs/4811` and
+`/jobs/4812` identify separate jobs, as do `/view?jobid=4811` and `/view?jobid=4812`.
+The employer and title still match when either URL is missing, the IDs are ambiguous or
+use different routes or parameters, or the ads come from different hosts.
 
-**Ad URL.** Two web addresses are the same when their keys match: the host in lower case without
-`www.`, the path without its trailing slash, and the query parameters sorted, without the scheme,
-user, tracking parameters (`utm_*`, `gclid`, `fbclid`, `msclkid`, `mc_cid`, `mc_eid`, `trk`,
-`trackingid`, `refid`, `gh_src`, `lever-source`, `lever-origin`) or a plain `#anchor` (one holding
-`/` is kept). A **search page** is never a match: its URL names no ad (`jobid`, `job_id`,
-`gh_jid`, `currentjobid`, `jk`, `vjk`, `jid`, `id`, `reqid`, `req_id`, `requisitionid`, `adid`,
-`advertid`, or a number or UUID in the last path segment) and either has a `search`,
-`search-results`, `jobsearch`, `job-search` or `search-jobs` segment, or a `q`, `query`,
-`keyword`, `keywords`, `locationsearch`, `searchterm`, `what` or `where` parameter, or ends in
-`jobs`, `careers`, `vacancies` or `positions` with a `location`, `department`, `team`, `page` or
-`search` parameter. `capture_lead` saves a search-page `url` with a warning.
+Title matching lowercases the title, drops a trailing `(…)`, changes punctuation to spaces,
+and drops `level`, `the`, `a`, and `an`. Employer matching lowercases the company and
+recruiter names and drops `pty`, `ltd`, `limited`, `inc`, `group`, and `australia`. A
+company can match the other ad's recruiter. A shared recruiter alone leaves two
+companies separate.
+
+`capture_lead` refuses a likely duplicate unless given `allow_duplicate`. Desktop Add
+asks before saving one. `apply_rules` dismisses the later of two duplicate Leads. The Sweep
+uses the capture check to skip saved ads, including matches on `aggregator_url`. It also
+compares candidates it has already included in the report.
+
+**Ad URL.** Two web addresses match by their URL keys. The key lowercases the host, removes
+`www.`, drops trailing path slashes, and sorts query parameters. It drops the scheme,
+username, password, and tracking parameters (`utm_*`, `gclid`, `fbclid`, `msclkid`,
+`mc_cid`, `mc_eid`, `trk`, `trackingid`, `refid`, `gh_src`, `lever-source`, and
+`lever-origin`). It also drops Seek's `ref=search-standalone` on job links and `source`
+when the same set of parameters contains a job ID. LinkedIn's `/jobs/view/<slug>-<id>`
+uses the same key as `/jobs/view/<id>`. The key keeps client-side routes containing `/`
+and fragments with a job ID such as `#!job=4811`. It drops plain anchors.
+
+Comparable job IDs are numbers or UUIDs at the end of the same path pattern, or values
+under the same job ID parameter on the same path or client-side route. A query
+parameter that repeats the path ID counts as one ID. SmartRecruiters puts the ID before
+the title slug. Workday uses requisition numbers such as `_R12345`, `_JR12345`, and
+`_R-12345-1`. A Workday requisition keeps its ID across variants ending in `-1` or `-2`.
+Recognised parameters are `jobid`, `job_id`, `gh_jid`, `currentjobid`, `jk`, `vjk`, `jid`,
+`id`, `reqid`, `req_id`, `requisitionid`, `adid`, and `advertid`, plus `job` in fragments.
+
+A **search page** URL never matches by address. A URL looks like a search page when it
+has no job ID, numbered detail path, or client-side route, and has one of these markers:
+
+- A `search`, `search-results`, `jobsearch`, `job-search`, or `search-jobs` path segment.
+  A `/search/jobs/<slug>` path without search or list parameters counts as a detail page.
+- A `q`, `query`, `keyword`, `keywords`, `locationsearch`, `searchterm`, `what`, or
+  `where` parameter.
+- A path ending in `jobs`, `careers`, `vacancies`, or `positions` with a `location`,
+  `department`, `team`, `page`, or `search` parameter.
+
+`capture_lead` saves a search-page `url` with a warning.
 
 A **Filtered** Application is one whose Status is `Dismissed` and that has a `filter_reason`.
 The desktop app lists it under Leads → Filtered with its reason. Restoring it (back to the
@@ -379,7 +426,7 @@ Each entry is a flow map on one line:
 | Desktop app | creates folders. Writes any key through Add / Edit (`next_step` and `contacts` included; Add and Edit have Location and Work arrangement, which write `location` and `work_arrangement`, and an empty one writes no key or empties it), `followed_up` when the Owner records a follow-up, and `close_reason` from Move or Edit. Appends any Status, and on Applied freezes `sent/`. Writes `jd.md` from Add / Edit, `notes.md`, `attached/` and `cv/attached/`; in `profile/master-profile.md`, the Contact table, one section, or one job, project or course at a time, keeping the rest byte for byte (it adds an expected section that is missing); `profile/projects.md`, `profile/writing-preferences.md` and `profile/phrasing-bank.md` as whole files from its built-in editor (see Profile: it makes one that is missing, in a `profile/` that is there); and in `workspace.json` the settings listed below | touch docs, `fit.md`, `out/`, anything else in `cv/`, or any other file in `profile/` |
 | `rolecall export` | nothing in the Workspace. Read-only. `export` writes only where the Owner's `--out` names | any file under the Workspace |
 | Agent (skills) | creates folders through MCP with `capture_lead` or `import_applications`. Import may copy the Owner's original notes into a new Application, never by hand. Writes `title` `company` `track` `url` `aggregator_url` `closes` `fit` `resume_only` `cover_letter_requirement` `posted` `posted_label` `applicants` `source` `jd_completeness`, and the `salary_*` keys with what the Owner says they gave, plus docs, `fit.md`, `follow-up.md`, `prep.md` and `answers.md`, and through MCP the four Profile files and professional facts, the form answers, and removing Documents and attached files (below), and any other detail of an Application, its Owner Interest and `notes.md`, and the settings `update_settings` takes, when the Owner asks in that session | append to `status_log`, except a new folder's first `Lead` entry (for `import_applications`, the entries of the Owner's own export, all `approx: true`), a rule dismissal the Owner confirmed after a `check_rules` dry run, a confirmed browser submission through `browser_submission` after explicit final approval, or when the Owner explicitly asks in that session; then it uses `move_application` (which also freezes `sent/` on Applied) |
-| MCP server (`rolecall mcp`), for an MCP client | what the Agent row allows, checked by the server: anything else is refused, a key added later included. `capture_lead` creates a folder with its first `Lead` entry and `added_by: agent`, and may also write what the ad says (`location`, `work_arrangement`, `recruiter`, `employment_type`, `term_months`, `extension`, `sponsorship`, `pay_*`, `currency`, `closes_unclear`, `search_query`), then only, and `filter_overruled: true` on that new folder when the Owner asked for an ad to be saved despite a Search rule or a likely duplicate. `update_application` patches the Agent row's keys except `fit`, which `set_fit` writes with `fit.md`, and `jd_completeness`, which `update_jd` writes with the `jd.md` it describes. `write_document` replaces `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`, `prep.md` or `answers.md`. `write_cv` writes `cv/<name>.md` (below), replacing one already there only when the call says `replace`, and keeping each text it replaces in `deleted_items`. `delete_track`, `delete_target_role`, `delete_cv`, the general CV file tools and `restore_deleted_item` delete and restore (below). The Profile tools write `profile/master-profile.md`, `projects.md`, `writing-preferences.md` and `phrasing-bank.md`, whole or one section at a time, retire and restore professional facts, and restore an earlier version of those files, each at the revision or version read, recording the version as the `Harness`'s (see Profile). `edit_application` writes every `meta.yml` key but `status_log`, `schema`, `added_by` and `filter_overruled`, `set_interest` the Owner's Interest and `edit_notes` `notes.md` (below, Application details over MCP). `write_document`, `update_jd`, `set_fit` and `write_cv` first copy the version they replace to `.previous/` beside it, and refuse the write when they cannot. `move_application` appends a Status and freezes `sent/` on Applied, requiring Ready documents unless explicitly forced. It dismisses only a Lead or Draft that has never been sent. `apply_rules` dismisses a Lead or Draft a Search rule rules out, with `filter_reason` and `filter_note`. `update_settings` and `restore_setting` write only the settings `search_area`, `search_rules`, `sources`, `blockers`, `drop_default_blockers`, `letterWordCap`, `letterWordMin`, `keySkillsMin`, `keySkillsMax`, `resumePageTarget` and `templatePreset`, at the revision read, and a change that adds, changes or enables a Source only with `confirmed: true` (the server cannot verify the Owner asked). `check_listings` writes `listing` and `listing_checked` on a Lead. `record_manual_search` adds one new file under `jobs/manual-sweeps/` (below). `build_documents` builds an Application's PDFs into `out/` and appends `Draft` to a Lead or Shortlisted Application it builds (the `build_documents` row below); `build_cv` builds `cv/<name>.md` into `cv/out/<name>/` and appends no Status | any other key; `status_log` except through `capture_lead`, `move_application`, `apply_rules` and `build_documents` (`Draft` only); any other file in `profile/` but `form-answers.yml`, or private context; `_archive/`; anything reached through a symlink |
+| MCP server (`rolecall mcp`), for an MCP client | what the Agent row allows, checked by the server: anything else is refused, a key added later included. `capture_lead` creates a folder with its first `Lead` entry and `added_by: agent`, and may also write what the ad says (`location`, `work_arrangement`, `recruiter`, `employment_type`, `term_months`, `extension`, `sponsorship`, `pay_*`, `currency`, `closes_unclear`, `search_query`), then only, and `filter_overruled: true` on that new folder when the Owner asked for an ad to be saved despite a Search rule or a likely duplicate. `update_application` patches the Agent row's keys except `fit`, which `set_fit` writes with `fit.md`, and `jd_completeness`, which `update_jd` writes with the `jd.md` it describes. `write_document` replaces `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`, `prep.md` or `answers.md`. `write_cv` writes `cv/<name>.md` (below), replacing one already there only when the call says `replace`, and keeping each text it replaces in `deleted_items`. `delete_track`, `delete_target_role`, `delete_cv`, the general CV file tools and `restore_deleted_item` delete and restore (below). The Profile tools write `profile/master-profile.md`, `projects.md`, `writing-preferences.md` and `phrasing-bank.md`, whole or one section at a time, retire and restore professional facts, and restore an earlier version of those files, each at the revision or version read, recording the version as the `Harness`'s (see Profile). `edit_application` writes every `meta.yml` key but `status_log`, `schema`, `added_by` and `filter_overruled`, `set_interest` the Owner's Interest and `edit_notes` `notes.md` (below, Application details over MCP). `write_document`, `update_jd`, `set_fit` and `write_cv` first copy the version they replace to `.previous/` beside it, and refuse the write when they cannot. `move_application` appends a Status and freezes `sent/` on Applied, requiring Ready documents unless explicitly forced. It dismisses only a Lead or Draft that has never been sent. `apply_rules` dismisses a Lead or Draft a Search rule rules out, with `filter_reason` and `filter_note`. `edit_source` adds, updates or removes one entry of `sources`. `update_settings` and `restore_setting` write only the settings `search_area`, `search_rules`, `sources`, `blockers`, `drop_default_blockers`, `letterWordCap`, `letterWordMin`, `keySkillsMin`, `keySkillsMax`, `resumePageTarget` and `templatePreset`, at the revision read, and a change that adds, changes or enables a Source only with `confirmed: true` (the server cannot verify the Owner asked). `check_listings` writes `listing` and `listing_checked` on a Lead. `record_manual_search` adds one new file under `jobs/manual-sweeps/` (below). `build_documents` builds an Application's PDFs into `out/` and appends `Draft` to a Lead or Shortlisted Application it builds (the `build_documents` row below); `build_cv` builds `cv/<name>.md` into `cv/out/<name>/` and appends no Status | any other key; `status_log` except through `capture_lead`, `move_application`, `apply_rules` and `build_documents` (`Draft` only); any other file in `profile/` but `form-answers.yml`, or private context; `_archive/`; anything reached through a symlink |
 | the folder check (`check_workspace`, `rolecall doctor`) | nothing. Read-only: names a track or Application folder that is a symlink (`symlink, not read`; no reader follows a link, wherever it leads, so what is behind it is never opened), lists folders under `jobs/` without `meta.yml`, and, among Applications not Dismissed, an empty `jd.md`, a `fit` set while it is empty, a `url` that is a search page and a `url` another has. `rolecall doctor` shows its first five | any file |
 | `apply_rules` | appends `Dismissed` with `filter_reason` and `filter_note` to a Lead (a Draft only with `include_drafts`) a Search rule rules out | an Application with `filter_overruled: true`; an Application whose `status_log` shows it was ever sent; any other key; moving a folder |
 | `build_documents` | `out/`. Appends `Draft` only when the current Status is `Lead` or `Shortlisted` and the build produced PDFs | any other key or Status |
@@ -410,7 +457,7 @@ mode, and no mode relaxes a rule in this section.
   `delete_cv` also removes the CV's PDF and DOCX files in `cv/out/<name>/`, and leaves
   `cv/.previous/`.
 - What these four kinds remove or replace is kept in `deleted_items` first, or nothing is
-  removed. `restore_deleted_item` puts it back.
+  removed, as is a Source `edit_source` removes. `restore_deleted_item` puts it back.
 
 ### Application details over MCP
 
@@ -614,6 +661,24 @@ writer adds to it in the transaction that changes a setting. It is not a setting
 read, revision or write includes it. Tracks, `trusted_links` and `ai_guardrails` are never in it. Backups
 carry it; the portable export leaves it out. An older Rolecall keeps it but adds nothing.
 
+`source_confirmations` and `source_reads` are two preferences behind the Source labels on
+Settings → Job boards. Neither is a setting: no settings read, revision, history, write or
+restore includes them. A value that cannot be read counts as none. Backups carry both in
+`rolecall.sqlite`; the portable export leaves them out, and an older Rolecall ignores them.
+
+- `source_confirmations` holds the Owner's Confirmations: an object of Source name (lower case)
+  → `on` (local day), `address` (a digest of the Source's `type`, `url` and `search_url`) and
+  `settings_version` (the newest `settings_history` version at the time). Only the Desktop app
+  writes it, and the store refuses a client's write. A Confirmation shows as **Check again** once
+  it is over 30 days old, when the digest differs from the Source's, or when `settings_history`
+  shows that the Source had another address since, even if it is back. Removing a Source and
+  adding it with the same address keeps it. A confirmed Source changed to `api` also shows as
+  **Check again**, until every one of its boards has been read in full since the change.
+- `source_reads` holds how each board of an `api` Source was last read: Platform → target → `at`,
+  `problem` (absent for none), `succeeded_at` and `found` (Jobs found). Only `run_sweep` writes
+  it. A read that failed, or left out jobs or their ad text, changes `at` and `problem` and keeps the last full
+  read's date and count.
+
 `trusted_links` is the preference listing the Profile links the Owner trusts, each as a build
 keys it: the address with its host in lower case, without the scheme's usual port, and with
 every character outside ASCII percent-encoded (ADR-0022). Until the Owner first chooses
@@ -714,10 +779,31 @@ The MCP server's `record_manual_search` saves one run's manual outcomes as a JSO
 `results`. Each result has
 `source` (the Source name), `query`, optional `location`, and `status` (`searched`,
 `blocked` or `skipped`). A searched result requires a non-negative integer `count`.
-A blocked or skipped result requires a `note` and leaves `count` empty. The tool
-limits `query` and `location` to 300 characters, `note` to 2,000, a run to 500 results
+A blocked or skipped result requires a `note` and leaves `count` empty. Each result can also
+hold:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `results_url` | string | the search's results page, for the Owner to compare. `""` when not given |
+| `site_total` | int or null | the total the site showed, if it showed one |
+| `jobs` | list or null | the roles `count` counts: `title`, and `company` and `url` when known |
+| `source_address` | string | a digest of the Source's type, address and search link at the time |
+
+`count` is how many roles passed the Owner's rules, with or without `jobs`. A record without
+`source_address`, as every earlier one is, may count every role the site showed, so Rolecall
+shows its `count` as jobs reported, not Jobs found, unless it is 0.
+
+The Owner can confirm a Source only from its last `searched` result, which needs the Source's
+present `source_address` and a `results_url` on the Source's own site: the host of its `url` or
+`search_url`, or a subdomain of it, ignoring case and a leading `www.`. A Source with neither
+address cannot be confirmed. Seek and LinkedIn have known addresses when they come from the
+defaults or the catalogue.
+
+The tool limits `query`, `location` and each job's `title` and `company` to 300 characters,
+`note` and each link to 2,000, a search to 100 jobs, a run to 500 results
 and the file to 1 MiB, saves each text on one line without control or hidden characters, and
-writes through no symlink. The next report
+writes through no symlink. A link must be `http` or `https` with no user name; links are checked
+again when the file is read. The next report
 shows the latest successful search date, taking the later of recorded runs and the
 configured baseline.
 The catalogue's `additional_sources` and `manual_search_sources` (below) still work when
@@ -738,21 +824,29 @@ that rule a role out, so none of them lives in prose:
 | `ambiguous_age_labels` | object | label → `discard` or `keep`, for a label that may be either side of the limit (`"1mo ago"` is 28 to 61 days). Matched ignoring case and spacing. Unlisted, a borderline Lead is kept and flagged for the Owner |
 | `max_applicants` | object | Source name → the most applicants a role may have there |
 | `max_contract_months` | int ≥ 1 | a longer contract is flagged, never dismissed |
+| `exclude_titles` | list of strings | literal words or phrases matched against the **title** alone, ignoring case. Each pattern must be nonblank, on one line, and free of commas and surrounding spaces. An invalid value stops the Sweep and `check_rules`, naming the key |
 
 ```json
 "search_rules": {
   "max_posting_age_days": 30,
   "ambiguous_age_labels": {"1mo ago": "discard"},
   "max_applicants": {"linkedin": 100},
-  "max_contract_months": 6
+  "max_contract_months": 6,
+  "exclude_titles": ["Lead", "Staff", "Principal"]
 }
 ```
 
 `search_area` (below) sets where a role must be, and `blockers` (above) adds to what rules a
 role out on its ad text (citizenship, clearance, permanent residency); neither is repeated in
-`search_rules`. The age is read from `posted`, else from `posted_label`. A Source's own `rules`
-win over these for that Source. A value of the wrong shape stops the Sweep and `check_rules` with
-the key named, and the Settings screen refuses it.
+`search_rules`. The age is read from `posted`, else from `posted_label`. A Source's own
+age and applicant limits take precedence for that Source. A value of the wrong shape stops
+the Sweep and `check_rules` with the key named, and the Settings screen refuses it.
+
+`exclude_titles` applies across the Workspace. Unicode letters, marks and numbers, plus
+`#` and `+`, count as part of a word on either side. For example, `Lead` matches
+`(Lead) Engineer`, and `C++` matches `C++ Engineer`. Blank text in Desktop, an empty list
+or `null` clears the rule. Desktop Add and records whose first Status is approximate
+(as in historical imports) are exempt from title dismissals.
 
 `visa` (read by assess-fit) is the Owner's work-rights position:
 
@@ -792,7 +886,7 @@ screen edits its keys in place and keeps comments.
 |---|---|---|---|
 | `workspace` | string | `~/.rolecall/workspace` (first run) | Workspace folder path (`~` expanded); overridden for one run by `--dir` |
 | `editor` | string | `""` | External Editor command; empty falls back to `$VISUAL`, then `$EDITOR`, then `vi` |
-| `downloads` | string | `~/Downloads` | Destination folder for downloaded PDFs (`~` expanded) |
+| `downloads` | string | `~/Downloads` | Destination folder for downloaded PDFs (`~` expanded; a relative path is under the home folder) |
 | `plugin` | string | `""` | Path to `rolecall/plugin` (`~` expanded); empty falls back to `$ROLECALL_PLUGIN`, then a bundled `plugin` beside the binary |
 | `theme` | string | `system` | `system`, `light` or `dark`. Unknown values fall back to `system` with a warning |
 | `text_size` | int | `100` | Base type size: `100` or `120` (percent). Other values fall back to `100` with a warning |
@@ -844,8 +938,9 @@ Each role:
 
 Written, and overwritten, on each Sweep, by the MCP server's `run_sweep`. It is a report for the Owner and
 the `find-jobs` skill and is not an Application: no reader parses it
-as data. It holds a summary line with the scan time, source health (a FAILED source names
-its access problem: `403`, `login wall` or `cloudflare`), what each Search rule filtered out,
+as data. It holds a summary line with the scan time, source health with each board's Jobs found
+(a FAILED source names its access problem: `403`, `login wall` or `cloudflare`; one
+read in part says how many jobs are missing, or that ad text is), the label of each Source, what each Search rule filtered out,
 role coverage, a `## To assess` list (one `### <title> — <company>` block per candidate), a
 `## Blocked` list, and a `## Not reachable by the Sweep` note.
 
@@ -903,5 +998,4 @@ showcase tests listed in `examples/README.md`, which check it still covers what 
 this file updates it in the same commit too.
 
 `fixtures/conformance.json` holds this file's rules as vectors that the Go tests
-assert: `meta.yml` lines and whole texts (malformed or not), folder names, Follow-up due
-and posting age. The expected values follow this file, not the implementation.
+assert for metadata, folder names, Follow-up due, posting age, ad URLs, and likely duplicates. The expected values follow this file, not the implementation.

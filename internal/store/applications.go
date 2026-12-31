@@ -99,7 +99,11 @@ func openWorkspaceDB(root, options string) (*sql.DB, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errors.New("expected regular rolecall.sqlite")
 	}
-	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=busy_timeout(5000)" + options}
+	query := "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=busy_timeout(5000)"
+	if unsyncedTestFS {
+		query += "&_pragma=synchronous(0)"
+	}
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: query + options}
 	return sql.Open("sqlite", u.String())
 }
 
@@ -693,7 +697,7 @@ func checkFlowFields(raw string, allowed ...string) error {
 	return nil
 }
 
-func (s *Store) createApplication(folder string, row *applicationColumnsRow, a *RoleAssessment) error {
+func (s *Store) createApplication(folder string, row *applicationColumnsRow, a *RoleAssessment, skippedKey string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -701,6 +705,11 @@ func (s *Store) createApplication(folder string, row *applicationColumnsRow, a *
 	defer func() { _ = tx.Rollback() }()
 	if _, err = s.insertRow(tx, folder, row); err != nil {
 		return err
+	}
+	if skippedKey != "" {
+		if _, err = tx.Exec("DELETE FROM skipped_ads WHERE ad_key=?", skippedKey); err != nil {
+			return err
+		}
 	}
 	if a != nil {
 		if _, err = tx.Exec(`INSERT INTO application_assessments(application_id,fit_level,fit_evidence,transferable_skills,gaps,uncertainty,predicted_interest,interest_reasoning)

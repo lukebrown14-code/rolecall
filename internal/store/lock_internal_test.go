@@ -22,11 +22,7 @@ import (
 
 var lockDay = time.Date(2026, 10, 3, 9, 0, 0, 0, time.UTC)
 
-// legacyBench is a Workspace not imported yet, on which every writer below would have
-// something to change.
-func legacyBench(t *testing.T) (root string) {
-	t.Helper()
-	root = t.TempDir()
+func writeLegacyBench(root string) error {
 	for name, text := range map[string]string{
 		"workspace.json":            `{"tracks":["SWE","Data"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["exampleco"]}]}`,
 		"jobs/SWE/acme/meta.yml":    "schema: 1\ntitle: Engineer\ncompany: Acme\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: 2026-09-01T09:00:00Z}\n",
@@ -41,11 +37,22 @@ func legacyBench(t *testing.T) (root string) {
 	} {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), privateDirMode); err != nil {
-			t.Fatal(err)
+			return err
 		}
 		if err := os.WriteFile(path, []byte(text), privateFileMode); err != nil {
-			t.Fatal(err)
+			return err
 		}
+	}
+	return nil
+}
+
+// legacyBench is a Workspace not imported yet, on which every writer below would have
+// something to change.
+func legacyBench(t *testing.T) (root string) {
+	t.Helper()
+	root = t.TempDir()
+	if err := writeLegacyBench(root); err != nil {
+		t.Fatal(err)
 	}
 	return root
 }
@@ -53,7 +60,8 @@ func legacyBench(t *testing.T) (root string) {
 // lockBench is legacyBench imported, as every writer opens it.
 func lockBench(t *testing.T) (s *Store, folder string) {
 	t.Helper()
-	root := legacyBench(t)
+	root := t.TempDir()
+	cachedImportedTemplate(t, "lock-bench", writeLegacyBench, root)
 	s, err := OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
@@ -107,6 +115,12 @@ func only[T any](_ T, err error) error { return err }
 
 // writers call each exported method that writes in the Workspace, with a change to make.
 var writers = map[string]func(s *Store, folder string) error{
+	"DiscoverySkip": func(s *Store, _ string) error {
+		return only(s.DiscoverySkip(SkippedAd{Track: "SWE", Company: "Birch", Title: "Tester", Reason: "Minimum Fit is Medium"}, "# Tester"))
+	},
+	"SaveSkippedAd": func(s *Store, _ string) error {
+		return s.SaveSkippedAd("SWE", skipKey("", "Birch", "Tester", "# Tester"), lockDay)
+	},
 	"Create": func(s *Store, _ string) error {
 		return only(s.Create(CreateFields{Title: "Tester", Company: "Birch", Track: "SWE"}, lockDay))
 	},
@@ -139,6 +153,7 @@ var writers = map[string]func(s *Store, folder string) error{
 	"RecordSent":     func(s *Store, f string) error { return s.RecordSent(sibling(f, "sent")) },
 	"SetAsideSent":   func(s *Store, f string) error { return setAside(s, f) },
 	"WriteDocument":  func(s *Store, f string) error { return s.WriteDocument(f, "resume.md", []byte("New.\n")) },
+	"SaveFetchedAd":  func(s *Store, _ string) error { return only(s.SaveFetchedAd([]byte("{}"))) },
 	"ReplaceJD":      func(s *Store, f string) error { return s.ReplaceJD(f, "# New\n", "full") },
 	"ReplaceFit":     func(s *Store, f string) error { return s.ReplaceFit(f, []byte("Fits.\n"), "Good") },
 	"EnsureNotes":    func(s *Store, f string) error { return s.EnsureNotes(f) },
@@ -319,6 +334,10 @@ func prepare(t *testing.T, s *Store, name, folder string) {
 		}
 	}
 	switch name {
+	case "SaveSkippedAd":
+		if err := writers["DiscoverySkip"](s, folder); err != nil {
+			t.Fatal(err)
+		}
 	case "DeleteTargetRole":
 		if err := s.SaveTargetRole(TargetRole{ID: "sre", Track: "SWE", Category: "Operations", Priority: "primary",
 			Titles: []string{"SRE"}, SearchTerms: []string{"SRE"}, Evidence: "On call", Gaps: "None"}); err != nil {
@@ -357,6 +376,7 @@ func prepare(t *testing.T, s *Store, name, folder string) {
 
 // Every exported method that writes is called by the test below, so a new one is added to writers.
 func TestEveryWriterIsInTheTable(t *testing.T) {
+	t.Parallel()
 	p := parseStore(t)
 	for name := range p.funcs {
 		f := p.funcs[name]
@@ -376,6 +396,7 @@ var snapshotWriters = map[string]func(*Store, string, *bytes.Buffer) error{
 }
 
 func TestSnapshotsWaitForTheWorkspaceLock(t *testing.T) {
+	t.Parallel()
 	for name, write := range snapshotWriters {
 		t.Run(name, func(t *testing.T) {
 			s, _ := lockBench(t)
@@ -412,6 +433,7 @@ var documentWriters = map[string]func(*Store, string, int64, int64) error{
 }
 
 func TestDocumentWritersWaitForTheWorkspaceLock(t *testing.T) {
+	t.Parallel()
 	for name, op := range documentWriters {
 		t.Run(name, func(t *testing.T) {
 			s, folder := lockBench(t)
@@ -430,6 +452,7 @@ func TestDocumentWritersWaitForTheWorkspaceLock(t *testing.T) {
 // Until its import a Workspace is only read. Its old files are the import's source, and no
 // program would read a change made to them after it.
 func TestNoWriterChangesAWorkspaceThatIsNotImported(t *testing.T) {
+	t.Parallel()
 	root := legacyBench(t)
 	s, err := Open(root)
 	if err != nil {
@@ -465,8 +488,10 @@ func TestNoWriterChangesAWorkspaceThatIsNotImported(t *testing.T) {
 }
 
 func TestEveryWriterWaitsForTheWorkspaceLock(t *testing.T) {
+	t.Parallel()
 	for name, write := range writers {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			s, folder := lockBench(t)
 			prepare(t, s, name, folder)
 			checkWriterLock(t, s, folder, write)
@@ -500,6 +525,7 @@ func checkWriterLock(t *testing.T, s *Store, folder string, write func(*Store, s
 }
 
 func TestReadersNeitherWaitForTheLockNorMakeIt(t *testing.T) {
+	t.Parallel()
 	read := func(t *testing.T, s *Store, folder string) {
 		t.Helper()
 		apps, err := s.Scan()
@@ -536,6 +562,7 @@ func TestReadersNeitherWaitForTheLockNorMakeIt(t *testing.T) {
 }
 
 func TestTheLockFileIsPrivateAndEmpty(t *testing.T) {
+	t.Parallel()
 	s, folder := lockBench(t)
 	if err := s.EnsureNotes(folder); err != nil {
 		t.Fatal(err)
@@ -548,6 +575,7 @@ func TestTheLockFileIsPrivateAndEmpty(t *testing.T) {
 
 // A writer called by another, as a move calls the record's writer, does not wait for itself.
 func TestAChangeWritesThroughTheStoreItIsGiven(t *testing.T) {
+	t.Parallel()
 	s, folder := lockBench(t)
 	s.lock.wait = 30 * time.Millisecond
 	err := s.Exclusively(t.Context(), func(tx *Store) error {
@@ -569,6 +597,7 @@ func TestAChangeWritesThroughTheStoreItIsGiven(t *testing.T) {
 
 // What change returns, or a panic in it, leaves the lock free.
 func TestTheLockIsGivenBackHoweverAChangeEnds(t *testing.T) {
+	t.Parallel()
 	s, _ := lockBench(t)
 	want := errors.New("no")
 	if err := s.Exclusively(t.Context(), func(*Store) error { return want }); !errors.Is(err, want) {
@@ -583,6 +612,7 @@ func TestTheLockIsGivenBackHoweverAChangeEnds(t *testing.T) {
 }
 
 func TestACancelledWaitEndsAtOnce(t *testing.T) {
+	t.Parallel()
 	for _, when := range []string{"before", "behind another program", "behind this one"} {
 		t.Run(when, func(t *testing.T) {
 			s, _ := lockBench(t)
@@ -610,6 +640,7 @@ func TestACancelledWaitEndsAtOnce(t *testing.T) {
 
 // Nothing is made, opened or locked through a link, and a thing that is no file cannot be waited on.
 func TestALockPathThatIsNoFileRefusesTheWrite(t *testing.T) {
+	t.Parallel()
 	outside := filepath.Join(t.TempDir(), "elsewhere")
 	for name, plant := range map[string]func(path string) error{
 		"a link to nothing": func(p string) error { return os.Symlink(outside, p) },
@@ -650,6 +681,7 @@ const holdEnv = "ROLECALL_TEST_HOLD_LOCK"
 
 // TestHoldTheLockInAProcessOfItsOwn is no test: it is the other program of the one below.
 func TestHoldTheLockInAProcessOfItsOwn(t *testing.T) {
+	t.Parallel()
 	root := os.Getenv(holdEnv)
 	if root == "" {
 		t.Skip("run by TestAKilledProgramLeavesTheWorkspaceUnlocked")
@@ -660,6 +692,7 @@ func TestHoldTheLockInAProcessOfItsOwn(t *testing.T) {
 }
 
 func TestAKilledProgramLeavesTheWorkspaceUnlocked(t *testing.T) {
+	t.Parallel()
 	s, folder := lockBench(t)
 	holder := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestHoldTheLockInAProcessOfItsOwn$")
 	holder.Env = append(os.Environ(), holdEnv+"="+s.root)
@@ -690,6 +723,7 @@ func TestAKilledProgramLeavesTheWorkspaceUnlocked(t *testing.T) {
 // Some network disks have no locks, and a Workspace there can still be written. Any other
 // failure to lock is not the lock being free.
 func TestAFileSystemWithoutLocksIsWrittenUnlocked(t *testing.T) {
+	t.Parallel()
 	s, folder := lockBench(t)
 	s.lock.try = func(*os.File) error { return errNoLocks }
 	if err := s.EnsureNotes(folder); err != nil {
@@ -711,6 +745,7 @@ func TestAFileSystemWithoutLocksIsWrittenUnlocked(t *testing.T) {
 // Someone deletes the lock file, or puts another there, while a writer waits for it: the
 // writer's lock on the old file would keep no one out.
 func TestALockFileThatWasDeletedIsNotTheLock(t *testing.T) {
+	t.Parallel()
 	s, _ := lockBench(t)
 	release := hold(t, s.root)
 	defer release()

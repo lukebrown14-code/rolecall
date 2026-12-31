@@ -5,6 +5,14 @@ import (
 	"path/filepath"
 )
 
+// unsyncedTestFS skips physical OS file and directory flushes in disposable test temp
+// folders when testenv.Main enables SetUnsyncedForTest. Production binaries never call it.
+var unsyncedTestFS bool
+
+// SetUnsyncedForTest controls whether disposable test Workspaces skip physical OS file,
+// directory and SQLite fsync barriers. It is called only by internal/testenv.Main.
+func SetUnsyncedForTest(v bool) { unsyncedTestFS = v }
+
 // AtomicFile is a same-directory temporary file used to publish metadata.
 type AtomicFile interface {
 	Name() string
@@ -28,8 +36,21 @@ type FileSystem interface {
 }
 type osFiles struct{}
 
+type testOSFile struct{ *os.File }
+
+func (f testOSFile) Sync() error {
+	if unsyncedTestFS {
+		return nil
+	}
+	return f.File.Sync()
+}
+
 func (osFiles) CreateTemp(dir, pattern string) (AtomicFile, error) {
-	return os.CreateTemp(dir, pattern)
+	f, err := os.CreateTemp(dir, pattern)
+	if err != nil || !unsyncedTestFS {
+		return f, err
+	}
+	return testOSFile{f}, nil
 }
 func (osFiles) Rename(a, b string) error                     { return os.Rename(a, b) }
 func (osFiles) Remove(path string) error                     { return os.Remove(path) }
@@ -37,6 +58,9 @@ func (osFiles) MkdirAll(path string, mode os.FileMode) error { return os.MkdirAl
 func (osFiles) Mkdir(path string, mode os.FileMode) error    { return os.Mkdir(path, mode) }
 func (osFiles) RemoveAll(path string) error                  { return os.RemoveAll(path) }
 func (osFiles) SyncDir(path string) error {
+	if unsyncedTestFS {
+		return nil
+	}
 	d, err := os.Open(path)
 	if err != nil {
 		return err

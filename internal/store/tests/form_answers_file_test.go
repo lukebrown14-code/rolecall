@@ -11,6 +11,7 @@ import (
 )
 
 func TestAFormAnswersFileThatIsNotUTF8IsRefusedNamingThePath(t *testing.T) {
+	t.Parallel()
 	s, err := store.OpenWorkspace(formAnswersRoot(t, "identity: {legal_first: \xff\xfe}\n"))
 	if err == nil {
 		_ = s.Close()
@@ -22,6 +23,7 @@ func TestAFormAnswersFileThatIsNotUTF8IsRefusedNamingThePath(t *testing.T) {
 }
 
 func TestAByteOrderMarkIsNotPartOfTheFirstKey(t *testing.T) {
+	t.Parallel()
 	s := openWorkspace(t, formAnswersRoot(t, "\ufeffschema: 1\nidentity: {legal_first: Alex}\n"))
 
 	got, err := s.FormAnswers()
@@ -32,6 +34,7 @@ func TestAByteOrderMarkIsNotPartOfTheFirstKey(t *testing.T) {
 }
 
 func TestAMissingFormAnswersFileIsNotExist(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 
 	if _, err := s.FormAnswers(); !errors.Is(err, os.ErrNotExist) {
@@ -40,6 +43,7 @@ func TestAMissingFormAnswersFileIsNotExist(t *testing.T) {
 }
 
 func TestFormAnswersRefusesALinkOutsideTheWorkspace(t *testing.T) {
+	t.Parallel()
 	root := formAnswersRoot(t, "")
 	outside := filepath.Join(t.TempDir(), "theirs.yml")
 	if err := os.WriteFile(outside, []byte("schema: 1\n"), 0o600); err != nil {

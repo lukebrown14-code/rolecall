@@ -64,7 +64,7 @@ func (g Gates) resume(name, text string, extra []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	facts, err := g.checkFacts(name, text, false, extra)
+	facts, err := g.checkFacts(name, text, false, "", extra)
 	if err != nil {
 		return []string{skills}, err
 	}
@@ -72,9 +72,10 @@ func (g Gates) resume(name, text string, extra []string) ([]string, error) {
 }
 
 // CheckLetter runs the gates on cover-letter.md, in the Build's order: word limits,
-// letter content, facts. company is the employer as the Build titles it. The notes are
-// the gates passed, up to the first failure; a letter under the minimum words passes
-// with a WARNING note.
+// letter content, facts. company is the employer as the record saves it: the letter
+// check folds case and matches the name whole, and the error shows it as saved. The
+// notes are the gates passed, up to the first failure; a letter under the minimum words
+// passes with a WARNING note.
 func (g Gates) CheckLetter(text, company string) (notes []string, err error) {
 	text = universalNewlines(text)
 	length, err := g.checkLetterLength(text)
@@ -87,7 +88,7 @@ func (g Gates) CheckLetter(text, company string) (notes []string, err error) {
 		return notes, err
 	}
 	notes = append(notes, content)
-	facts, err := g.checkFacts(letterName, text, true, nil)
+	facts, err := g.checkFacts(letterName, text, true, company, nil)
 	if err != nil {
 		return notes, err
 	}

@@ -7,6 +7,7 @@ import (
 )
 
 func TestBackupDigestPortableOrder(t *testing.T) {
+	t.Parallel()
 	files := map[string][sha256.Size]byte{
 		filepath.Join("profile", "a.txt"):                          {},
 		filepath.Join("profile", "a") + string(filepath.Separator): {},

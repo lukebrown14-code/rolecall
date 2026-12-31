@@ -7,6 +7,9 @@ package sweep_test
 import (
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +19,94 @@ import (
 
 func getterReturning(body string) sweep.Getter {
 	return func(string) (string, error) { return body, nil }
+}
+
+// repeatReader yields 'x' until it has written left bytes, so a test can serve a body
+// larger than any cap without holding it in memory.
+type repeatReader struct {
+	left int64
+}
+
+func (r *repeatReader) Read(p []byte) (int, error) {
+	if r.left <= 0 {
+		return 0, io.EOF
+	}
+	n := int64(len(p))
+	if n > r.left {
+		n = r.left
+	}
+	for i := int64(0); i < n; i++ {
+		p[i] = 'x'
+	}
+	r.left -= n
+	return int(n), nil
+}
+
+// A per-ad fetch keeps the ordinary page limit: a page just over 2 MB is cut there, not
+// read up to the board cap.
+func TestGetQuietReadsAnAdPageBounded(t *testing.T) {
+	t.Parallel()
+	const adBytes = 3_000_000 // just over MaxBytes, well under BoardMaxBytes
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.Copy(w, &repeatReader{left: adBytes})
+	}))
+	defer server.Close()
+	web := openTestServer(server)
+	body := web.GetQuiet(t.Context(), server.URL+"/ad", time.Minute)
+	if int64(len(body)) != sweep.MaxBytes {
+		t.Fatalf("read %d bytes, want it cut at the %d-byte ad limit", len(body), sweep.MaxBytes)
+	}
+}
+
+// A board API feed over the 2 MB ad guard loads as valid JSON and yields postings, instead
+// of being cut off and misread as bad JSON. It goes through GetBoard, so a feed of several
+// MB is read in full and a posting comes back through the Sweep collector.
+func TestGetBoardReadsALargeFeed(t *testing.T) {
+	t.Parallel()
+	var payload strings.Builder
+	payload.WriteString(`{"jobs":[`)
+	for i := 0; i < 3000; i++ {
+		if i > 0 {
+			payload.WriteByte(',')
+		}
+		fmt.Fprintf(&payload,
+			`{"title":"Fictional Engineer %d","company_name":"Acme","location":{"name":"Brisbane"},"content":"%s"}`,
+			i, strings.Repeat("x", 700))
+	}
+	payload.WriteString(`]}`)
+	if int64(payload.Len()) <= sweep.MaxBytes {
+		t.Fatalf("test payload is %d bytes; want over %d", payload.Len(), sweep.MaxBytes)
+	}
+	web := serve(func(r *http.Request) (*http.Response, error) {
+		return ok(r, payload.String()), nil
+	})
+	get := func(url string) (string, error) { return web.GetBoard(t.Context(), url, time.Minute) }
+	jobs, err := sweep.FromGreenhouse("acme", get)
+	var short *sweep.IncompleteError
+	if !errors.As(err, &short) || short.Missing != 3000-sweep.MaxPostings {
+		t.Fatalf("err = %v, want one naming the jobs past the cap", err)
+	}
+	if len(jobs) != sweep.MaxPostings {
+		t.Fatalf("got %d jobs, want %d", len(jobs), sweep.MaxPostings)
+	}
+	if jobs[0].Title != "Fictional Engineer 0" {
+		t.Fatalf("title = %q", jobs[0].Title)
+	}
+}
+
+// A board feed past the board cap fails naming the 10 MB limit, not as bad JSON.
+func TestGetBoardRefusesAnOverLargeFeed(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.Copy(w, &repeatReader{left: sweep.BoardMaxBytes + 1})
+	}))
+	defer server.Close()
+	web := openTestServer(server)
+	_, err := web.GetBoard(t.Context(), server.URL+"/feed", time.Minute)
+	if err == nil || !strings.Contains(err.Error(), "10 MB") || !strings.Contains(err.Error(), "larger") {
+		t.Fatalf("err = %v, want a too-large message naming the 10 MB limit", err)
+	}
 }
 
 // quietOf turns a getter into the "" on failure quiet fetch the collectors take.
@@ -30,6 +121,7 @@ func quietOf(get sweep.Getter) sweep.Quiet {
 }
 
 func TestGreenhouseCompanyFallback(t *testing.T) {
+	t.Parallel()
 	// plugin/tests/test_sweep.py::test_greenhouse_company_fallback
 	payload := `{"jobs": [{"title": "Dev", "location": {"name": "Brisbane, Australia"},` +
 		` "absolute_url": "u", "content": ""}]}`
@@ -43,6 +135,7 @@ func TestGreenhouseCompanyFallback(t *testing.T) {
 }
 
 func TestGreenhouseReadsEveryField(t *testing.T) {
+	t.Parallel()
 	payload := `{"jobs": [{
 		"title": "Senior Engineer",
 		"company_name": "Acme",
@@ -76,6 +169,7 @@ func TestGreenhouseReadsEveryField(t *testing.T) {
 }
 
 func TestGreenhouseFallsBackToUpdatedAt(t *testing.T) {
+	t.Parallel()
 	payload := `{"jobs": [{"title": "Dev", "updated_at": 1700000000000, "content": ""}]}`
 	jobs, err := sweep.FromGreenhouse("acme", getterReturning(payload))
 	if err != nil {
@@ -87,6 +181,7 @@ func TestGreenhouseFallsBackToUpdatedAt(t *testing.T) {
 }
 
 func TestAshbyCompanyIsReadable(t *testing.T) {
+	t.Parallel()
 	// plugin/tests/test_sweep.py::test_ashby_company_is_readable
 	payload := `{"jobs": [{"title": "Dev", "location": "Sydney", "jobUrl": "u",` +
 		` "descriptionHtml": "<p>x</p>"}]}`
@@ -100,6 +195,7 @@ func TestAshbyCompanyIsReadable(t *testing.T) {
 }
 
 func TestAshbyFallsBackToPlainDescription(t *testing.T) {
+	t.Parallel()
 	payload := `{"jobs": [{"title": "Dev", "descriptionHtml": "", "descriptionPlain": "plain text"}]}`
 	jobs, err := sweep.FromAshby("acme", getterReturning(payload))
 	if err != nil {
@@ -111,6 +207,7 @@ func TestAshbyFallsBackToPlainDescription(t *testing.T) {
 }
 
 func TestBadJSONIsAFailure(t *testing.T) {
+	t.Parallel()
 	// plugin/tests/test_sweep.py::test_bad_json_is_failed
 	_, err := sweep.FromAshby("x", getterReturning("<html>not json"))
 	if err == nil || !strings.Contains(err.Error(), "bad JSON") {
@@ -119,6 +216,7 @@ func TestBadJSONIsAFailure(t *testing.T) {
 }
 
 func TestEmptyGreenhouseBoardIsOK(t *testing.T) {
+	t.Parallel()
 	// plugin/tests/test_sweep.py::test_empty_board_is_ok_zero
 	jobs, err := sweep.FromGreenhouse("quiet", getterReturning(`{"jobs": []}`))
 	if err != nil || len(jobs) != 0 {
@@ -127,6 +225,7 @@ func TestEmptyGreenhouseBoardIsOK(t *testing.T) {
 }
 
 func TestLeverErrorObjectIsAFailure(t *testing.T) {
+	t.Parallel()
 	// plugin/tests/test_sweep.py::test_lever_error_object_is_failure
 	_, err := sweep.FromLever("ghost", getterReturning(`{"ok":false,"error":"Document not found"}`))
 	if err == nil || !strings.Contains(err.Error(), "not found") {
@@ -135,6 +234,7 @@ func TestLeverErrorObjectIsAFailure(t *testing.T) {
 }
 
 func TestLeverReadsEveryField(t *testing.T) {
+	t.Parallel()
 	payload := `[{"text": "Engineer", "categories": {"location": "Sydney"},` +
 		` "hostedUrl": "https://jobs.lever.co/acme/9", "createdAt": "2026-02-03",` +
 		` "descriptionPlain": "<p>Build</p>"}]`
@@ -157,6 +257,7 @@ func TestLeverReadsEveryField(t *testing.T) {
 }
 
 func TestSmartRecruitersGetsContentForBlockerScan(t *testing.T) {
+	t.Parallel()
 	// plugin/tests/test_sweep.py::test_smartrecruiters_gets_content_for_blocker_scan
 	listing := `{"content": [
 		{"id": "1", "name": "Software Engineer", "company": {"name": "Wise Co"},
@@ -194,6 +295,7 @@ func TestSmartRecruitersGetsContentForBlockerScan(t *testing.T) {
 }
 
 func TestSmartRecruitersKeepsSectionOrder(t *testing.T) {
+	t.Parallel()
 	listing := `{"content": [{"id": "1", "name": "Engineer", "location": {}}]}`
 	detail := `{"jobAd": {"sections": {"z": {"text": "first"}, "a": {"text": "second"}}}}`
 	get := func(url string) (string, error) {
@@ -212,6 +314,7 @@ func TestSmartRecruitersKeepsSectionOrder(t *testing.T) {
 }
 
 func TestSmartRecruitersSurvivesABadDetail(t *testing.T) {
+	t.Parallel()
 	listing := `{"content": [{"id": "1", "name": "Engineer", "location": {}}]}`
 	get := func(url string) (string, error) {
 		if strings.HasSuffix(url, "/1") {
@@ -229,6 +332,7 @@ func TestSmartRecruitersSurvivesABadDetail(t *testing.T) {
 }
 
 func TestMichaelPageCompanyAndCap(t *testing.T) {
+	t.Parallel()
 	// plugin/tests/test_sweep.py::test_michael_page_company_and_cap
 	var paths strings.Builder
 	for i := 0; i < 30; i++ {
@@ -269,6 +373,7 @@ func TestMichaelPageCompanyAndCap(t *testing.T) {
 }
 
 func TestMichaelPageDedupesAndSortsPaths(t *testing.T) {
+	t.Parallel()
 	page := `<a href="/job-detail/b/ref/2">x</a><a href="/job-detail/a/ref/1">y</a>` +
 		`<a href="/job-detail/a/ref/1">z</a>`
 	get := func(url string) (string, error) {
@@ -291,7 +396,8 @@ func TestMichaelPageDedupesAndSortsPaths(t *testing.T) {
 }
 
 func TestPlatformsRegistryCoversEveryPlatform(t *testing.T) {
-	platforms := sweep.Platforms(t.Context(), getterReturning("{}"), func(string) string { return "" }, func(string) bool { return false })
+	t.Parallel()
+	platforms := sweep.Platforms(t.Context(), getterReturning("{}"), getterReturning("{}"), func(string) string { return "" }, func(string) bool { return false })
 	if len(platforms) != 5 {
 		t.Fatalf("got %d platforms", len(platforms))
 	}
@@ -319,8 +425,9 @@ func TestPlatformsRegistryCoversEveryPlatform(t *testing.T) {
 }
 
 func TestPlatformsBindTheCollectors(t *testing.T) {
+	t.Parallel()
 	get := getterReturning(`{"jobs": [{"title": "Dev", "content": ""}]}`)
-	platforms := sweep.Platforms(t.Context(), get, quietOf(get), func(string) bool { return false })
+	platforms := sweep.Platforms(t.Context(), get, get, quietOf(get), func(string) bool { return false })
 	var greenhouse sweep.Platform
 	for _, p := range platforms {
 		if p.Name == "greenhouse" {
@@ -334,6 +441,7 @@ func TestPlatformsBindTheCollectors(t *testing.T) {
 }
 
 func TestDisplayName(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"relevance-ai":  "Relevance Ai",
 		"octopusDeploy": "Octopusdeploy",
@@ -348,6 +456,7 @@ func TestDisplayName(t *testing.T) {
 }
 
 func TestPostedDate(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		in   any
 		want string
@@ -369,12 +478,14 @@ func TestPostedDate(t *testing.T) {
 }
 
 func TestPostedDateOutOfRange(t *testing.T) {
+	t.Parallel()
 	if got := sweep.PostedDate(float64(1e18)); got != "" {
 		t.Fatalf("got %q", got)
 	}
 }
 
 func TestStripHTML(t *testing.T) {
+	t.Parallel()
 	in := "<p>Hello &amp; welcome</p><script>bad()</script>&nbsp;world<br>bye &rsquo;now"
 	want := "Hello & welcome\n world\nbye 'now"
 	if got := sweep.StripHTML(in); got != want {
@@ -383,6 +494,7 @@ func TestStripHTML(t *testing.T) {
 }
 
 func TestClassifyAccess(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		status int
 		body   string
@@ -407,6 +519,7 @@ func TestClassifyAccess(t *testing.T) {
 }
 
 func TestGetConvertsFetchErrorsToSourceErrors(t *testing.T) {
+	t.Parallel()
 	// A refused connection has no status: a SourceError with access "error".
 	_, err := guarded.Get(t.Context(), "http://127.0.0.1:1/", time.Second)
 	var sourceErr *sweep.SourceError
@@ -418,6 +531,7 @@ func TestGetConvertsFetchErrorsToSourceErrors(t *testing.T) {
 // A posting id that is a JSON number still makes the posting's own URL, and the ad body is
 // fetched under it: without the id every posting got one URL and the Sweep kept the first.
 func TestSmartRecruitersAcceptsNumericIds(t *testing.T) {
+	t.Parallel()
 	listing := `{"content": [
 		{"id": 7430001, "name": "Software Engineer", "location": {}},
 		{"id": 7430002, "name": "Platform Engineer", "location": {}}

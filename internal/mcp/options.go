@@ -17,6 +17,8 @@ type options struct {
 	fetcher sweep.Fetcher
 	record  func(FetchRecord)
 	version string
+	// downloads is the Owner's Downloads folder, or nil when there is none to write to.
+	downloads func() (string, error)
 }
 
 // WithFetcher sets how fetch_ad, run_sweep and check_listings reach the web. Production
@@ -28,6 +30,12 @@ func WithFetcher(f sweep.Fetcher) Option {
 // WithVersion sets the app version record_feedback notes beside each note.
 func WithVersion(version string) Option {
 	return func(o *options) { o.version = version }
+}
+
+// WithDownloads sets how export_pdf finds the Owner's Downloads folder, asked on each call.
+// Without it the tool writes nothing.
+func WithDownloads(folder func() (string, error)) Option {
+	return func(o *options) { o.downloads = folder }
 }
 
 func optionsOf(opts []Option) options {

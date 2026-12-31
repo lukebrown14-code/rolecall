@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -27,10 +26,7 @@ type settings struct {
 
 func settingsStart(t *testing.T, options ...screens.Option) *settings {
 	t.Helper()
-	root := filepath.Join(t.TempDir(), "workspace")
-	if err := testenv.PrepareSQLiteFixture(root, fixture); err != nil {
-		t.Fatal(err)
-	}
+	root := testenv.ImportedFixture(t, fixture)
 	r := startIn(t, root, options...)
 	cookie := r.signIn()
 	page := r.page("/today")
@@ -98,7 +94,7 @@ func (s *settings) file() string {
 	for key, value := range map[string]any{
 		store.RuleMaxPostingAge: ws.Rules.MaxPostingAgeDays, store.RuleExpiryWarning: ws.Rules.ExpiryWarningDays,
 		store.RuleMaxContract: ws.Rules.MaxContractMonths, store.RuleAmbiguousLabels: ws.Rules.AmbiguousAgeLabels,
-		store.RuleMaxApplicants: ws.Rules.MaxApplicants,
+		store.RuleMaxApplicants: ws.Rules.MaxApplicants, store.RuleExcludeTitles: ws.Rules.ExcludeTitles,
 	} {
 		if ws.Rules.Set[key] {
 			rules[key] = value

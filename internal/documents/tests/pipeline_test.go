@@ -342,6 +342,40 @@ func TestBuildPublishesNamedPDFsAndMovesALeadToDraft(t *testing.T) {
 	}
 }
 
+func TestBuildKeepsAHyphenatedCompanyName(t *testing.T) {
+	for _, tc := range []struct{ company, label string }{
+		{"4-Sight Australia", "4-sight-australia"},
+		{"Sight-Corp", "sight-corp"},
+	} {
+		t.Run(tc.company, func(t *testing.T) {
+			w := newWorkspace(t)
+			w.meta("Developer", tc.company, store.StatusLead, "")
+			w.doc("cover-letter.md", strings.ReplaceAll(pipelineLetter, "Acme", tc.company))
+			w.mustBuild()
+
+			got := w.pdfs(outDir)
+			want := []string{"cover-letter-" + tc.label + ".pdf", "resume-" + tc.label + ".pdf"}
+			if !slices.Equal(got, want) {
+				t.Fatalf("out/ = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestBuildRefusesALetterThatMissesAHyphenatedCompany(t *testing.T) {
+	w := newWorkspace(t)
+	w.meta("Developer", "4-Sight Australia", store.StatusLead, "")
+	w.doc("cover-letter.md", strings.ReplaceAll(pipelineLetter, "Acme", "Zed"))
+	w.failure(documents.GateFailed, "company name '4-Sight Australia' is not mentioned")
+}
+
+func TestBuildShowsTheCompanyNameAsSaved(t *testing.T) {
+	w := newWorkspace(t)
+	w.meta("Developer", "sight-corp pty ltd", store.StatusLead, "")
+	w.doc("cover-letter.md", strings.ReplaceAll(pipelineLetter, "Acme", "Zed"))
+	w.failure(documents.GateFailed, "company name 'sight-corp pty ltd' is not mentioned")
+}
+
 func TestBuildAddsNoStatusToAnythingButALead(t *testing.T) {
 	for _, status := range []string{store.StatusDraft, store.StatusApplied, store.StatusDismissed} {
 		w := newWorkspace(t)

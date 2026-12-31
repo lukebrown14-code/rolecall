@@ -47,7 +47,7 @@ func (a *app) changeMaster(read *profileRead, c masterChange) (*undoAction, erro
 	undo := a.undoLog.changeOf(undoTarget{setting: c.id}, func() (string, undoFunc) {
 		before, wrote, err := c.write(read.revision)
 		writeErr = err
-		if err != nil {
+		if err != nil || wrote == read.revision {
 			return "", nil
 		}
 		return "Profile · " + c.label, a.profileUndo(before, wrote)

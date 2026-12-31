@@ -23,6 +23,8 @@ var unlocked = map[string]bool{
 	// Appends to the activity log, which has a lock of its own so a record never waits for
 	// a write (ADR-0019). A call to it is not a write of the Workspace's records either.
 	"RecordActivity": true,
+	// Writes nothing: it opens a kept ad read-only, with OpenFile so a link is not followed.
+	"FetchedAd": true,
 }
 
 // ownLock are the functions in unlocked a locked or unlocked caller may call freely: they
@@ -34,6 +36,7 @@ var ownLock = map[string]bool{"RecordActivity": true}
 // function, and fails when one reaches the disk with none of the functions that
 // take the lock (lock.go) on the way.
 func TestNoWriteSkipsTheWorkspaceLock(t *testing.T) {
+	t.Parallel()
 	p := parseStore(t)
 	for _, name := range slices.Sorted(maps.Keys(p.funcs)) {
 		if !ast.IsExported(name) || unlocked[name] {
@@ -52,6 +55,7 @@ func TestNoWriteSkipsTheWorkspaceLock(t *testing.T) {
 
 // The check above is only worth having while it can fail.
 func TestTheSourceCheckSeesAWriteWithoutTheLock(t *testing.T) {
+	t.Parallel()
 	p := storeSource{funcs: map[string]storeFunc{}}
 	file, err := parser.ParseFile(token.NewFileSet(), "new.go", `package store
 func (s *Store) Forgot() error { return s.deep() }

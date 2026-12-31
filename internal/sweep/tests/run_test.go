@@ -72,6 +72,7 @@ func tryWorkspace(t *testing.T, settings string, files map[string]string) (*stor
 }
 
 func TestRunReportsWhatItsTimeLimitLeftUnfetched(t *testing.T) {
+	t.Parallel()
 	web := serve(func(r *http.Request) (*http.Response, error) {
 		if strings.Contains(r.URL.Path, "first") {
 			return ok(r, `[{"text":"Software Engineer","hostedUrl":"https://jobs.example.test/1"}]`), nil
@@ -98,6 +99,7 @@ func TestRunReportsWhatItsTimeLimitLeftUnfetched(t *testing.T) {
 }
 
 func TestRunCancelledWritesNothing(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	asked := 0
 	web := serve(func(r *http.Request) (*http.Response, error) {
@@ -119,6 +121,7 @@ func TestRunCancelledWritesNothing(t *testing.T) {
 
 // The cases of plugin/tests/test_sweep.py's Search area tests, through a whole run.
 func TestRunAppliesTheSearchArea(t *testing.T) {
+	t.Parallel()
 	plugin, err := filepath.Abs("../../../plugin")
 	if err != nil {
 		t.Fatal(err)
@@ -163,6 +166,7 @@ func TestRunAppliesTheSearchArea(t *testing.T) {
 
 // Under in-country a remote role may name the country of a Place; other roles may not.
 func TestRunKeepsRemoteRolesInMyCountry(t *testing.T) {
+	t.Parallel()
 	plugin, err := filepath.Abs("../../../plugin")
 	if err != nil {
 		t.Fatal(err)
@@ -216,6 +220,7 @@ func TestRunKeepsRemoteRolesInMyCountry(t *testing.T) {
 // An ad URL is compared by the store's key (SCHEMA.md, Ad URL): tracking parameters are
 // dropped, but the parameter naming the ad is not, as sweep.py's norm_url drops it.
 func TestRunKeepsAdsApartByTheStoresURLKey(t *testing.T) {
+	t.Parallel()
 	s, _ := openWorkspaceWith(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`,
 		map[string]string{"jobs/SWE/saved/meta.yml": "schema: 1\ntitle: Saved\ncompany: Exampleco\ntrack: SWE\n" +
 			"url: http://www.jobs.example.test/careers?gh_jid=1&utm_source=mail\n" +
@@ -240,9 +245,98 @@ func TestRunKeepsAdsApartByTheStoresURLKey(t *testing.T) {
 	}
 }
 
+func TestRunKeepsDistinctOpeningsWithTheSameTitle(t *testing.T) {
+	const settings = `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["acme"]}]}`
+	meta := "schema: 1\ntitle: Software Engineer\ncompany: Acme\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: " + time.Now().Format(time.DateOnly) + "}\n"
+	const first = "https://jobs.example.test/acme/4811"
+	const second = "https://jobs.example.test/acme/4812"
+	web := serve(func(r *http.Request) (*http.Response, error) {
+		return ok(r, fmt.Sprintf(`[
+			{"text":"Software Engineer","hostedUrl":%q},
+			{"text":"Software Engineer","hostedUrl":%q}
+		]`, first, second)), nil
+	})
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		want  []string
+		known int
+	}{
+		{name: "two fresh openings", want: []string{first, second}},
+		{name: "first opening already saved", files: map[string]string{
+			"jobs/SWE/saved/meta.yml": meta + "url: " + first + "\n",
+		}, want: []string{second}, known: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := openWorkspaceWith(t, settings, tc.files)
+			result, err := web.Run(t.Context(), s, sweep.Request{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var kept []string
+			for _, role := range result.ToAssess {
+				kept = append(kept, role.URL)
+			}
+			if !slices.Equal(kept, tc.want) || result.Known != tc.known {
+				t.Errorf("kept %v, counted %d known, want %v with %d known", kept, result.Known, tc.want, tc.known)
+			}
+		})
+	}
+}
+
+func TestRunKeepsGreenhouseOpeningsWithIDsInBothPathAndQuery(t *testing.T) {
+	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"greenhouse","type":"api","platform":"greenhouse","targets":["acme"]}]}`)
+	const first = "https://jobs.example.test/careers/4811001?gh_jid=4811001"
+	const second = "https://jobs.example.test/careers/4822002?gh_jid=4822002"
+	web := serve(func(r *http.Request) (*http.Response, error) {
+		return ok(r, fmt.Sprintf(`{"jobs":[
+			{"title":"Software Engineer (Payments)","absolute_url":%q},
+			{"title":"Software Engineer (Search)","absolute_url":%q}
+		]}`, first, second)), nil
+	})
+	result, err := web.Run(t.Context(), s, sweep.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, role := range result.ToAssess {
+		kept = append(kept, role.URL)
+	}
+	if !slices.Equal(kept, []string{first, second}) {
+		t.Errorf("kept %v, want both openings", kept)
+	}
+}
+
+func TestRunMatchesTheStoreWhenOnlyAnotherHostHasTheOpening(t *testing.T) {
+	const settings = `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["acme"]}]}`
+	meta := "schema: 1\ntitle: Software Engineer\ncompany: Acme\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: " + time.Now().Format(time.DateOnly) + "}\n"
+	const address = "https://jobs.example.test/acme/4812"
+	s, _ := openWorkspaceWith(t, settings, map[string]string{
+		"jobs/SWE/first/meta.yml": meta + "url: https://jobs.example.test/acme/4811\n",
+		"jobs/SWE/board/meta.yml": meta + "url: https://board.example.test/job/9811\n",
+	})
+	match, err := s.DuplicateCheck().Find(map[string]string{
+		"company": "Acme", "title": "Software Engineer", "url": address,
+	}, "")
+	if err != nil || match == nil || filepath.Base(match.Folder) != "board" {
+		t.Fatalf("store match = %+v (%v), want the listing on the other host", match, err)
+	}
+	web := serve(func(r *http.Request) (*http.Response, error) {
+		return ok(r, fmt.Sprintf(`[{"text":"Software Engineer","hostedUrl":%q}]`, address)), nil
+	})
+	result, err := web.Run(t.Context(), s, sweep.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.ToAssess) != 0 || result.Known != 1 {
+		t.Errorf("kept %d, counted %d known, want zero kept and one known", len(result.ToAssess), result.Known)
+	}
+}
+
 // An ad saved under the employer's own url is still the listing named in aggregator_url,
 // which capture_lead would refuse to save again.
 func TestRunDropsAdsCapturedFromTheSameListing(t *testing.T) {
+	t.Parallel()
 	s, _ := openWorkspaceWith(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`,
 		map[string]string{"jobs/SWE/saved/meta.yml": "schema: 1\ntitle: Saved\ncompany: Exampleco\ntrack: SWE\n" +
 			"url: https://employer.example.test/careers/1\n" +
@@ -263,6 +357,7 @@ func TestRunDropsAdsCapturedFromTheSameListing(t *testing.T) {
 // One role listed under "Acme" on one board and "Acme Pty Ltd" on another, with different
 // addresses, is one role in the run.
 func TestRunKeepsOneRoleListedUnderPtyLtdAndPlainName(t *testing.T) {
+	t.Parallel()
 	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["acme","acme-pty-ltd"]}]}`)
 	web := serve(func(r *http.Request) (*http.Response, error) {
 		board := "acme"
@@ -280,7 +375,73 @@ func TestRunKeepsOneRoleListedUnderPtyLtdAndPlainName(t *testing.T) {
 	}
 }
 
+// exclude_titles drops a role by its title and counts it among the filtered total, without
+// touching one whose title does not match.
+func TestRunExcludesTitlesAndCountsThem(t *testing.T) {
+	t.Parallel()
+	s, _ := openWorkspace(t, `{"tracks":["SWE"],"search_rules":{"exclude_titles":["Software"]},
+		"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`)
+	web := serve(func(r *http.Request) (*http.Response, error) {
+		var jobs []string
+		for i, title := range []string{"Software Engineer", "Backend Engineer"} {
+			jobs = append(jobs, fmt.Sprintf(`{"text":%q,"hostedUrl":"https://jobs.example.test/%d"}`, title, i))
+		}
+		return ok(r, "["+strings.Join(jobs, ",")+"]"), nil
+	})
+	result, err := web.Run(t.Context(), s, sweep.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, role := range result.ToAssess {
+		kept = append(kept, role.Title)
+	}
+	if !slices.Equal(kept, []string{"Backend Engineer"}) {
+		t.Errorf("kept %q, want only Backend Engineer", kept)
+	}
+	if len(result.Filtered) != 1 || result.Filtered[0].Reason != store.FilterTitle || result.Filtered[0].Title != "Software Engineer" {
+		t.Errorf("filtered = %+v", result.Filtered)
+	}
+	report, _, err := s.ReadSweepReport(0, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(report), "1 filtered by rules") || !strings.Contains(string(report), "| title | 1 |") {
+		t.Errorf("the report does not count the title rule:\n%s", report)
+	}
+}
+
+func TestRunRefusesNonListTitleExclusions(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write(t, filepath.Join(root, "workspace.json"), `{"search_rules":{"exclude_titles":false}}`)
+	s, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SweepSettings(sweep.CompileBlockers); err == nil || !strings.Contains(err.Error(), "search_rules.exclude_titles") {
+		t.Fatalf("SweepSettings returned %v, want an exclude_titles error", err)
+	}
+}
+
+// With no title patterns set, a role is kept whatever its title.
+func TestRunKeepsTitlesWithNoExclusion(t *testing.T) {
+	t.Parallel()
+	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`)
+	web := serve(func(r *http.Request) (*http.Response, error) {
+		return ok(r, `[{"text":"Backend Engineer","hostedUrl":"https://jobs.example.test/1"}]`), nil
+	})
+	result, err := web.Run(t.Context(), s, sweep.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.ToAssess) != 1 || len(result.Filtered) != 0 {
+		t.Errorf("kept %d, filtered %d", len(result.ToAssess), len(result.Filtered))
+	}
+}
+
 func TestRunOrdersByThePreferredPlaceWithoutChangingWhatIsKept(t *testing.T) {
+	t.Parallel()
 	plugin, err := filepath.Abs("../../../plugin")
 	if err != nil {
 		t.Fatal(err)

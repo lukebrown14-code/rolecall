@@ -138,6 +138,7 @@ func fixtureRows(t *testing.T) map[string]*applicationColumnsRow {
 }
 
 func TestTypedRowMatchesTextProjectionForEveryFixture(t *testing.T) {
+	t.Parallel()
 	for path, r := range fixtureRows(t) {
 		assertTypedMatchesText(t, path, r)
 	}
@@ -192,6 +193,7 @@ func mutate(rng *rand.Rand, base *applicationColumnsRow) *applicationColumnsRow 
 }
 
 func TestTypedRowMatchesTextProjectionForDamagedRows(t *testing.T) {
+	t.Parallel()
 	rows := fixtureRows(t)
 	paths := slices.Sorted(func(yield func(string) bool) {
 		for p := range rows {
@@ -215,6 +217,7 @@ func TestTypedRowMatchesTextProjectionForDamagedRows(t *testing.T) {
 }
 
 func TestTypedRowReportsBrokenHistory(t *testing.T) {
+	t.Parallel()
 	rows := fixtureRows(t)
 	for _, r := range rows {
 		missing := *r

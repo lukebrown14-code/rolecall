@@ -10,6 +10,7 @@ import (
 )
 
 func TestOpenCVPDFServesOnlyABuiltRegularFile(t *testing.T) {
+	t.Parallel()
 	root := workspaceRoot(t)
 	writeProfileFile(t, filepath.Join(root, "cv", "general.md"), "# Sam\n")
 	writeProfileFile(t, filepath.Join(root, "cv", "out", "general", "Sam Resume.pdf"), "%PDF")

@@ -20,7 +20,7 @@ const (
 
 type discoveryInput struct {
 	ListingStatus       string         `json:"listing_status,omitempty" jsonschema:"Observed listing status: live, expired, inaccessible, incomplete or unverified. Supply for Harness searches."`
-	RememberSkip        bool           `json:"remember_skip,omitempty" jsonschema:"Remember skipped and excluded ads only at the Owner’s request"`
+	RememberSkip        *bool          `json:"remember_skip,omitempty" jsonschema:"Record skipped and excluded ads by default. Set false to opt out for this call"`
 	PreferencesRevision store.Revision `json:"preferences_revision,omitempty" jsonschema:"Current Track preference revision when checking hard criteria"`
 	Required            string         `json:"required,omitempty" jsonschema:"met, unmet or unknown for all Required criteria"`
 	DealBreaker         string         `json:"deal_breaker,omitempty" jsonschema:"present, absent or unknown for any Deal-breaker"`
@@ -56,22 +56,36 @@ func (w *writer) discoverLead(in discoveryInput) (discoveryResult, error) {
 	if same != "" {
 		return discoveryResult{Decision: "duplicate", ID: applicationID(w.store.Root(), same), Reason: why, ListingStatus: in.ListingStatus}, nil
 	}
-	out, err = w.decideDiscovery(in, keys)
+	prefs, err := w.store.SearchPreferences(ad.Track)
+	if err != nil {
+		return out, preferenceError(err)
+	}
+	out, err = w.decideDiscovery(in, keys, prefs)
 	if out.ListingStatus == "" {
 		out.ListingStatus = in.ListingStatus
 	}
 	if err != nil || out.Decision == "saved" {
 		return out, err
 	}
-	reason := ""
-	if in.RememberSkip && (out.Decision == discoveryExcluded || out.Decision == discoverySkipped) {
-		reason = out.Reason
+	skip := ad.skipRecord()
+	if (in.RememberSkip == nil || *in.RememberSkip) && (out.Decision == discoveryExcluded || out.Decision == discoverySkipped) {
+		skip.Reason = out.Reason
+		skip.PreferencesRevision = prefs.Revision
+		if in.OneOff != nil {
+			// A temporary threshold must never match a later search with saved preferences.
+			skip.PreferencesRevision = store.RevisionOf([]byte(string(prefs.Revision) + ":" + in.OneOff.MinimumFit.String() + ":" + in.OneOff.MinimumInterest.String()))
+		}
 	}
-	out.PreviousSkip, err = w.store.DiscoverySkip(ad.Track, ad.URL, ad.Company, ad.Title, ad.JDMarkdown, reason)
+	previous, err := w.store.DiscoverySkip(skip, ad.JDMarkdown)
+	out.PreviousSkip = previous.Reason
 	return out, err
 }
 
-func (w *writer) decideDiscovery(in discoveryInput, keys map[string]string) (discoveryResult, error) {
+func (ad captureLeadInput) skipRecord() store.SkippedAd {
+	return store.SkippedAd{Track: ad.Track, URL: ad.URL, Company: ad.Company, Title: ad.Title}
+}
+
+func (w *writer) decideDiscovery(in discoveryInput, keys map[string]string, prefs store.SearchPreferences) (discoveryResult, error) {
 	var out discoveryResult
 	ad := in.Ad
 	now := time.Now()
@@ -98,10 +112,6 @@ func (w *writer) decideDiscovery(in discoveryInput, keys map[string]string) (dis
 		if keys[keyURL] == "" || store.IsSearchURL(keys[keyURL]) {
 			return discoveryResult{Decision: discoveryReview, ListingStatus: listingUnverified, Reason: "A verified posting needs its own ad URL"}, nil
 		}
-	}
-	prefs, err := w.store.SearchPreferences(ad.Track)
-	if err != nil {
-		return out, preferenceError(err)
 	}
 	paused, err := w.store.PausedTracks()
 	if err != nil {
@@ -174,12 +184,42 @@ func (w *writer) lookupDiscovery(_ context.Context, ad captureLeadInput) (discov
 	if same != "" {
 		return discoveryResult{Decision: "duplicate", ID: applicationID(w.store.Root(), same), Reason: why}, nil
 	}
-	reason, err := w.store.DiscoverySkip(ad.Track, ad.URL, ad.Company, ad.Title, ad.JDMarkdown, "")
+	previous, err := w.store.DiscoverySkip(ad.skipRecord(), ad.JDMarkdown)
 	if err != nil {
 		return discoveryResult{}, err
 	}
-	if reason != "" {
-		return discoveryResult{Decision: discoverySkipped, PreviousSkip: reason}, nil
+	if previous.Reason != "" {
+		prefs, err := w.store.SearchPreferences(ad.Track)
+		if err != nil {
+			return discoveryResult{}, preferenceError(err)
+		}
+		if previous.PreferencesRevision != prefs.Revision {
+			return discoveryResult{Decision: "assess", PreviousSkip: previous.Reason}, nil
+		}
+	}
+	findings, err := w.store.CheckCapture(sweep.CompileBlockers, keys, "", time.Now())
+	if err != nil {
+		return discoveryResult{}, about(w.store.Root(), err)
+	}
+	for _, finding := range findings {
+		if finding.Reason == store.FilterTitle {
+			return discoveryResult{Decision: discoveryExcluded, Reason: finding.Note}, nil
+		}
+	}
+	if previous.Reason != "" {
+		return discoveryResult{Decision: discoverySkipped, PreviousSkip: previous.Reason}, nil
 	}
 	return discoveryResult{Decision: "assess"}, nil
+}
+
+type skippedAdsInput struct {
+	Track string `json:"track"`
+}
+type skippedAdsResult struct {
+	Ads []store.SkippedAd `json:"ads"`
+}
+
+func (w *writer) listSkippedAds(_ context.Context, in skippedAdsInput) (skippedAdsResult, error) {
+	ads, err := w.store.SkippedAds(in.Track)
+	return skippedAdsResult{Ads: ads}, err
 }

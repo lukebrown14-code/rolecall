@@ -10,6 +10,7 @@ import (
 )
 
 func TestBrokenFolders(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	write := func(name, text string) {
 		t.Helper()
@@ -64,6 +65,7 @@ func TestBrokenFolders(t *testing.T) {
 // A track or Application folder that is a symlink is named, never followed: wherever it leads,
 // it is not read, and an Application behind it would break the check if it were.
 func TestBrokenFoldersNamesSymlinks(t *testing.T) {
+	t.Parallel()
 	root, outside := t.TempDir(), t.TempDir()
 	// Applications with no jd.md: followed, each would be reported as "jd.md is empty".
 	for _, dir := range []string{
@@ -115,6 +117,7 @@ func TestBrokenFoldersNamesSymlinks(t *testing.T) {
 // A jobs/ that is a symlink is one finding naming it, and what it leads to is not read:
 // the Applications behind it would otherwise be checked as if they were in the Workspace.
 func TestBrokenFoldersNamesASymlinkedJobsFolder(t *testing.T) {
+	t.Parallel()
 	root, outside := t.TempDir(), t.TempDir()
 	app := filepath.Join(outside, "SWE", "app")
 	if err := os.MkdirAll(app, 0o700); err != nil {

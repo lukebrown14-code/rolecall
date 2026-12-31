@@ -107,14 +107,31 @@ func (a Application) BuiltPDFs(document string) []string {
 	return names
 }
 
-// pdfOf reports that a PDF's name says it is that Document's: "resume-acme.pdf", or "Resume"
-// anywhere in the name, as earlier builds and the Owner's own files have it.
+// pdfOf identifies the Document from the current prefix or the legacy naming convention.
 func pdfOf(name, document string) bool {
+	if strings.HasPrefix(name, "resume-") {
+		return document == AttachedResume
+	}
+	if strings.HasPrefix(name, "cover-letter-") {
+		return document == AttachedCoverLetter
+	}
+	stem := strings.TrimSuffix(name, filepath.Ext(name))
+	resume, letter := strings.Contains(stem, "Resume"), strings.Contains(stem, "Cover Letter")
+	if resume && letter {
+		// The name says which first as " - Cover Letter - ", or else ends with it.
+		r, l := strings.Index(stem, " - Resume - "), strings.Index(stem, " - Cover Letter - ")
+		if r >= 0 || l >= 0 {
+			letter = l >= 0 && (r < 0 || l < r)
+		} else {
+			letter = strings.HasSuffix(stem, " Cover Letter")
+		}
+		resume = !letter
+	}
 	switch document {
 	case AttachedResume:
-		return strings.HasPrefix(name, "resume-") || strings.Contains(name, "Resume")
+		return resume
 	case AttachedCoverLetter:
-		return strings.HasPrefix(name, "cover-letter-") || strings.Contains(name, "Cover Letter")
+		return letter
 	}
 	return false
 }

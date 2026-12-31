@@ -115,6 +115,61 @@ func TestCaptureLeadOverrideAlone(t *testing.T) {
 	}
 }
 
+// A title an exclude_titles pattern rules out refuses a Lead the same way an age past the
+// limit does, and ignore_search_rules saves it anyway, as when the Owner asks for it.
+func TestCaptureLeadTitleExclusionCanBeOverridden(t *testing.T) {
+	t.Parallel()
+	session, root := workspaceCopyWith(t, `{"tracks":["SWE","Platform"],"search_rules":{"exclude_titles":["Lead"]},
+		"sources":[{"name":"greenhouse","type":"api","platform":"greenhouse","targets":["cultureamp"]}]}`)
+	got := refuses(t, session, root, "capture_lead", newLead(map[string]any{"title": "Lead Engineer"}), mcp.Refused)
+	for _, part := range []string{"Search rule", "title contains Lead", "ignore_search_rules", "ask the Owner"} {
+		if !strings.Contains(got.Message, part) {
+			t.Errorf("refusal %q does not say %q", got.Message, part)
+		}
+	}
+	// A title the pattern does not match is saved without one.
+	callOK(t, session, "capture_lead", newLead(map[string]any{"title": "Backend Engineer", "url": "https://example.test/acme/4822"}))
+	// The Owner asked for a matching ad to be saved anyway.
+	out := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{
+		"title": "Lead Engineer", "ignore_search_rules": true, "url": "https://example.test/acme/4823",
+	})))
+	said := strings.Join(out.Warnings, "\n")
+	for _, part := range []string{"ignore_search_rules", "title contains Lead", "no Search rule will dismiss " + out.ID} {
+		if !strings.Contains(said, part) {
+			t.Errorf("warnings %q do not say %q", said, part)
+		}
+	}
+	if meta := recordText(t, root, out.ID); !strings.Contains(meta, overruledLine) {
+		t.Errorf("meta.yml does not hold %s:\n%s", overruledLine, meta)
+	}
+}
+
+func TestLookupDiscoveryExcludesMatchingTitles(t *testing.T) {
+	t.Parallel()
+	session, _ := blankWorkspace(t, `{"tracks":["SWE"],"search_rules":{"exclude_titles":["Lead"]}}`)
+	type decision struct{ Decision, Reason, ID string }
+	check := func(ad map[string]any, want string) decision {
+		t.Helper()
+		got := decode[decision](t, callTool(t, session, "lookup_discovery", ad))
+		if got.Decision != want {
+			t.Fatalf("lookup = %+v, want %s", got, want)
+		}
+		return got
+	}
+	ad := newLead(map[string]any{"title": "Lead Engineer", "ignore_search_rules": true})
+	if got := check(ad, "excluded"); !strings.Contains(got.Reason, "title contains Lead") {
+		t.Errorf("exclusion reason = %q", got.Reason)
+	}
+	saved := decode[captureOut](t, callTool(t, session, "capture_lead", ad))
+	if got := check(ad, "duplicate"); got.ID != saved.ID {
+		t.Errorf("duplicate id = %q, want %q", got.ID, saved.ID)
+	}
+	check(newLead(map[string]any{
+		"title": "Backend Engineer", "jd_markdown": "Work alongside the Lead Engineer.",
+		"url": "https://example.test/backend",
+	}), "assess")
+}
+
 // overruledLine is how a new folder's meta.yml says no Search rule may dismiss it.
 const overruledLine = `filter_overruled: "true"` + "\n"
 
@@ -249,7 +304,7 @@ func TestGetApplicationReturnsEveryWritableKey(t *testing.T) {
 		"pay_min": 90, "pay_max": 110, "pay_unit": "hour", "currency": "AUD",
 	}
 	arguments := inputsOf(t, "capture_lead")
-	for _, option := range []string{"jd_markdown", "allow_duplicate", "ignore_search_rules"} {
+	for _, option := range []string{"jd_markdown", "ad_ref", "allow_duplicate", "ignore_search_rules"} {
 		delete(arguments, option)
 	}
 	if got, want := slices.Sorted(maps.Keys(captured)), slices.Sorted(maps.Keys(arguments)); !slices.Equal(got, want) {

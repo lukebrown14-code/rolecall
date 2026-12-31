@@ -74,6 +74,7 @@ func onTrack(t *testing.T, s *store.Store, track string) int {
 }
 
 func TestRenameTrackRewritesApplicationsArchiveTracksAndRoles(t *testing.T) {
+	t.Parallel()
 	s := archivedStore(t)
 	// The archived Application is not in Scan, so it comes on top of the count.
 	want := onTrack(t, s, "SWE") + 1
@@ -119,6 +120,7 @@ func TestRenameTrackRewritesApplicationsArchiveTracksAndRoles(t *testing.T) {
 
 // TrackUseAll counts every Track in one pass and agrees with the per-Track count.
 func TestTrackUseAllCountsEveryTrack(t *testing.T) {
+	t.Parallel()
 	s := archivedStore(t)
 	counts, err := s.TrackUseAll()
 	if err != nil {
@@ -138,6 +140,7 @@ func TestTrackUseAllCountsEveryTrack(t *testing.T) {
 // A record whose fields do not read as an Application still has a Track, so a rename
 // covers it with the rest.
 func TestRenameTrackRenamesMalformedRecords(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	db, err := sql.Open("sqlite", filepath.Join(s.Root(), "rolecall.sqlite"))
 	if err != nil {
@@ -161,6 +164,7 @@ func TestRenameTrackRenamesMalformedRecords(t *testing.T) {
 }
 
 func TestRenameTrackWithoutRolesFile(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
 		t.Fatal(err)
@@ -184,6 +188,7 @@ func TestRenameTrackWithoutRolesFile(t *testing.T) {
 }
 
 func TestRenameTrackRefusesBadNamesBeforeWriting(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	for _, name := range []string{"", "  ", "a/b", "platform", ".", "..", "_archive", "_Archive", "manual-sweeps", "Manual-Sweeps", ".git", `a\b`} {
 		if _, err := s.RenameTrack("SWE", name); err == nil {
@@ -199,6 +204,7 @@ func TestRenameTrackRefusesBadNamesBeforeWriting(t *testing.T) {
 }
 
 func TestRenameTrackAllowsChangingCaseOnly(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	if _, err := s.RenameTrack("Platform", "PLATFORM"); err != nil {
 		t.Fatal(err)
@@ -212,6 +218,7 @@ func TestRenameTrackAllowsChangingCaseOnly(t *testing.T) {
 // After import, Track counts come from SQLite and must agree with what the same Workspace's
 // files gave before it: every Application on each Track, the archive included.
 func TestTrackCountsSurviveTheImport(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS("../../../examples/workspace")); err != nil {
 		t.Fatal(err)

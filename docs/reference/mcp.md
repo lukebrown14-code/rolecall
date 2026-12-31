@@ -121,7 +121,7 @@ local user and may use your Harness's provider according to that Harness's setti
   `.rolecall-activity.log` in the Workspace (SCHEMA.md, ADR-0019): the tool, the
   Application id, the outcome code and the error message the client saw. `check_listings`,
   `run_sweep` and `build_documents` also list the hosts they contacted (at most 50, never a
-  path), and `update_settings` and `restore_setting` the keys they changed. A call an AI guardrail
+  path), and `update_settings`, `edit_source` and `restore_setting` the keys they changed. A call an AI guardrail
   refused, or asked the Owner about, names the Guardrail and the outcome (Guardrails, below). Read tools add nothing. No tool or
   resource serves the log.
 - **Replaced text.** Before one of those four replaces a file with other text, it copies what was
@@ -247,13 +247,13 @@ calls.
 | Applications | `update_application`, `edit_application`, `set_interest`, `edit_notes`, `move_application`, `apply_rules`, `save_application_event`, `restore_application_version` |
 | Documents and files | `delete_document`, `restore_document_version`, `attach_file`, `remove_attached_file`, `delete_cv`, `attach_general_cv_file`, `remove_general_cv_file`; `restore_deleted_item` for a CV or a general CV file |
 | Tracks | `create_track`, `rename_track`, `reorder_tracks`, `set_track_paused`, `delete_track`, `save_target_role`, `delete_target_role`, `save_track_positioning`, `apply_track_suggestion`; `restore_deleted_item` for a Track or role family |
-| Search and settings | `save_search_preferences`, `update_settings`, `restore_setting`, `set_template_preset` |
+| Search and settings | `save_search_preferences`, `update_settings`, `edit_source`, `restore_setting`, `set_template_preset`; `restore_deleted_item` for a Source |
 
 - **Everyday work** has no Guardrail: `capture_lead`, `discover_lead`, `import_applications`,
   `update_jd`, `set_fit`, `set_role_assessment`, `write_document`, `write_cv`, `build_documents`,
   `build_cv`, `run_sweep`, `check_listings`, `fetch_ad`, `record_manual_search`,
-  `save_interview_preparation`, `record_feedback`, and `document_history`, which only records
-  versions of files changed outside Rolecall.
+  `save_interview_preparation`, `record_feedback`, `export_pdf`, which changes nothing in the
+  Workspace, and `document_history`, which only records versions of files changed outside Rolecall.
 - **Its own approval:** `browser_submission` keeps it in every mode.
 - **Read-only tools** and `profile_onboarding` with `status` are never guarded.
 - **Onboarding:** `profile_onboarding` goes ahead in every mode until `profile/master-profile.md`
@@ -263,7 +263,7 @@ calls.
   each time without a prompt. `import`, `confirm` and `discard` never have the exception, and
   neither does a new session. When the Profile cannot be read, the Guardrail applies. No other
   tool is exempt.
-- **Per call:** the two restore tools take the Guardrail of what that call restores. A
+- **Per call:** `restore_profile_version` and `restore_deleted_item` take the Guardrail of what that call restores. A
   `restore_deleted_item` of an unknown item is `not_found`.
 - A call under two Guardrails takes the stricter mode.
 
@@ -275,7 +275,7 @@ calls.
 |---|---|---|
 | `list_applications` | `status?`, `track?`, `fit?`, `query?` (title/company text), `follow_up_due?` | id, title, company, track, Status, Fit, closes, Ready steps, malformed flag, `follow_up` |
 | `get_application` | `id` | all `meta.yml` keys, `status_log`, Document state and progress, including `pdf_ready` for each current built or attached PDF and separate out-of-date flags, which Inputs exist, `follow_up` |
-| `get_document_preparation` | `id` | Application revision, saved ad, primary Track positioning, Cover letter requirement, current length and Key Skills limits, remaining readiness steps |
+| `get_document_preparation` | `id` | Application revision, saved ad, primary Track positioning, Cover letter requirement, current length and Key Skills limits, remaining readiness steps, and a `warnings` line when the saved ad is not the full one |
 | `read_application_file` | `id`, `file`: `jd` · `gaps` · `fit` · `resume` · `cover-letter` · `follow-up` · `prep` · `answers` · `notes` | the file's text, and for `notes` its `revision` for `edit_notes` |
 | `read_cv` | `name`, as `write_cv` takes it | `name`, `path`, `revision` and the `text` of `cv/<name>.md`, at most 1 MiB. Read it before replacing or deleting it |
 | `find_duplicates` | `url?`, `title?`, `company?` | Applications that are likely duplicates (SCHEMA.md rule) |
@@ -308,16 +308,17 @@ parse.
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
-| `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
-| `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | open-world and not read-only; saves nothing. Refuses, as `invalid` with kind `too_long`, a `url` over 2,000 characters or with a query string over 1,024, before any request. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
-| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | roles to assess with favourable signals come first, then those in `search_area.preferred_place`, then by title; sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
+| `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search, each one's `label` and when it was last searched | without `sources` in `workspace.json`, the default boards and hand searches |
+| `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `ad_ref`, `warnings` | open-world and not read-only; saves no Application, only the short-lived copy `ad_ref` names. Refuses, as `invalid` with kind `too_long`, a `url` over 2,000 characters or with a query string over 1,024, before any request. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
+| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health, `jobs_found` and `incomplete` | roles to assess with favourable signals come first, then those in `search_area.preferred_place`, then by title; sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
-| `lookup_discovery` | capture fields directly | decision, optional id, reason or previous_skip | read before rating. Saved duplicates take precedence over remembered Track skips. Assess only `assess` results unless the Owner requests another look. Manual capture remains available |
+| `lookup_discovery` | capture fields directly | decision, optional id, reason or previous_skip | read before rating. Checks saved duplicates first. Reassess stale skips before applying current title exclusions. Assess only `assess` results unless the Owner requests another look. Manual capture remains available |
+| `list_skipped_ads` | `track` | `ads` | Skipped ads for one Track, newest first. Older entries have only the Track, ad key and reason |
 | `discover_lead` | `ad` (capture fields), `assessment` (role assessment fields without id), `listing_status?`, `preferences_revision?`, `required?`, `deal_breaker?`, `one_off?`, `remember_skip?` | decision, optional id, reason, listing_status and previous_skip | automatic discovery in a migrated Workspace. Only saved creates a Lead. Duplicate returns its existing id. Review, excluded and skipped create no Application |
-| `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `cover_letter_requirement?`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
+| `capture_lead` | track, `url?`, title, company (both optional with `ad_ref`), `ad_ref?` or `jd_markdown`, `jd_completeness?`, `cover_letter_requirement?`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `jd_completeness` of an `ad_ref` ad, `warnings` | creates the folder and its first `Lead` entry. Makes no web request. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap, or whose title matches an excluded word. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again, `previous` | `destructiveHint`; replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
 | `check_listings` | `ids?` (without them, every Lead with an http or https `url`) | counts `live`, `gone`, `closed`, `unchecked`, and `listings`: id, title, company, `state`, `reason` when unchecked | writes only `listing` and `listing_checked`, on a Lead; idempotent and open-world. Dismisses nothing. See below |
-| `record_manual_search` | `results`: a list of `source`, `query`, `location?`, `status` (`searched` · `blocked` · `skipped`), `count?`, `note?` | `path`, `date`, `recorded` | adds one file under `jobs/manual-sweeps/`, so the next report shows when each Source was last searched. See below |
+| `record_manual_search` | `results`: a list of `source`, `query`, `location?`, `status` (`searched` · `blocked` · `skipped`), `count?`, `note?`, `results_url?`, `site_total?`, `jobs?` (`title`, `company?`, `url?`) | `path`, `date`, `recorded` | adds one file under `jobs/manual-sweeps/`, so the next report shows when each Source was last searched. See below |
 | `check_rules` | `include_drafts?` | `would_dismiss`, `drafts` and `borderline` Applications, with reasons | dry run only; `include_drafts` lists Drafts in `would_dismiss` |
 | `apply_rules` | `ids` (from a `check_rules` result), `include_drafts?` | dismissed ids and a result per id | `destructiveHint`; appends `Dismissed` with `filter_reason`; a Draft only with `include_drafts`, and neither when its `status_log` shows it was ever sent; runs the rules again first |
 
@@ -330,6 +331,32 @@ tell a job ad's address from any other. So `fetch_ad` is not marked read-only: s
 to ask before each call, and check the host. Each call is recorded in the Workspace's activity
 log (`.rolecall-activity.log`, SCHEMA.md): the host, the time and the outcome, never the path,
 query string or page. Review it to see which hosts a client contacted.
+
+**Saving a fetched ad.** `fetch_ad` keeps the text and facts it read and returns their
+`ad_ref`. `capture_lead` with that `ad_ref` saves the text whole, so the client does not
+retype it. `capture_lead` never makes a web request: only `fetch_ad` sends an address, so one
+approval setting covers it.
+
+- The copy is in `.rolecall-fetched/` in the Workspace, which its own `.gitignore` keeps out
+  of Git, so a server restarted between the two
+  calls still has it. It lasts an hour, and 20 are kept, the oldest dropped first. An unknown
+  or expired `ad_ref` saves nothing and says to fetch again.
+- There is no `ad_ref` for a sign-in page or for text over 1 MiB. A warning says to paste. A
+  sign-in page is one at a sign-in address, one whose own title says to sign in or log in, or
+  one with a password field and no `JobPosting` data.
+- `title`, `company`, `url`, `posted` and `closes` come from the copy when left out. A warning
+  lists what was taken. What the client gives wins. A `url` equal to the one `fetch_ad` was
+  given is not a correction: the address the text was read from is saved, and for a followed
+  listing, the listing as `aggregator_url`. Duplicate checks cover both addresses too.
+- A close date the page gives but that cannot be read sets `closes_unclear`.
+- `jd_completeness` is normally left out. It is `summary` for a listing's own copy or a page
+  over 2 MB, `blurb` under 600 characters, and `full` only when the page's `JobPosting` data
+  holds a description of 600 characters or more, all of it in the saved text, the page has no
+  sign-in title or password field, and nothing in the text, that data or what the page shows reads as a teaser ("…", "continue reading",
+  "read more"). Otherwise it is not recorded, and a warning says so. The client may give
+  `summary` or `blurb` to lower it, never `full` to raise it.
+- Pasted text still goes as `jd_markdown` with `jd_completeness`. `discover_lead` and
+  `lookup_discovery` take no `ad_ref`: they need `jd_markdown`.
 
 Harness searches should supply the observed `listing_status`. Use `live` only for
 an open posting you verified. It needs an individual ad URL and full or summarised ad
@@ -368,14 +395,35 @@ cancelled or runs out of time. The ads checked longest ago go first.
 **Recording hand searches.** `record_manual_search` saves one run's results in a
 file SCHEMA.md describes. `source` names an enabled Source
 that is searched by hand, ignoring case; `query` is required; a `searched` result needs a
-`count` of 0 or more, and a `blocked` or `skipped` one a `note` and no `count`. `query` and
-`location` take at most 300 characters, `note` 2,000, a call 500 results and the file 1 MiB.
+`count` of 0 or more, and a `blocked` or `skipped` one a `note` and no `count`. `query`,
+`location` and a job's `title` and `company` take at most 300 characters, `note` and a link
+2,000, a search 100 `jobs`, a call 500 results and the file 1 MiB. `count` is how many roles
+passed the Owner's rules, `jobs` lists them, and `site_total` is the total the site showed.
+`count` can be higher than the number of `jobs`, never lower. Links must be `http` or `https`.
+Calls without the three new fields still work. The Owner can confirm the Source only from a
+search whose `results_url` is on the Source's own site: the host of its `url` or `search_url`,
+or a subdomain of it.
 One bad result refuses them all, as `invalid`, naming its place in the list. Texts are saved on
 one line, without control or hidden characters. The file is new each time and private, and
 nothing is written when `jobs/` or `jobs/manual-sweeps/` is a symlink.
 
-**Saving a refused ad.** When the Owner asks for an ad to be saved anyway, and only then,
-Automatic discovery reads the Track’s `get_search_preferences` revision. For free-text
+**Source labels.** `list_sources` and the Sweep report give each Source a `label`:
+`Checked by Rolecall`, `Unconfirmed`, `Confirmed by you` or `Check again` (GLOSSARY.md). A Source
+searched by hand has `last_searched`, `last_successful_search`, `jobs_found`, `site_total` and
+`problem`; an `api` Source has the same for each target under `boards`. An absent date means
+never searched, and an absent `jobs_found` means not recorded: neither is 0 jobs. A search
+recorded by an older Rolecall has `jobs_reported` instead, which may count roles that did not
+pass the rules. A board read only in part keeps its last full read's date and count. The label is
+read-only. Only the Owner confirms a Source, in the Desktop app: no tool sets, changes or copies
+a confirmation in any Guardrail mode, and none brings one back. A client that changes a Source's
+address, search link or type moves it to `Check again`, and changing it back does not undo that.
+
+**No silent zeros.** `run_sweep` fails a board whose reply is not the shape its Platform gives,
+rather than reporting 0 jobs. A board read only in part has `incomplete: true` and a `note` saying
+how many jobs are missing, such as those past the 1,000 cap or beyond the first page of a
+Michael Page category. So has a board whose ad text was cut short by the time limit.
+
+**Automatic discovery.** Read the Track’s `get_search_preferences` revision. For free-text
 hard criteria pass that revision as `preferences_revision`, `required` as met, unmet or
 unknown and `deal_breaker` as present, absent or unknown. Missing or stale checks need
 review. Automatic capture ignores both manual overrides. Hard rules always apply.
@@ -383,9 +431,19 @@ review. Automatic capture ignores both manual overrides. Hard rules always apply
 The `thresholds` category in `save_search_preferences` and `resolve_temporary_search`
 takes `minimum_fit` (default Medium) and optional `minimum_interest` (default unrestricted).
 Each rating is High, Medium or Low. A Track replaces the entire category until reset.
-A requested `one_off` uses the same shape for one call. With Owner opt-in,
-`remember_skip` stores a Track-scoped identity digest and reason for excluded or skipped
-ads. A previous skip is informational and never prevents a fresh decision.
+A requested `one_off` uses the same shape for one call.
+
+**Skipped ads.** By default `discover_lead` records `excluded` and `skipped` results.
+Explicit `remember_skip: false` opts out for that call. A repeat updates the same
+Track entry with the title, company, URL, reason, date and preferences revision.
+No ad text is kept. A `review` or `duplicate` creates no entry.
+`lookup_discovery` returns `assess` with `previous_skip` after a one-off threshold,
+when the revision is unknown or when preferences (including inherited values)
+or Search rules change. The Owner can open Settings → Tracks, choose a Track
+and use **Save as Lead** once the job details are known. This clears the skip from every Track
+and protects the Lead from Search rules.
+
+**Saving a refused ad.** Use overrides only when the Owner asks to save the ad anyway.
 
 Manual `capture_lead` takes two options, both `false` by default. They are options of the call, never
 `meta.yml` keys, and each overrides only its own refusal. Validation still applies.
@@ -393,13 +451,17 @@ Manual `capture_lead` takes two options, both `false` by default. They are optio
 | Option | Overrides |
 |---|---|
 | `allow_duplicate` | the likely-duplicate and same-listing refusals |
-| `ignore_search_rules` | the age-limit and applicant-cap refusals |
+| `ignore_search_rules` | the age-limit, applicant-cap and excluded-title refusals |
 
 The save returns a warning naming what was overridden, with the duplicate's id or the rule.
 When an option did override a refusal, the new `meta.yml` also gets `filter_overruled: true`
 (SCHEMA.md), so no Search rule dismisses the Lead: `check_rules` does not list it, and
 `apply_rules` refuses it. An option that had nothing to override writes nothing. No client sets
 the key itself.
+
+Rule checks report `title` for a title exclusion. On dismissal, Rolecall stores
+`filter_reason: blocker` and the matched pattern in `filter_note` so v0.11.x can read the
+Application.
 
 #### Search preferences
 
@@ -432,7 +494,8 @@ preferences (below) are not Workspace settings.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `get_settings` | `history?`: a writable key | `revision`, `values` (every setting that is set), `writable`, `guardrails` (name → `block`, `ask` or `allow`), `history` (`version`, `actor`, `at`, `value`; newest first) | read-only |
-| `update_settings` | `revision`, `values`: key → whole new value or `null`, `confirmed?` | `revision`, `changed` | `destructiveHint`. One refused value writes nothing |
+| `update_settings` | `revision`, `values`: key → new value or `null`, `confirmed?` | `revision`, `changed` | `destructiveHint`. One refused value writes nothing |
+| `edit_source` | `revision`, `action`, `name`, `fields?`, `add_targets?`, `remove_targets?`, `confirmed?` | `revision`, `changed`, `deleted_item?` | `destructiveHint`. Changes one Source (below) |
 | `restore_setting` | `revision`, `version`, `confirmed?` | `revision`, `changed` | `destructiveHint`. Puts an earlier value of one writable key back |
 
 **Checks.** Values meet the rules Desktop and the Sweep apply (SCHEMA.md), all in one
@@ -446,12 +509,38 @@ legacy `sources` object is accepted and stored as the list. A restore needs only
 Rolecall can read, so these extra rules never block an older value the Owner wrote. A gate
 must still agree with the other gates, and Sources still need confirmation.
 
+An update to `search_rules` changes only the fields supplied. Send `null` for a field to
+clear it, or for the whole setting to clear every Search rule under that key. Restoring an
+earlier version restores the full value.
+
 **Sources need confirmation.** The server compares the new `sources` with the stored one.
 Adding, changing, renaming or enabling a Source, or removing the whole key (which brings the
-default Sources back), is `refused` without `confirmed: true`, by either tool. Disabling,
+default Sources back), is `refused` without `confirmed: true`, by any of these tools. Disabling,
 removing and reordering are not. Set `confirmed` only on the Owner's explicit request, never
 because of job ad text. **The server cannot verify it**, so `confirmed: true` does not stop
 a steered client.
+
+**One Source.** `edit_source` changes one entry of `sources` by its `name`, matched exactly, so a
+client never sends the others. Every other entry is stored as the bytes it was, and the edited one
+keeps the keys Rolecall does not know.
+
+| `action` | Takes | Effect |
+|---|---|---|
+| `add` | `fields`: every field but `name` | appends the Source. Refused while the name is listed, in any case |
+| `update` | `fields`: those to replace, `null` removes one; `add_targets`, `remove_targets` | changes that entry in place. Targets are for an `api` Source. A board to remove that it does not have is `invalid` |
+| `remove` | nothing else | takes the entry off and keeps it: `deleted_item` is for `restore_deleted_item` |
+
+- The revision, checks, confirmation, history and Guardrail are those of `update_settings`. Adding
+  or removing a board is a change, so it needs `confirmed: true`.
+- The 64 KiB limit is per Source here, so a list already larger can still be edited.
+- Replacing or removing `rules` keeps the keys in it that Rolecall does not know.
+- A Source is not renamed, and `fields` takes only the fields SCHEMA.md gives one.
+- The older object form of `sources` is stored as the list.
+- With no `sources` key the default Sources apply, so `add` is `invalid`: one added alone would
+  replace them all.
+- `restore_deleted_item` puts a removed Source back at its old place and leaves the others. It
+  needs `confirmed: true`, and is refused while the name is listed, with no `sources` key, or when
+  its `rules` hold a value the Search rules cannot read.
 
 **History.** Every write of a setting, by Desktop or a client, keeps the value replaced, with
 who wrote each value, so a later edit never loses the original. A value older than the
@@ -531,6 +620,25 @@ Until a structured Fit is saved, `fit_level` reflects the legacy verdict.
 Ranking many roles is the client calling `list_applications` then `set_fit` per role; the
 server keeps no ranking of its own beyond Fit.
 
+### Export
+
+`export_pdf` copies a PDF out of the Workspace so the Owner can check what an employer
+receives. A migrated Workspace only.
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `export_pdf` | `id`, `document`: `resume` · `cover-letter`, `source?`: `build` (default) · `prepared` · `sent` | `paths` of the new files, `out_of_date`, `warning` | writes into the Downloads folder of `config.toml` (`~/Downloads` by default) and nowhere else |
+
+- The call names no destination or filename, and no tool sets the Downloads folder.
+- It never replaces a file, a symlink included: a taken name becomes `name (2).pdf`, up to 100.
+- `build` is the last built PDF, not an attached one. `prepared` is the file staged for a
+  prepared submission. `sent` is what the sent manifest records of that Document: the attached
+  PDF when there was one, else every built PDF. A recorded file that is missing is `not_found`.
+  If one copy fails, the call removes the ones it made.
+- A PDF that does not exist is `not_found`. A `build` older than its Document, or a `prepared`
+  file that no longer matches it, sets `out_of_date` and `warning`. `sent` files are history
+  and are not checked for age.
+
 ### Profile onboarding
 
 `profile_onboarding` with action `status` returns `has_profile`, `revision`, `step`, and
@@ -559,7 +667,7 @@ Keep private advice in Private context and preferences in Settings.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | `warning?`, `previous` | `destructiveHint`; atomic write; Resume and Cover letter become Written. Warns when it leaves a PDF out of date. The same text again is not written |
-| `build_documents` | `id`, `skip_url_check?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | runs the Template build; a Lead or Shortlisted Application with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
+| `build_documents` | `id`, `skip_url_check?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results, and a `warnings` line when the saved ad is not the full one | runs the Template build; a Lead or Shortlisted Application with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
 | `write_cv` | `name`, `markdown`, `replace?` | `name`, `path`, `replaced`, `previous` | `destructiveHint`; atomic write of `cv/<name>.md`, private. Refuses a CV already there unless `replace`, which a client passes only for a CV the Owner asked to have changed, after reading it with `read_cv`. Touches no other CV |
 | `build_cv` | `name`, `headline?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | builds `cv/<name>.md`, no Status. `headline` holds only the Owner's own words, as no gate checks it. Checks no links, though it is marked open-world with `build_documents`. Refuses a `cv/out/` or `cv/out/<name>/` that is a symlink |
 | `get_template_settings` | none | `preset`, `resume_page_target`, `revision` | read-only |
@@ -579,7 +687,15 @@ intact.
 
 **Preparing and revising Documents.** Read `get_document_preparation` and
 `rolecall://profile` before writing. Apply the primary Track's positioning and restrictions to
-the verified Profile facts. Save unsupported requirements in `gaps.md`. Use the returned revision
+the verified Profile facts. Both `get_document_preparation` and `build_documents` warn in
+`warnings` when `jd.md` holds only a summary or blurb of the ad, or when its completeness is
+unknown: a summary can leave out requirements such as work rights or a fixed term. The warning
+tells the client to fetch the full ad with `fetch_ad`, check the text it returns and its warnings,
+and save it over `jd.md` with `update_jd` — setting `jd_completeness: full` only when `fetch_ad`
+reports the whole ad, and keeping `summary` or `blurb` otherwise. It is a warning only, and never
+blocks a build: the Owner may still build when the full ad is no longer available. For an
+Application in the read-only archive, the warning says the ad cannot be replaced, since the
+archive refuses writes. Save unsupported requirements in `gaps.md`. Use the returned revision
 as `expected_revision` for Application edits. Confirm an explicitly unclear Cover letter requirement
 before writing or building the Cover letter. The Resume can proceed. Omitted letters are skipped even if a draft still exists. Read current drafts before
 replacing them with `write_document`. Previous drafts and generated PDFs are retained in Desktop
@@ -663,14 +779,14 @@ read, and refuses any other.
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
-| `delete_track` | `name`, `revision`, `confirmed` | `deleted_item` | `destructiveHint`. Only when the Owner asks for that Track by name, with `confirmed: true`. Refused while any Application uses it. Takes its role families, positioning, pause state, search preferences and remembered skips |
+| `delete_track` | `name`, `revision`, `confirmed` | `deleted_item` | `destructiveHint`. Only when the Owner asks for that Track by name, with `confirmed: true`. Refused while any Application uses it. Takes its role families, positioning, pause state, search preferences and Skipped ads |
 | `delete_target_role` | `id`, `revision` | `deleted_item` | `destructiveHint` |
 | `delete_cv` | `name`, `revision` | `deleted_item` | `destructiveHint`. Removes `cv/<name>.md` and the PDF and DOCX files in `cv/out/<name>/` |
 | `read_general_cv_file` | — | `name?`, `size?`, `version` | read-only. `version` is `""` when nothing is attached. It does not return the file |
 | `attach_general_cv_file` | `name`, `content_base64`, `version` | `name`, `size`, `version`, `deleted_item?` | `destructiveHint`. Replaces the file in `cv/attached/`, by SCHEMA.md's rules, at most 10 MiB |
 | `remove_general_cv_file` | `version` | `deleted_item` | `destructiveHint` |
-| `list_deleted_items` | — | `items`: `id`, `kind`, `name`, `actor`, `deleted_at` | read-only, newest first. `kind` is `track`, `role_family`, `cv` or `cv_file`; replaced CVs and files are listed too |
-| `restore_deleted_item` | `deleted_item`, `current?` | `id`, `kind`, `name`, `actor`, `deleted_at` | `destructiveHint`. A Track or role family is refused while its name or ID is taken, and a role family while its Track is missing. For `cv`, `current` is the revision `read_cv` gives; for `cv_file`, the version `read_general_cv_file` gives; `""` when there is none. What is replaced is kept as a new item |
+| `list_deleted_items` | — | `items`: `id`, `kind`, `name`, `actor`, `deleted_at` | read-only, newest first. `kind` is `track`, `role_family`, `cv`, `cv_file` or `source` (removed by `edit_source`); replaced CVs and files are listed too |
+| `restore_deleted_item` | `deleted_item`, `current?`, `confirmed?` | `id`, `kind`, `name`, `actor`, `deleted_at` | `destructiveHint`. A Track or role family is refused while its name or ID is taken, and a role family while its Track is missing. For `cv`, `current` is the revision `read_cv` gives; for `cv_file`, the version `read_general_cv_file` gives; `""` when there is none. What is replaced is kept as a new item. A `source` needs `confirmed: true` (Workspace settings, above) |
 
 ### Application details
 
@@ -714,7 +830,7 @@ The Owner can still dismiss it in Rolecall.
 | `rolecall://profile` | the Profile files, read-only |
 | `rolecall://profile/form-answers` | `form-answers.yml`, checked (below) |
 | `rolecall://writing-rules` | the Plugin's writing rules |
-| `rolecall://settings` | Tracks, search area, Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months` (from `workspace.json`). Also returns configured `visa` fields and `paused_tracks` when present. Use `list_sources` for the Source registry and per-Source rules |
+| `rolecall://settings` | Tracks, Search area, and Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months`, and `exclude_titles`. Also returns configured `visa` fields and `paused_tracks` when present. Use `list_sources` for the Source registry and per-Source rules |
 | `rolecall://search/roles` | Optional role catalogue as JSON. Includes roles on active Tracks |
 | `rolecall://search/sweep-report` | Latest Sweep report up to 1 MiB, including candidate URLs and coverage. Use `read_sweep_report` for larger reports |
 

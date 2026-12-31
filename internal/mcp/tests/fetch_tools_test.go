@@ -71,11 +71,12 @@ func served(wrap func(guarded *http.Transport) http.RoundTripper) mcp.Option {
 // fetchSession serves the sweep tools on a copy of the fixture Workspace.
 func fetchSession(t *testing.T, options ...mcp.Option) (*sdk.ClientSession, string) {
 	t.Helper()
-	_, root := workspaceCopy(t)
+	root := testenv.ImportedFixture(t, fixtures)
 	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	return connect(t, mcp.SweepTools(s, "", options...)), root
 }
@@ -125,7 +126,10 @@ func TestFetchAdReturnsTheAdAndWritesNothing(t *testing.T) {
 	if len(out.Signals) == 0 || out.Signals[0].Kind != "blocker" {
 		t.Errorf("signals = %+v, want the citizenship blocker first", out.Signals)
 	}
-	if !maps.Equal(before, tree(t, root)) {
+	// Only the cache capture_lead saves from is written.
+	after := tree(t, root)
+	maps.DeleteFunc(after, func(path, _ string) bool { return strings.Contains(path, store.FetchedAdsDir) })
+	if !maps.Equal(before, after) {
 		t.Error("fetch_ad changed the Workspace")
 	}
 }
