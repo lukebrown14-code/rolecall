@@ -462,7 +462,7 @@ func (a *app) saveEdit(w http.ResponseWriter, r *http.Request, t *template.Templ
 	switch {
 	case save.respond != nil && err == nil:
 		save.respond()
-	case err != nil:
+	case err != nil && (!wrote || !store.Made(err)):
 		now, _, _ := a.editTarget(id)
 		state.error = "Not saved · " + a.problem(err)
 		if wrote {
@@ -472,7 +472,11 @@ func (a *app) saveEdit(w http.ResponseWriter, r *http.Request, t *template.Templ
 		draw(w, t, "edit-dialog", a.editViewOf(now, state))
 	default:
 		a.changedNow(id)
-		a.answerChange(w, t, before, feedback{Message: save.message(form), Undo: undo})
+		message := save.message(form)
+		if err != nil {
+			message += " · " + err.Error()
+		}
+		a.answerChange(w, t, before, feedback{Message: message, Undo: undo})
 	}
 }
 

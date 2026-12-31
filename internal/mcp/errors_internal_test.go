@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"fmt"
+	"io/fs"
 	"strings"
 	"testing"
 
@@ -50,12 +51,42 @@ func TestShownFromHidesPrivatePaths(t *testing.T) {
 	}
 }
 
+// A change that was made is a result with a warning, and one that was partly made an error.
+func TestAMadeChangeIsAWarning(t *testing.T) {
+	var out warned
+	out.warn("first")
+	if err := out.made(&store.UnfinishedError{InUse: "New.pdf"}); err != nil || !strings.HasPrefix(out.Warning, "first. done, but") || !strings.Contains(out.Warning, "In use now: New.pdf") {
+		t.Errorf("%v, warning %q", err, out.Warning)
+	}
+	for _, err := range []error{&store.UnfinishedError{InUse: "New.pdf", Next: "Attach it again"}, store.ErrNotDurable} {
+		out = warned{}
+		if got := out.made(err); got != err || out.Warning != "" {
+			t.Errorf("%v became %v, warning %q", err, got, out.Warning)
+		}
+	}
+}
+
 // An attachment that was saved but not finished is not reported as if nothing was done.
 func TestAnUnfinishedAttachmentNamesTheFileInUse(t *testing.T) {
-	err := &store.UnfinishedError{InUse: "New.pdf", Cause: store.ErrAttachedChanged}
+	err := &store.UnfinishedError{InUse: "New.pdf", Next: "Attach it again", Cause: store.ErrAttachedChanged}
 	for _, e := range []error{documentError("cv", err), deletedError("cv", err)} {
 		if e.(*Error).Code != ExternalFailed || !strings.Contains(e.Error(), "In use now: New.pdf") {
 			t.Errorf("%v", e)
 		}
+	}
+}
+
+// A change the disk did not confirm is not "cannot be accessed": the client is told that nothing
+// was changed. One that could not be put back names both files.
+func TestAnUnconfirmedChangeSaysWhatIsThere(t *testing.T) {
+	err := &fs.PathError{Op: "write", Path: "cv/general.md", Err: fmt.Errorf("%w: input/output error", store.ErrNotDurable)}
+	for _, e := range []error{toError(err), documentError("cv", err), deletedError("cv", err), buildError("cv", err)} {
+		if got := toError(e); got.Code != ExternalFailed || got.Path != "cv/general.md" || !strings.Contains(got.Reason, "still in use") {
+			t.Errorf("%+v", got)
+		}
+	}
+	left := toError(&store.UnfinishedError{InUse: "general.md", Kept: "the list of deleted items", Next: "Save it again", Cause: err})
+	if left.Code != ExternalFailed || !strings.Contains(left.Reason, "In use now: general.md. The one it replaces is in the list of deleted items") {
+		t.Errorf("%+v", left)
 	}
 }

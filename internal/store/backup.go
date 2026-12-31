@@ -69,18 +69,28 @@ func (s *Store) Backup(dest string) error {
 	return err
 }
 
-// BackupReport is Backup, and says what the Owner must know of who can read the backup, or "".
+// BackupReport is Backup, and says what the Owner must know of the backup, or "": who can read it,
+// and that its disk cannot confirm it.
 func (s *Store) BackupReport(dest string) (note string, err error) {
 	var archived bool
-	exposed, err := s.backup(dest, &archived)
+	made, err := s.backup(dest, &archived)
 	if err != nil {
 		return "", err
 	}
-	note = private.Note("This backup", exposed)
+	note = private.Note("This backup", made.exposed)
+	if made.unconfirmed {
+		note = strings.TrimSpace(note + " " + unconfirmedNote("backup", "the Workspace or another backup"))
+	}
 	if archived {
 		note = strings.TrimSpace(note + " The backup kept the remaining SQLite journal as " + archivedJournalName + ".")
 	}
 	return note, nil
+}
+
+// unconfirmedNote tells the Owner that a copy is on a disk that cannot confirm it, and what to
+// keep meanwhile.
+func unconfirmedNote(copied, keep string) string {
+	return "This disk cannot confirm that the " + copied + " was saved, so a power cut soon after could lose it. Keep " + keep + " on another disk too."
 }
 
 // snapshotURL makes the database at path wait for the disk as the Workspace's own does.
@@ -160,12 +170,12 @@ func archiveBackupJournal(root, stage, name string) (string, error) {
 	return sum, batch.sync()
 }
 
-// backup is Backup. exposed is why others may read the backup, or nil.
-func (s *Store) backup(dest string, archived *bool) (exposed, err error) {
+// backup is Backup. archived, when not nil, is set when a left journal was kept.
+func (s *Store) backup(dest string, archived *bool) (made publishedCopy, err error) {
 	if !s.Imported() {
-		return nil, errors.New("open a complete Workspace before backing up")
+		return publishedCopy{}, errors.New("open a complete Workspace before backing up")
 	}
-	exposed, err = publishCopy([]string{s.root}, dest, func(stage string) error {
+	made, err = publishCopy([]string{s.root}, dest, func(stage string) error {
 		var before map[string]fileStamp
 		err := s.exclusively(func(s *Store) error {
 			db := filepath.Join(stage, databaseName)
@@ -221,7 +231,7 @@ func (s *Store) backup(dest string, archived *bool) (exposed, err error) {
 		return writeBackupNames(stage)
 	})
 	if !errors.Is(err, errUnsettledSent) {
-		return exposed, err
+		return made, err
 	}
 	err = s.exclusively(func(s *Store) error {
 		version, err := databaseVersion(s.db)
@@ -231,11 +241,11 @@ func (s *Store) backup(dest string, archived *bool) (exposed, err error) {
 		const strict, reuse = true, false
 		saved, err := s.saveWholeBackup(dest, version, strict, reuse, nil, "")
 		if err == nil {
-			exposed = saved.exposed
+			made = saved.publishedCopy
 		}
 		return err
 	})
-	return exposed, err
+	return made, err
 }
 
 // copyActivity copies activityNames under root, as they are now, to stage.
@@ -320,6 +330,8 @@ type RestoreReport struct {
 	Unlisted []string
 	// Exposed says that others may read the restored Workspace, and why, or is "".
 	Exposed string
+	// Unconfirmed is true when the disk cannot confirm that the restored Workspace was saved.
+	Unconfirmed bool
 }
 
 // Note is what the Owner must know of the restore, as sentences each with a space after it:
@@ -351,6 +363,9 @@ func (r RestoreReport) Note() string {
 	if r.Exposed != "" {
 		note.WriteString(r.Exposed + " ")
 	}
+	if r.Unconfirmed {
+		note.WriteString(unconfirmedNote("restored Workspace", "the backup") + " ")
+	}
 	return note.String()
 }
 
@@ -367,7 +382,7 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 		return report, fmt.Errorf("%w Choose a new folder on a Windows disk for the restored Workspace.", ErrInsideWSL)
 	}
 	var listExposed error // why others may read RenamedList, which is beside the Workspace
-	exposed, err := publishCopy(append(protected, source), dest, func(stage string) error {
+	made, err := publishCopy(append(protected, source), dest, func(stage string) error {
 		seal, err := readRegular(filepath.Join(source, backupSeal))
 		if err != nil {
 			return fmt.Errorf("expected a Rolecall backup folder: %w", err)
@@ -421,68 +436,98 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 		}
 		return RestoreReport{}, err
 	}
-	report.Exposed = private.Note("The restored Workspace", exposed)
-	if exposed == nil {
+	report.Unconfirmed = made.unconfirmed
+	report.Exposed = private.Note("The restored Workspace", made.exposed)
+	if made.exposed == nil {
 		report.Exposed = private.Note("The list of renamed files", listExposed)
 	}
 	return report, nil
 }
 
-// publishCopy makes a new folder at dest from what copyFiles puts in the empty one it is given.
-// exposed is why others may read it, or nil.
-func publishCopy(protected []string, dest string, copyFiles func(string) error) (exposed, err error) {
+// publishedCopy is what is known of a new folder that publishCopy made.
+type publishedCopy struct {
+	// exposed is why others may read it, or nil.
+	exposed error
+	// unconfirmed is true when its disk has no way to confirm it. It is then no reason to delete
+	// or replace anything that has no other safe copy.
+	unconfirmed bool
+}
+
+// publishCopy makes a new folder at dest from what copyFiles puts in the empty one it is given. A
+// disk that fails to confirm it is an error.
+func publishCopy(protected []string, dest string, copyFiles func(string) error) (made publishedCopy, err error) {
 	if !filepath.IsAbs(dest) {
-		return nil, errors.New("choose an absolute path for a new folder")
+		return made, errors.New("choose an absolute path for a new folder")
 	}
 	dest = filepath.Clean(dest)
 	if err := refuseProgramFolder(dest); err != nil {
-		return nil, err
+		return made, err
 	}
 	if _, err := os.Lstat(dest); !errors.Is(err, os.ErrNotExist) {
 		if err != nil {
-			return nil, err
+			return made, err
 		}
-		return nil, errors.New("destination already exists")
+		return made, errors.New("destination already exists")
 	}
 	parent, err := filepath.EvalSymlinks(filepath.Dir(dest))
 	if err != nil {
-		return nil, err
+		return made, err
 	}
 	for _, source := range protected {
 		root, err := resolve(source)
 		if err != nil {
-			return nil, err
+			return made, err
 		}
 		if rel, err := filepath.Rel(root, parent); err == nil && (rel == "." || filepath.IsLocal(rel)) {
-			return nil, errors.New("choose a folder outside the Workspace and backup")
+			return made, errors.New("choose a folder outside the Workspace and backup")
 		}
 	}
 	stage, exposed, err := private.MkdirTemp(parent, ".rolecall-copy-")
+	made.exposed = exposed
 	if err != nil {
-		return nil, err
+		return made, err
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
 	if err = copyFiles(stage); err != nil {
-		return nil, tooLong(err)
+		return made, tooLong(err)
 	}
-	// For what was written after the rest was synced.
-	if err = (osFiles{}).SyncDir(stage); err != nil {
-		return nil, err
+	// Every folder again: some was written after the rest was synced, and one that cannot be
+	// confirmed makes the whole copy so.
+	confirmed, err := confirmTree(stage)
+	if err != nil {
+		return made, err
 	}
 	if err = atStep(dest, stepPublishing); err != nil {
-		return nil, err
+		return made, err
 	}
 	if err = publishNew(stage, dest); err != nil {
-		return nil, tooLong(err)
+		return made, tooLong(err)
 	}
 	if err = reachable(dest); err == nil {
-		err = osFiles{}.SyncDir(parent)
+		var named bool
+		named, err = confirmFolders(nil, parent)
+		made.unconfirmed = !confirmed || !named
 	}
 	if err != nil {
 		// Taken back, so that no later try takes it for one that is on disk.
-		return nil, errors.Join(tooLong(err), publishNew(dest, stage))
+		return made, errors.Join(tooLong(err), publishNew(dest, stage))
 	}
-	return exposed, nil
+	return made, nil
+}
+
+// confirmTree is confirmFolders for dir and every folder in it.
+func confirmTree(dir string) (confirmed bool, err error) {
+	var dirs []string
+	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			dirs = append(dirs, path)
+		}
+		return err
+	})
+	if err != nil {
+		return false, err
+	}
+	return confirmFolders(nil, dirs...)
 }
 
 // reachable is an error for a copy with a path that cannot be used: its name may be longer

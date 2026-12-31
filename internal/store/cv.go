@@ -168,15 +168,15 @@ func (s *Store) writeCV(name string, data []byte, replace bool) (replaced bool, 
 		return false, err
 	}
 	path := filepath.Join(dir, file)
-	// A client's replacement keeps every CV it replaces; .previous/ holds only one.
+	// Every CV that is replaced is kept; .previous/ holds only one.
 	var kept []byte
-	if replace && s.keepsPrevious {
+	if replace {
 		if kept, err = s.keepReplacedCV(name, path, data); err != nil {
 			return false, err
 		}
 	}
 	// Looked at again just before the rename, so a file that appeared meanwhile is kept.
-	err = s.replace(path, data, privateFileMode, func() error {
+	err = s.replace(path, data, privateFileMode, keptDeleted, func() error {
 		if kept != nil {
 			if now, err := readRegular(path); err != nil || !bytes.Equal(now, kept) {
 				return &os.PathError{Op: opWrite, Path: path, Err: ErrReplacedChanged}
@@ -197,10 +197,10 @@ func (s *Store) writeCV(name string, data []byte, replace bool) (replaced bool, 
 		replaced = true
 		return nil
 	})
-	if err != nil {
+	if err != nil && !unfinished(err) {
 		return false, err
 	}
-	return replaced, nil
+	return replaced, err
 }
 
 // OpenCVPDF opens a CV's built PDF for download, never through a link. A CV with no PDF,

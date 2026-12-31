@@ -30,6 +30,8 @@ type UpdateBackup struct {
 	path     string
 	identity string
 	prefix   string
+	// unconfirmed is true when the disk cannot confirm the backup. No older one then goes for it.
+	unconfirmed bool
 }
 
 // BackupForUpdate saves a fresh whole backup before any update files are fetched.
@@ -66,7 +68,7 @@ func (s *Store) BackupForUpdate(ctx context.Context) (UpdateBackup, error) {
 			return err
 		}
 		held.noteBackup(saved.exposed)
-		backup = UpdateBackup{owner: s, path: dest, identity: identity, prefix: prefix}
+		backup = UpdateBackup{owner: s, path: dest, identity: identity, prefix: prefix, unconfirmed: saved.unconfirmed}
 		backup.retire(false)
 		return nil
 	})
@@ -116,6 +118,9 @@ func (b UpdateBackup) HandedOver(ctx context.Context) {
 // Retire only the excess checked copies of this Workspace and of this outcome.
 // Inaccessible or modified folders are left for the Owner.
 func (b UpdateBackup) retire(handedOver bool) {
+	if b.unconfirmed {
+		return
+	}
 	parent, stem := filepath.Dir(b.prefix), filepath.Base(b.prefix)
 	entries, err := os.ReadDir(parent)
 	if err != nil {

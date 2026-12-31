@@ -49,6 +49,8 @@ type FirstOpen struct {
 	Differs []string `json:"differs,omitempty"`
 	// NotHeld are the files the backup does not hold in full.
 	NotHeld []NotHeld `json:"not_held,omitempty"`
+	// Unconfirmed is true when the backup's disk cannot confirm that it was saved.
+	Unconfirmed bool `json:"unconfirmed,omitempty"`
 	// More counts what Differs and NotHeld leave out. The list in the backup has them all.
 	More int `json:"more,omitempty"`
 	// Seen is true once the Owner has dismissed the notice.
@@ -231,6 +233,11 @@ func (e openingLocked) Error() string {
 
 func (e openingLocked) Unwrap() error { return e.err }
 
+// errUnconfirmedBackup stops an upgrade: it changes the database that holds the records, and the
+// backup is then the only copy of them as they were. An import leaves the files it read, and an
+// open without an upgrade replaces no record, so there the Workspace itself is the other copy.
+var errUnconfirmedBackup = errors.New("this disk cannot confirm that the backup was saved, and an update of the Workspace's format needs one that is. Copy the Workspace folder to a disk that can, such as this computer's own, and open it there")
+
 // backupBeforeOpening saves a restorable copy beside the Workspace before this Rolecall
 // changes anything in it: a whole backup the first time it opens it (ADR-0025), and
 // otherwise an ordinary one before an upgrade step (ADR-0021). It returns the whole backup,
@@ -250,6 +257,9 @@ func (s *Store) backupBeforeOpening(watch *databaseWatch) (first *savedBackup, e
 		if first, err = s.backupWhole(version, upgrading, watch); err != nil {
 			return nil, nil, err
 		}
+		if upgrading && first.unconfirmed {
+			return nil, nil, errUnconfirmedBackup
+		}
 		return first, first.exposed, nil
 	}
 	if !upgrading {
@@ -259,8 +269,11 @@ func (s *Store) backupBeforeOpening(watch *databaseWatch) (first *savedBackup, e
 	if err != nil {
 		return nil, nil, err
 	}
-	exposed, err = s.backup(dest, nil)
-	return nil, exposed, err
+	made, err := s.backup(dest, nil)
+	if err == nil && made.unconfirmed {
+		err = errUnconfirmedBackup
+	}
+	return nil, made.exposed, err
 }
 
 // noteBackup notes for the Owner a backup beside the Workspace that others may read, unless what is

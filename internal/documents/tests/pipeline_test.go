@@ -962,8 +962,11 @@ func TestBuildCV(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := w.pdfs("cv/out/general"); !slices.Equal(got, []string{"Alex Quinn Resume.pdf"}) {
+	if got := w.pdfs("cv/out/general"); !slices.Equal(got, []string{".previous", "Alex Quinn Resume.pdf"}) {
 		t.Errorf("cv/out/general = %q", got)
+	}
+	if kept := w.pdfs("cv/out/general/.previous"); len(kept) != 1 || !strings.HasPrefix(kept[0], "Old Name Resume-") {
+		t.Errorf("the replaced PDF is kept as %q", kept)
 	}
 	published := filepath.Join(w.root, "cv", "out", "general", "Alex Quinn Resume.pdf")
 	want := []string{
@@ -986,7 +989,7 @@ func TestBuildCV(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	if got := w.pdfs("cv/out/long_version"); !slices.Equal(got, []string{"Alex Quinn Resume Long Version.pdf"}) {
+	if got := w.pdfs("cv/out/long_version"); !slices.Equal(got, []string{".previous", "Alex Quinn Resume Long Version.pdf"}) {
 		t.Errorf("cv/out/long_version = %q", got)
 	}
 	if !strings.Contains(w.read("cv/out/long_version/Alex Quinn Resume Long Version.pdf"), `headline: "Principal Engineer"`) {

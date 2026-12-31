@@ -186,6 +186,24 @@ func TestUndoOfAnAttachedFileCanBeTriedAgain(t *testing.T) {
 	}
 }
 
+// An undo that was made and not confirmed is used up: the next Undo reaches the change before it.
+func TestAnUndoThatIsNotConfirmedIsUsedUp(t *testing.T) {
+	t.Parallel()
+	b := newMoveBench(t)
+	a := b.add("role", store.StatusLead, "")
+	b.move(a, store.StatusDraft)
+	slot := b.slot("role", store.AttachedResume)
+	b.attach(slot, "One.pdf", "1")
+	b.lost = "One.pdf"
+	res, err := b.Undo()
+	if !store.Made(err) || !res.Items[0].Wrote || b.UndoCount() != 1 {
+		t.Fatalf("Undo = %+v, %v with %d left", res, err, b.UndoCount())
+	}
+	b.lost = ""
+	b.undo1()
+	b.wantStatus("role", store.StatusLead)
+}
+
 // Moves and attached files share one stack, and an undone Applied sets aside the attached
 // files it froze with the rest of sent/.
 func TestUndoAcrossAMoveAndAnAttachedFile(t *testing.T) {

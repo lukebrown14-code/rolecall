@@ -6,6 +6,7 @@ package store
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -24,8 +25,10 @@ const (
 	// MaxFetchedAd is the largest kept ad, and fetchedAdsKept how many are kept at once.
 	MaxFetchedAd   = 2 * MaxTextSize
 	fetchedAdsKept = 20
-	// fetchedRefBytes is the random part of a reference.
-	fetchedRefBytes = 16
+	// A reference is fetchedRandomBytes and then a digest of them and the ad, fetchedRefBytes in all.
+	fetchedRefBytes    = 16
+	fetchedRandomBytes = 8
+	fetchedIgnore      = "*\n"
 )
 
 // ErrNoFetchedAd is a reference to no ad kept: unknown, expired or pushed out.
@@ -37,11 +40,11 @@ func (s *Store) SaveFetchedAd(data []byte) (string, error) {
 	if len(data) > MaxFetchedAd {
 		return "", errors.New("the ad is too large to keep")
 	}
-	random := make([]byte, fetchedRefBytes)
+	random := make([]byte, fetchedRandomBytes)
 	if _, err := rand.Read(random); err != nil {
 		return "", err
 	}
-	ref := hex.EncodeToString(random)
+	ref := fetchedRef(random, data)
 	return writing(s, func(s *Store) (string, error) {
 		dir := filepath.Join(s.root, FetchedAdsDir)
 		if err := s.fs().MkdirAll(dir, privateDirMode); err != nil {
@@ -51,9 +54,14 @@ func (s *Store) SaveFetchedAd(data []byte) (string, error) {
 			return "", err
 		}
 		// The folder ignores itself, so a Workspace kept in Git never stages an ad or its
-		// address, whatever its own .gitignore says.
-		if err := s.atomicWrite(filepath.Join(dir, gitignoreFile), []byte("*\n"), privateFileMode); err != nil {
+		// address, whatever its own .gitignore says. One that is there may be the Owner's.
+		ignore := filepath.Join(dir, gitignoreFile)
+		if there, err := lexists(ignore); err != nil {
 			return "", err
+		} else if !there {
+			if err := s.atomicWrite(ignore, []byte(fetchedIgnore), privateFileMode); err != nil {
+				return "", err
+			}
 		}
 		if err := s.pruneFetchedAds(dir); err != nil {
 			return "", err
@@ -62,7 +70,35 @@ func (s *Store) SaveFetchedAd(data []byte) (string, error) {
 	})
 }
 
-// pruneFetchedAds leaves room in dir for one more.
+// fetchedRef is the reference of data. It holds a digest of the ad, so a file shows by itself
+// that Rolecall wrote it and that nobody has changed it since.
+func fetchedRef(random, data []byte) string {
+	sum := sha256.Sum256(slices.Concat(random, data))
+	return hex.EncodeToString(slices.Concat(random, sum[:fetchedRefBytes-fetchedRandomBytes]))
+}
+
+// isFetchedRef reports a name of the shape SaveFetchedAd gives, which is lowercase.
+func isFetchedRef(name string) bool {
+	raw, err := hex.DecodeString(name)
+	return err == nil && len(raw) == fetchedRefBytes && hex.EncodeToString(raw) == name
+}
+
+// wroteFetchedAd reports that the file at path is an ad just as SaveFetchedAd wrote it.
+func wroteFetchedAd(path string, size int64) bool {
+	name := filepath.Base(path)
+	if !isFetchedRef(name) || size > MaxFetchedAd {
+		return false
+	}
+	random, err := hex.DecodeString(name[:hex.EncodedLen(fetchedRandomBytes)])
+	if err != nil {
+		return false
+	}
+	data, err := readRegular(path)
+	return err == nil && fetchedRef(random, data) == name
+}
+
+// pruneFetchedAds leaves room in dir for one more. Any file that does not show that Rolecall wrote
+// it stays: the Owner's, an ad edited since, or one from before references held a digest.
 func (s *Store) pruneFetchedAds(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -71,7 +107,7 @@ func (s *Store) pruneFetchedAds(dir string) error {
 	var kept []fs.FileInfo
 	for _, entry := range entries {
 		info, err := entry.Info()
-		if err != nil || !info.Mode().IsRegular() || info.Name() == gitignoreFile {
+		if err != nil || !info.Mode().IsRegular() || !wroteFetchedAd(filepath.Join(dir, info.Name()), info.Size()) {
 			continue
 		}
 		kept = append(kept, info)
@@ -91,7 +127,7 @@ func (s *Store) pruneFetchedAds(dir string) error {
 // FetchedAd is the ad kept under ref, or ErrNoFetchedAd. ref comes from a client, so only
 // the shape SaveFetchedAd gives is looked for.
 func (s *Store) FetchedAd(ref string) ([]byte, error) {
-	if raw, err := hex.DecodeString(ref); err != nil || len(raw) != fetchedRefBytes {
+	if !isFetchedRef(ref) {
 		return nil, ErrNoFetchedAd
 	}
 	dir := filepath.Join(s.root, FetchedAdsDir)

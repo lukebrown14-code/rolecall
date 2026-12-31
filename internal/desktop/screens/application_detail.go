@@ -695,7 +695,7 @@ func (a *app) addNote(t *template.Template) http.HandlerFunc {
 		// tab's change in between must not leave the button naming the wrong one.
 		undo := a.undoLog.change(func() (string, undoFunc) {
 			before, wrote, err = a.workspace.AddNote(folder, env.Now.Format("2 Jan 2006"), v.Value, v.Was)
-			if err != nil {
+			if err != nil && !store.Made(err) {
 				return "", nil
 			}
 			return name(id, r) + " · Note added", func() (string, error) {
@@ -706,7 +706,11 @@ func (a *app) addNote(t *template.Template) http.HandlerFunc {
 				return "", nil
 			}
 		})
-		if err != nil {
+		message := "Note saved"
+		if store.Made(err) {
+			// The note is there. Saving it again would add it twice.
+			message += " · " + err.Error()
+		} else if err != nil {
 			v.Actions.Error = "notes.md could not be saved. Your note is kept here."
 			if errors.Is(err, store.ErrNotesChanged) {
 				if now, err := a.workspace.ReadNotes(r.Folder); err == nil {
@@ -718,7 +722,7 @@ func (a *app) addNote(t *template.Template) http.HandlerFunc {
 			return
 		}
 		a.changedNow(id)
-		draw(w, t, "feedback", feedback{Message: "Note saved", Undo: undo})
+		draw(w, t, "feedback", feedback{Message: message, Undo: undo})
 	}
 }
 

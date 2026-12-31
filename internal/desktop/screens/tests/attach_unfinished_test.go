@@ -30,8 +30,8 @@ func (f stuckFS) Remove(p string) error {
 	return os.Remove(p)
 }
 
-// A replacement and an Undo that leave the file they replace behind say so, and name the
-// file that is in use. The Undo is still there to finish once the file can go.
+// A replacement that leaves the file it replaces behind says so, and names the file that is in
+// use. An Undo that cannot remove that file is still there once it can.
 func TestAttachAndUndoSayWhatTheyLeftUnfinished(t *testing.T) {
 	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
@@ -80,7 +80,8 @@ func TestAttachAndUndoSayWhatTheyLeftUnfinished(t *testing.T) {
 
 		undo := address(t, replaced, "hx-post", "/undo")
 		undone := s.form(undo, nil)
-		if !strings.Contains(undone, "not finished") || !strings.Contains(undone, "In use now: New.md") {
+		// Old.md never went, so it is as it was and nothing was undone.
+		if !strings.Contains(undone, "could not put the file back") {
 			t.Errorf("the Undo says: %s", undone)
 		}
 		serves("New.md")

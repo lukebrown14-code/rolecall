@@ -50,6 +50,7 @@ type editNotesOutput struct {
 	Revision string `json:"revision"`
 	Changed  bool   `json:"changed"`
 	Version  int64  `json:"version,omitempty" jsonschema:"the text replaced, for restore_application_version; absent when there was none"`
+	warned
 }
 
 type applicationHistoryInput struct {
@@ -84,6 +85,7 @@ type restoreApplicationOutput struct {
 	ID      string `json:"id"`
 	File    string `json:"file"`
 	Version int64  `json:"version,omitempty" jsonschema:"what this restore replaced"`
+	warned
 }
 
 const (
@@ -213,10 +215,11 @@ func (w *writer) editNotes(in editNotesInput) (editNotesOutput, error) {
 		data = markdownBytes(in.Text)
 	}
 	version, revision, err := w.store.EditNotes(a.Folder, data, in.ExpectedRevision, "edit_notes")
-	if err != nil {
+	if err := out.made(err); err != nil {
 		return out, notesError(a, err)
 	}
-	return editNotesOutput{ID: in.ID, Revision: revision, Changed: revision != in.ExpectedRevision, Version: version}, nil
+	out.ID, out.Revision, out.Changed, out.Version = in.ID, revision, revision != in.ExpectedRevision, version
+	return out, nil
 }
 
 // notesError is err from a write to a's notes.md as the client sees it.
@@ -320,7 +323,7 @@ func (w *writer) restoreApplication(in restoreApplicationInput) (restoreApplicat
 		}
 		out.File = fileNotes
 		out.Version, _, err = w.store.EditNotes(a.Folder, changes[i].Notes, in.ExpectedRevision, toolRestoreApplication)
-		if err != nil {
+		if err := out.made(err); err != nil {
 			return restoreApplicationOutput{}, notesError(a, err)
 		}
 		return out, nil
