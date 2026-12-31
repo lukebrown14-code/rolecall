@@ -31,3 +31,21 @@ func TestDraftReleaseNotesAreNotEligibleForWhatsNew(t *testing.T) {
 		t.Fatal("approved release notes were mistaken for a draft")
 	}
 }
+
+func TestWhatsNewOnlyIncludesPublishedV1VersionsThroughCurrent(t *testing.T) {
+	for _, test := range []struct {
+		version, current string
+		want             bool
+	}{
+		{"0.10.0", "v1.0.0", false},
+		{"1.0.0", "v1.0.0", true},
+		{"1.2.0", "v1.2.0", true},
+		{"1.3.0", "v1.2.0", false},
+		{"1.2.0-beta.1", "v1.2.0", false},
+		{"not-a-version", "v1.2.0", false},
+	} {
+		if got := releaseNoteAvailable(test.version, test.current); got != test.want {
+			t.Errorf("releaseNoteAvailable(%q, %q) = %t, want %t", test.version, test.current, got, test.want)
+		}
+	}
+}

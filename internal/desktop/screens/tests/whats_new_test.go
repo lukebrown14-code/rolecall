@@ -27,7 +27,7 @@ func TestWhatsNewAfterOpenUsesMachineVersionAndShowsOfflineNotes(t *testing.T) {
 	})
 
 	t.Run("upgrade shows once and links to local notes", func(t *testing.T) {
-		if err := config.Patch(path, "last_opened_version", "v1.0.0"); err != nil {
+		if _, err := config.Patch(path, "last_opened_version", "v1.0.0"); err != nil {
 			t.Fatal(err)
 		}
 		s := settingsStart(t, screens.WithMachine(machine), screens.WithUpdates("v1.1.0", ""))
@@ -52,7 +52,7 @@ func TestWhatsNewAfterOpenUsesMachineVersionAndShowsOfflineNotes(t *testing.T) {
 	})
 
 	t.Run("same version and downgrade do not show", func(t *testing.T) {
-		if err := config.Patch(path, "last_opened_version", "v1.1.0"); err != nil {
+		if _, err := config.Patch(path, "last_opened_version", "v1.1.0"); err != nil {
 			t.Fatal(err)
 		}
 		for _, version := range []string{"v1.1.0", "v1.0.0"} {
@@ -67,7 +67,7 @@ func TestWhatsNewAfterOpenUsesMachineVersionAndShowsOfflineNotes(t *testing.T) {
 		if err := config.Ensure(path); err != nil {
 			t.Fatal(err)
 		}
-		if err := config.Patch(path, "last_opened_version", "v1.0.0"); err != nil {
+		if _, err := config.Patch(path, "last_opened_version", "v1.0.0"); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(path, []byte("not valid toml = ["), 0o600); err != nil {

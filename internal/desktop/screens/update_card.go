@@ -109,9 +109,9 @@ func (a *app) updateCardRoutes(r router, t *template.Template) {
 			return
 		}
 		show := false
-		_, _, err := configfile.Edit(a.machine.Path, func(held map[string]any) (map[string]any, error) {
+		_, err := configfile.Edit(a.machine.Path, func(held map[string]any) (map[string]any, error) {
 			previous, _ := held["last_opened_version"].(string)
-			if previous == "" || !releaseVersion.MatchString(previous) || strings.Contains(previous, "-") {
+			if previous == "" || !stableReleaseVersion(previous) {
 				return map[string]any{"last_opened_version": current}, nil
 			}
 			show = shouldShowWhatsNew(previous, current)

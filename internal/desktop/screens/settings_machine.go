@@ -41,14 +41,10 @@ func (a *app) whatsNewPage(page *settingsPage, _ *settingsRead) error {
 			continue
 		}
 		version := strings.TrimSuffix(entry.Name(), ".md")
-		if !stableReleaseVersion(version) {
+		if !releaseNoteAvailable(version, current) {
 			continue
 		}
 		version = strings.TrimPrefix(version, "v")
-		newer, compareErr := newerRelease(version, current)
-		if compareErr != nil || newer {
-			continue
-		}
 		body, readErr := fs.ReadFile(templateFiles, "releasenotes/"+entry.Name())
 		if readErr != nil {
 			return readErr
@@ -66,6 +62,18 @@ func (a *app) whatsNewPage(page *settingsPage, _ *settingsRead) error {
 		return 1
 	})
 	return nil
+}
+
+func releaseNoteAvailable(version, current string) bool {
+	if !stableReleaseVersion(version) || !stableReleaseVersion(current) {
+		return false
+	}
+	beforeOne, err := newerRelease("v1.0.0", version)
+	if err != nil || beforeOne {
+		return false
+	}
+	newer, err := newerRelease(version, current)
+	return err == nil && !newer
 }
 
 func hasDraftNote(body string) bool {
