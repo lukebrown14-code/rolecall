@@ -27,7 +27,7 @@ type OpeningHooks struct {
 // openingHooks are the OpeningHooks of each folder, so that tests can run side by side.
 var openingHooks sync.Map
 
-// inspectConnection observes the driver settings before the test hook disables syncing.
+// inspectConnection observes the driver settings and leaves syncing enabled.
 // Only sequential tests set it.
 var inspectConnection func(sqlite.ExecQuerierContext, string)
 
@@ -59,9 +59,11 @@ func init() {
 		return err
 	}
 	flushFile = func(*os.File) error { return nil }
+	probeDirectorySync = func(string) (bool, error) { return true, nil }
 	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, dsn string) error {
 		if inspectConnection != nil {
 			inspectConnection(conn, dsn)
+			return nil
 		}
 		// It fails on a database that is damaged or locked, which is for the test to see.
 		_, _ = conn.ExecContext(context.Background(), "PRAGMA synchronous=OFF", nil)

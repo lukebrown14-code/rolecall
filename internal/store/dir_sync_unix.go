@@ -8,20 +8,21 @@ import (
 	"syscall"
 )
 
-// flushDir makes the entries of the folder at path durable. Only a file system that has no
+// syncDir makes the entries of the folder at path durable. Only a file system that has no
 // operation for it is let off, and its entries are then as durable as it makes them: fsync(2)
 // gives EINVAL for what "does not support synchronization", and some network servers ENOTSUP.
 // Any other error, such as a failing disk, is returned.
-func flushDir(path string) error {
+func syncDir(path string) (supported bool, err error) {
 	d, err := os.Open(path)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer func() { _ = d.Close() }()
-	if err := d.Sync(); !dirSyncUnsupported(err) {
-		return err
+	err = d.Sync()
+	if dirSyncUnsupported(err) {
+		return false, nil
 	}
-	return nil
+	return err == nil, err
 }
 
 func dirSyncUnsupported(err error) bool {

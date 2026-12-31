@@ -2,15 +2,36 @@ package store
 
 import (
 	"database/sql/driver"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"syscall"
 	"testing"
 
 	"modernc.org/sqlite"
 )
 
 func TestWorkspaceConnectionsUseDurableSQLiteSettings(t *testing.T) {
+	for _, tc := range []struct {
+		mode      string
+		supported bool
+	}{
+		{"delete", true},
+		{"truncate", false},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			previous := probeDirectorySync
+			probeDirectorySync = func(string) (bool, error) { return tc.supported, nil }
+			t.Cleanup(func() { probeDirectorySync = previous })
+			testWorkspaceConnectionSettings(t, tc.mode)
+		})
+	}
+}
+
+func testWorkspaceConnectionSettings(t *testing.T, mode string) {
+	t.Helper()
 	beside := t.TempDir()
 	root := filepath.Join(beside, "workspace")
 	if err := os.CopyFS(root, os.DirFS("../../fixtures/restart-workspace")); err != nil {
@@ -37,10 +58,21 @@ func TestWorkspaceConnectionsUseDurableSQLiteSettings(t *testing.T) {
 			s, err = OpenWorkspace(root)
 			return err
 		}},
-		{"backup", func(*testing.T) error {
-			// Force the snapshot to open a fresh connection from the live pool.
+		{"backup", func(t *testing.T) error {
+			// Open a fresh snapshot connection and let the pool retain it if safe.
 			s.db.SetMaxIdleConns(0)
-			return s.Backup(backup)
+			s.db.SetMaxIdleConns(1)
+			if err := s.Backup(backup); err != nil {
+				return err
+			}
+			var level int
+			if err := s.db.QueryRow("PRAGMA synchronous").Scan(&level); err != nil {
+				return err
+			}
+			if level != 3 {
+				t.Errorf("live synchronous after backup = %d, want EXTRA (3)", level)
+			}
+			return nil
 		}},
 		{"restore", func(t *testing.T) error {
 			asWindows(t) // Exercise the staging connection used to update paths.
@@ -65,7 +97,11 @@ func TestWorkspaceConnectionsUseDurableSQLiteSettings(t *testing.T) {
 			opened := 0
 			inspectConnection = func(conn sqlite.ExecQuerierContext, dsn string) {
 				opened++
-				for pragma, want := range map[string]int64{"PRAGMA synchronous": 3, "PRAGMA fullfsync": wantFullSync} {
+				wantMode := mode
+				if strings.Contains(dsn, "immutable=1") {
+					wantMode = "delete"
+				}
+				for pragma, want := range map[string]driver.Value{"PRAGMA synchronous": int64(3), "PRAGMA fullfsync": wantFullSync, "PRAGMA journal_mode": wantMode} {
 					rows, err := conn.QueryContext(t.Context(), pragma, nil)
 					if err != nil {
 						t.Errorf("%s on %s: %v", pragma, dsn, err)
@@ -73,7 +109,7 @@ func TestWorkspaceConnectionsUseDurableSQLiteSettings(t *testing.T) {
 					}
 					values := make([]driver.Value, 1)
 					if err := rows.Next(values); err != nil || values[0] != want {
-						t.Errorf("%s on %s = %v, %v, want %d", pragma, dsn, values[0], err, want)
+						t.Errorf("%s on %s = %v, %v, want %v", pragma, dsn, values[0], err, want)
 					}
 					_ = rows.Close()
 				}
@@ -88,5 +124,22 @@ func TestWorkspaceConnectionsUseDurableSQLiteSettings(t *testing.T) {
 		}) {
 			break
 		}
+	}
+}
+
+func TestWorkspaceOpenReportsDirectoryIOFailure(t *testing.T) {
+	root := t.TempDir()
+	if err := InitializeStarterWorkspace(root); err != nil {
+		t.Fatal(err)
+	}
+	previous := probeDirectorySync
+	probeDirectorySync = func(string) (bool, error) { return false, syscall.EIO }
+	t.Cleanup(func() { probeDirectorySync = previous })
+	s, err := OpenWorkspace(root)
+	if s != nil {
+		_ = s.Close()
+	}
+	if !errors.Is(err, syscall.EIO) {
+		t.Fatalf("OpenWorkspace error = %v, want EIO", err)
 	}
 }

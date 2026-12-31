@@ -1,10 +1,14 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
-	"testing"
+	"sync"
+	"sync/atomic"
+
+	"modernc.org/sqlite"
 )
 
 // AtomicFile is a same-directory temporary file used to publish metadata.
@@ -81,27 +85,46 @@ func writeNew(path string, data []byte) error {
 // flushFolder and flushFile wait for the disk. A test sets them to see what is flushed, to make
 // one fail, or not to wait.
 var (
-	flushFolder = flushDir
-	flushFile   = (*os.File).Sync
+	flushFolder        = flushDir
+	flushFile          = (*os.File).Sync
+	probeDirectorySync = syncDir
 )
 
-// SetUnsyncedForTest skips physical OS file and directory flushes in disposable test temp
-// folders when testenv.Main runs with ROLECALL_UNSYNCED_TEST_FS=1. Production binaries never
-// call it, and dir_sync_*_test.go tests flushDir directly.
+func flushDir(path string) error {
+	_, err := syncDir(path)
+	return err
+}
+
+var (
+	testSQLiteSyncHook sync.Once
+	testSQLiteUnsynced atomic.Bool
+)
+
+// SetUnsyncedForTest skips SQLite, file and directory flushes in disposable Workspaces.
+// TestMain calls it before opening any connections.
 func SetUnsyncedForTest(v bool) {
-	if !testing.Testing() {
-		return
-	}
+	testSQLiteUnsynced.Store(v)
 	if v {
+		testSQLiteSyncHook.Do(func() {
+			sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, _ string) error {
+				if testSQLiteUnsynced.Load() {
+					// Let the test observe its damaged or locked database.
+					_, _ = conn.ExecContext(context.Background(), "PRAGMA synchronous=OFF", nil)
+				}
+				return nil
+			})
+		})
 		flushFolder = func(path string) error {
 			_, err := os.Stat(path)
 			return err
 		}
 		flushFile = func(*os.File) error { return nil }
+		probeDirectorySync = func(string) (bool, error) { return true, nil }
 		return
 	}
 	flushFolder = flushDir
 	flushFile = (*os.File).Sync
+	probeDirectorySync = syncDir
 }
 
 // fsOrOS returns the injected filesystem, or the OS when none is injected.

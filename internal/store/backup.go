@@ -2,8 +2,10 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -73,6 +75,42 @@ func (s *Store) BackupReport(dest string) (note string, err error) {
 	return private.Note("This backup", exposed), nil
 }
 
+// vacuumInto copies a snapshot to an unpublished file. SQLite inherits the source
+// sync level but uses its own DELETE journal for the destination. FULL lets that
+// journal be deleted when the destination cannot sync a directory. The caller
+// still flushes the completed database and publishes it through the usual path.
+func vacuumInto(db *sql.DB, path string) error {
+	supported, err := probeDirectorySync(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	if supported {
+		_, err := db.Exec("VACUUM INTO ?", path)
+		return err
+	}
+
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	var level int
+	if err := conn.QueryRowContext(ctx, "PRAGMA synchronous").Scan(&level); err != nil {
+		return err
+	}
+	const synchronousExtra = 3
+	if level == synchronousExtra {
+		// Discard this connection before it can be used to write to the Workspace.
+		defer func() { _ = conn.Raw(func(any) error { return driver.ErrBadConn }) }()
+		if _, err := conn.ExecContext(ctx, "PRAGMA synchronous=FULL"); err != nil {
+			return err
+		}
+	}
+	_, err = conn.ExecContext(ctx, "VACUUM INTO ?", path)
+	return err
+}
+
 // backup is Backup. exposed is why others may read the backup, or nil.
 func (s *Store) backup(dest string) (exposed, err error) {
 	if !s.Imported() {
@@ -82,7 +120,7 @@ func (s *Store) backup(dest string) (exposed, err error) {
 		var before map[string]fileStamp
 		err := s.exclusively(func(s *Store) error {
 			db := filepath.Join(stage, databaseName)
-			if _, err := s.db.Exec("VACUUM INTO ?", db); err != nil {
+			if err := vacuumInto(s.db, db); err != nil {
 				return err
 			}
 			if err := os.Chmod(db, privateFileMode); err != nil {
@@ -95,7 +133,7 @@ func (s *Store) backup(dest string) (exposed, err error) {
 		if err != nil {
 			return err
 		}
-		// SQLite does not flush what VACUUM INTO writes.
+		// Explicitly sync the snapshot before publishing it.
 		if err = syncFile(filepath.Join(stage, databaseName)); err != nil {
 			return err
 		}

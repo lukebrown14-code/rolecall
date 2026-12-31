@@ -18,6 +18,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // A whole backup is the one saved before this Rolecall first opens a Workspace (ADR-0025).
@@ -836,13 +839,17 @@ func backupPrefix(root string, version int) string {
 // may still open: its files are then copied as they are.
 func copyDatabase(db *sql.DB, stage string) (string, error) {
 	path := filepath.Join(stage, databaseName)
-	if _, err := db.Exec("VACUUM INTO ?", path); err != nil {
+	if err := vacuumInto(db, path); err != nil {
+		var sqliteErr *sqlite.Error
+		if !errors.As(err, &sqliteErr) || sqliteErr.Code()&0xff == sqlite3.SQLITE_IOERR {
+			return "", err
+		}
 		return "", emptyBut(stage, nil)
 	}
 	if err := os.Chmod(path, privateFileMode); err != nil {
 		return "", err
 	}
-	// SQLite does not flush what VACUUM INTO writes.
+	// Explicitly sync the snapshot before publishing it.
 	if err := syncFile(path); err != nil {
 		return "", err
 	}

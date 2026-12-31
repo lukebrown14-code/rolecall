@@ -13,8 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
-
-	_ "modernc.org/sqlite"
 )
 
 const trackSchema = `CREATE TABLE IF NOT EXISTS tracks (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE CHECK(trim(name) <> ''), position INTEGER NOT NULL UNIQUE CHECK(position >= 0), revision INTEGER NOT NULL DEFAULT 1 CHECK(revision >= 1)) STRICT;`
@@ -87,7 +85,7 @@ func createDatabaseFile(root string) error {
 	return file.Close()
 }
 
-// openWorkspaceDB is workspaceDB with more connection options, each starting with &.
+// openWorkspaceDB accepts extra options for read-only uses, each starting with &.
 func openWorkspaceDB(root, options string) (*sql.DB, error) {
 	path, err := Absolute(filepath.Join(root, databaseName))
 	if err != nil {
@@ -101,7 +99,18 @@ func openWorkspaceDB(root, options string) (*sql.DB, error) {
 		return nil, errors.New("expected regular rolecall.sqlite")
 	}
 	// EXTRA syncs the directory after SQLite removes a rollback journal.
-	query := "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=busy_timeout(5000)&_pragma=synchronous(EXTRA)"
+	query := "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=busy_timeout(5000)"
+	if options == "" {
+		supported, err := probeDirectorySync(filepath.Dir(path))
+		if err != nil {
+			return nil, err
+		}
+		if !supported {
+			// SQLite syncs the truncated journal itself at FULL and above.
+			query += "&_pragma=journal_mode(TRUNCATE)"
+		}
+	}
+	query += "&_pragma=synchronous(EXTRA)"
 	if runtime.GOOS == "darwin" {
 		query += "&_pragma=fullfsync(ON)"
 	}
