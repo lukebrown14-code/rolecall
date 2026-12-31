@@ -93,7 +93,7 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress), writing fu
 			}
 			if err == nil {
 				locked.checkAllSent()
-				s.db, s.unrecorded = locked.db, first
+				s.db, s.opened, s.unrecorded = locked.db, locked.opened, first
 			}
 			return err
 		}
@@ -102,6 +102,9 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress), writing fu
 		err = openingLocked{err}
 	}
 	if err != nil {
+		if s.db != nil { // opened, and then replaced
+			_ = s.db.Close()
+		}
 		return nil, err
 	}
 	return s, nil
@@ -151,11 +154,6 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 	} else if err := s.finishLink(); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(s.root, databaseName)
-	file, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
 	if imported256 != "" {
 		// Last, as SQLite takes in a log that it finds.
 		if err := s.withdrawFromLog(); err != nil {
@@ -165,7 +163,7 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 	if err := s.openDatabase(true); err != nil {
 		return nil, err
 	}
-	watch, err := watchDatabase(s.db, path, file)
+	watch, err := watchDatabase(s.db, s.opened.path, s.opened.file)
 	if err != nil {
 		return nil, err
 	}
@@ -228,6 +226,7 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 		return nil, err
 	}
 	if first == nil {
+		s.startOldRecords(made.original)
 		return nil, nil
 	}
 	if err := errors.Join(files.failed, s.syncFolders()); err != nil {
@@ -266,6 +265,7 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 	if err != nil {
 		return nil, err
 	}
+	s.startOldRecords(false)
 	if unwritten != nil {
 		return &record, nil
 	}
@@ -419,7 +419,15 @@ func (s *Store) Close() error {
 // openDatabase opens rolecall.sqlite for a writer, which upgrades an older version next,
 // or for inspection (writer false), which needs the current one.
 func (s *Store) openDatabase(writer bool) error {
-	db, err := workspaceDB(s.root)
+	opened, err := s.rememberDatabase()
+	if err != nil {
+		return err
+	}
+	address, err := workspaceDBAddress(s.root, rollbackJournal)
+	if err != nil {
+		return err
+	}
+	db, err := openNoticed(address, opened)
 	if err != nil {
 		return err
 	}
@@ -430,7 +438,7 @@ func (s *Store) openDatabase(writer bool) error {
 		}
 		return fmt.Errorf("cannot open rolecall.sqlite. Check the Workspace or restore a complete copy: %w", err)
 	}
-	s.db = db
+	s.db, s.opened = db, opened
 	return nil
 }
 
@@ -541,10 +549,10 @@ func (s *Store) cutover(report func(ImportProgress), saved *savedBackup, made *m
 	if err != nil {
 		return "", err
 	}
-	if changed, err := importChanged(s.root, files); err != nil {
+	if changed, how, err := importChanged(s.root, files); err != nil {
 		return "", err
 	} else if changed != "" {
-		return "", fmt.Errorf("Workspace files changed during migration: %s is not as it was imported. Put it back as it is in %s, then open the Workspace again", DisplayText(changed), originalDir)
+		return "", fmt.Errorf("Workspace files changed during migration: %s "+how, DisplayText(changed), originalDir)
 	}
 	if err = saved.importsSame(files); err != nil {
 		return "", err
@@ -626,7 +634,7 @@ func (s *Store) foreignLog() error {
 		return nil // no import made this database
 	} else if err != nil {
 		return err
-	} else if len(imported) == 0 {
+	} else if len(imported) == 0 || len(imported) == 1 && imported[0].Name() == oldRecordsSeenFile {
 		return nil
 	}
 	// Read apart from SQLite, which would take the log in.
@@ -734,7 +742,7 @@ func (s *Store) prepareOriginal(original string, report func(ImportProgress), sa
 		return "", err
 	}
 	report(ImportProgress{Step: ImportChecking})
-	if changed, err := importChanged(s.root, files); err != nil {
+	if changed, _, err := importChanged(s.root, files); err != nil {
 		return "", err
 	} else if changed != "" {
 		return "", fmt.Errorf("%s %w", DisplayText(changed), errChanged)
@@ -761,10 +769,8 @@ var errNoRecords = errors.New("no rolecall.sqlite or legacy Workspace records fo
 // refuseOtherFolder is errNoRecords for a folder with nothing of a Workspace to open, so that not even
 // a lock file is made there. What it cannot look at it leaves to opening, which says why.
 func (s *Store) refuseOtherFolder() error {
-	for _, name := range []string{databaseName, originalDir} {
-		if _, err := os.Lstat(filepath.Join(s.root, name)); !errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
+	if _, err := os.Lstat(filepath.Join(s.root, databaseName)); !errors.Is(err, os.ErrNotExist) || !s.noRecoveryFolder() {
+		return nil
 	}
 	if records, err := s.hasLegacyRecords(); err != nil || records {
 		return nil
@@ -826,22 +832,35 @@ func (s *Store) hasLegacyRecords() (bool, error) {
 	return legacy, nil
 }
 
-// importChanged is the first file or folder under root that is not as the import read it into
-// files, or "".
-func importChanged(root string, files map[string][sha256.Size]byte) (string, error) {
+// How a file is not as the import read it, and what the Owner does about it.
+const (
+	importEdited  = "is not as it was imported. Your new text is still in it. Copy that to another folder, put the file back as it is in %s, open the Workspace again, then make the change in Rolecall"
+	importAdded   = "was added after the import read the files, so it is not in %s or in your records. Move it to another folder, open the Workspace again, then add what is in it in Rolecall"
+	importRemoved = "was removed or renamed after the import read it. Put it back from the copy in %s, open the Workspace again, then make the change in Rolecall"
+)
+
+// importChanged is the first file under root that is not as the import read it into files, and
+// how it differs, or "".
+func importChanged(root string, files map[string][sha256.Size]byte) (name, how string, err error) {
 	now, err := workspaceFiles(root, "")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	for _, sums := range []map[string][sha256.Size]byte{files, now} {
 		for _, name := range slices.Sorted(maps.Keys(sums)) {
 			was, before := files[name]
-			if is, after := now[name]; was != is || before != after {
-				return filepath.ToSlash(name), nil
+			is, after := now[name]
+			switch name := filepath.ToSlash(name); {
+			case !after:
+				return name, importRemoved, nil
+			case !before:
+				return name, importAdded, nil
+			case was != is:
+				return name, importEdited, nil
 			}
 		}
 	}
-	return "", nil
+	return "", "", nil
 }
 
 // Copy the Workspace contract, including managed and submitted files. Never

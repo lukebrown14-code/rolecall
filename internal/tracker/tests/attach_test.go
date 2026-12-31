@@ -137,6 +137,7 @@ func TestUndoOfAnAttachedFileThatMovedOn(t *testing.T) {
 	t.Parallel()
 	b := newMoveBench(t)
 	b.add("role", store.StatusDraft, "")
+	b.add("zinc", store.StatusDraft, "")
 	slot := b.slot("role", store.AttachedResume)
 	b.attach(slot, "Mine.pdf", "mine")
 	other, err := store.OpenWorkspace(b.root)
@@ -158,6 +159,13 @@ func TestUndoOfAnAttachedFileThatMovedOn(t *testing.T) {
 		t.Errorf("file = %q, %d undos", got, b.UndoCount())
 	}
 	b.attach(slot, "Mine.pdf", "mine")
+	// The newest records stay: a database without them is an older copy, which refuses every write.
+	if _, _, err := other.Attach(b.slot("zinc", store.AttachedResume), u, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.store.Exclusively(t.Context(), func(*store.Store) error { return nil }); err != nil { // sees them
+		t.Fatal(err)
+	}
 	b.remove("role")
 	if u := b.undo1(); !u.Gone || u.Wrote || u.Attached == nil {
 		t.Errorf("undo in a deleted folder = %+v, want Gone", u)

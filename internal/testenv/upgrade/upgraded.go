@@ -19,6 +19,8 @@ import (
 const (
 	recoveryName = ".rolecall-original/"
 	versionsName = ".versions/"
+	// seenRecordsName is the note of the old record files as an upgrade found them.
+	seenRecordsName = "changed-records.json"
 )
 
 // legacyNames are the parts of a Workspace from before the database that an import copies
@@ -34,7 +36,8 @@ var emptyContent = sum(nil)
 //   - to a Workspace from before the database, the database; .versions/ with one file per
 //     Document version, named by its digest; and .rolecall-original/ with a copy of each file
 //     it read, the same versions, and an empty lock;
-//   - to a Workspace with a database and legacy records, an empty .rolecall-original/.
+//   - to a Workspace with a database and legacy records, an empty .rolecall-original/, and in one
+//     without copies a note of what those records are now, by their SHA-256.
 func addedFiles(original Original, now map[string]string) []string {
 	want := map[string]string{}
 	_, had := original.files[recoveryName]
@@ -64,6 +67,9 @@ func addedFiles(original Original, now map[string]string) []string {
 		}
 	case !had && hasLegacyRecords(original):
 		want[recoveryName] = ""
+		if note, ok := now[recoveryName+seenRecordsName]; ok {
+			want[recoveryName+seenRecordsName] = note
+		}
 	}
 	var found []string
 	for _, name := range slices.Sorted(maps.Keys(want)) {

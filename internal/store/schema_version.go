@@ -48,6 +48,9 @@ func (s *Store) refuseIfUpgraded() error {
 	}
 	version, err := databaseVersion(s.db)
 	if err != nil {
+		if s.opened != nil {
+			err = s.opened.unread(err)
+		}
 		return err
 	}
 	if version > schemaVersion {

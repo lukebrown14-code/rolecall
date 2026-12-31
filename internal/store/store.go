@@ -128,9 +128,11 @@ func (a *Application) appendHistory(e StatusEntry) {
 type Store struct {
 	// db is rolecall.sqlite, holding Applications and settings; nil until the Workspace is
 	// imported (Imported).
-	db    *sql.DB
-	root  string
-	files FileSystem
+	db *sql.DB
+	// opened is the file db was opened from, nil when db is (database_file.go).
+	opened *openedDatabase
+	root   string
+	files  FileSystem
 	// lock is the Workspace lock every write takes (lock.go); locked marks a Store that
 	// Exclusively handed out, which has it. The locks are pointers so that Exclusively and
 	// Expect can hand out a Store that shares them rather than copying a lock.
@@ -158,6 +160,8 @@ type Store struct {
 	activity *activityLog
 	// privacy is what the Owner must know about who can read the Workspace.
 	privacy *privacyNotes
+	// old is what is known of the files that the import read (old_records.go).
+	old *oldRecords
 	// cache holds stat-validated file digests and parsed fit.md gaps across Scans.
 	cache *fileCache
 	// actor is who the Profile versions written through this Store name (actor.go); ""
@@ -175,7 +179,7 @@ func OpenWithFileSystem(root string, files FileSystem) (*Store, error) {
 		return nil, err
 	}
 	if _, err = os.Lstat(filepath.Join(s.root, databaseName)); errors.Is(err, os.ErrNotExist) {
-		if _, err = os.Lstat(filepath.Join(s.root, originalDir)); errors.Is(err, os.ErrNotExist) {
+		if s.noRecoveryFolder() {
 			s.legacy = true
 			return s, nil
 		}
@@ -185,6 +189,10 @@ func OpenWithFileSystem(root string, files FileSystem) (*Store, error) {
 		return nil, err
 	}
 	if err = s.openDatabase(false); err != nil {
+		return nil, err
+	}
+	if err = s.settleDatabase(nil); err != nil {
+		_ = s.db.Close()
 		return nil, err
 	}
 	return s, nil
@@ -203,7 +211,7 @@ func openFolder(root string, files FileSystem) (*Store, error) {
 	if !info.IsDir() {
 		return nil, &os.PathError{Op: "open", Path: root, Err: errors.New("Workspace is not a directory")}
 	}
-	return &Store{root: root, files: files, lock: newWorkspaceLock(root), attachMu: &sync.Mutex{}, watches: newCommitWatches(), privacy: &privacyNotes{}, own: &ownWrites{sums: map[string][sha256.Size]byte{}},
+	return &Store{root: root, files: files, lock: newWorkspaceLock(root), attachMu: &sync.Mutex{}, watches: newCommitWatches(), privacy: &privacyNotes{}, old: &oldRecords{}, own: &ownWrites{sums: map[string][sha256.Size]byte{}},
 		activity: &activityLog{path: filepath.Join(root, ActivityFile)}, cache: newFileCache()}, nil
 }
 

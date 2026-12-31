@@ -1,0 +1,24 @@
+{{define "database-replaced-notice"}}
+<div id="database-replaced-notice" class="update-notice" role="alert">
+<p>Another program replaced or removed <code>rolecall.sqlite</code>, this Workspace's database, while Rolecall had it open. These screens may show older records. Rolecall saves nothing and makes no backup until you quit it and open the Workspace again.</p>
+</div>
+{{end}}
+
+{{define "old-records-list"}}
+{{if gt (len .) 20}}<details><summary>{{len .}} files</summary>{{end}}<ul>{{range .}}<li><code>{{.Path}}</code></li>{{end}}</ul>{{if gt (len .) 20}}</details>{{end}}
+{{end}}
+
+{{define "old-records-notice"}}
+<div id="old-records-notice" class="update-notice first-backup" role="status">
+{{with .Changed}}<p>These old record files are not as Rolecall read them when it imported this Workspace. An older Rolecall or another program may have changed them:</p>
+{{template "old-records-list" .}}
+<p>Rolecall does not use these files any more, so the changes are not in your records here. It did not change the files, and the new text is still in them. To keep a change, make it again in Rolecall.</p>{{end}}
+{{with .Unread}}<p>Rolecall cannot read these old record files or folders, so it cannot tell whether they changed since it imported this Workspace:</p>
+{{template "old-records-list" .}}
+<p>Your records here do not depend on them. Check that you are allowed to open them, and that no other program is using them.</p>{{end}}
+<form class="cluster cluster-wrap" hx-post="{{path "/old-records-notice/dismiss"}}" hx-target="#old-records-notice" hx-swap="outerHTML">
+{{range .All}}<input type="hidden" name="record" value="{{.Key}}">{{end}}
+<button type="submit" class="button-outline">Got it</button>
+</form>
+</div>
+{{end}}

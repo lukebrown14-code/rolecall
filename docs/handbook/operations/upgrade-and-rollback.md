@@ -90,7 +90,7 @@ flowchart TD
 | **`rolecall doctor` or `rolecall export` opens an older `rolecall.sqlite`** | Leaves the database untouched and asks you to open the Workspace once in Rolecall first |
 | **Older SQLite release opens a newer `rolecall.sqlite`** | Refuses before writing (`written by a newer Rolecall`); install the newer release or restore a backup made by the older one |
 | **Running `rolecall mcp` stays open across an upgrade** | Refuses every write until you restart Rolecall or reconnect MCP (for example, `/mcp` in Claude Code) |
-| **`v0.7.4` or earlier opens a migrated SQLite Workspace** | Ignores `rolecall.sqlite` and reads only frozen pre-import legacy files ([SCHEMA.md](../../reference/SCHEMA.md)) |
+| **`v0.7.4` or earlier opens a migrated SQLite Workspace** | Ignores `rolecall.sqlite` and reads only frozen pre-import legacy files ([SCHEMA.md](../../reference/SCHEMA.md)). If it changes them, this version names each changed file in a notice, once per change. Make the change again in Rolecall to keep it |
 
 ## Roll back
 

@@ -122,3 +122,38 @@ func BenchmarkAppendStatus(b *testing.B) {
 		}
 	}
 }
+
+// openBenchApplications is the size of the Workspace that opening and saving are measured on.
+const openBenchApplications = 200
+
+// BenchmarkOpenImported is every start after the first.
+func BenchmarkOpenImported(b *testing.B) {
+	root := testenv.GenerateWorkspace(b, "../../../examples/workspace", openBenchApplications)
+	reopen := func() {
+		s, err := store.OpenWorkspace(root)
+		if err == nil {
+			err = s.Close()
+		}
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+	reopen()
+	for b.Loop() {
+		reopen()
+	}
+}
+
+// BenchmarkSaveSetting is one small write to the database.
+func BenchmarkSaveSetting(b *testing.B) {
+	s, err := store.OpenWorkspace(testenv.GenerateWorkspace(b, "../../../examples/workspace", openBenchApplications))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = s.Close() })
+	for i := 0; b.Loop(); i++ {
+		if err := s.SetSearchArea([]string{fmt.Sprintf("Place %d", i)}, "anywhere"); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

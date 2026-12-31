@@ -64,7 +64,7 @@ var writeAround = []string{
 	// renameFree and renameWithALook are the FileSystem's own.
 	// Making, importing, opening, backing up and restoring a whole Workspace.
 	"backup", "InitializeStarterWorkspace", "createDatabaseFile", "cutover", "makeWorkspaceDirs", "markImported",
-	"prepareOriginal", "publishCopy", "copyHashed", "copyListed", "emptyBut", "copyDatabase", "databaseDigest", "dropName", "publishWithoutRenameNew", "renameFree", "renameWithALook", "withdrawFromLog", "writeNew", "checkCopy", "publishImportedVersions", "copyWorkspaceFiles", "RestoreBackupReport", "tightenModes", "finishStagedDatabase", "keepSealNameFree",
+	"prepareOriginal", "publishCopy", "putAside", "copyHashed", "copyListed", "emptyBut", "copyDatabase", "databaseDigest", "dropName", "publishWithoutRenameNew", "renameFree", "renameWithALook", "withdrawFromLog", "writeNew", "checkCopy", "publishImportedVersions", "copyWorkspaceFiles", "RestoreBackupReport", "tightenModes", "finishStagedDatabase", "keepSealNameFree",
 	// Retention runs only when the Desktop app saves an update backup.
 	"retireOne",
 	// A copy for the Owner to open, the activity log, and feedback, which is everyday work.

@@ -238,6 +238,9 @@ func (s *Store) holdingLock(ctx context.Context, change func(*Store) error) erro
 	if err := s.refuseIfUpgraded(); err != nil {
 		return err
 	}
+	if err := s.refuseIfReplaced(); err != nil {
+		return err
+	}
 	// The last look before the change: a caller told that it was cancelled can rely on
 	// nothing having been written.
 	if ctx.Err() != nil {
@@ -245,7 +248,7 @@ func (s *Store) holdingLock(ctx context.Context, change func(*Store) error) erro
 	}
 	held := *s
 	held.locked = true
-	return change(&held)
+	return held.settleDatabase(change(&held))
 }
 
 // exclusively is Exclusively for a method that has no context to wait by.

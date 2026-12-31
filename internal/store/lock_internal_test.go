@@ -176,6 +176,13 @@ var writers = map[string]func(s *Store, folder string) error{
 	"DismissFirstOpenBackup": func(s *Store, _ string) error {
 		return s.DismissFirstOpenBackup()
 	},
+	"DismissOldRecords": func(s *Store, _ string) error {
+		var keys []string
+		for _, record := range s.ChangedOldRecords() {
+			keys = append(keys, record.Key)
+		}
+		return s.DismissOldRecords(keys)
+	},
 	"DismissPrivacyNotes": func(s *Store, _ string) error {
 		return s.DismissPrivacyNotes()
 	},
@@ -398,6 +405,14 @@ func prepare(t *testing.T, s *Store, name, folder string) {
 		}
 	}
 	switch name {
+	case "DismissOldRecords":
+		path := filepath.Join(s.root, legacyWorkspaceFile)
+		if err := os.WriteFile(path, []byte("{\"tracks\":[\"Later\"]}"), privateFileMode); err != nil {
+			t.Fatal(err)
+		}
+		if len(s.ChangedOldRecords()) == 0 {
+			t.Fatal("no old record to dismiss")
+		}
 	case "DismissPrivacyNotes":
 		s.NotePrivacy("a note about the disk", true)
 	case "SaveSkippedAd":

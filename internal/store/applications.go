@@ -71,8 +71,11 @@ CREATE TRIGGER immutable_update BEFORE UPDATE ON status_history BEGIN SELECT RAI
 CREATE TRIGGER immutable_delete BEFORE DELETE ON status_history BEGIN SELECT RAISE(ABORT,'immutable history'); END;
 `
 
+// rollbackJournal is the option that a connection which writes the database has.
+const rollbackJournal = "&_pragma=journal_mode(TRUNCATE)"
+
 func workspaceDB(root string) (*sql.DB, error) {
-	return openWorkspaceDB(root, "&_pragma=journal_mode(TRUNCATE)")
+	return openWorkspaceDB(root, rollbackJournal)
 }
 
 // createDatabaseFile makes an empty, private rolecall.sqlite in root for an import to fill,
@@ -91,16 +94,24 @@ func createDatabaseFile(root string) error {
 
 // openWorkspaceDB accepts extra connection options, each starting with &.
 func openWorkspaceDB(root, options string) (*sql.DB, error) {
-	path, err := Absolute(filepath.Join(root, databaseName))
+	address, err := workspaceDBAddress(root, options)
 	if err != nil {
 		return nil, err
+	}
+	return sql.Open("sqlite", address)
+}
+
+func workspaceDBAddress(root, options string) (string, error) {
+	path, err := Absolute(filepath.Join(root, databaseName))
+	if err != nil {
+		return "", err
 	}
 	info, err := os.Lstat(path)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, errors.New("expected regular rolecall.sqlite")
+		return "", errors.New("expected regular rolecall.sqlite")
 	}
 	// EXTRA syncs the directory after SQLite removes a rollback journal.
 	query := "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=busy_timeout(5000)"
@@ -108,7 +119,7 @@ func openWorkspaceDB(root, options string) (*sql.DB, error) {
 	if runtime.GOOS == "darwin" {
 		query += "&_pragma=fullfsync(ON)"
 	}
-	return sql.Open("sqlite", DatabaseURL(filepath.ToSlash(path), query))
+	return DatabaseURL(filepath.ToSlash(path), query), nil
 }
 
 // finishStagedDatabase removes only an empty journal after the last connection closes.

@@ -606,10 +606,12 @@ const (
 	stepReadBack = "backup read back"
 	// stepPublishing is just before the backup, or any other copy, gets its name.
 	stepPublishing = "backup about to be saved"
-	stepSaved      = "backup saved"
-	stepTaken      = "files taken for the import"
-	stepStaged     = "recovery folder published"
-	stepVersions   = "Document versions published"
+	// stepPublished is once it has its name, before the last look at what it was made from.
+	stepPublished = "copy named"
+	stepSaved     = "backup saved"
+	stepTaken     = "files taken for the import"
+	stepStaged    = "recovery folder published"
+	stepVersions  = "Document versions published"
 	// stepAppearing is after the last look for another database, just before the import's
 	// gets its name.
 	stepAppearing = "database about to be published"
@@ -625,7 +627,7 @@ const (
 
 // openingSteps are the steps, in order.
 var openingSteps = []string{stepStart, stepLooked, stepDatabase, stepMatched, stepVerified, stepCopied, stepListed, stepReadBack,
-	stepPublishing, stepSaved, stepTaken, stepStaged, stepVersions, stepAppearing, stepImported, stepOpened, stepRecovery,
+	stepPublishing, stepPublished, stepSaved, stepTaken, stepStaged, stepVersions, stepAppearing, stepImported, stepOpened, stepRecovery,
 	stepUpgraded, stepSynced, stepReadAgain, stepCompared}
 
 // backupWhole saves a whole backup of the Workspace, at version, beside it, or finds one an
@@ -652,6 +654,10 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading, reuse bool,
 	var reserved []string
 	if forUpdate {
 		reserved = []string{updateBackupMarker}
+	}
+	var still func() error // opening has a watch, and tries again
+	if forUpdate {
+		still = s.refuseIfReplaced
 	}
 	made, err := publishCopy([]string{root}, dest, func(stage string) error {
 		w, err := newWholeCopy(root, reserved...)
@@ -752,7 +758,7 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading, reuse bool,
 			return fmt.Errorf("the backup did not read back: %w", err)
 		}
 		return atStep(w.root, stepReadBack)
-	})
+	}, still)
 	if err != nil && !errors.Is(err, errKept) {
 		return nil, appeared(filepath.Base(dest), err)
 	}
@@ -951,7 +957,7 @@ func (w *databaseWatch) unchangedIn(db queryRower) error {
 	if err != nil {
 		return err
 	}
-	if file, err := os.Lstat(w.path); err != nil || now != w.version || !os.SameFile(file, w.file) {
+	if _, moved, err := lookAt(w.path, w.file); err != nil || now != w.version || moved {
 		return fmt.Errorf("%s %w", databaseName, errChanged)
 	}
 	return nil
