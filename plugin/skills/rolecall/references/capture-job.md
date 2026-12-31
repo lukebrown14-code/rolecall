@@ -55,7 +55,14 @@ A failed fetch's message starts with its kind:
 
 ## 3. Save it with `capture_lead`
 
-Send:
+**For a web ad, send `track` and `url` and leave out `jd_markdown` and `jd_completeness`.**
+Rolecall reads the page and saves its whole text, so do not retype it. It takes `title`,
+`company`, `posted` and `closes` from the page; give any of them to add or correct it, and add
+the other facts below. Check what the warnings say was taken or could not be told. If the page
+cannot be read, send the pasted text as below. `url` may be a listing: Rolecall follows it as
+`fetch_ad` does.
+
+With pasted or filed text, send:
 
 - `title` and `company` as the ad gives them. `company` is the real employer: for an agency ad,
   the client, with the agency as `recruiter`. If the ad hides the client, use the agency as

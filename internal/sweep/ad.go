@@ -23,6 +23,7 @@ const (
 	blurbLength = 600
 	// completenessSummary marks a listing's own copy, which may be a cut-down one.
 	completenessSummary = "summary"
+	completenessFull    = "full"
 
 	// The failure kinds only reading one ad has.
 	KindLoginWall   = "login_wall"
@@ -53,6 +54,42 @@ type Ad struct {
 	// Completeness is "summary" for a listing's copy, "blurb" for very short text, and ""
 	// when it cannot be judged.
 	Completeness string
+	// SignIn reports that the page read asks the visitor to sign in, so Text is not the ad.
+	SignIn bool
+	// Cut reports that the page was over the size limit, so Text may stop short.
+	Cut bool
+	// Whole reports that the page's own JobPosting data shows Text holds the whole ad
+	// (wholeAd). False means only that it cannot be told.
+	Whole bool
+}
+
+// SavedCompleteness is the jd_completeness to record when Text is saved as it is:
+// "full" only when the page shows it is whole, and "" when that cannot be told.
+func (a Ad) SavedCompleteness() string {
+	switch {
+	case a.Completeness != "":
+		return a.Completeness
+	case a.Cut:
+		return completenessSummary
+	case a.Whole:
+		return completenessFull
+	}
+	return ""
+}
+
+// teaserRe matches the marks of text that carries on somewhere else.
+var teaserRe = regexp.MustCompile(`(?im)(?:…|\.\.\.)[ \t]*$|^[ \t]*(?:read|show|see|view) (?:more|full (?:job )?description)\b`)
+
+// wholeAd reports that the JobPosting data of a page holds a description long enough to
+// be an ad, that text holds all of it, and that neither trails off. A page without that
+// data may give only part of its ad, which nothing here could tell.
+func wholeAd(text, description string) bool {
+	if utf8.RuneCountInString(description) < blurbLength ||
+		teaserRe.MatchString(text) || teaserRe.MatchString(description) {
+		return false
+	}
+	squash := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	return strings.Contains(squash(text), squash(description))
 }
 
 // ClosesUnclear reports that the ad speaks of a close date that Closes does not give as
@@ -92,6 +129,8 @@ func (f Fetcher) FetchAd(ctx context.Context, s *store.Store, link string) (Ad, 
 	}
 	text, facts := readAdPage(first.body, IsATS(link))
 	ad := Ad{URL: first.url}
+	// used is the page text was read from, and asked the address it was asked for.
+	used, asked := first, link
 	followedOriginal := false
 	switch {
 	case IsAggregator(link) && !IsAggregator(first.url):
@@ -106,6 +145,7 @@ func (f Fetcher) FetchAd(ctx context.Context, s *store.Store, link string) (Ad, 
 				originalText, originalFacts := readAdPage(second.body, IsATS(original))
 				if utf8.RuneCountInString(originalText) >= minAdText {
 					text, facts, followedOriginal = originalText, originalFacts, true
+					used, asked = second, original
 					ad.URL, ad.ListingURL = second.url, link
 				}
 			}
@@ -131,6 +171,10 @@ func (f Fetcher) FetchAd(ctx context.Context, s *store.Store, link string) (Ad, 
 		ad.Completeness = store.JDBlurb
 	}
 	ad.Text = text
+	ad.SignIn = isLoginAddress(asked, used.url) || isLoginPage(used.body)
+	ad.Cut = used.cut
+	// JSON-LD alone: facts.description is empty for a page without a JobPosting.
+	ad.Whole = wholeAd(text, facts.description)
 	ad.Title, ad.Company = line(facts.role, MaxField), line(facts.company, MaxField)
 	ad.Pay, ad.Closes = line(facts.salary, MaxField), line(facts.closes, MaxField)
 	ad.Posted, ad.Employment = line(facts.posted, MaxField), line(facts.employment, MaxField)

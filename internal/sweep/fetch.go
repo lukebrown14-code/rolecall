@@ -154,8 +154,12 @@ func (f Fetcher) Fetch(ctx context.Context, raw string, opts FetchOptions) (stri
 	return page.body, err
 }
 
-// fetched is a page and the address it came from, after redirects.
-type fetched struct{ body, url string }
+// fetched is a page and the address it came from, after redirects. cut reports that the
+// body reached the size limit, so there may have been more.
+type fetched struct {
+	body, url string
+	cut       bool
+}
 
 func (f Fetcher) fetchPage(ctx context.Context, raw string, opts FetchOptions) (fetched, error) {
 	opts = opts.withDefaults()
@@ -220,7 +224,8 @@ func (f Fetcher) fetchPage(ctx context.Context, raw string, opts FetchOptions) (
 			}
 		}
 	}
-	return fetched{body: decodeBody(body, charsetOf(resp.Header.Get("Content-Type"))), url: resp.Request.URL.String()}, nil
+	return fetched{body: decodeBody(body, charsetOf(resp.Header.Get("Content-Type"))), url: resp.Request.URL.String(),
+		cut: int64(len(body)) >= opts.MaxBytes}, nil
 }
 
 // IsWebPage reports whether a Content-Type names a page a caller can read as text.

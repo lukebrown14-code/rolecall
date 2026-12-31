@@ -169,6 +169,8 @@ Include these ad facts when available.
 - **The real employer is `company`.** When a recruiter posted the ad for a client (Chandler
   Macleod for AGL), give the client as `company` and the agency as `recruiter`. If the ad hides
   the client, use the recruiter as `company` and say so in the hand-back.
+- `discover_lead` needs `jd_markdown`. For a manual `capture_lead` of a web ad, send `url`
+  and leave out `jd_markdown` and `jd_completeness`: Rolecall reads and saves the text.
 - `jd_markdown` holds the ad text as plain
   Markdown, **no front matter**, navigation and page furniture stripped, the duties,
   requirements, location and closing date kept.

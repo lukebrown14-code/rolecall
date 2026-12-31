@@ -35,7 +35,7 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 	}
 	// Write tools (docs/reference/mcp.md): capture, update, Fit, Documents and Status. permissions.go
 	// says what they may write.
-	tools = append(tools, writeTools(w)...)
+	tools = append(tools, writeTools(w, o.fetcher)...)
 	tools = append(tools, applicationEventTools(s, w)...)
 	tools = append(tools, interviewPreparationTools(s, w)...)
 	if s.Imported() {
@@ -126,7 +126,7 @@ func newTool[In, Out any](name, description string, effect Effect, run func(cont
 		tool := &sdk.Tool{Name: name, Description: description, Annotations: annotations}
 		sdk.AddTool(server, tool, func(ctx context.Context, req *sdk.CallToolRequest, in In) (*sdk.CallToolResult, Out, error) {
 			var contacted hostSet
-			if effect == RecordsWeb || effect == DestructiveWeb {
+			if effect == RecordsWeb || effect == DestructiveWeb || effect == AddsFromWeb {
 				ctx = documents.WithHostRecord(ctx, contacted.add)
 			}
 			out, question, err := run(ctx, req, in)
@@ -235,17 +235,19 @@ const (
 	// SendsWeb changes nothing, but sends an address the model wrote to a host it chose,
 	// which can carry data out. It is not read-only, so a client asks the Owner first.
 	SendsWeb
+	// AddsFromWeb is Additive, and may first read an address the model wrote.
+	AddsFromWeb
 )
 
 func (e Effect) annotations() *sdk.ToolAnnotations {
 	// MCP reads an absent destructiveHint as true, and an absent openWorldHint as true too,
 	// so a safe write and a tool that makes no request each have to say false.
 	destructive := e == Destructive || e == DestructiveWeb
-	web := e == DestructiveWeb || e == RecordsWeb || e == SendsWeb
+	web := e == DestructiveWeb || e == RecordsWeb || e == SendsWeb || e == AddsFromWeb
 	switch e {
 	case ReadOnly:
 		return &sdk.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &web}
-	case Additive, Idempotent, Destructive, SendsWeb:
+	case Additive, Idempotent, Destructive, SendsWeb, AddsFromWeb:
 		return &sdk.ToolAnnotations{IdempotentHint: e == Idempotent, DestructiveHint: &destructive, OpenWorldHint: &web}
 	case DestructiveWeb:
 		return &sdk.ToolAnnotations{DestructiveHint: &destructive, OpenWorldHint: &web}
