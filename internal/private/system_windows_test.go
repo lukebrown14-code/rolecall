@@ -284,11 +284,11 @@ func TestWindowsNewIsPrivateFromTheStart(t *testing.T) {
 	if _, _, err := CreateFile(filepath.Join(open, "gone", "x")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("in a folder that is not there: %v", err)
 	}
-	f, exposed, err = CreateTemp(shareOf(t, open), "x")
+	shared, exposed, err := CreateTemp(shareOf(t, open), "x")
 	if err != nil || !errors.Is(exposed, ErrNetwork) {
 		t.Fatalf("on a network drive: %v, %v", exposed, err)
 	}
-	_ = f.Close()
+	_ = shared.Close()
 }
 
 // A denial can be only for what is made in the folder, which itself stays usable.
