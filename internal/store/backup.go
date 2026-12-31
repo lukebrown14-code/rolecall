@@ -2,8 +2,10 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
+
 	"errors"
 	"fmt"
 	"io/fs"
@@ -16,6 +18,9 @@ import (
 	"syscall"
 
 	"github.com/lukebrown14-code/rolecall/internal/private"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+	"runtime"
 )
 
 const backupSeal = "rolecall-backup.sha256"
@@ -53,27 +58,31 @@ var backupNames = []string{versionsDir, resumeSourcesDir, originalDir}
 var activityNames = []string{ActivityFile, activityKept, FeedbackFile}
 
 // sealedNames are the parts a backup's seal covers beside the Workspace contract.
-var sealedNames = append([]string{versionsDir, resumeSourcesDir, databaseName, originalDir}, activityNames...)
+var sealedNames = append([]string{versionsDir, resumeSourcesDir, databaseName, originalDir, archivedJournalName}, activityNames...)
 
 // Backup takes a SQLite snapshot under the Workspace lock, then copies the managed files
 // without it, so other writers wait only for the snapshot. The files must still be as
 // they were at the snapshot: a stat of each taken with it is compared after the copy,
 // and the copy's bytes with the Workspace's, so any change since fails the backup.
 func (s *Store) Backup(dest string) error {
-	_, err := s.backup(dest)
+	_, err := s.backup(dest, nil)
 	return err
 }
 
 // BackupReport is Backup, and says what the Owner must know of the backup, or "": who can read it,
 // and that its disk cannot confirm it.
 func (s *Store) BackupReport(dest string) (note string, err error) {
-	made, err := s.backup(dest)
+	var archived bool
+	made, err := s.backup(dest, &archived)
 	if err != nil {
 		return "", err
 	}
 	note = private.Note("This backup", made.exposed)
 	if made.unconfirmed {
 		note = strings.TrimSpace(note + " " + unconfirmedNote("backup", "the Workspace or another backup"))
+	}
+	if archived {
+		note = strings.TrimSpace(note + " The backup kept the remaining SQLite journal as " + archivedJournalName + ".")
 	}
 	return note, nil
 }
@@ -84,8 +93,85 @@ func unconfirmedNote(copied, keep string) string {
 	return "This disk cannot confirm that the " + copied + " was saved, so a power cut soon after could lose it. Keep " + keep + " on another disk too."
 }
 
-// backup is Backup.
-func (s *Store) backup(dest string) (publishedCopy, error) {
+// snapshotURL makes the database at path wait for the disk as the Workspace's own does.
+func snapshotURL(path, goos string) string {
+	query := "mode=rwc&_pragma=journal_mode(TRUNCATE)&_pragma=synchronous(EXTRA)"
+	if goos == "darwin" {
+		query += "&_pragma=fullfsync(ON)"
+	}
+	return DatabaseURL(filepath.ToSlash(path), query)
+}
+
+// snapshotDatabase configures the destination before SQLite writes its first page.
+func snapshotDatabase(db *sql.DB, path string) error {
+	path, err := Absolute(path)
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	err = conn.Raw(func(raw any) error {
+		writer, ok := raw.(interface {
+			NewBackup(string) (*sqlite.Backup, error)
+		})
+		if !ok {
+			return errors.New("SQLite connection cannot take a snapshot")
+		}
+		snapshot, err := writer.NewBackup(snapshotURL(path, runtime.GOOS))
+		if err != nil {
+			return err
+		}
+		if _, err = snapshot.Step(-1); err != nil {
+			_ = snapshot.Finish() // it repeats the error
+			return err
+		}
+		return snapshot.Finish()
+	})
+	var sqliteErr *sqlite.Error
+	if errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_FULL {
+		return errDiskFull
+	}
+	if err != nil {
+		return err
+	}
+	return finishStagedDatabase(filepath.Dir(path))
+}
+
+var errDiskFull = errors.New("the disk is full, so the database was not copied. Free some space, then try again")
+
+const archivedJournalName = "unapplied-sqlite-journal.bin"
+
+// archiveBackupJournal keeps data left after recovery as name, apart from SQLite's files. It
+// returns the SHA-256 of what it kept, or "" when there is nothing to keep.
+func archiveBackupJournal(root, stage, name string) (string, error) {
+	path := filepath.Join(root, databaseName+"-journal")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("expected a regular %s", filepath.Base(path))
+	}
+	if info.Size() == 0 {
+		return "", nil
+	}
+	batch := &durableBatch{}
+	sum, err := copyHashed(path, filepath.Join(stage, name), batch)
+	if err != nil {
+		return "", err
+	}
+	return sum, batch.sync()
+}
+
+// backup is Backup. archived, when not nil, is set when a left journal was kept.
+func (s *Store) backup(dest string, archived *bool) (publishedCopy, error) {
 	if !s.Imported() {
 		return publishedCopy{}, errors.New("open a complete Workspace before backing up")
 	}
@@ -93,20 +179,26 @@ func (s *Store) backup(dest string) (publishedCopy, error) {
 		var before map[string]fileStamp
 		err := s.exclusively(func(s *Store) error {
 			db := filepath.Join(stage, databaseName)
-			if _, err := s.db.Exec("VACUUM INTO ?", db); err != nil {
+			if err := snapshotDatabase(s.db, db); err != nil {
 				return err
+			}
+			kept, err := archiveBackupJournal(s.root, stage, archivedJournalName)
+			if err != nil {
+				return err
+			}
+			if archived != nil {
+				*archived = kept != ""
 			}
 			if err := os.Chmod(db, privateFileMode); err != nil {
 				return err
 			}
-			var err error
 			before, err = workspaceStamps(s.root, backupNames...)
 			return err
 		})
 		if err != nil {
 			return err
 		}
-		// SQLite does not flush what VACUUM INTO writes.
+		// Explicitly sync the snapshot before publishing it.
 		if err = syncFile(filepath.Join(stage, databaseName)); err != nil {
 			return err
 		}
@@ -305,6 +397,9 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 		if err := plan.settle(stage); err != nil {
 			return err
 		}
+		if err := finishStagedDatabase(filepath.Join(stage, originalDir)); err != nil {
+			return err
+		}
 		if report.Renamed = renamed(plan.to); len(report.Renamed) > 0 {
 			if report.RenamedList, listExposed, err = writeRenamedList(filepath.Clean(dest), report.Renamed); err != nil {
 				return err
@@ -314,7 +409,10 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 			return nil // from before the database, and so before Guardrails
 		}
 		report.GuardrailsSetToAsk, err = askInsteadOfAllow(stage)
-		return err
+		if err != nil {
+			return err
+		}
+		return finishStagedDatabase(stage)
 	})
 	if err != nil {
 		if report.RenamedList != "" {

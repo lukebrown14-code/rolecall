@@ -245,7 +245,8 @@ func TestDesktopLaunchMigratesLegacyWorkspaceAfterRepair(t *testing.T) {
 	}
 	res, _ := fetchServer(t, s, http.MethodPost, host, base+"/recovery/retry", cookie, match[1])
 	if res.StatusCode != http.StatusNoContent || s.WorkspaceRoot() != root {
-		t.Fatalf("retry status %d, Workspace %q", res.StatusCode, s.WorkspaceRoot())
+		_, page := fetchServer(t, s, http.MethodGet, host, base+"/", cookie, "") // it says why
+		t.Fatalf("retry status %d, Workspace %q, page:\n%s", res.StatusCode, s.WorkspaceRoot(), page)
 	}
 	if _, err := os.Stat(filepath.Join(root, "rolecall.sqlite")); err != nil {
 		t.Fatalf("retry did not migrate Workspace: %v", err)

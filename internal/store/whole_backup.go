@@ -18,6 +18,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // A whole backup is the one saved before this Rolecall first opens a Workspace (ADR-0025).
@@ -48,7 +51,7 @@ const (
 // file is the Owner's own.
 func workspacePart(rel string) bool {
 	part, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
-	return slices.Contains(workspaceNames(), part) || slices.Contains(sealedNames, part)
+	return slices.Contains(workspaceNames(), part) || part != archivedJournalName && slices.Contains(sealedNames, part)
 }
 
 // managed reports a path that may be Rolecall's, and so has to be in the first backup in full:
@@ -172,6 +175,21 @@ func newWholeCopy(root string, extraReserved ...string) (*wholeCopy, error) {
 		w.aliases[name] = alias
 	}
 	return w, nil
+}
+
+// freeName is name, or the first like it that nothing in the Workspace folder has. Case is
+// ignored, as some disks do.
+func (w *wholeCopy) freeName(name string) (string, error) {
+	entries, err := os.ReadDir(w.root)
+	if err != nil {
+		return "", err
+	}
+	ext := filepath.Ext(name)
+	free := name
+	for n := 2; slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return strings.EqualFold(e.Name(), free) }); n++ {
+		free = fmt.Sprintf("%s-%d%s", strings.TrimSuffix(name, ext), n, ext)
+	}
+	return free, nil
 }
 
 func (w *wholeCopy) stored(rel string) string {
@@ -517,7 +535,7 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch 
 		if s.db == nil {
 			w.partsOnly = !knownWorkspace(root)
 		} else {
-			sum, err := copyDatabase(s.db, stage)
+			sum, err := copyDatabase(s.db, stage, true)
 			if err != nil {
 				return err
 			}
@@ -531,6 +549,18 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch 
 				sqlite = databaseFiles
 				keep = []string{databaseName}
 				database[databaseName] = backupEntry{kind: heldFile, is: sum, stored: databaseName}
+				// Listed under a name of its own, so a restore checks it and SQLite never applies it.
+				name, err := w.freeName(archivedJournalName)
+				if err != nil {
+					return err
+				}
+				if sum, err = archiveBackupJournal(root, stage, name); err != nil {
+					return err
+				}
+				if sum != "" {
+					keep = append(keep, name)
+					database[name] = backupEntry{kind: heldFile, is: sum, stored: name}
+				}
 			}
 		}
 		w.skips = skipping(sqlite)
@@ -613,7 +643,7 @@ var databaseFiles = []string{databaseName, databaseName + "-wal", databaseName +
 // skipping leaves out files, and a lock with nothing in it, at the folder's root.
 func skipping(files []string) func(string, fs.DirEntry) bool {
 	return func(name string, entry fs.DirEntry) bool {
-		if name == lockFile || name == updateUseFile {
+		if name == lockFile || name == updateUseFile || name == databaseName+"-journal" && !slices.Contains(files, name) {
 			info, err := entry.Info()
 			return err == nil && info.Mode().IsRegular() && info.Size() == 0
 		}
@@ -809,7 +839,7 @@ func (s *Store) databaseDigest(db *sql.DB, dir string) (string, error) {
 		return "", err
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
-	digest, err := copyDatabase(db, stage)
+	digest, err := copyDatabase(db, stage, false)
 	if err == nil && digest == "" {
 		err = errors.New("the imported database cannot be read")
 	}
@@ -839,15 +869,38 @@ func backupPrefix(root string, version int) string {
 // copyDatabase saves the database to stage as one consistent file and returns its SHA-256. It
 // returns "" and leaves nothing for one that SQLite cannot copy because it is damaged, which
 // may still open: its files are then copied as they are.
-func copyDatabase(db *sql.DB, stage string) (string, error) {
+func copyDatabase(db *sql.DB, stage string, verify bool) (string, error) {
 	path := filepath.Join(stage, databaseName)
-	if _, err := db.Exec("VACUUM INTO ?", path); err != nil {
+	if err := snapshotDatabase(db, path); err != nil {
+		var sqliteErr *sqlite.Error
+		if !errors.As(err, &sqliteErr) || sqliteErr.Code()&0xff == sqlite3.SQLITE_IOERR {
+			return "", err
+		}
 		return "", emptyBut(stage, nil)
+	}
+	if verify {
+		// The online backup copies pages even when their records are corrupt.
+		// Keep the original bytes in a whole backup if SQLite cannot verify the copy.
+		copyDB, err := openWorkspaceDB(stage, "&immutable=1")
+		if err != nil {
+			return "", err
+		}
+		integrity := checkIntegrity(copyDB)
+		if err := copyDB.Close(); err != nil {
+			return "", err
+		}
+		if integrity != nil {
+			var sqliteErr *sqlite.Error
+			if errors.As(integrity, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_IOERR {
+				return "", integrity
+			}
+			return "", emptyBut(stage, nil)
+		}
 	}
 	if err := os.Chmod(path, privateFileMode); err != nil {
 		return "", err
 	}
-	// SQLite does not flush what VACUUM INTO writes.
+	// Explicitly sync the snapshot before publishing it.
 	if err := syncFile(path); err != nil {
 		return "", err
 	}

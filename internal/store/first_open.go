@@ -269,7 +269,7 @@ func (s *Store) backupBeforeOpening(watch *databaseWatch) (first *savedBackup, e
 	if err != nil {
 		return nil, nil, err
 	}
-	made, err := s.backup(dest)
+	made, err := s.backup(dest, nil)
 	if err == nil && made.unconfirmed {
 		err = errUnconfirmedBackup
 	}

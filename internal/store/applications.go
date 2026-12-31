@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,7 +71,9 @@ CREATE TRIGGER immutable_update BEFORE UPDATE ON status_history BEGIN SELECT RAI
 CREATE TRIGGER immutable_delete BEFORE DELETE ON status_history BEGIN SELECT RAISE(ABORT,'immutable history'); END;
 `
 
-func workspaceDB(root string) (*sql.DB, error) { return openWorkspaceDB(root, "") }
+func workspaceDB(root string) (*sql.DB, error) {
+	return openWorkspaceDB(root, "&_pragma=journal_mode(TRUNCATE)")
+}
 
 // createDatabaseFile makes an empty, private rolecall.sqlite in root for an import to fill,
 // unless one is there already, as after an import that stopped part way. openWorkspaceDB
@@ -86,7 +89,7 @@ func createDatabaseFile(root string) error {
 	return file.Close()
 }
 
-// openWorkspaceDB is workspaceDB with more connection options, each starting with &.
+// openWorkspaceDB accepts extra connection options, each starting with &.
 func openWorkspaceDB(root, options string) (*sql.DB, error) {
 	path, err := Absolute(filepath.Join(root, databaseName))
 	if err != nil {
@@ -99,7 +102,29 @@ func openWorkspaceDB(root, options string) (*sql.DB, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errors.New("expected regular rolecall.sqlite")
 	}
-	return sql.Open("sqlite", DatabaseURL(filepath.ToSlash(path), "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=busy_timeout(5000)"+options))
+	// EXTRA syncs the directory after SQLite removes a rollback journal.
+	query := "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=busy_timeout(5000)"
+	query += options + "&_pragma=synchronous(EXTRA)"
+	if runtime.GOOS == "darwin" {
+		query += "&_pragma=fullfsync(ON)"
+	}
+	return sql.Open("sqlite", DatabaseURL(filepath.ToSlash(path), query))
+}
+
+// finishStagedDatabase removes only an empty journal after the last connection closes.
+func finishStagedDatabase(root string) error {
+	path := filepath.Join(root, databaseName+"-journal")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() != 0 {
+		return fmt.Errorf("unfinished staged database has a nonempty or irregular journal at %s", path)
+	}
+	return os.Remove(path)
 }
 
 // DatabaseURL is the SQLite address of the file at an absolute, slash-separated path. A

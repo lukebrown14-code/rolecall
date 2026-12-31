@@ -520,6 +520,9 @@ func (s *Store) cutover(report func(ImportProgress), saved *savedBackup, made *m
 	if err = errors.Join(err, db.Close()); err != nil {
 		return "", err
 	}
+	if err := finishStagedDatabase(original); err != nil {
+		return "", err
+	}
 	if imported != "" && imported != digest {
 		return "", fmt.Errorf("%s/%s %w", originalDir, databaseName, errChanged)
 	}
@@ -732,6 +735,9 @@ func (s *Store) prepareOriginal(original string, report func(ImportProgress), sa
 	}
 	digest, err = s.databaseDigest(db, s.root)
 	if err = errors.Join(err, db.Close()); err != nil {
+		return "", err
+	}
+	if err = finishStagedDatabase(stage); err != nil {
 		return "", err
 	}
 	if err = publishNew(stage, original); err != nil {
