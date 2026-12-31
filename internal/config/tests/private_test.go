@@ -171,3 +171,22 @@ func TestUpdateFilesArePrivateFromTheStart(t *testing.T) {
 		t.Errorf("files made private = %q, want the offer's temporary file and the receipt", files)
 	}
 }
+
+func TestUpdateNoticeClaimedLooksWithoutCreatingAReceipt(t *testing.T) {
+	settings := config.Path(t.TempDir())
+	notices := filepath.Join(filepath.Dir(settings), "update-notices")
+	if config.UpdateNoticeClaimed(settings, "available-v1.2.0") {
+		t.Fatal("an absent receipt was reported as claimed")
+	}
+	if _, err := os.Stat(notices); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("checking an absent receipt created or exposed the folder: %v", err)
+	}
+	if !config.ClaimUpdateNotice(settings, "available-v1.2.0") || !config.UpdateNoticeClaimed(settings, "available-v1.2.0") {
+		t.Fatal("a claimed receipt was not found")
+	}
+	for _, receipt := range []string{"", "../v1.2.0", "."} {
+		if config.UpdateNoticeClaimed(settings, receipt) {
+			t.Errorf("invalid receipt %q was reported as claimed", receipt)
+		}
+	}
+}
