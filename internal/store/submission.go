@@ -327,6 +327,9 @@ func (s *Store) confirmSubmission(folder, dir string, in SubmissionRequest, resu
 		if exists, err := lexists(sent); err != nil || exists {
 			return ErrSubmission
 		}
+		if err = s.confirmSent(dir); err != nil {
+			return err
+		}
 		if err = s.fs().Rename(dir, sent); err != nil {
 			return err
 		}

@@ -344,47 +344,6 @@ func TestALostRenameIsPutRight(t *testing.T) {
 	})
 }
 
-// openWorkspaceUnsettled opens a Workspace without the repair an ordinary open makes.
-func openWorkspaceUnsettled(t *testing.T, root string) *store.Store {
-	t.Helper()
-	s, err := store.OpenWithFileSystem(root, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	return s
-}
-
-// An earlier Rolecall that stopped after Undo's rename then let the next move make sent/ under the
-// first one's digests, so neither could be backed up nor the new one opened.
-func TestASentCopyMadeAfterAStoppedUndoCanBeOpened(t *testing.T) {
-	t.Parallel()
-	const undone = "sent.undone-2026-10-01"
-	root := recoveryWorkspace(t, store.StatusDraft)
-	r := newRound(t, root, time.Minute)
-	r.to(store.StatusApplied)
-	r.to(store.StatusDraft)
-	folder, again := roleIn(root), stopDay.Add(time.Hour)
-	rename(t, root, "sent", undone)
-	putText(t, filepath.Join(folder, "sent", "resume.md"), secondResume)
-	putText(t, filepath.Join(folder, "sent", "manifest.yml"),
-		fmt.Sprintf("schema: 1\nat: %s\nfiles:\n  - {path: \"resume.md\", bytes: %d}\n", again.Format(time.RFC3339), len(secondResume)))
-	old := openWorkspaceUnsettled(t, root)
-	if _, err := old.AppendStatus(folder, store.StatusApplied, again); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := old.ReadText(folder, "sent/resume.md"); err == nil {
-		t.Fatal("this is not the state an earlier Rolecall left")
-	}
-	s := openWorkspace(t, root)
-	sentIs(t, s, root, secondResume)
-	backupWorks(t, s)
-	wantCopies(t, root, "sent: "+secondResume, "sent.undone: "+firstResume)
-	if notes := s.NewPrivacyNotes(); len(notes) != 0 {
-		t.Errorf("notes = %q", notes)
-	}
-}
-
 // The Owner is told of each copy a move set aside, by any program that opens the Workspace, until
 // they say they know or the copy is gone from there.
 func TestTheOwnerIsToldOfACopySetAside(t *testing.T) {

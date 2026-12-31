@@ -61,7 +61,7 @@ func (s *Store) BackupForUpdate(ctx context.Context) (UpdateBackup, error) {
 		// Keep one retention set across database formats.
 		prefix := strings.TrimSuffix(backupPrefix(root, 0), "v0-") + "update-"
 		dest := prefix + time.Now().UTC().Format("20060102-150405.000000000-") + rand.Text()
-		saved, err := held.saveWholeBackup(dest, version, true, watch, identity)
+		saved, err := held.saveWholeBackup(dest, version, true, false, watch, identity)
 		if err != nil {
 			return err
 		}

@@ -1,7 +1,6 @@
 package store_test
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -691,12 +690,6 @@ func TestOpeningWarnsOfASentCopyItCannotPutRight(t *testing.T) {
 		"a file missing": func(t *testing.T, folder string) { removeFile(t, filepath.Join(folder, "sent", "resume.md")) },
 		"gone": func(t *testing.T, folder string) {
 			if err := os.Rename(filepath.Join(folder, "sent"), filepath.Join(t.TempDir(), "sent")); err != nil {
-				t.Fatal(err)
-			}
-		},
-		"two that match": func(t *testing.T, folder string) {
-			if err := errors.Join(os.CopyFS(filepath.Join(folder, "sent.one"), os.DirFS(filepath.Join(folder, "sent"))),
-				os.Rename(filepath.Join(folder, "sent"), filepath.Join(folder, "sent.two"))); err != nil {
 				t.Fatal(err)
 			}
 		},

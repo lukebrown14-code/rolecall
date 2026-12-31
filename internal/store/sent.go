@@ -61,19 +61,32 @@ func (s *Store) move(folder, status string, at time.Time, applicationID string) 
 	if a.Status == status {
 		return r, nil
 	}
-	if status == StatusApplied {
-		if r, err = s.publishSent(folder, at, applicationID); err != nil {
-			return MoveResult{}, err
-		}
+	if status != StatusApplied {
+		r.Wrote, err = s.AppendStatus(folder, status, at)
+		return r, err
 	}
-	wrote, err := s.AppendStatus(folder, status, at)
-	if err != nil || !wrote {
-		moved, back := s.unpublishSent(folder, r, at)
+	r, packet, err := s.publishSent(folder, at, applicationID)
+	if err != nil {
+		return MoveResult{}, err
+	}
+	was, err := s.sentStateOf(folder)
+	if err == nil {
+		r.Wrote, err = s.AppendStatus(folder, status, at)
+	}
+	if err != nil {
+		moved, unknown := false, error(nil)
+		if was.digests != nil {
+			moved, unknown = s.committed(folder, was.moved(status, packet))
+		}
+		if unknown != nil {
+			// Neither is touched: the next open goes by what the database has.
+			return MoveResult{}, errors.Join(err, unknown)
+		}
 		if !moved {
-			return MoveResult{}, joined(err, back)
+			return MoveResult{}, errors.Join(err, s.unpublishSent(folder, r, at))
 		}
+		r.Wrote = true
 	}
-	r.Wrote = true
 	return r, nil
 }
 
@@ -96,44 +109,50 @@ func (s *Store) RecordSent(folder string) error {
 			return err
 		}
 		at := time.Now()
-		r, err := s.publishSent(folder, at, "")
+		r, _, err := s.publishSent(folder, at, "")
 		if err != nil {
 			return err
 		}
 		if err := s.registerSent(folder); err != nil {
-			_, back := s.unpublishSent(folder, r, at)
-			return joined(err, back)
+			return errors.Join(err, s.unpublishSent(folder, r, at))
 		}
 		return nil
 	})
 }
 
-// publishSent makes sent/ from the Application's documents now, or keeps one that has the same.
-// The copy is built in a sent.tmp-* folder beside it and renamed to sent/ only when whole, so a
-// failure leaves everything as it was. The caller has the Workspace lock.
-func (s *Store) publishSent(folder string, at time.Time, applicationID string) (r MoveResult, err error) {
+// publishSent makes sent/ from the Application's documents now, or keeps one that has the same. It
+// returns what is to be recorded of it, if anything. The copy is built in a sent.tmp-* folder beside
+// it and renamed to sent/ only when whole, so a failure leaves everything as it was. The caller has
+// the Workspace lock.
+func (s *Store) publishSent(folder string, at time.Time, applicationID string) (r MoveResult, packet map[string]frozenFile, err error) {
 	a, err := s.writableApplication(folder)
 	if err != nil {
-		return r, err
+		return r, nil, err
 	}
 	if a.SubmissionState != "" {
-		return r, ErrSubmission
+		return r, nil, ErrSubmission
 	}
-	if err := s.repairSentIn(folder); err != nil {
-		return r, err
+	records, err := sentRecords(s.db, s.relativePath(folder))
+	if err != nil || len(records) != 1 {
+		return r, nil, errors.Join(err, s.applicationRecord(folder))
+	}
+	record := records[0]
+	look, err := s.repairSent(record, false)
+	if err != nil {
+		return r, nil, err
 	}
 	sent := filepath.Join(folder, sentDir)
 	info, err := os.Lstat(sent)
 	there := err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return r, err
+		return r, nil, err
 	}
 	if there && !info.IsDir() {
-		return r, notSentFolder(sent)
+		return r, nil, notSentFolder(sent)
 	}
 	staging, err := s.mkdirStaging(folder)
 	if err != nil {
-		return r, err
+		return r, nil, err
 	}
 	published := false
 	defer func() {
@@ -143,19 +162,36 @@ func (s *Store) publishSent(folder string, at time.Time, applicationID string) (
 	}()
 	copies, err := s.fillSent(folder, staging)
 	if err != nil {
-		return r, err
+		return r, nil, err
 	}
-	if there && applicationID == "" {
-		if same, err := s.sameSent(folder, staging); err != nil || same {
-			return MoveResult{KeptSent: same}, err
+	if there && applicationID == "" && look.unclear[sentDir] == "" {
+		now, err := readSent(staging)
+		if err != nil {
+			return r, nil, err
+		}
+		if was, err := readSent(sent); err == nil && sameSent(sent, was, now, record.digests[sentDir]) {
+			if record.digests[sentDir] != nil {
+				was = nil // its records stay
+			}
+			return MoveResult{KeptSent: true}, was, nil
 		}
 	}
-	if err := s.writeManifest(folder, staging, at, applicationID, copies); err != nil {
-		return r, err
+	err = s.writeManifest(folder, staging, at, applicationID, copies)
+	if err == nil {
+		err = s.confirmSent(staging)
+	}
+	if err != nil {
+		return r, nil, err
+	}
+	if packet, err = readSent(staging); err != nil {
+		return r, nil, err
+	}
+	if there, err = s.clearSent(folder, record, look, there); err != nil {
+		return r, nil, err
 	}
 	if there {
 		if r.SetAside, err = s.setAsideSent(folder, sentEarlierPrefix, at); err != nil {
-			return r, err
+			return r, nil, err
 		}
 	}
 	// A rename onto an existing empty folder would replace it, so look once more.
@@ -168,10 +204,33 @@ func (s *Store) publishSent(folder string, at time.Time, applicationID string) (
 		err = s.flushSent(folder)
 	}
 	if err != nil {
-		_, back := s.unpublishSent(folder, r, at)
-		return MoveResult{}, joined(err, back)
+		return MoveResult{}, nil, errors.Join(err, s.unpublishSent(folder, r, at))
 	}
-	return r, nil
+	return r, packet, nil
+}
+
+// clearSent makes sure that no record of sent/ is left where a new copy goes. Records whose files are
+// in another folder that has none move there. Any others go aside with sent/, for which a missing
+// sent/ is made, empty. It reports whether there is a sent/ to set aside.
+func (s *Store) clearSent(folder string, r *sentRecord, look sentLook, there bool) (bool, error) {
+	if r.digests[sentDir] == nil {
+		return there, nil
+	}
+	if to := look.unclear[sentDir]; to != "" && r.looseIn(to) {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return there, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if err := s.recordSentAt(tx, folder, sentRename{sentDir, to}); err != nil {
+			return there, err
+		}
+		return there, tx.Commit()
+	}
+	if there {
+		return true, nil
+	}
+	return true, s.fs().Mkdir(filepath.Join(folder, sentDir), privateDirMode)
 }
 
 // fillSent copies the sent files from folder into dir and returns what it copied.

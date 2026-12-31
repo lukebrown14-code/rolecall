@@ -311,16 +311,25 @@ move to Applied, puts right only what the digests prove:
 
 - The folder that the database names is missing, and exactly one `sent` or `sent.*` folder beside it
   has every recorded file. That folder gets the name back.
-- `sent/` has another manifest than the recorded one, and exactly one folder beside it has every
-  recorded file. The records move to that folder, and `sent/` is recorded when the Application was
-  sent. Only Rolecall before V1 left this.
+- The same, but several folders have exactly the recorded files and nothing else. They are one copy:
+  one gets the name back and the rest stay.
 
-Everything else stays as it is, and the Owner is told which folder to look at: a sent file that was
-changed or is missing, copies that match twice, and a `sent/` with no record. A Status or a date
-never decides, and no sent copy is deleted.
+When `sent/` has other files and a complete copy of the recorded ones is in another folder, it is
+unclear which was sent. Rolecall chooses neither. The Owner is told which folder is which, and
+backups hold all of it. The next move to Applied keeps the old folders, gives the records to the
+folder that has their files, and makes a new `sent/`.
 
-An upgrade saves its backup first. One that finds a stopped move holds it as it is, and its list
-names those files as different. A sent file that is missing or edited still refuses the upgrade.
+Everything else also stays as it is, and the Owner is told which folder to look at: a sent file that
+was changed or is missing, and a `sent/` with no record. A Status or a date never decides, and no
+sent copy is deleted. If a move to Applied finds the recorded files nowhere, their records go to a new
+`sent.earlier-*` name, where the files can be put back.
+
+Opening looks at whether each recorded file is there with the size its manifest gives, and reads the
+files only when that, or an unrecorded `sent.*` folder, gives a reason. Reading a sent file and saving
+a backup check every byte.
+
+A sent file that is missing or edited, with no complete copy beside it, still refuses an upgrade and
+a backup.
 
 ### Documents state
 

@@ -232,8 +232,7 @@ func (e openingLocked) Error() string {
 func (e openingLocked) Unwrap() error { return e.err }
 
 // backupBeforeOpening saves a restorable copy beside the Workspace before this Rolecall
-// changes anything in it: a whole backup the first time it opens it (ADR-0025) or when a move to
-// Applied stopped part way (sentStopped), and
+// changes anything in it: a whole backup the first time it opens it (ADR-0025), and
 // otherwise an ordinary one before an upgrade step (ADR-0021). It returns the whole backup,
 // or nil when this is not the first open, and why others may read the copy, or nil. Rolecall
 // never removes these copies.
@@ -247,21 +246,9 @@ func (s *Store) backupBeforeOpening(watch *databaseWatch) (first *savedBackup, e
 		return nil, nil, err
 	}
 	upgrading := version < schemaVersion
-	stopped := false
-	if opened && upgrading {
-		if stopped, err = s.sentStopped(); err != nil {
-			return nil, nil, err
-		}
-	}
-	// Only a whole backup can hold a move that stopped part way as it is.
-	if !opened || stopped {
+	if !opened {
 		if first, err = s.backupWhole(version, upgrading, watch); err != nil {
 			return nil, nil, err
-		}
-		if stopped {
-			s.NotePrivacy("Rolecall saved a backup in `"+DisplayText(first.path)+"` before it updated this Workspace. A move to Applied or its undo had stopped part way, "+
-				"and the backup has that as it was. Rolecall has since put it right here.", true)
-			return nil, first.exposed, nil
 		}
 		return first, first.exposed, nil
 	}

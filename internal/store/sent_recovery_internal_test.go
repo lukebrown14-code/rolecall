@@ -26,19 +26,53 @@ func TestAKeptCommitKeepsItsSentCopy(t *testing.T) {
 			t.Errorf("%s has another copy or none: %v", dir, err)
 		}
 	}
-	if moved, err := s.unpublishSent(folder, r, at); err != nil || !moved {
-		t.Errorf("unpublishSent = %v, %v; want the move kept", moved, err)
+	before, err := s.sentStateOf(folder)
+	if err != nil {
+		t.Fatal(err)
 	}
-	same(sentDir)
 	if _, err := s.UndoMove(folder, StatusDraft, at, s.SentAfter(folder, r)); err != nil {
 		t.Fatal(err)
 	}
 	const undone = sentUndonePrefix + "2026-10-01"
-	if kept, err := s.carriedBack(folder, sentRename{sentDir, undone}); err != nil || !kept {
+	if kept, err := s.carriedBack(folder, before, before.renamed(sentRename{sentDir, undone}).moved(StatusDraft, nil), sentRename{sentDir, undone}); err != nil || !kept {
 		t.Errorf("carriedBack = %v, %v; want the Undo kept", kept, err)
 	}
 	same(undone)
 	if _, err := os.Lstat(filepath.Join(folder, sentDir)); !os.IsNotExist(err) {
 		t.Errorf("sent/ is back: %v", err)
+	}
+}
+
+// Only the exact packet with its Status is a move that was made.
+func TestAMoveCountsOnlyWhenAllOfItIsRecorded(t *testing.T) {
+	s, folder := lockBench(t)
+	at := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	was, err := s.sentStateOf(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Move(folder, StatusApplied, at); err != nil {
+		t.Fatal(err)
+	}
+	packet, err := readSent(filepath.Join(folder, sentDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := map[string]frozenFile{}
+	for name := range packet {
+		other[name] = frozenFile{}
+	}
+	for name, tc := range map[string]struct {
+		want sentState
+		made bool
+	}{
+		"the move":       {was.moved(StatusApplied, packet), true},
+		"another packet": {was.moved(StatusApplied, other), false},
+		"another Status": {was.moved(StatusDraft, packet), false},
+		"two entries":    {was.moved(StatusDraft, nil).moved(StatusApplied, packet), false},
+	} {
+		if made, err := s.committed(folder, tc.want); err != nil || made != tc.made {
+			t.Errorf("%s: committed = %v, %v", name, made, err)
+		}
 	}
 }
