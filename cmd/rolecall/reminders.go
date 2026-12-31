@@ -15,6 +15,20 @@ const (
 	reminderCommandTimeout = 5 * time.Second
 )
 
+// startReminders returns a stop function that waits for the notification command to be reaped.
+func startReminders(ctx context.Context, server *screens.Server, run func(context.Context, *screens.Server)) func() {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		run(ctx, server)
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
 func runReminders(ctx context.Context, server *screens.Server) {
 	runRemindersEvery(ctx, server, reminderPollInterval, func(body string) error {
 		return nativeReminder(ctx, runtime.GOOS, body)
@@ -43,6 +57,8 @@ func nativeReminder(ctx context.Context, platform, body string) error {
 		job = process.Job{Name: "osascript", Args: []string{"-e", `on run argv
 display notification (item 1 of argv) with title "Rolecall"
 end run`, body}}
+	case "windows":
+		return windowsReminder(ctx, body)
 	default:
 		return errors.New("native reminders unavailable")
 	}

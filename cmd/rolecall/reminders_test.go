@@ -19,7 +19,7 @@ import (
 )
 
 func TestNativeReminder(t *testing.T) {
-	testenv.SkipOnWindows(t, "there are no Windows reminders yet (#509)")
+	testenv.SkipOnWindows(t, "uses Unix shell stand-ins for notification commands")
 	for _, tc := range []struct{ platform, command string }{{"linux", "notify-send"}, {"darwin", "osascript"}} {
 		t.Run(tc.platform, func(t *testing.T) {
 			dir := t.TempDir()
@@ -98,7 +98,7 @@ func workspaceWithInterview(t *testing.T, at time.Time) string {
 }
 
 func TestAHungReminderDoesNotHoldUpClosing(t *testing.T) {
-	testenv.SkipOnWindows(t, "there are no Windows reminders yet (#509)")
+	testenv.SkipOnWindows(t, "uses Unix shell stand-ins for notification commands")
 	command := "notify-send"
 	if runtime.GOOS == "darwin" {
 		command = "osascript"
@@ -218,5 +218,33 @@ func TestNativeReminderSmoke(t *testing.T) {
 	}
 	if err := nativeReminder(t.Context(), runtime.GOOS, "Synthetic reminder. No action needed."); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestStopRemindersWaitsForTheWorker(t *testing.T) {
+	cancelled, release, ended := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	stop := startReminders(t.Context(), nil, func(ctx context.Context, _ *screens.Server) {
+		defer close(ended)
+		<-ctx.Done()
+		close(cancelled)
+		<-release
+	})
+	stopped := make(chan struct{})
+	go func() {
+		stop()
+		close(stopped)
+	}()
+	<-cancelled
+	select {
+	case <-stopped:
+		t.Error("stop returned before the reminder worker ended")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	<-stopped
+	select {
+	case <-ended:
+	default:
+		t.Error("stop returned with the reminder worker still running")
 	}
 }
