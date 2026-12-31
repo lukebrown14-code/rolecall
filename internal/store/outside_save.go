@@ -30,7 +30,7 @@ import (
 //
 // All of it goes through a hold: a folder beside the file, in which each file keeps its own name. A
 // stop at any step leaves every version under its name or in the hold, and settleHolds clears that up, at
-// the next change in that folder or when the Workspace is opened. It deletes no whole file.
+// the next change in that folder or when the Workspace is opened. It deletes no file.
 //
 // A program that has the file open and writes to it after it was compared is beyond this: what it
 // writes goes with the file. The comparison comes last, after the disk has confirmed the new file,
