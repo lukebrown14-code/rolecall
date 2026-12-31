@@ -2,10 +2,13 @@ package store
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // killedAtPublish copies live's Workspace to root at the first sync after sent/ is published.
@@ -236,5 +239,161 @@ func TestReplacingSentNeverLosesTheReceipt(t *testing.T) {
 				_ = again.Close()
 			}
 		})
+	}
+}
+
+// keptAside is the text of the one name in a sent.unfinished-* folder.
+func keptAside(t *testing.T, folder, name string) string {
+	t.Helper()
+	kept, err := filepath.Glob(filepath.Join(folder, sentUnfinishedPrefix+"*", filepath.FromSlash(name)))
+	if err != nil || len(kept) != 1 {
+		t.Fatalf("copies of %s set aside = %v, %v; want one", name, kept, err)
+	}
+	data, err := os.ReadFile(kept[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// interruptedSubmissions are the requests that publish sent/.
+func interruptedSubmissions() map[string]SubmissionRequest {
+	return map[string]SubmissionRequest{
+		submissionConfirm: confirmWith("SIM-42"),
+		ownerSubmitted:    ownerSent("", AttachedResume, AttachedCoverLetter),
+	}
+}
+
+// A form record edited to the same length is still an edited copy: it is kept, and never recorded.
+func TestAnEditedFormRecordOfTheSameSizeIsKept(t *testing.T) {
+	t.Parallel()
+	for name, first := range interruptedSubmissions() {
+		for _, finish := range []string{name, submissionCancel} {
+			if name == submissionConfirm && finish == submissionCancel {
+				continue // an approved attempt cannot be cancelled
+			}
+			t.Run(name+" then "+finish, func(t *testing.T) {
+				t.Parallel()
+				s, folder, in := killPublished(t, name == submissionConfirm, first)
+				path := filepath.Join(folder, sentDir, formRecordFile)
+				was, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				edited := strings.Replace(string(was), "Form record", "Form edited", 1)
+				if len(edited) != len(was) || edited == string(was) {
+					t.Fatalf("not a same-size edit: %s", edited)
+				}
+				if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if finish == submissionCancel {
+					in = SubmissionRequest{Action: submissionCancel, Attempt: in.Attempt}
+				}
+				if _, err := s.BrowserSubmission(folder, in); err != nil {
+					t.Fatal(err)
+				}
+				if got := keptAside(t, folder, formRecordFile); got != edited {
+					t.Errorf("kept form record = %s", got)
+				}
+				if finish == submissionCancel {
+					return
+				}
+				wantSent(t, s, folder, AttachedResume, AttachedCoverLetter)
+				if now, err := os.ReadFile(path); err != nil || string(now) != string(was) {
+					t.Errorf("sent form record = %s, %v", now, err)
+				}
+			})
+		}
+	}
+}
+
+// A file added to a published sent/ was not sent: it is kept aside, and never recorded.
+func TestAFileAddedToAnInterruptedSentIsNotRecorded(t *testing.T) {
+	t.Parallel()
+	for name, first := range interruptedSubmissions() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, folder, in := killPublished(t, name == submissionConfirm, first)
+			const added = "out/Other Resume.pdf"
+			if err := os.WriteFile(filepath.Join(folder, sentDir, filepath.FromSlash(added)), []byte("added"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.BrowserSubmission(folder, in); err != nil {
+				t.Fatal(err)
+			}
+			wantSent(t, s, folder, AttachedResume, AttachedCoverLetter)
+			wantOnlyListedRecorded(t, s, folder)
+			if got := keptAside(t, folder, added); got != "added" {
+				t.Errorf("kept file = %q", got)
+			}
+		})
+	}
+}
+
+// Whatever is in sent/ when the Application becomes Applied, only what its manifest lists is recorded.
+func TestOnlyListedFilesAreRecordedAsSubmitted(t *testing.T) {
+	t.Parallel()
+	s, folder, in := killPublished(t, true, confirmWith("SIM-42"))
+	added := filepath.Join(folder, sentDir, outDir, "Other Resume.pdf")
+	if err := os.WriteFile(added, []byte("added"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.recordAttemptApplied(folder, in.Attempt, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	wantOnlyListedRecorded(t, s, folder)
+	if _, err := os.Stat(added); err != nil {
+		t.Error(err)
+	}
+}
+
+// With the staged files gone, an edited sent/ cannot be made again: nothing is recorded or removed.
+func TestAnEditedFormRecordIsRefusedWithoutTheStagedFiles(t *testing.T) {
+	t.Parallel()
+	s, folder, in := killPublished(t, true, confirmWith("SIM-42"))
+	if err := os.RemoveAll(filepath.Join(folder, submissionPrefix+in.Attempt)); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(folder, sentDir, formRecordFile)
+	was, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(was), "Form record", "Form edited", 1)
+	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BrowserSubmission(folder, in); !errors.Is(err, ErrSubmission) {
+		t.Errorf("confirm = %v, want ErrSubmission", err)
+	}
+	if now, err := os.ReadFile(path); err != nil || string(now) != edited {
+		t.Errorf("form record = %s, %v", now, err)
+	}
+	if err := os.WriteFile(path, was, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BrowserSubmission(folder, in); err != nil {
+		t.Errorf("confirm once put back = %v", err)
+	}
+}
+
+func wantOnlyListedRecorded(t *testing.T, s *Store, folder string) {
+	t.Helper()
+	entries, err := manifestEntries(sentManifest, []byte(readSentManifest(t, folder)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{sentManifest}
+	for _, e := range entries {
+		want = append(want, e.path)
+	}
+	records, err := sentRecords(s.db, s.relativePath(folder))
+	if err != nil || len(records) != 1 {
+		t.Fatalf("records = %v, %v", records, err)
+	}
+	got := slices.Sorted(maps.Keys(records[0].digests[sentDir]))
+	if slices.Sort(want); !slices.Equal(got, want) {
+		t.Errorf("recorded %v, want %v", got, want)
 	}
 }

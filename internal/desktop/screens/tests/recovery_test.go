@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/url"
 	"os"
@@ -207,9 +208,9 @@ func TestRecoveryPublishedBrowserAttempt(t *testing.T) {
 	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
-	const resume = "%PDF-1.7\nchosen\n%%EOF"
+	const resume, letter = "%PDF-1.7\nchosen\n%%EOF", "%PDF-1.7\nletter\n%%EOF"
 	put(t, filepath.Join(folder, "out/Resume.pdf"), resume)
-	put(t, filepath.Join(folder, "out/Cover Letter.pdf"), "%PDF-1.7\nletter\n%%EOF")
+	put(t, filepath.Join(folder, "out/Cover Letter.pdf"), letter)
 	ws := openProduction(t, root)
 	packet, err := ws.BrowserSubmission(folder, store.SubmissionRequest{Action: "prepare"})
 	if err != nil {
@@ -223,7 +224,9 @@ func TestRecoveryPublishedBrowserAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	const manifest = "schema: 1\nat: 2026-09-25T00:30:00Z\napplication_id: \"Synthetic receipt\"\nfiles: []\n"
+	// Every release that renamed the folder listed each PDF with its size.
+	manifest := fmt.Sprintf("schema: 1\nat: 2026-09-25T00:30:00Z\napplication_id: \"Synthetic receipt\"\nfiles:\n"+
+		"  - {path: \"out/Resume.pdf\", bytes: %d}\n  - {path: \"out/Cover Letter.pdf\", bytes: %d}\n", len(resume), len(letter))
 	put(t, filepath.Join(folder, ".submission-"+packet.Attempt, "manifest.yml"), manifest)
 	pin := sha256.Sum256([]byte(manifest))
 	if _, err = db.Exec("UPDATE browser_submissions SET manifest=?", pin[:]); err != nil {

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -397,8 +398,15 @@ func (s *Store) confirmSubmission(folder, dir string, in SubmissionRequest, cur 
 				return err
 			}
 		}
-		if !staged || s.sentWhole(folder, manifest, cur) {
+		same, err := s.sentAsPublished(folder, manifest, cur)
+		if err != nil {
+			return err
+		}
+		if same {
 			return s.finishPublished(folder, dir, in.Attempt)
+		}
+		if !staged {
+			return ErrSubmission // there is nothing to make it again from
 		}
 	}
 	form, err := s.formOf(folder)
@@ -498,41 +506,53 @@ func savedReceipt(folder, dir string, cur pendingSubmission) (string, error) {
 	return manifestReceipt(manifest)
 }
 
-// sentWhole reports that sent/ holds every file its manifest lists, each PDF as prepared.
-func (s *Store) sentWhole(folder string, manifest []byte, cur pendingSubmission) bool {
-	entries, err := manifestEntries(filepath.Join(folder, sentDir, sentManifest), manifest)
-	if err != nil || len(entries) == 0 {
-		return false
+// sentAsPublished reports that sent/ is what the attempt published: every file its manifest
+// lists with the bytes it was given, and no other.
+func (s *Store) sentAsPublished(folder string, manifest []byte, cur pendingSubmission) (bool, error) {
+	sent := filepath.Join(folder, sentDir)
+	entries, err := manifestEntries(filepath.Join(sent, sentManifest), manifest)
+	if err != nil || len(entries) == 0 || s.unlinked(sent) != nil {
+		return false, nil
+	}
+	files, err := readSent(sent)
+	if err != nil || len(files) != len(entries)+1 {
+		return false, nil // the one more is the manifest, which publishedManifest checked
 	}
 	for _, entry := range entries {
-		path := filepath.Join(folder, sentDir, filepath.FromSlash(entry.path))
-		if s.unlinked(path) != nil {
-			return false
-		}
-		data, err := readRegular(path)
-		if err != nil || len(data) != entry.size {
-			return false
-		}
 		want := cur.resume
-		if pdfOf(filepath.Base(path), AttachedCoverLetter) {
+		if entry.path == formRecordFile {
+			text, err := s.publishedForm(folder, entries)
+			if err != nil {
+				return false, err
+			}
+			want = sumDocument(text)
+		} else if pdfOf(path.Base(entry.path), AttachedCoverLetter) {
 			want = cur.letter
 		}
-		if entry.path != formRecordFile && !bytes.Equal(sumDocument(data), want) {
-			return false
+		if file, ok := files[entry.path]; !ok || file.size != entry.size || !bytes.Equal(file.sum[:], want) {
+			return false, nil
 		}
 	}
-	return true
+	return true, nil
 }
 
-// sentAsPublished reports that sent/ is whole and has nothing its manifest does not list.
-func (s *Store) sentAsPublished(folder string, manifest []byte, cur pendingSubmission) bool {
-	sent := filepath.Join(folder, sentDir)
-	files, err := readSent(sent)
-	if err != nil {
-		return false
+// publishedForm is the text of the form record in a sent/ that holds entries. The record may
+// list other files by now, as the Owner can correct which the employer received, so the PDFs in
+// entries say which it listed then. It is nil when there is no record.
+func (s *Store) publishedForm(folder string, entries []manifestEntry) ([]byte, error) {
+	form, err := s.formOf(folder)
+	if err != nil || form == nil {
+		return nil, err
 	}
-	entries, err := manifestEntries(filepath.Join(sent, sentManifest), manifest)
-	return err == nil && len(files) == len(entries)+1 && s.sentWhole(folder, manifest, cur)
+	form.Files = nil
+	for _, document := range slices.Sorted(slices.Values(attachedDocuments)) { // as preparedFiles sorts them
+		for _, entry := range entries {
+			if name := path.Base(entry.path); entry.path != formRecordFile && pdfOf(name, document) {
+				form.Files = append(form.Files, FormFile{Document: document, Name: name})
+			}
+		}
+	}
+	return form.markdown(), nil
 }
 
 // recordAttemptApplied appends Applied, closes the attempt and indexes sent/, all or nothing.
@@ -737,7 +757,9 @@ func (s *Store) takeBackSent(folder, dir string, id int64) error {
 	if _, err := submissionCopies(dir, cur.resume, cur.letter); err != nil {
 		return err
 	}
-	if !s.sentAsPublished(folder, manifest, cur) {
+	if same, err := s.sentAsPublished(folder, manifest, cur); err != nil {
+		return err
+	} else if !same {
 		_, err := s.setAsideSent(folder, sentUnfinishedPrefix, time.Now())
 		return err
 	}

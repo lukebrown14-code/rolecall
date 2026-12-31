@@ -217,7 +217,7 @@ func (s *Store) recordSubmitted(tx *sql.Tx, folder, attempt string, id int64) er
 	if indexed {
 		return nil
 	}
-	return s.indexSent(tx, folder, id)
+	return s.indexSentFiles(tx, folder, id, true)
 }
 
 // fieldChange describes a decision made against the latest record. An empty change leaves
