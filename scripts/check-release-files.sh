@@ -20,6 +20,11 @@ expected=$(for archive in $archives; do printf '%s\n' "$archive" "$archive.sbom.
 listed=$(sed 's/^[0-9a-f]*  //' checksums.txt | sort)
 present=$(find . -mindepth 1 ! -path ./checksums.txt ! -path ./checksums.txt.sig | sed 's|^\./||' | sort)
 
+odd=$(find . -mindepth 1 \( ! -type f -o -links +1 \))
+if [ -n "$odd" ]; then
+	echo "not an ordinary file: $odd" >&2
+	exit 1
+fi
 for found in listed present; do
 	if [ "${!found}" != "$expected" ]; then
 		echo "the files $found are not the expected release files:" >&2

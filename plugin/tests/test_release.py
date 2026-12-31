@@ -237,7 +237,7 @@ def test_nothing_is_published_before_the_app_would_trust_it():
     assert "needs: [release-inputs, sign-update]" in publishing
     assert "continue-on-error" not in "".join(jobs.values())
     # A step's own `if:` could skip the check, or publish after it failed.
-    assert re.findall(r"\bif: .*", publishing) == ["if: github.event_name == 'push'"]
+    assert re.findall(r"""["']?\bif["']?\s*:.*""", publishing) == ["if: github.event_name == 'push'"]
     check = publishing.index("- name: Check the release as the app does")
     assert check < publishing.index("cosign-installer@") < publishing.index("attest-build-provenance@")
     assert check < publishing.index("gh release create")
@@ -304,7 +304,7 @@ def test_an_untrusted_signature_stops_the_release(release_files):
 ARCHIVE = "rolecall_linux_amd64.tar.gz"
 
 
-@pytest.mark.parametrize("fault", ["unlisted", "folder", "missing", "changed", "listed only", "archive not made"])
+@pytest.mark.parametrize("fault", ["unlisted", "folder", "missing", "changed", "listed only", "archive not made", "symlink", "hard link"])
 def test_files_that_are_not_the_signed_release_stop_it(release_files, fault):
     dist = release_files / "dist"
     checksums = dist / "checksums.txt"
@@ -314,6 +314,10 @@ def test_files_that_are_not_the_signed_release_stop_it(release_files, fault):
         (dist / "more").mkdir()
     elif fault == "missing":
         (dist / ARCHIVE).unlink()
+    elif fault in ("symlink", "hard link"):
+        outside = release_files / "outside"
+        (dist / ARCHIVE).rename(outside)
+        (dist / ARCHIVE).symlink_to(outside) if fault == "symlink" else os.link(outside, dist / ARCHIVE)
     elif fault == "changed":
         (dist / ARCHIVE).write_text("changed\n")
     elif fault == "listed only":
