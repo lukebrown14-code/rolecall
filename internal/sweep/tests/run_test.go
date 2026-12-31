@@ -240,6 +240,71 @@ func TestRunKeepsAdsApartByTheStoresURLKey(t *testing.T) {
 	}
 }
 
+func TestRunKeepsDistinctOpeningsWithTheSameTitle(t *testing.T) {
+	const settings = `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["acme"]}]}`
+	meta := "schema: 1\ntitle: Software Engineer\ncompany: Acme\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: " + time.Now().Format(time.DateOnly) + "}\n"
+	const first = "https://jobs.example.test/acme/4811"
+	const second = "https://jobs.example.test/acme/4812"
+	web := serve(func(r *http.Request) (*http.Response, error) {
+		return ok(r, fmt.Sprintf(`[
+			{"text":"Software Engineer","hostedUrl":%q},
+			{"text":"Software Engineer","hostedUrl":%q}
+		]`, first, second)), nil
+	})
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		want  []string
+		known int
+	}{
+		{name: "two fresh openings", want: []string{first, second}},
+		{name: "first opening already saved", files: map[string]string{
+			"jobs/SWE/saved/meta.yml": meta + "url: " + first + "\n",
+		}, want: []string{second}, known: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := openWorkspaceWith(t, settings, tc.files)
+			result, err := web.Run(t.Context(), s, sweep.Request{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var kept []string
+			for _, role := range result.ToAssess {
+				kept = append(kept, role.URL)
+			}
+			if !slices.Equal(kept, tc.want) || result.Known != tc.known {
+				t.Errorf("kept %v, counted %d known, want %v with %d known", kept, result.Known, tc.want, tc.known)
+			}
+		})
+	}
+}
+
+func TestRunMatchesTheStoreWhenOnlyAnotherHostHasTheOpening(t *testing.T) {
+	const settings = `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["acme"]}]}`
+	meta := "schema: 1\ntitle: Software Engineer\ncompany: Acme\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: " + time.Now().Format(time.DateOnly) + "}\n"
+	const address = "https://jobs.example.test/acme/4812"
+	s, _ := openWorkspaceWith(t, settings, map[string]string{
+		"jobs/SWE/first/meta.yml": meta + "url: https://jobs.example.test/acme/4811\n",
+		"jobs/SWE/board/meta.yml": meta + "url: https://board.example.test/job/9811\n",
+	})
+	match, err := s.DuplicateCheck().Find(map[string]string{
+		"company": "Acme", "title": "Software Engineer", "url": address,
+	}, "")
+	if err != nil || match == nil || filepath.Base(match.Folder) != "board" {
+		t.Fatalf("store match = %+v (%v), want the listing on the other host", match, err)
+	}
+	web := serve(func(r *http.Request) (*http.Response, error) {
+		return ok(r, fmt.Sprintf(`[{"text":"Software Engineer","hostedUrl":%q}]`, address)), nil
+	})
+	result, err := web.Run(t.Context(), s, sweep.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.ToAssess) != 0 || result.Known != 1 {
+		t.Errorf("kept %d, counted %d known, want zero kept and one known", len(result.ToAssess), result.Known)
+	}
+}
+
 // An ad saved under the employer's own url is still the listing named in aggregator_url,
 // which capture_lead would refuse to save again.
 func TestRunDropsAdsCapturedFromTheSameListing(t *testing.T) {

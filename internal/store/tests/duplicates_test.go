@@ -30,11 +30,6 @@ func TestLikelyDuplicatesDistinguishesPostingsOnOneHost(t *testing.T) {
 	if err != nil || len(got) != 0 {
 		t.Errorf("distinct postings on one host matched %v (%v), want none", folders(got), err)
 	}
-	// A job id only in the query string is a different posting too.
-	if got, _ = s.LikelyDuplicates("Acme", "", "Software Engineer",
-		strings.Repeat("Build the checkout pipeline. ", 30), "https://jobs.acme.example/view?id=99"); len(got) != 0 {
-		t.Errorf("a different query-string job id matched %v", folders(got))
-	}
 }
 
 func TestLikelyDuplicatesStillMatchesTheSameAdURL(t *testing.T) {

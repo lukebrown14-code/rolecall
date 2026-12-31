@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -158,10 +157,6 @@ func (f Fetcher) Run(ctx context.Context, s *store.Store, req Request) (Result, 
 			return out, err
 		}
 	}
-	captured, err := capturedRoles(s)
-	if err != nil {
-		return out, err
-	}
 	out.Warnings = view.settings.Warnings
 	if len(view.settings.Places) == 0 {
 		out.Warnings = append(out.Warnings, noSearchArea)
@@ -182,7 +177,9 @@ func (f Fetcher) Run(ctx context.Context, s *store.Store, req Request) (Result, 
 	out.Fetched, out.Health = len(jobs), health
 	coverage := coverageRows(view.roles, out.Tracks, health, req.Source)
 	now := time.Now()
-	sift(&out, jobs, view, places, captured, coverage, now)
+	if err := sift(&out, jobs, view, places, s.DuplicateCheck(), coverage, now); err != nil {
+		return out, err
+	}
 
 	report := renderReport(reportData{
 		request: req, result: out, rules: view.settings.Rules, coverage: coverage,
@@ -283,96 +280,10 @@ func line(text string, limit int) string {
 	return text
 }
 
-// capturedSet is what the Workspace already holds, so a Sweep never offers a role twice.
-// roles maps company|title to the hosts a posting was captured from; the empty host means
-// a saved ad with no ad URL, which a later posting cannot be told apart from.
-type capturedSet struct {
-	urls  map[string]bool
-	roles map[string]map[string]bool
-}
-
-// capturedRoles reads every Application, whatever its Status: a Dismissed one is still a
-// role the Owner has dealt with.
-func capturedRoles(s *store.Store) (capturedSet, error) {
-	out := capturedSet{urls: map[string]bool{}, roles: map[string]map[string]bool{}}
-	apps, err := s.Scan()
-	if err != nil {
-		return out, err
-	}
-	for _, a := range apps {
-		// aggregator_url is the listing the same ad was captured from, when url names the
-		// employer's own posting; capture_lead would refuse it.
-		for _, address := range []string{a.URL, a.AggregatorURL} {
-			if key := adURLKey(address); key != "" {
-				out.urls[key] = true
-			}
-		}
-		title := store.TitleKey(a.Title)
-		if a.Malformed != nil || title == "" {
-			continue
-		}
-		// For an agency ad the employer is the company and the recruiter too.
-		for _, employer := range []string{a.Company, a.Recruiter} {
-			if company := store.CompanyKey(employer); company != "" {
-				key := company + "|" + title
-				if out.roles[key] == nil {
-					out.roles[key] = map[string]bool{}
-				}
-				out.roles[key][adURLHost(a.URL)] = true
-			}
-		}
-	}
-	return out, nil
-}
-
-// adURLHost is an ad URL's host, "www." dropped and lower-cased, or "" for none or a
-// search page. Two postings on one host with different URLs are distinct roles, not one to
-// skip.
-func adURLHost(raw string) string {
-	u := store.WebURL(raw)
-	if u == nil || store.IsSearchURL(raw) {
-		return ""
-	}
-	return strings.ToLower(strings.TrimPrefix(u.Host, "www."))
-}
-
-// capturedRolesMatch reports a candidate the Workspace already holds by employer and
-// title. Like the store's duplicate rule, a different posting on the same host is not the
-// saved role; a role captured with no ad URL, or a candidate with none, always is.
-func capturedRolesMatch(captured capturedSet, j Candidate) bool {
-	hosts, ok := captured.roles[store.CompanyKey(j.Company)+"|"+store.TitleKey(j.Title)]
-	if !ok {
-		return false
-	}
-	if hosts[""] {
-		return true
-	}
-	return !hosts[adURLHost(j.URL)]
-}
-
-// adURLKey is the store's ad URL key, or the text itself when it is not a web address.
-func adURLKey(raw string) string {
-	trimmed := strings.TrimRight(strings.TrimSpace(raw), ".,);")
-	if key := store.URLKey(trimmed); key != "" {
-		return key
-	}
-	return trimmed
-}
-
-var runNoise = regexp.MustCompile(`(?i)\s+via\s+.*$|\(client undisclosed\)|\b(pty|ltd|limited|inc)\b`)
-
-// runKey is company|title with case, punctuation, "via X" and Pty Ltd noise removed, to
-// spot one role listed twice in a run. Unlike the store's TitleKey it keeps a trailing
-// "(…)", so two teams' openings stay two roles.
-func runKey(company, title string) string {
-	clean := func(text string) string { return normaliseTitle(runNoise.ReplaceAllString(text, " ")) }
-	return clean(company) + "|" + clean(title)
-}
-
 // sift sorts the fetched postings into out, counting why each other one was not kept.
-func sift(out *Result, jobs []Candidate, view workspaceView, places *area, captured capturedSet,
-	coverage []coverageRow, now time.Time) {
-	seen := map[string]bool{}
+func sift(out *Result, jobs []Candidate, view workspaceView, places *area, duplicates *store.DuplicateCheck,
+	coverage []coverageRow, now time.Time) error {
+	countedSaved := map[string]bool{}
 	count := func(matches []Match, add func(*coverageRow)) {
 		for _, m := range matches {
 			if i := slices.IndexFunc(coverage, func(r coverageRow) bool { return r.id == m.ID }); i >= 0 {
@@ -381,19 +292,19 @@ func sift(out *Result, jobs []Candidate, view workspaceView, places *area, captu
 		}
 	}
 	for _, j := range jobs {
-		url, key := adURLKey(j.URL), runKey(j.Company, j.Title)
-		if url != "" && seen[url] || seen[key] {
-			continue // the same role under two category pages, or on two boards
+		duplicate, err := duplicates.Find(map[string]string{
+			"company": j.Company, "title": j.Title, "url": j.URL,
+		}, j.Content)
+		if err != nil {
+			return err
 		}
-		seen[key] = true
-		if url != "" {
-			seen[url] = true
+		if duplicate != nil && (duplicate.Folder == "" || countedSaved[duplicate.Folder]) {
+			continue
 		}
 		matches := view.roles.roleMatches(j.Title, out.Tracks)
 		count(matches, func(r *coverageRow) { r.matched++ })
-		known := !store.IsSearchURL(j.URL) && captured.urls[url] ||
-			capturedRolesMatch(captured, j)
-		if known {
+		if duplicate != nil {
+			countedSaved[duplicate.Folder] = true
 			count(matches, func(r *coverageRow) { r.known++ })
 			out.Known++
 			continue
@@ -414,6 +325,7 @@ func sift(out *Result, jobs []Candidate, view workspaceView, places *area, captu
 			out.Filtered = append(out.Filtered, FilteredRole{Title: j.Title, Company: j.Company, Reason: f.Reason, Note: f.Note})
 			continue
 		}
+		duplicates.RememberCandidate(j.Company, j.Title, j.Content, j.URL)
 		role := Role{Candidate: j, Tracks: tracks, Matches: matches}
 		if !recognised {
 			out.Unrecognised++
@@ -452,6 +364,7 @@ func sift(out *Result, jobs []Candidate, view workspaceView, places *area, captu
 		}
 		return strings.Compare(a.Title, b.Title)
 	})
+	return nil
 }
 
 // coverageRow counts the fetched postings of one role family.

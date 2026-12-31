@@ -71,50 +71,32 @@ func sameEmployer(a, b employer) bool {
 // adKey is what a Likely duplicate compares of one ad.
 type adKey struct {
 	address, title, hash string
-	// host is the ad URL's host, "www." dropped, or "" for no web address or a search page.
-	host string
-	// search marks a url that is a page of search results.
-	search bool
-	who    employer
+	posting              postingID
+	who                  employer
 }
 
 func adKeyOf(company, recruiter, title, jdText, adURL string) adKey {
-	return adKey{
-		address: URLKey(adURL), title: TitleKey(title), hash: JDHash(jdText),
-		host: adHost(adURL), search: IsSearchURL(adURL), who: employerOf(company, recruiter),
+	key := adKey{title: TitleKey(title), hash: JDHash(jdText), who: employerOf(company, recruiter)}
+	if u := WebURL(adURL); u != nil && !isSearchURL(u) {
+		key.address = urlKey(u)
+		key.posting = postingOf(u)
 	}
+	return key
 }
 
-// adHost is the host of an ad URL, "www." dropped and lower-cased, or "" when the address
-// is not a web ad or names a search page. Two ads on one host are not the same posting.
-func adHost(raw string) string {
-	u := WebURL(raw)
-	if u == nil || IsSearchURL(raw) {
-		return ""
-	}
-	return strings.TrimPrefix(strings.ToLower(u.Host), "www.")
-}
-
-// distinctOnSameHost reports two ads that are different postings on one host: neither is a
-// search page, both name an ad URL, the URL keys differ, and they share a host. The same
-// employer and title is then no proof they are one role, so it no longer makes a duplicate.
-func distinctOnSameHost(wanted, theirs adKey) bool {
-	return !wanted.search && !theirs.search &&
-		wanted.address != "" && theirs.address != "" &&
-		wanted.address != theirs.address &&
-		wanted.host != "" && wanted.host == theirs.host
+func distinctPostings(a, b postingID) bool {
+	return a.id != "" && b.id != "" && a.scope == b.scope && a.id != b.id
 }
 
 // sameAd is why the saved ad theirs looks like the ad wanted, or nil.
-// A search page is shared by many roles, so wanted's address is not compared when it is one,
-// and two different ad URLs on one host are distinct postings, not one role.
+// An employer and title match can be ruled out by different IDs in the same scope.
 func sameAd(wanted, theirs adKey) []string {
 	var why []string
-	if !wanted.search && wanted.address != "" && theirs.address == wanted.address {
+	if wanted.address != "" && theirs.address == wanted.address {
 		why = append(why, "same ad URL")
 	}
 	if wanted.title != "" && theirs.title == wanted.title && sameEmployer(wanted.who, theirs.who) &&
-		!distinctOnSameHost(wanted, theirs) {
+		!distinctPostings(wanted.posting, theirs.posting) {
 		why = append(why, "same employer and title")
 	}
 	if wanted.hash != "" && theirs.hash == wanted.hash {
@@ -147,14 +129,15 @@ func (s *Store) LikelyDuplicates(company, recruiter, title, jdText, adURL string
 		if a.Malformed != nil {
 			continue
 		}
-		if savedAdOf(a).matches(wanted) {
+		saved := savedAdOf(a)
+		if saved.matches(wanted) {
 			out = append(out, a)
 		}
 	}
 	return out, nil
 }
 
-// DuplicateCheck holds the matching keys for one capture, discovery or import.
+// DuplicateCheck holds the matching keys for one capture, discovery, import, or Sweep.
 // A new request gets a fresh check, including confirmation after a preview.
 type DuplicateCheck struct {
 	store   *Store
@@ -165,20 +148,28 @@ type DuplicateCheck struct {
 type savedAd struct {
 	folder, listing string
 	key             adKey
+	readHash        bool
 }
 
 func savedAdOf(a Application) savedAd {
-	return savedAd{folder: a.Folder, listing: URLKey(a.AggregatorURL), key: adKeyOf(a.Company, a.Recruiter, a.Title, "", a.URL)}
+	return savedAd{folder: a.Folder, listing: listingKey(a.AggregatorURL), key: adKeyOf(a.Company, a.Recruiter, a.Title, "", a.URL)}
 }
 
-func (a savedAd) matches(wanted adKey) bool {
-	if wanted.hash != "" {
-		a.key.hash = JDHash(adText(a.folder))
+func (a *savedAd) matches(wanted adKey) bool {
+	if len(sameAd(wanted, a.key)) > 0 {
+		return true
 	}
-	return len(sameAd(wanted, a.key)) > 0
+	if wanted.hash == "" {
+		return false
+	}
+	if !a.readHash {
+		a.key.hash = JDHash(adText(a.folder))
+		a.readHash = true
+	}
+	return a.key.hash == wanted.hash
 }
 
-// Duplicate identifies a saved ad. An empty Folder means an earlier preview row.
+// Duplicate identifies a saved ad. An empty Folder means an earlier row or candidate.
 type Duplicate struct {
 	Folder      string
 	FromListing bool
@@ -212,9 +203,9 @@ func (c *DuplicateCheck) Find(keys map[string]string, jd string) (*Duplicate, er
 	}
 	wanted := adKeyOf(keys[keyCompany], keys[keyRecruiter], keys[keyTitle], jd, keys[keyURL])
 	listing := listingKey(keys[keyAggregatorURL])
-	address := listingKey(keys[keyURL])
 	var direct, board, linked string
-	for _, a := range c.saved {
+	for i := range c.saved {
+		a := &c.saved[i]
 		if a.matches(wanted) {
 			return &Duplicate{Folder: a.folder}, nil
 		}
@@ -224,7 +215,7 @@ func (c *DuplicateCheck) Find(keys map[string]string, jd string) (*Duplicate, er
 		if listing != "" && a.listing == listing && board == "" {
 			board = a.folder
 		}
-		if address != "" && a.listing == address && linked == "" {
+		if wanted.address != "" && a.listing == wanted.address && linked == "" {
 			linked = a.folder
 		}
 	}
@@ -240,10 +231,15 @@ func (c *DuplicateCheck) Find(keys map[string]string, jd string) (*Duplicate, er
 }
 
 func listingKey(address string) string {
-	if IsSearchURL(address) {
-		return ""
+	if u := WebURL(address); u != nil && !isSearchURL(u) {
+		return urlKey(u)
 	}
-	return URLKey(address)
+	return ""
+}
+
+// RememberCandidate includes a reported Sweep candidate in later comparisons.
+func (c *DuplicateCheck) RememberCandidate(company, title, jd, address string) {
+	c.earlier = append(c.earlier, adKeyOf(company, "", title, jd, address))
 }
 
 // RecordImport remembers only accepted rows. A confirmed row is visible to

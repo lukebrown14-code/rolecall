@@ -592,6 +592,32 @@ func TestCaptureLeadRefusesALikelyDuplicate(t *testing.T) {
 	}
 }
 
+func TestCaptureLeadRefusesURLAliasesWithEditedText(t *testing.T) {
+	t.Parallel()
+	for _, pair := range []struct{ name, first, second string }{
+		{"LinkedIn", "https://www.linkedin.com/jobs/view/software-engineer-481148112/", "https://www.linkedin.com/jobs/view/481148112/?trk=public_jobs"},
+		{"Seek", "https://www.seek.com.au/job/4811", "https://www.seek.com.au/job/4811?ref=search-standalone"},
+		{"locale", "https://jobs.example.test/en-us/careers/platform-engineer", "https://jobs.example.test/en-au/careers/platform-engineer"},
+		{"query ID", "https://jobs.example.test/view?jobid=4811", "https://jobs.example.test/view?jobid=4811&source=feed"},
+		{"fragment ID", "https://jobs.example.test/search#!job=4811", "https://jobs.example.test/search#!job=4811&source=feed"},
+		{"fragment route ID", "https://jobs.example.test/search#/jobs/4811?jobid=4811", "https://jobs.example.test/search#/jobs/4811?jobid=4811&source=feed"},
+	} {
+		t.Run(pair.name, func(t *testing.T) {
+			session, root := workspaceCopy(t)
+			ad := strings.Repeat("Build and run the services behind our hosting platform. ", 5)
+			first := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{
+				"url": pair.first, "jd_markdown": ad,
+			})))
+			got := refuses(t, session, root, "capture_lead", newLead(map[string]any{
+				"url": pair.second, "jd_markdown": ad + "Our office is in Melbourne.",
+			}), mcp.Refused)
+			if !strings.Contains(got.Message, first.ID) {
+				t.Errorf("%q does not name %s", got.Message, first.ID)
+			}
+		})
+	}
+}
+
 // The same employer and title on two different job URLs of one host, with different ad
 // text, are distinct postings, so both are saved (issue 628).
 func TestCaptureLeadAllowsDistinctPostingsOnOneHost(t *testing.T) {
