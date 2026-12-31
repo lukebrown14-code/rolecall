@@ -390,8 +390,7 @@ type savedBackup struct {
 	// changeTimes are those of the backup's files before readAgain read them, or nil when the
 	// system does not say.
 	changeTimes map[string]int64
-	// exposed is why others may read it, or nil.
-	exposed error
+	publishedCopy
 }
 
 // stillThere is errChanged when the backup is not where it was saved, as it was checked.
@@ -507,7 +506,7 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch 
 	if forUpdate {
 		reserved = []string{updateBackupMarker}
 	}
-	exposed, err := publishCopy([]string{root}, dest, func(stage string) error {
+	made, err := publishCopy([]string{root}, dest, func(stage string) error {
 		w, err := newWholeCopy(root, reserved...)
 		if err != nil {
 			return err
@@ -593,7 +592,7 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch 
 		return nil, appeared(filepath.Base(dest), err)
 	}
 	if err == nil {
-		saved.exposed = exposed
+		saved.publishedCopy = made
 	}
 	if err := atStep(root, stepSaved); err != nil {
 		return nil, err
@@ -896,6 +895,10 @@ func (w *wholeCopy) earlier(dest string, version int, database map[string]backup
 		} else if err != nil {
 			return nil, err
 		}
+		confirmed, err := confirmFolders(nil, path, parent)
+		if err != nil {
+			return nil, err
+		}
 		if err := atStep(w.root, stepVerified); err != nil {
 			return nil, err
 		}
@@ -903,7 +906,7 @@ func (w *wholeCopy) earlier(dest string, version int, database map[string]backup
 		if ok, err := same(list); err != nil {
 			return nil, err
 		} else if ok {
-			return &savedBackup{path: path, list: list, stamps: stamps}, nil
+			return &savedBackup{path: path, list: list, stamps: stamps, publishedCopy: publishedCopy{unconfirmed: !confirmed}}, nil
 		}
 	}
 	return nil, nil

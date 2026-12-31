@@ -9,7 +9,8 @@
 
 {{define "first-backup-says"}}
 <p>Before this version of Rolecall first opened this Workspace, it saved a full backup to <code>{{.Backup}}</code>. {{if .Gone}}The backup is not there now. It was moved or deleted, or this folder is a copy of the Workspace. Rolecall did not remove it.{{else}}Rolecall never removes it. It is private: keep it as safe as the Workspace.{{end}}</p>
-{{with .Differs}}<p>These files did not match what Rolecall had recorded: {{range $i, $f := .}}{{if $i}}, {{end}}<code>{{$f}}</code>{{end}}. The backup keeps everything as it was found, and Rolecall did not change these files.</p>{{end}}
+{{if .Unconfirmed}}<p>This disk cannot confirm that the backup was saved. Keep a copy of it on another disk too.</p>
+{{end}}{{with .Differs}}<p>These files did not match what Rolecall had recorded: {{range $i, $f := .}}{{if $i}}, {{end}}<code>{{$f}}</code>{{end}}. The backup keeps everything as it was found, and Rolecall did not change these files.</p>{{end}}
 {{with .NotHeld}}<p>The backup does not hold these in full:</p>
 <ul>{{range .}}<li><code>{{.Path}}</code>: {{.Why}}</li>{{end}}</ul>{{end}}
 {{with .More}}<p>There are {{.}} more. <code>{{$.BackupList}}</code> in the backup lists them all.</p>{{end}}

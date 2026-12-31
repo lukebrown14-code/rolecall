@@ -79,7 +79,8 @@ func InitializeStarterWorkspace(root string) error {
 	if err = publishNew(filepath.Join(stage, databaseName), filepath.Join(root, databaseName)); err != nil {
 		return err
 	}
-	return osFiles{}.SyncDir(root)
+	_, err = confirmFolders(nil, root)
+	return err
 }
 
 func makeWorkspaceDirs(root string, files FileSystem) error {

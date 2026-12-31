@@ -24,7 +24,9 @@ type FileSystem interface {
 	MkdirAll(string, os.FileMode) error
 	Mkdir(string, os.FileMode) error
 	RemoveAll(string) error
-	// SyncDir flushes a directory's entries, so a rename into it survives power loss.
+	// SyncDir flushes a directory's entries, so a rename into it survives power loss. A file
+	// system that has no way to do it gives an error that cannotConfirm knows; confirmFolders
+	// tells that from a failure.
 	SyncDir(string) error
 }
 type osFiles struct{}
@@ -60,7 +62,7 @@ type checkedSync struct {
 
 func (c *checkedSync) SyncDir(path string) error {
 	err := c.FileSystem.SyncDir(path)
-	if c.failed == nil {
+	if c.failed == nil && !cannotConfirm(err) {
 		c.failed = err
 	}
 	return err
@@ -121,44 +123,24 @@ func atomicWrite(files FileSystem, path string, data []byte, mode os.FileMode) e
 
 // atomicWriteIf is atomicWrite with a precondition checked after the temporary file is
 // durable and just before the rename: a non-nil error from check abandons the write. check
-// is given the temporary file's path. The parent directory is synced after the rename, best effort.
+// is given the temporary file's path. The parent directory is synced after the rename, best
+// effort, so this is for new files and Rolecall's own: exchange replaces what the Owner has.
 func atomicWriteIf(files FileSystem, path string, data []byte, mode os.FileMode, check func(temp string) error) error {
-	fs := fsOrOS(files)
-	f, err := fs.CreateTemp(filepath.Dir(path), ".meta-*")
+	staged, err := stageFile(files, path, data, mode)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = fs.Remove(f.Name()) }()
-	closed := false
-	defer func() {
-		if !closed {
-			_ = f.Close()
-		}
-	}()
-	if err = f.Chmod(mode); err != nil {
-		return err
-	}
-	if _, err = f.Write(data); err != nil {
-		return err
-	}
-	if err = f.Sync(); err != nil {
-		return err
-	}
-	err = f.Close()
-	closed = true
-	if err != nil {
-		return err
-	}
+	defer staged.drop()
 	if check != nil {
-		if err = check(f.Name()); err != nil {
+		if err := check(staged.temp); err != nil {
 			return err
 		}
 	}
-	if err = fs.Rename(f.Name(), path); err != nil {
+	if err := staged.place(); err != nil {
 		return err
 	}
 	// Best effort: the file is already whole; this only makes the rename itself durable.
-	_ = fs.SyncDir(filepath.Dir(path))
+	_, _ = confirmFolders(files, filepath.Dir(path))
 	return nil
 }
 

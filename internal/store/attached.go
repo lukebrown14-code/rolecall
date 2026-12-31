@@ -57,11 +57,14 @@ var (
 	errLinkedFolder = errors.New("is not a folder, or is a link to one")
 )
 
-// UnfinishedError reports a replacement that was saved while the file it replaces could not
-// be cleared, so the Slot may hold both. Undo makes a replacement too.
+// UnfinishedError reports a replacement that was saved while a step after it failed: the file it
+// replaces could not be cleared, so that both may be there, or with Kept the disk did not confirm
+// the new file and the old one could not be put back. Undo makes a replacement too.
 type UnfinishedError struct {
 	InUse string // the name of the file the Slot serves, or "" when that cannot be read
-	Cause error  // not unwrapped: its kind would say that nothing was changed
+	// Kept is where the file it replaces is, when that is no longer beside the one in use.
+	Kept  string
+	Cause error // not unwrapped: its kind would say that nothing was changed
 }
 
 func (e *UnfinishedError) Error() string {
