@@ -342,27 +342,27 @@ func validateSubmissionFiles(db *sql.DB, files map[string][sha256.Size]byte) err
 	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='browser_submissions')").Scan(&exists); err != nil || !exists {
 		return err
 	}
-	rows, err := db.Query(`SELECT a.folder,b.attempt,b.resume,b.letter,b.manifest
+	rows, err := db.Query(`SELECT a.folder,b.attempt,b.state,b.resume,b.letter,b.manifest
  FROM browser_submissions b JOIN applications a ON a.id=b.application_id`)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var folder, attempt string
+		var folder, attempt, state string
 		var resume, letter, manifest []byte
-		if err := rows.Scan(&folder, &attempt, &resume, &letter, &manifest); err != nil {
+		if err := rows.Scan(&folder, &attempt, &state, &resume, &letter, &manifest); err != nil {
 			return err
 		}
 		dir := filepath.Join(folder, submissionPrefix+attempt)
 		sent := filepath.Join(folder, sentDir)
 		// An interrupted attempt may have published sent/, a copy of the staged files still in
-		// dir. An earlier Rolecall renamed dir to sent/ instead.
+		// dir. When confirming, an earlier Rolecall renamed dir to sent/ instead.
 		_, published := files[sent+string(filepath.Separator)]
 		if path := filepath.Join(sent, sentManifest); published && manifest != nil && !holdsDigest(files, path, manifest) {
 			return fmt.Errorf("missing or damaged browser submission file: %s", path)
 		}
-		if _, staged := files[dir+string(filepath.Separator)]; !staged && published && manifest != nil {
+		if _, staged := files[dir+string(filepath.Separator)]; !staged && published && manifest != nil && state == SubmissionVerify {
 			dir = sent
 		}
 		for document, want := range map[string][]byte{AttachedResume: resume, AttachedCoverLetter: letter} {

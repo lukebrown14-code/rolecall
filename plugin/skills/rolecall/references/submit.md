@@ -105,6 +105,7 @@ is needed. Never infer it from the page or from silence.
 A timeout, ambiguous result or interruption leaves `verify`. Tell the Owner it may
 have been received. Check the employer’s application history or a matching receipt
 with the Owner. On verified success use `confirm` for the same attempt, without
-resubmitting. Only after definitive evidence of non-receipt and the Owner’s agreement
+resubmitting. If a repeated `confirm` with a receipt is refused, repeat it without one:
+Rolecall keeps the receipt it already saved. Only after definitive evidence of non-receipt and the Owner’s agreement
 call `not_received` with `confirmed: true`. A retry needs a new request, preparation
 and final approval. Otherwise leave it unresolved.

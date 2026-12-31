@@ -188,7 +188,8 @@ an Application folder, and `cv/attached/` for the general CV. Each folder holds 
 
 ### `sent/manifest.yml`
 
-The record of one submission, written once with the copy. Browser confirmation checks its digest during recovery. A `sent/`
+The record of one submission, written once with the copy. Browser confirmation checks its digest during recovery and
+keeps the manifest it already saved. A `sent/`
 made before this file existed has none.
 
 ```yaml

@@ -919,7 +919,9 @@ revision and the record is `ready_for_approval`. It durably marks the attempt `v
 returning `submit_once`. While unresolved, `get_application.submission_state` shows
 `verify` and conflicting Status moves are refused. Only `confirm` or `not_received`
 with `confirmed: true` resolve it. Confirmation saves just the staged PDFs the form record lists and the optional
-receipt, with the form record as text, in the sent packet and records Applied.
+receipt, with the form record as text, in the sent packet and records Applied. If that is
+interrupted, repeat `confirm`. Once the sent packet is saved, its receipt and time stand: a
+repeat may leave `receipt` out, but one with a different receipt is refused.
 
 `owner_submitted` records that the Owner submitted a `prepared` attempt themselves. It
 closes the attempt and moves the Application to Applied in one call.

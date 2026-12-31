@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -165,7 +166,7 @@ func (s *Store) advanceSubmission(folder string, r applicationRecordRow, in Subm
 		if cur.State != SubmissionPrepared {
 			return cur.Submission, ErrSubmission
 		}
-		if err := s.takeBackSent(folder, r.id); err != nil {
+		if err := s.takeBackSent(folder, dir, r.id); err != nil {
 			return cur.Submission, err
 		}
 	case ownerSubmitted:
@@ -365,8 +366,27 @@ func (s *Store) confirmSubmission(folder, dir string, in SubmissionRequest, cur 
 	if err != nil {
 		return err
 	}
-	if !staged {
-		return s.finishPublished(folder, in, cur)
+	manifest, err := publishedManifest(folder, cur)
+	if err != nil {
+		return err
+	}
+	if manifest == nil && !staged {
+		return ErrSubmission
+	}
+	if manifest != nil {
+		// What was published stands: a retry may leave the receipt out, not change it.
+		if receipt, err := manifestReceipt(manifest); err != nil || in.Receipt != "" && in.Receipt != receipt {
+			return errors.Join(ErrSubmission, err)
+		}
+		if !staged {
+			// An earlier Rolecall made sent/ by renaming the staged folder.
+			if _, err := submissionCopies(filepath.Join(folder, sentDir), cur.resume, cur.letter); err != nil {
+				return err
+			}
+		}
+		if !staged || s.sentWhole(folder, manifest, cur) {
+			return s.finishPublished(folder, dir, in.Attempt)
+		}
 	}
 	form, err := s.formOf(folder)
 	if err != nil {
@@ -382,27 +402,71 @@ func (s *Store) confirmSubmission(folder, dir string, in SubmissionRequest, cur 
 	return s.publishSent(folder, dir, in, "", documents, form, cur, id)
 }
 
-// finishPublished records Applied for a sent/ that an earlier Rolecall made by renaming the
-// staged folder, when it stopped before the record was saved.
-func (s *Store) finishPublished(folder string, in SubmissionRequest, cur pendingSubmission) error {
-	sent := filepath.Join(folder, sentDir)
-	if cur.manifest == nil {
-		return ErrSubmission
-	}
-	if _, err := submissionCopies(sent, cur.resume, cur.letter); err != nil {
-		return err
-	}
-	data, err := readRegular(filepath.Join(sent, sentManifest))
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(cur.manifest, sumDocument(data)) {
-		return ErrSubmission
-	}
+// finishPublished records Applied for a whole sent/ as it stands, then removes the staged
+// files in dir.
+func (s *Store) finishPublished(folder, dir, attempt string) error {
 	if err := s.fs().SyncDir(folder); err != nil {
 		return err
 	}
-	return s.recordAttemptApplied(folder, in.Attempt, time.Now())
+	if err := s.recordAttemptApplied(folder, attempt, time.Now()); err != nil {
+		return err
+	}
+	// Best effort, as in publishSent.
+	_ = s.fs().RemoveAll(dir)
+	return nil
+}
+
+// publishedManifest reads the manifest of the sent/ the attempt published: nil when there is
+// no sent/ yet, and refused when another made it.
+func publishedManifest(folder string, cur pendingSubmission) ([]byte, error) {
+	sent := filepath.Join(folder, sentDir)
+	if published, err := lexists(sent); err != nil || !published {
+		return nil, err
+	}
+	data, err := readRegular(filepath.Join(sent, sentManifest))
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(cur.manifest, sumDocument(data)) {
+		return nil, ErrSubmission
+	}
+	return data, nil
+}
+
+// manifestReceipt is the receipt a manifest records, or "".
+func manifestReceipt(manifest []byte) (string, error) {
+	for line := range strings.Lines(string(manifest)) {
+		if raw, ok := strings.CutPrefix(line, keyApplicationID+": "); ok {
+			return scalar(strings.TrimSuffix(raw, "\n"))
+		}
+	}
+	return "", nil
+}
+
+// sentWhole reports that sent/ holds every file its manifest lists, each PDF as prepared.
+func (s *Store) sentWhole(folder string, manifest []byte, cur pendingSubmission) bool {
+	entries, err := manifestEntries(manifest)
+	if err != nil || len(entries) == 0 {
+		return false
+	}
+	for _, entry := range entries {
+		path := filepath.Join(folder, sentDir, filepath.FromSlash(entry["path"]))
+		if s.unlinked(path) != nil {
+			return false
+		}
+		data, err := readRegular(path)
+		if err != nil || strconv.Itoa(len(data)) != entry["bytes"] {
+			return false
+		}
+		want := cur.resume
+		if pdfOf(filepath.Base(path), AttachedCoverLetter) {
+			want = cur.letter
+		}
+		if entry["path"] != formRecordFile && !bytes.Equal(sumDocument(data), want) {
+			return false
+		}
+	}
+	return true
 }
 
 // recordAttemptApplied appends Applied, closes the attempt and indexes sent/, all or nothing.
@@ -431,7 +495,8 @@ func (s *Store) recordOwnerSubmitted(folder, dir string, in SubmissionRequest, c
 // publishSent makes sent/ from the staged PDFs of documents and the form record, and records
 // Applied. sent/ is a copy and dir stays whole until the Application is Applied, so the call
 // can be repeated from any point. The manifest's digest, pinned before sent/ is published,
-// tells the next one which sent/ to take back. attempt goes in the manifest unless "".
+// tells the next one which sent/ to take back. A receipt that one recorded is kept when this
+// call has none. attempt goes in the manifest unless "".
 func (s *Store) publishSent(folder, dir string, in SubmissionRequest, attempt string, documents []string, form *FormRecord, cur pendingSubmission, id int64) (err error) {
 	copies, err := stagedCopies(dir, documents, cur)
 	if err != nil {
@@ -447,6 +512,15 @@ func (s *Store) publishSent(folder, dir string, in SubmissionRequest, attempt st
 			}
 		}
 	}
+	was, err := publishedManifest(folder, cur)
+	if err != nil {
+		return err
+	}
+	if in.Receipt == "" {
+		if in.Receipt, err = manifestReceipt(was); err != nil {
+			return err
+		}
+	}
 	at := time.Now()
 	listed := copies
 	var text []byte
@@ -458,7 +532,7 @@ func (s *Store) publishSent(folder, dir string, in SubmissionRequest, attempt st
 	if err != nil {
 		return err
 	}
-	if err := s.takeBackSent(folder, id); err != nil {
+	if err := s.takeBackSent(folder, dir, id); err != nil {
 		return err
 	}
 	if _, err := s.db.Exec("UPDATE browser_submissions SET manifest=? WHERE application_id=?", sumDocument(manifest), id); err != nil {
@@ -469,10 +543,14 @@ func (s *Store) publishSent(folder, dir string, in SubmissionRequest, attempt st
 		return err
 	}
 	defer func() {
-		if err != nil {
-			err = errors.Join(err, s.takeBackSent(folder, id))
-			_ = s.fs().RemoveAll(staging)
+		if err == nil {
+			return
 		}
+		// A confirmed attempt can only be confirmed again, which finishes the sent/ it left.
+		if cur.State != SubmissionVerify {
+			err = errors.Join(err, s.takeBackSent(folder, dir, id))
+		}
+		_ = s.fs().RemoveAll(staging)
 	}()
 	if err := s.copyStaged(dir, staging, copies, cur); err != nil {
 		return err
@@ -568,25 +646,21 @@ func (s *Store) copyStaged(dir, to string, copies []sentCopy, cur pendingSubmiss
 	return nil
 }
 
-// takeBackSent removes the sent/ of an attempt that never reached Applied. The
-// staged PDFs it was copied from are still whole. The pin stays, so approve is still
-// refused. It leaves alone a sent/ the attempt did not make, and does nothing once the
-// attempt is closed.
-func (s *Store) takeBackSent(folder string, id int64) error {
+// takeBackSent removes the sent/ of an attempt that never reached Applied, once it has
+// checked that the staged PDFs it was copied from are still whole in dir. The pin stays, so
+// approve is still refused. It leaves alone a sent/ the attempt did not make, and does
+// nothing once the attempt is closed.
+func (s *Store) takeBackSent(folder, dir string, id int64) error {
 	cur, err := s.currentSubmission(id)
 	if err != nil || cur.manifest == nil {
 		return err
 	}
-	sent := filepath.Join(folder, sentDir)
-	if published, err := lexists(sent); err != nil || !published {
+	manifest, err := publishedManifest(folder, cur)
+	if err != nil || manifest == nil {
 		return err
 	}
-	data, err := readRegular(filepath.Join(sent, sentManifest))
-	if err != nil {
+	if _, err := submissionCopies(dir, cur.resume, cur.letter); err != nil {
 		return err
-	}
-	if !bytes.Equal(sumDocument(data), cur.manifest) {
-		return ErrSubmission
 	}
 	// Renamed first, so that an interrupted removal leaves no part of a sent/.
 	aside, err := s.mkdirStaging(folder)
@@ -594,7 +668,7 @@ func (s *Store) takeBackSent(folder string, id int64) error {
 		return err
 	}
 	defer func() { _ = s.fs().RemoveAll(aside) }()
-	return s.fs().Rename(sent, filepath.Join(aside, sentDir))
+	return s.fs().Rename(filepath.Join(folder, sentDir), filepath.Join(aside, sentDir))
 }
 
 // repeatOwnerSubmitted answers a client that asks again because it lost the answer: applied
