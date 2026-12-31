@@ -30,7 +30,7 @@ var nonTrackJobsEntries = []string{ArchiveDir, ManualSweepsDir}
 const symlinkProblem = "symlink, not read"
 
 // BrokenFolders reports jobs/, a track or an Application folder that is a symlink (named,
-// never followed), the folders under jobs/ that hold no meta.yml, and, among
+// never followed), the folders under jobs/ that hold no meta.yml, a record that cannot be read, and, among
 // Applications not Dismissed, an empty jd.md, a fit set while jd.md is empty, a url that is
 // a page of search results, and a url another Application already has. `rolecall doctor` and
 // the check_workspace tool show it. Read-only: it writes nothing.
@@ -83,6 +83,14 @@ func (s *Store) BrokenFolders() ([]BrokenFolder, error) {
 			}
 			if a == nil {
 				found = append(found, BrokenFolder{name, "no meta.yml, so it is not an Application"})
+				continue
+			}
+			if a.Malformed != nil {
+				reason := a.Malformed
+				if parse, ok := errors.AsType[*ParseError](reason); ok {
+					reason = parse.Reason // the folder is named already
+				}
+				found = append(found, BrokenFolder{name, "its record cannot be read: " + DisplayText(reason.Error())})
 				continue
 			}
 			if a.Status == StatusDismissed {

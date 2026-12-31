@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -389,7 +390,32 @@ func (s *Store) readApplicationFile(folder string) (Application, error) {
 	}
 	a := readApplication(folder, b)
 	a.Revision = string(revisionOf(b))
+	if a.Malformed == nil && len(a.StatusLog) == 0 {
+		sent, err := holdsFile(filepath.Join(folder, sentDir))
+		if err == nil && sent {
+			err = errLostHistory
+		}
+		if err != nil {
+			a.Malformed = &ParseError{Path: path, Reason: err}
+		}
+	}
 	return a, nil
+}
+
+// holdsFile reports whether there is anything but folders at dir or in it.
+func holdsFile(dir string) (bool, error) {
+	found := false
+	err := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		found = true
+		return filepath.SkipAll
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return found, err
 }
 
 func (s *Store) Rescan(dir string) (*Application, error) {

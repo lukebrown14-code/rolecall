@@ -519,6 +519,10 @@ func (r applicationRecordRow) metadata() []byte {
 // errBrokenHistory marks a record whose status_history rows do not form a log.
 var errBrokenHistory = errors.New("Status history")
 
+// errLostHistory marks a record with submitted files and no Status history. Read as a Lead,
+// it would look as if nothing had been sent.
+var errLostHistory = fmt.Errorf("missing %w, but the Application has submitted files in sent/", errBrokenHistory)
+
 const contactsSelect = "SELECT application_id,name,role,email,url FROM application_contacts"
 const historySelect = "SELECT application_id,seq,status,at,approx FROM status_history"
 
@@ -529,9 +533,8 @@ func (r *applicationColumnsRow) loadChildren(tx *sql.Tx) error {
 	return r.checkNoHistory(tx)
 }
 
-// checkNoHistory marks a record with submitted files and no Status history as broken: the
-// history was lost. Read as a Lead, it would look as if nothing had been sent. A browser
-// submission still open has no indexed files, so it is not one of these.
+// checkNoHistory marks a record with submitted files and no Status history as broken. A
+// browser submission still open has no indexed files, so it is not one of these.
 func (r *applicationColumnsRow) checkNoHistory(tx *sql.Tx) error {
 	if r.broken != nil || len(r.history) != 0 {
 		return nil
@@ -541,7 +544,7 @@ func (r *applicationColumnsRow) checkNoHistory(tx *sql.Tx) error {
 		return err
 	}
 	if sent {
-		r.broken = fmt.Errorf("missing %w", errBrokenHistory)
+		r.broken = errLostHistory
 	}
 	return nil
 }
@@ -666,7 +669,7 @@ func (s *Store) insertApplication(tx *sql.Tx, folder string, data []byte) error 
 	// The sent files are indexed only now, so read the record again with them.
 	_, err = s.loadApplication(tx, folder)
 	if errors.Is(err, errBrokenHistory) {
-		return &advised{err: errors.New("missing Status history, but the Application has submitted files in sent/"), do: fixHistory}
+		return &advised{err: errLostHistory, do: fixHistory}
 	}
 	return err
 }

@@ -35,7 +35,18 @@ type advised struct {
 	line int
 }
 
-func (e *advised) Error() string { return e.err.Error() }
+// Error is the whole message when the error names its own file, since outside an import
+// nothing adds the rest.
+func (e *advised) Error() string {
+	if e.path == "" {
+		return e.err.Error()
+	}
+	where := e.path
+	if e.line != 0 {
+		where = fmt.Sprintf("%s:%d", e.path, e.line)
+	}
+	return fmt.Sprintf("%s: %s. %s", where, e.err, e.do)
+}
 func (e *advised) Unwrap() error { return e.err }
 
 // What the Owner does about a file, where the reason alone does not say.
@@ -45,7 +56,7 @@ const (
 	fixNewer    = "Update Rolecall"
 	fixUTF8     = "Save it as UTF-8 text"
 	fixNUL      = "Put back a plain-text copy of it, or remove its NUL characters"
-	fixHistory  = "Add the Statuses it had, one to a line under status_log:, such as \"  - {status: Applied, at: 2026-01-31}\""
+	fixHistory  = "Add the Statuses it had: replace any status_log line with \"status_log:\" alone, and under it put one to a line, such as \"  - {status: Applied, at: 2026-01-31}\""
 	fixLineEnds = "Save it as UTF-8 text with Unix (LF) line endings and a newline at the end"
 	fixNested   = "Delete the extra field from that line"
 	fixLink     = "Replace the link with an ordinary copy of what it points to, or move it out of the Workspace folder"
@@ -76,7 +87,7 @@ func stopImport(path string, err error) error {
 	if errors.As(err, &known) {
 		stop.do = known.do
 		if known.path != "" {
-			stop.path = known.path
+			stop.path, stop.why = known.path, known.err.Error()
 		}
 		if known.line != 0 {
 			stop.line = known.line

@@ -63,11 +63,11 @@ func (s *Store) indexSent(tx *sql.Tx, folder string, id int64) error {
 		}
 		entry, _, err := parseFlow(raw)
 		if err != nil {
-			return &advised{err: err, path: manifest, line: n + 1}
+			return &advised{err: err, path: manifest, line: n + 1, do: fixLine}
 		}
 		size, ok := wholeNumber(entry["bytes"])
 		if !ok || entry["path"] == "" {
-			return &advised{err: errors.New("a sent file needs a path and its size in bytes"), path: manifest, line: n + 1}
+			return &advised{err: errors.New("a sent file needs a path and its size in bytes"), path: manifest, line: n + 1, do: fixLine}
 		}
 		if actual, found := sizes[entry["path"]]; !found || size != actual {
 			return &advised{err: fmt.Errorf("missing or incomplete sent file %q", entry["path"]), path: manifest, line: n + 1,

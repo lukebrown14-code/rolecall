@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -113,5 +114,92 @@ func TestAnApplicationWithNoHistoryMovesUndoesAndSurvivesCopies(t *testing.T) {
 				t.Errorf("%s/%s changed: %q, %v", base, rel, data, err)
 			}
 		}
+	}
+}
+
+// Following the import's own advice opens the Workspace with the Status that was sent. Until
+// then every read of the old files calls the record broken, never a Lead.
+func TestSubmittedFilesWithNoHistoryAreNeverALead(t *testing.T) {
+	for rel, log := range testenv.EmptyHistories {
+		t.Run(filepath.Base(rel), func(t *testing.T) {
+			root := testenv.EmptyHistoryWorkspace(t, firstOpenFixtures)
+			folder := filepath.Join(root, filepath.FromSlash(rel))
+			if err := os.Mkdir(filepath.Join(folder, "sent"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			old, err := store.Open(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireEmptyHistoryLead(t, old, folder) // an empty folder says nothing
+			putText(t, filepath.Join(folder, "sent", "resume.md"), "# Alex Quinn\n")
+
+			if a, err := old.Rescan(folder); err != nil || a.Malformed == nil || !strings.Contains(a.Malformed.Error(), "submitted files") {
+				t.Fatalf("read before import as %+v, %v", a, err)
+			}
+			apps, err := old.Scan()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, a := range apps {
+				if a.Folder == folder && a.Malformed == nil {
+					t.Fatal("Scan before import reads it as a Lead")
+				}
+			}
+
+			broken, err := old.BrokenFolders()
+			if err != nil || !slices.ContainsFunc(broken, func(b store.BrokenFolder) bool {
+				return b.Folder == rel && strings.Contains(b.Problem, "submitted files")
+			}) {
+				t.Fatalf("doctor's folder check = %+v, %v", broken, err)
+			}
+
+			_, err = store.OpenWorkspace(root)
+			if err == nil || !strings.Contains(err.Error(), `replace any status_log line with "status_log:" alone`) {
+				t.Fatalf("import: %v", err)
+			}
+			meta := filepath.Join(folder, "meta.yml")
+			data, err := os.ReadFile(meta)
+			if err != nil {
+				t.Fatal(err)
+			}
+			putText(t, meta, strings.TrimSuffix(string(data), log)+"status_log:\n  - {status: Applied, at: 2026-01-31}\n")
+			s := openAndClose(t, root)
+			if a, err := s.Rescan(folder); err != nil || a.Status != store.StatusApplied {
+				t.Fatalf("after the advice = %+v, %v", a, err)
+			}
+		})
+	}
+}
+
+func TestRecordSentNeverLeavesARecordBroken(t *testing.T) {
+	s := openAndClose(t, testenv.EmptyHistoryWorkspace(t, firstOpenFixtures))
+	folder := filepath.Join(s.Root(), "jobs", "Platform", "no-key")
+	if err := s.RecordSent(folder); err == nil || !strings.Contains(err.Error(), "move it to Applied") {
+		t.Fatalf("RecordSent = %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(folder, "sent")); !os.IsNotExist(err) {
+		t.Fatalf("sent/ was made: %v", err)
+	}
+
+	// Outside an import, a bad manifest is still named with its line and what to do.
+	manifest := filepath.Join(folder, "sent", "manifest.yml")
+	if err := os.Mkdir(filepath.Dir(manifest), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	putText(t, manifest, "files:\n  - nope\n")
+	_, err := s.AppendStatus(folder, store.StatusApplied, time.Now())
+	if err == nil || !strings.Contains(err.Error(), manifest+":2: ") || !strings.Contains(err.Error(), "Correct that line") {
+		t.Fatalf("a move with a bad manifest = %v", err)
+	}
+	requireEmptyHistoryLead(t, s, folder)
+	if err = os.RemoveAll(filepath.Dir(manifest)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Move(folder, store.StatusApplied, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := s.Rescan(folder); err != nil || a.Status != store.StatusApplied || a.Malformed != nil {
+		t.Fatalf("moved = %+v, %v", a, err)
 	}
 }
