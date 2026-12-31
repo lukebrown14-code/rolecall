@@ -403,7 +403,26 @@ function openWindow(origin, hold, sessionEnded) {
       spellcheck: false,
     },
   });
-  const { session } = window.webContents;
+  const contents = window.webContents;
+  const { session } = contents;
+  contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
+
+  // Only input delivered by Electron can authorize an external navigation.
+  let inputExpires = 0;
+  const recordInput = () => { inputExpires = performance.now() + 1000; };
+  contents.on("before-input-event", (_event, input) => {
+    if (input.type === "keyDown" && !input.isAutoRepeat) recordInput();
+  });
+  contents.on("before-mouse-event", (_event, input) => {
+    if (input.type === "mouseUp" && ["left", "middle"].includes(input.button)) recordInput();
+  });
+  contents.on("did-navigate", () => { inputExpires = 0; });
+  const openFromPage = (url) => {
+    if (performance.now() >= inputExpires) return;
+    inputExpires = 0;
+    if (url.length <= 2048) void explainLink(window, url);
+  };
+
   // Copy buttons write plain text. Pages need no other device or system access.
   session.setPermissionCheckHandler((_contents, permission) => permission === "clipboard-sanitized-write");
   session.setPermissionRequestHandler((_contents, permission, reply) => reply(permission === "clipboard-sanitized-write"));
@@ -411,12 +430,12 @@ function openWindow(origin, hold, sessionEnded) {
   const navigate = (event) => {
     if (event.isMainFrame && localAddress(event.url, origin)) return;
     event.preventDefault();
-    if (event.isMainFrame) void explainLink(window, event.url);
+    if (event.isMainFrame) openFromPage(event.url);
   };
-  window.webContents.on("will-frame-navigate", navigate);
-  window.webContents.on("will-redirect", navigate);
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    void explainLink(window, url);
+  contents.on("will-frame-navigate", navigate);
+  contents.on("will-redirect", navigate);
+  contents.setWindowOpenHandler(({ url }) => {
+    openFromPage(url);
     return { action: "deny" };
   });
   session.on("will-download", (event) => event.preventDefault());
@@ -773,6 +792,9 @@ function startDesktop() {
         saves = guardSaves(window, signIn.origin);
         Object.assign(window, saves);
         window.once("show", closeNotice);
+        window.webContents.on("did-navigate", (_event, url) => {
+          if (!localAddress(url, signIn.origin)) load(signIn.origin + signIn.pathname);
+        });
         window.webContents.on("render-process-gone", () => {
           queuedReload = undefined;
           cancelPick?.();

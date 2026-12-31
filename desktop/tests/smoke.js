@@ -204,7 +204,17 @@ async function switchWorkspace(window) {
     assert.equal(opening.length, 0, "The window navigated while another POST was unanswered");
     const opened = [];
     shell.openExternal = async (url) => { opened.push(url); };
-    await contents.executeJavaScript('void location.assign("https://example.test/while-saving")');
+    await contents.executeJavaScript(`(() => {
+      const link = Object.assign(document.createElement("a"), {
+        href: "https://example.test/while-saving",
+        textContent: "Example job",
+      });
+      document.body.append(link);
+      link.focus();
+    })()`);
+    contents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+    contents.sendInputEvent({ type: "keyUp", keyCode: "Enter" });
+    await until(() => opened.length > 0, "The external link did not open while saving");
     assert.deepEqual(opened, ["https://example.test/while-saving"]);
     assert.ok(new URL(contents.getURL()).pathname.endsWith("/settings"), "An outside link left the app page");
     assert.ok((await readFile(config, "utf8")).includes(JSON.stringify(next)), "The chosen path was altered");
@@ -232,19 +242,69 @@ async function openJobLink(contents) {
   dialog.showMessageBox = async () => ({ response: 0 });
   const opened = [];
   shell.openExternal = async (url) => { opened.push(url); };
-  await contents.executeJavaScript(`void (() => {
-    const link = Object.assign(document.createElement("a"), {
-      href: "https://example.test/jobs/observatory",
-      target: "_blank",
+  let childWindows = 0;
+  const countWindow = () => childWindows++;
+  contents.on("did-create-window", countWindow);
+  try {
+    const target = await contents.executeJavaScript(`(() => {
+      const link = Object.assign(document.createElement("a"), {
+        id: "external-link-test",
+        href: "https://example.test/jobs/observatory",
+        target: "_blank",
+        textContent: "Example job",
+      });
+      link.style.cssText = "position:fixed;top:0;left:0;z-index:10000;background:white";
+      document.body.append(link);
+      const { x, y, width, height } = link.getBoundingClientRect();
+      return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
+    })()`);
+    const link = 'document.getElementById("external-link-test")';
+    await contents.executeJavaScript(`void ${link}.click()`);
+    assert.equal(childWindows, 0, "The app created a new window");
+    assert.deepEqual(opened, [], "A link opened without physical input");
+
+    async function expectLink(label, activate) {
+      await activate();
+      await until(() => opened.length > 0, label + " did not open the link", 2000);
+      assert.deepEqual(opened.splice(0), ["https://example.test/jobs/observatory"], label);
+      assert.equal(childWindows, 0, "The app created a new window");
+    }
+    function click(button, modifiers = []) {
+      const event = { ...target, button, modifiers, clickCount: 1 };
+      contents.sendInputEvent({ ...event, type: "mouseDown" });
+      contents.sendInputEvent({ ...event, type: "mouseUp" });
+    }
+    await expectLink("Left click", () => click("left"));
+    await expectLink("Ctrl+click", () => click("left", ["control"]));
+    await expectLink("Middle click", () => click("middle"));
+    await contents.executeJavaScript(`void (${link}.target = "_self")`);
+    await expectLink("Same-window link", () => click("left"));
+    await contents.executeJavaScript(`void (${link}.target = "_blank")`);
+    await expectLink("Enter", async () => {
+      await contents.executeJavaScript(`void ${link}.focus()`);
+      contents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+      contents.sendInputEvent({ type: "keyUp", keyCode: "Enter" });
     });
-    document.body.append(link);
-    link.click();
-    for (const url of ["http://example.test/", "file:///tmp/fictional", "javascript:void(0)",
-      "data:text/html,fictional", "custom:fictional", "https://user:pass@localhost/"]) window.open(url);
-    window.open("https://example.test/another");
-  })()`);
-  assert.deepEqual(opened, ["https://example.test/jobs/observatory", "https://example.test/another"]);
-  console.log("HTTPS links opened in the browser stand-in. Other schemes and credentials were refused.");
+
+    await contents.executeJavaScript(`void ${link}.click()`);
+    assert.deepEqual(opened, [], "Input was reused for another link");
+    await contents.executeJavaScript(`void (${link}.href = "https://example.test/" + "a".repeat(2048))`);
+    click("left");
+    await delay(100);
+    assert.deepEqual(opened.map(url => url.length), [], "An oversized link opened");
+
+    // Keep checking the URL rules with input, so the input guard cannot mask a regression.
+    for (const url of ["http://example.test/", "https://user:pass" + "@example.test/"]) {
+      await contents.executeJavaScript(`void (${link}.href = ${JSON.stringify(url)})`);
+      click("left");
+      await delay(100);
+      assert.deepEqual(opened, [], "An invalid external URL opened");
+    }
+    await contents.executeJavaScript(`void ${link}.remove()`);
+  } finally {
+    contents.off("did-create-window", countWindow);
+  }
+  console.log("External links require fresh input and a short, secure address.");
 }
 
 async function changeTheme(window, mode) {
@@ -446,6 +506,9 @@ async function checkNetwork(contents) {
     assert.equal(await contents.executeJavaScript(
       'navigator.permissions.query({ name: "geolocation" }).then(p => p.state)'), "denied");
     assert.equal(await contents.executeJavaScript("Notification.requestPermission()"), "denied");
+    assert.equal(await contents.executeJavaScript(
+      'navigator.permissions.query({ name: "clipboard-read" }).then(p => p.state)'), "denied",
+    "Clipboard reading must be denied");
   } finally {
     server.close();
     server.closeAllConnections();
@@ -540,7 +603,13 @@ async function test(window) {
   assert.equal(window.getBackgroundColor().toLowerCase(), "#222528", "The dark system update did not refresh the window background");
   assert.ok(await contents.executeJavaScript('typeof require === "undefined" && typeof process === "undefined"'),
     "The page has access to Node");
-  const { sandbox, contextIsolation, nodeIntegration } = contents.getLastWebPreferences();
+  const { sandbox, contextIsolation, nodeIntegration, webviewTag } = contents.getLastWebPreferences();
+  assert.equal(webviewTag, false, "The webview tag must be disabled");
+  // Electron omits the window preload path from getLastWebPreferences().
+  assert.ok(!contents._getPreloadScript(), "The app page must have no preload script");
+  assert.deepEqual(contents.session.getPreloadScripts(), [], "The app session must have no preload scripts");
+  assert.equal(contents.getWebRTCIPHandlingPolicy(), "disable_non_proxied_udp",
+    "The app window must disable non-proxied WebRTC UDP");
   assert.deepEqual({ sandbox, contextIsolation, nodeIntegration },
     { sandbox: true, contextIsolation: true, nodeIntegration: false }, "A page protection is off");
   assert.ok(await contents.executeJavaScript('!new URL(location.href).searchParams.has("t")'),
@@ -574,6 +643,15 @@ async function test(window) {
   await contents.executeJavaScript('document.querySelector(\'nav[aria-label="Work"] a[href$="/today"]\').click()');
   await waitFor(contents, screen("Today"), "Navigation back to Today did not work");
   await openJobLink(contents);
+  const today = contents.getURL();
+  const blankNavigation = once(contents, "did-navigate");
+  const blankLoad = window.loadURL("about:blank").catch(error => {
+    if (error.code !== "ERR_ABORTED") throw error;
+  });
+  assert.equal((await blankNavigation)[1], "about:blank");
+  await blankLoad;
+  await until(() => contents.getURL() === today, "The window did not return to Today", 2000);
+  await waitFor(contents, screen("Today"), "Today did not render after recovery");
   await switchWorkspace(window);
   await downloadFiles(window);
 }
