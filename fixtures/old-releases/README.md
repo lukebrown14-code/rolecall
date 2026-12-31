@@ -29,9 +29,9 @@ All hold phone form answers, an attached Resume and cover letter, Resume and Cov
 
 Only the two with a database hold what a database alone keeps: a deleted attached CV (`cv_file`), an interview, an assessment and another Application event, a submission waiting for verification, and replaced notes.
 
-`v0.12-full/` also holds Skipped ads with their details, one of them kept with a deleted Track, a deleted Source, a Source the Owner confirmed, and what a Sweep last read of a board.
+Each generator walks slices, not Go maps, so two runs give the same history. Clock times, and the names the release picks at random (submission folders and `resume-sources/`), still differ. A random `resume-sources` name of ten digits matches the personal-data phone pattern, so run `scripts/check-personal-data.py .` after regenerating.
 
-The generator gives a random name to one file and random IDs to some rows. If the personal-data guard then finds a phone number in the database, run the generator again.
+`v0.12-full/` also holds Skipped ads with their details, one of them kept with a deleted Track, a deleted Source, a Source the Owner confirmed, and what a Sweep last read of a board.
 
 If v0.12.0 changes the database format after `d6db5f03`, make both v0.12 Workspaces again from its tag.
 

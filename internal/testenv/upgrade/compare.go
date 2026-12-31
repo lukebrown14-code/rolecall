@@ -9,8 +9,10 @@
 //   - files: every file and folder, byte for byte;
 //   - facts: every value an Owner typed, as this build reads and shows it, through each
 //     function that reads it;
-//   - acts: on a disposable copy, each deleted item is restored and each pending submission
-//     carried to its end.
+//   - metadata: the meta.yml text that ReadBuildFile and ReadEditFiles rebuild for each
+//     Application, read back as a meta.yml says;
+//   - acts: on a disposable copy, each deleted item is restored, each pending submission
+//     carried to its end, and each Application edited and its edit undone.
 //
 // An upgrade that changes something on purpose is named in Intended, with why. Nothing is
 // loosened any other way.
@@ -130,6 +132,7 @@ func Differences(original Original, root string, upgrade Upgrade) []string {
 		found = append(found, importedRows(original, root)...)
 	}
 	found = append(found, noticeProblems(original, root, upgrade.Backup)...)
+	found = append(found, metadataDifferences(original, root)...)
 	found = append(found, factDifferences(original, root, upgrade)...)
 	found = append(found, readerDifferences(original, root, upgrade.Backup)...)
 	return append(found, actedDifferences(original, root)...)
@@ -201,6 +204,20 @@ func (o Original) AfterRestore() Original {
 		o.rows = maps.Clone(o.rows)
 		o.rows["preferences"] = preferences
 	}
+	return o
+}
+
+// Renamed is o with each file renames names (old slash path to new) moved to its new name, as a
+// restore on a system that cannot keep a name gives it another.
+func (o Original) Renamed(renames map[string]string) Original {
+	files := make(map[string]string, len(o.files))
+	for name, sum := range o.files {
+		if to, ok := renames[name]; ok {
+			name = to
+		}
+		files[name] = sum
+	}
+	o.files = files
 	return o
 }
 

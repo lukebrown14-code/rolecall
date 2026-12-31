@@ -1,0 +1,4 @@
+Rolecall backup v2
+This backup holds more than Rolecall 0.11 and earlier can restore. Restore it with Rolecall 1.0
+or later. To use it without that: copy this folder, delete this file from the copy, and open
+the copy.

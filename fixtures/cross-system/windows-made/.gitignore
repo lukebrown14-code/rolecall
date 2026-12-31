@@ -1,0 +1,4 @@
+# Rolecall: keep private Workspace data out of Git.
+*
+.rolecall-lock
+.previous/

@@ -1,0 +1,16 @@
+schema: 1
+at: 2026-11-03T04:30:00Z
+url: "https://jobs.example.test/fernleaf/1"
+source: "greenhouse"
+application_id: "FERN-4821"
+files:
+  - {path: "resume.md", bytes: 61}
+  - {path: "cover-letter.md", bytes: 33}
+  - {path: "jd.md", bytes: 57}
+  - {path: "fit.md", bytes: 49}
+  - {path: "gaps.md", bytes: 23}
+  - {path: "answers.md", bytes: 28}
+  - {path: "out/Alex Quinn Reliability Engineer Cover Letter.pdf", bytes: 51}
+  - {path: "out/Alex Quinn Resume Reliability Engineer.pdf", bytes: 43}
+  - {path: "attached/resume/My own resume.pdf", bytes: 43}
+  - {path: "attached/cover-letter/My own letter v2.pdf", bytes: 51}
