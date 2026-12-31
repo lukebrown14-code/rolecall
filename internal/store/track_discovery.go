@@ -84,24 +84,20 @@ func (s *Store) SetTrackPaused(name string, paused bool) error {
 	if !s.Imported() {
 		return errors.New("pausing Tracks requires migrated settings")
 	}
-	return s.exclusively(func(s *Store) error {
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
+	return s.atomically(func(s *Store) error {
 		var id int64
-		if err := tx.QueryRow("SELECT id FROM tracks WHERE name=?", name).Scan(&id); err != nil {
+		if err := s.tx.QueryRow("SELECT id FROM tracks WHERE name=?", name).Scan(&id); err != nil {
 			return fmt.Errorf("find Track %q: %w", name, err)
 		}
-		if paused {
-			_, err = tx.Exec("INSERT INTO paused_tracks(track_id) VALUES(?) ON CONFLICT DO NOTHING", id)
-		} else {
-			_, err = tx.Exec("DELETE FROM paused_tracks WHERE track_id=?", id)
-		}
-		if err != nil {
-			return err
-		}
-		return tx.Commit()
+		return pauseTrack(s.tx, id, paused)
 	})
+}
+
+func pauseTrack(tx *sql.Tx, id int64, paused bool) error {
+	query := "DELETE FROM paused_tracks WHERE track_id=?"
+	if paused {
+		query = "INSERT INTO paused_tracks(track_id) VALUES(?) ON CONFLICT DO NOTHING"
+	}
+	_, err := tx.Exec(query, id)
+	return err
 }

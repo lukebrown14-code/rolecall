@@ -38,6 +38,9 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	if name := os.Getenv(otherWriterEnv); name != "" {
+		otherProcess(name)
+	}
 	testenv.Main(m)
 }
 

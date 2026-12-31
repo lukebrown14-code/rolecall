@@ -406,7 +406,7 @@ func restoreTrack(tx *sql.Tx, t trackSnapshot) error {
 		return err
 	}
 	var id int64
-	if err := tx.QueryRow("INSERT INTO tracks(name,position,revision) VALUES(?,?,?) RETURNING id",
+	if err := tx.QueryRow("INSERT INTO tracks(id,name,position,revision) VALUES("+newTrackID+",?,?,?) RETURNING id",
 		t.Name, position, t.Revision+1).Scan(&id); err != nil {
 		return err
 	}
