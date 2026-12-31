@@ -62,6 +62,9 @@ type Candidate struct {
 	Posted   string
 	Content  string
 	Source   string
+	// registered is the name of the registry Source whose board this came from, or "" with no
+	// registry. It is what a Source's own Search rules go by.
+	registered string
 	// TypeHint is Michael Page's ad-term hint; empty for every other platform.
 	TypeHint string
 }

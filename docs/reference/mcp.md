@@ -373,8 +373,9 @@ that is searched by hand, ignoring case; `query` is required; a `searched` resul
 2,000, a search 100 `jobs`, a call 500 results and the file 1 MiB. `count` is how many roles
 passed the Owner's rules, `jobs` lists them, and `site_total` is the total the site showed.
 `count` can be higher than the number of `jobs`, never lower. Links must be `http` or `https`.
-Calls without the three new fields still work, but the Owner cannot confirm the Source from one
-without `results_url`.
+Calls without the three new fields still work. The Owner can confirm the Source only from a
+search whose `results_url` is on the Source's own site: the host of its `url` or `search_url`,
+or a subdomain of it.
 One bad result refuses them all, as `invalid`, naming its place in the list. Texts are saved on
 one line, without control or hidden characters. The file is new each time and private, and
 nothing is written when `jobs/` or `jobs/manual-sweeps/` is a symlink.
@@ -383,7 +384,9 @@ nothing is written when `jobs/` or `jobs/manual-sweeps/` is a symlink.
 `Checked by Rolecall`, `Unconfirmed`, `Confirmed by you` or `Check again` (GLOSSARY.md). A Source
 searched by hand has `last_searched`, `last_successful_search`, `jobs_found`, `site_total` and
 `problem`; an `api` Source has the same for each target under `boards`. An absent date means
-never searched, and an absent `jobs_found` means not recorded: neither is 0 jobs. The label is
+never searched, and an absent `jobs_found` means not recorded: neither is 0 jobs. A search
+recorded by an older Rolecall has `jobs_reported` instead, which may count roles that did not
+pass the rules. A board read only in part keeps its last full read's date and count. The label is
 read-only. Only the Owner confirms a Source, in the Desktop app: no tool sets, changes or copies
 a confirmation in any Guardrail mode, and none brings one back. A client that changes a Source's
 address, search link or type moves it to `Check again`, and changing it back does not undo that.

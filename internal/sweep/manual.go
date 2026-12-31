@@ -43,7 +43,7 @@ type ManualResult struct {
 	Status     string      `json:"status" jsonschema:"searched, blocked or skipped"`
 	Count      *int        `json:"count,omitempty" jsonschema:"how many roles passed the Owner's rules, 0 included; only for searched, which needs it. Not the total the site showed: that is site_total"`
 	Note       string      `json:"note,omitempty" jsonschema:"what happened; blocked and skipped need one"`
-	ResultsURL string      `json:"results_url,omitempty" jsonschema:"the http or https address of this search's results page, which the Owner opens to compare. Without it the Owner cannot confirm the Source"`
+	ResultsURL string      `json:"results_url,omitempty" jsonschema:"the http or https address of this search's results page, which the Owner opens to compare. The Owner can confirm the Source only from a link on the Source's own site"`
 	SiteTotal  *int        `json:"site_total,omitempty" jsonschema:"the total number of results the site showed, if it showed one"`
 	Jobs       []ManualJob `json:"jobs,omitempty" jsonschema:"the roles count counts, at most 100; an empty list when there were none"`
 }

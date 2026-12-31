@@ -57,7 +57,7 @@ func TestTheOwnerConfirmsAJobBoard(t *testing.T) {
 
 	total, count, now := 31, 3, time.Now()
 	s.record(sweep.ManualResult{Location: "Melbourne", Status: sweep.ManualSearched, Count: &count, SiteTotal: &total,
-		ResultsURL: "https://jobs.example.test/?q=platform",
+		ResultsURL: "https://au.linkedin.com/jobs?q=platform",
 		Jobs:       []sweep.ManualJob{{Title: "Engineer <img src=x onerror=alert(1)>", Company: "Fictional Labs", URL: "https://jobs.example.test/1"}, {Title: "SRE"}}}, now)
 	says(t, s.boardRow("linkedin"), "Last searched "+today+". 3 jobs found. The site showed 31 results in total.")
 	raw := s.get("/settings/source/compare?name=linkedin")
@@ -66,12 +66,12 @@ func TestTheOwnerConfirmsAJobBoard(t *testing.T) {
 	}
 	out = compare()
 	says(t, out, today, "“platform engineer” in Melbourne", "3 jobs reported.", "31 results in total", "Fictional Labs", "1 more job was reported but not listed.",
-		`href="https://jobs.example.test/?q=platform" target="_blank" rel="noopener noreferrer"`,
+		"Open the results on au.linkedin.com", `href="https://au.linkedin.com/jobs?q=platform" target="_blank" rel="noopener noreferrer"`,
 		`name="answer" value="matches"`, `name="answer" value="missing"`)
 	search := searchField.FindStringSubmatch(raw)[1]
 
 	// A search recorded while the dialog was open is not the one that was compared.
-	s.record(sweep.ManualResult{Status: sweep.ManualSearched, Count: &count, ResultsURL: "https://jobs.example.test/?q=other"}, now.Add(time.Second))
+	s.record(sweep.ManualResult{Status: sweep.ManualSearched, Count: &count, ResultsURL: "https://au.linkedin.com/jobs?q=other"}, now.Add(time.Second))
 	says(t, answer(search, "matches"), "A newer search was recorded", "?q=other")
 	says(t, s.boardRow("linkedin"), "Unconfirmed")
 	search = searchField.FindStringSubmatch(compare())[1]
@@ -101,6 +101,64 @@ func TestTheOwnerConfirmsAJobBoard(t *testing.T) {
 	s.post("/settings/source/remove", url.Values{"name": {"linkedin"}})
 	if row := s.boardRow("linkedin"); strings.Contains(row, "Last searched") || strings.Contains(row, "Check again") {
 		t.Errorf("a removed board is still listed: %s", row)
+	}
+}
+
+// The Owner compares what the results link opens, so a link to some other site proves nothing
+// about this one.
+func TestAResultsLinkToAnotherSiteConfirmsNothing(t *testing.T) {
+	t.Parallel()
+	s := settingsStart(t)
+	count, now := 1, time.Now()
+	for i, c := range []struct {
+		link, host string
+		onSite     bool
+	}{
+		{"https://elsewhere.example.test/linkedin.com", "elsewhere.example.test", false},
+		{"https://linkedin.com.example.test/jobs", "linkedin.com.example.test", false},
+		{"https://notlinkedin.com/jobs", "notlinkedin.com", false},
+		{"https://LinkedIn.com./jobs", "linkedin.com", true},
+		{"https://au.linkedin.com/jobs", "au.linkedin.com", true},
+	} {
+		s.record(sweep.ManualResult{Status: sweep.ManualSearched, Count: &count, ResultsURL: c.link}, now.Add(time.Duration(i)*time.Second))
+		raw := s.get("/settings/source/compare?name=linkedin")
+		says(t, html.UnescapeString(raw), "Open the results on "+c.host+"<")
+		if strings.Contains(raw, "It matches") != c.onSite {
+			t.Errorf("%s: offers It matches = %v", c.link, !c.onSite)
+		}
+		out := html.UnescapeString(s.post("/settings/source/confirm", url.Values{"name": {"linkedin"},
+			"search": {searchField.FindStringSubmatch(raw)[1]}, "answer": {"matches"}}))
+		if c.onSite {
+			says(t, out, "Confirmed linkedin")
+			continue
+		}
+		says(t, out, "Nothing was confirmed.", "goes to "+c.host+", which is not this job board’s site (linkedin.com)")
+		says(t, s.boardRow("linkedin"), "Unconfirmed")
+	}
+}
+
+// The answer waits for the Workspace lock while a client records a newer search under it.
+func TestASearchRecordedWhileTheAnswerWaitsIsNotConfirmed(t *testing.T) {
+	t.Parallel()
+	s := settingsStart(t)
+	count, now := 1, time.Now()
+	s.record(sweep.ManualResult{Status: sweep.ManualSearched, Count: &count, ResultsURL: "https://linkedin.com/jobs?q=seen"}, now)
+	search := searchField.FindStringSubmatch(s.get("/settings/source/compare?name=linkedin"))[1]
+	req := s.request("/settings/source/confirm", url.Values{"name": {"linkedin"}, "search": {search}, "answer": {"matches"}})
+	answered := make(chan string, 1)
+	err := another(t, s.root).Exclusively(t.Context(), func(client *store.Store) error {
+		go func() { answered <- s.do(req) }()
+		time.Sleep(500 * time.Millisecond) // long enough to reach the lock; too short only makes the test easier
+		_, err := sweep.RecordManual(client, []sweep.ManualResult{{Source: "linkedin", Query: "unseen", Status: sweep.ManualSearched,
+			Count: &count, ResultsURL: "https://linkedin.com/jobs?q=unseen"}}, now.Add(time.Second))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	says(t, html.UnescapeString(<-answered), "A newer search was recorded", "q=unseen")
+	if kept, err := another(t, s.root).SourceConfirmations(); err != nil || len(kept) != 0 {
+		t.Errorf("confirmations = %+v, %v", kept, err)
 	}
 }
 

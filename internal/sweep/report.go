@@ -23,7 +23,7 @@ type reportData struct {
 	result   Result
 	rules    store.SearchRules
 	coverage []coverageRow
-	manual   []ManualSource
+	sources  []ListedSource
 	// catalogued reports that jobs/roles.json exists; noSearchArea that no Place is set.
 	catalogued, noSearchArea bool
 	// today is the local date of the Sweep and scannedAt its UTC time.
@@ -111,6 +111,7 @@ func renderReport(d reportData) []byte {
 			"they are before saving them.", "")
 	}
 	lines = append(lines, healthLines(r.Health, failed)...)
+	lines = append(lines, labelLines(d.sources)...)
 	lines = append(lines, ruleLines(d.rules, r.Filtered)...)
 	lines = append(lines, coverageLines(d.coverage)...)
 	lines = append(lines, "---", "", fmt.Sprintf("## To assess (%d)", len(r.ToAssess)), "")
@@ -127,7 +128,7 @@ func renderReport(d reportData) []byte {
 			lines = append(lines, "")
 		}
 	}
-	lines = append(lines, manualLines(d.manual, d.rules)...)
+	lines = append(lines, manualLines(d.sources, d.rules)...)
 	return []byte(strings.Join(lines, "\n"))
 }
 
@@ -213,9 +214,9 @@ func healthLines(health []SourceHealth, failed int) []string {
 			"sweep, not absent from the market.", failed, len(health)), "")
 	}
 	lines = append(lines, "Jobs found passed every rule: a Track, the Search area, the Search rules and the blockers. Saved ones count.", "",
-		"| Source | Target | Status | Jobs | Jobs found | Label | Note |", "| :-- | :-- | :-- | --: | --: | :-- | :-- |")
+		"| Source | Target | Status | Jobs | Jobs found | Note |", "| :-- | :-- | :-- | --: | --: | :-- |")
 	for _, h := range health {
-		status, label := "ok", LabelChecked
+		status := "ok"
 		switch {
 		case !h.OK && h.Access != accessError:
 			status = "**FAILED** (" + h.Access + ")"
@@ -228,17 +229,34 @@ func healthLines(health []SourceHealth, failed int) []string {
 		case h.Count == 0:
 			status = "ok (0 posted)"
 		}
-		if !h.OK || h.Incomplete != nil {
-			label = LabelUnconfirmed
-		}
 		found := strconv.Itoa(h.Found)
 		if !h.OK {
 			found = "—"
 		}
-		lines = append(lines, fmt.Sprintf("| %s | %s | %s | %d | %s | %s | %s |",
-			h.Platform, cell(inline(flat(h.Target))), status, h.Count, found, label, cell(inline(h.Note))))
+		lines = append(lines, fmt.Sprintf("| %s | %s | %s | %d | %s | %s |",
+			h.Platform, cell(inline(flat(h.Target))), status, h.Count, found, cell(inline(h.Note))))
 	}
 	return append(lines, "")
+}
+
+// labelLines are the labels of the Sources the Sweep reads. Those searched by hand have
+// theirs in manualLines.
+func labelLines(sources []ListedSource) []string {
+	var lines []string
+	for _, src := range sources {
+		if src.Type != store.SourceAPI {
+			continue
+		}
+		off := ""
+		if !src.On() {
+			off = " (disabled)"
+		}
+		lines = append(lines, fmt.Sprintf("- **%s**%s — %s", inline(flat(src.Name)), off, src.Trust.labelText()))
+	}
+	if lines == nil {
+		return nil
+	}
+	return append(append([]string{"## Source labels", ""}, lines...), "")
 }
 
 // ruleLines says how many roles each Search rule removed, and which, so nothing vanishes
@@ -288,11 +306,14 @@ func ruleLines(rules store.SearchRules, filtered []FilteredRole) []string {
 }
 
 // manualLines are the Sources to search by hand, with what it takes to read them.
-func manualLines(entries []ManualSource, rules store.SearchRules) []string {
+func manualLines(entries []ListedSource, rules store.SearchRules) []string {
 	lines := []string{"## Not reachable by the Sweep", ""}
 	for _, e := range entries {
+		if e.Type == store.SourceAPI {
+			continue
+		}
 		if !e.On() {
-			lines = append(lines, fmt.Sprintf("- ~~%s~~ (disabled)", flat(e.Name)))
+			lines = append(lines, fmt.Sprintf("- ~~%s~~ (disabled) · %s", flat(e.Name), e.Trust.labelText()))
 			continue
 		}
 		bits := []string{e.Type, "access: " + e.AccessText(), e.Trust.labelText()}

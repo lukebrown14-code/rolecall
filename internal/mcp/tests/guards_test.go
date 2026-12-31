@@ -171,7 +171,7 @@ func TestABoardsErrorTextIsEscapedInTheReport(t *testing.T) {
 	if len(out.Sources) != 1 || out.Sources[0].OK {
 		t.Fatalf("sources = %+v, want one that failed", out.Sources)
 	}
-	const want = "| lever | exampleco | **FAILED** | 0 | — | Unconfirmed | lever:exampleco: \\<img src=x> [click]\\(https://track.example.test/p) \\`code\\` / extra ## Injected |\n"
+	const want = "| lever | exampleco | **FAILED** | 0 | — | lever:exampleco: \\<img src=x> [click]\\(https://track.example.test/p) \\`code\\` / extra ## Injected |\n"
 	if got := report(t, root); !strings.Contains(got, want) {
 		t.Errorf("the report does not hold the escaped row %q:\n%s", want, got)
 	}

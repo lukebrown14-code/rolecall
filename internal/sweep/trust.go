@@ -4,12 +4,14 @@ package sweep
 // of it, and whether the Owner has compared a hand search with the site.
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -40,10 +42,11 @@ type Trust struct {
 	// Source was read.
 	Boards []BoardTrust
 	// SearchedOn is the last search by hand, blocked ones included, and SucceededOn the last
-	// that worked. Found is how many roles passed the Owner's rules then, nil when that was
-	// not recorded.
+	// that worked. Found is how many roles passed the Owner's rules then. A search recorded
+	// before Rolecall asked for that has Reported instead: how many the client said the site
+	// showed. Both are nil when no count was recorded.
 	SearchedOn, SucceededOn string
-	Found                   *int
+	Found, Reported         *int
 	// Problem is what stopped a search in the newest run that names the Source, or "".
 	Problem string
 	// Search is the last search by hand that worked, or nil.
@@ -77,10 +80,10 @@ type HandSearch struct {
 	SiteTotal *int
 	// ResultsURL is an http or https address, or "".
 	ResultsURL string
-	// Jobs are the roles that passed the Owner's rules. JobsRecorded is false for a search
-	// recorded without them, whose Count may be of every role the site showed.
-	Jobs         []ManualJob
-	JobsRecorded bool
+	// Jobs are the roles that passed the Owner's rules, and JobsRecorded whether any list was
+	// given. Legacy is a record from before Count left out the roles that did not pass.
+	Jobs                 []ManualJob
+	JobsRecorded, Legacy bool
 	// Address is the AddressKey the Source had when it was searched.
 	Address string
 }
@@ -96,8 +99,77 @@ func (src ListedSource) NotConfirmable() string {
 		return "The last recorded search has no link to its results, so there is nothing to compare. Ask your AI client to search again and record the results link."
 	case last.Address != src.AddressKey():
 		return "This job board’s address, search link or type has changed since the last recorded search. Ask your AI client to search it again."
+	case len(src.sites()) == 0:
+		return "This job board has no address saved, so Rolecall cannot tell whether the results link is on its site. Add its Listing URL under Edit details, or add the board if it is a default one, then ask your AI client to search it again."
+	case !src.onSite(last.ResultsURL):
+		return "The results link goes to " + LinkHost(last.ResultsURL) + ", which is not this job board’s site (" + strings.Join(src.sites(), ", ") + "). Ask your AI client to search again and record a link on the board’s own site."
 	}
 	return ""
+}
+
+// LinkHost is the host an address goes to, as two are compared: lower case, without "www."
+// or a trailing dot.
+func LinkHost(address string) string {
+	u := store.WebURL(address)
+	if u == nil {
+		return ""
+	}
+	return strings.TrimPrefix(strings.TrimSuffix(strings.ToLower(u.Hostname()), "."), "www.")
+}
+
+// sites are the hosts of the Source's own address and search link.
+func (src ManualSource) sites() []string {
+	var out []string
+	for _, address := range []string{src.URL, src.SearchURL} {
+		if host := LinkHost(address); host != "" && !slices.Contains(out, host) {
+			out = append(out, host)
+		}
+	}
+	return out
+}
+
+// onSite reports a link to the Source's own site: the host of its address or search link,
+// ignoring "www.", or a subdomain of it. So au.linkedin.example is on www.linkedin.example,
+// and neither linkedin.example.other nor notlinkedin.example is.
+func (src ManualSource) onSite(link string) bool {
+	host := LinkHost(link)
+	return slices.ContainsFunc(src.sites(), func(site string) bool {
+		return host == site || strings.HasSuffix(host, "."+site)
+	})
+}
+
+// ErrNotTheSearch refuses to confirm a Source from a search that is no longer its last.
+var ErrNotTheSearch = errors.New("a newer search was recorded while this was open, so nothing was confirmed. Compare the one shown now")
+
+// NeedsError refuses to confirm a Source that lacks something: NotConfirmable's words.
+type NeedsError struct{ Needs string }
+
+func (e *NeedsError) Error() string { return "nothing was confirmed. " + e.Needs }
+
+// Confirm records that the Owner compared the search with this HandSearch.ID with the site,
+// and it matched. Everything is read again under the Workspace lock that the write holds, so
+// a search or a change made meanwhile is never confirmed unseen.
+func Confirm(ctx context.Context, s *store.Store, name, search string, now time.Time) error {
+	return s.Exclusively(ctx, func(s *store.Store) error {
+		listing, err := JobBoards(s)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(listing.Sources, func(src ListedSource) bool {
+			return store.SourceNameKey(src.Name) == store.SourceNameKey(name)
+		})
+		if i < 0 {
+			return &NeedsError{"There is no such job board now."}
+		}
+		src := listing.Sources[i]
+		if needs := src.NotConfirmable(); needs != "" {
+			return &NeedsError{needs}
+		}
+		if src.Trust.Search.ID != search {
+			return ErrNotTheSearch
+		}
+		return s.ConfirmSource(src.RegistrySource, now)
+	})
 }
 
 // trustRecords is every record that Trust is worked out from, read once.
@@ -126,12 +198,14 @@ func (r trustRecords) of(src ManualSource) Trust {
 	out := Trust{Label: LabelUnconfirmed, SearchedOn: hand.searchedOn, Problem: hand.problem, Search: hand.last}
 	if hand.last != nil {
 		out.SucceededOn = hand.last.Date
-		if hand.last.JobsRecorded || hand.last.Count == 0 {
+		if hand.last.Legacy && hand.last.Count > 0 {
+			out.Reported = &hand.last.Count
+		} else {
 			out.Found = &hand.last.Count
 		}
 	}
 	if src.LastSwept > out.SucceededOn { // the baseline, which has no count
-		out.SucceededOn, out.Found = src.LastSwept, nil
+		out.SucceededOn, out.Found, out.Reported = src.LastSwept, nil, nil
 	}
 	out.SearchedOn = max(out.SearchedOn, out.SucceededOn)
 	c, ok := r.confirmed[store.SourceNameKey(src.Name)]
@@ -148,6 +222,10 @@ func (r trustRecords) of(src ManualSource) Trust {
 
 func (r trustRecords) api(src ManualSource) Trust {
 	out := Trust{Label: LabelChecked}
+	// Confirmed as a hand search, before Rolecall read it: that says nothing of these reads,
+	// so it wants checking until Rolecall has read every board since.
+	c, confirmed := r.confirmed[store.SourceNameKey(src.Name)]
+	again := false
 	day := func(at time.Time) string {
 		if at.IsZero() {
 			return ""
@@ -163,10 +241,14 @@ func (r trustRecords) api(src ManualSource) Trust {
 		if !ok || board.SucceededOn == "" || board.Problem != "" {
 			out.Label = LabelUnconfirmed
 		}
+		again = again || confirmed && !read.SucceededAt.Truncate(time.Second).After(c.ChangedAt)
 		out.Boards = append(out.Boards, board)
 	}
 	if len(src.Targets) == 0 {
 		out.Label = LabelUnconfirmed
+	}
+	if confirmed && (again || out.Label != LabelChecked) {
+		out.Label, out.ConfirmedOn = LabelCheckAgain, c.On
 	}
 	return out
 }
@@ -174,11 +256,9 @@ func (r trustRecords) api(src ManualSource) Trust {
 // boardRead is h as RecordBoardReads keeps it.
 func (h SourceHealth) boardRead(now time.Time) store.BoardRead {
 	out := store.BoardRead{At: now, Problem: line(h.Note, MaxField), Found: h.Found}
-	if h.OK {
+	if h.OK && h.Incomplete == nil {
 		out.SucceededAt = now
-		if h.Incomplete == nil {
-			out.Problem = "" // the note is not about a job left out
-		}
+		out.Problem = "" // the note is not about a job left out
 	}
 	return out
 }
@@ -317,6 +397,7 @@ func (r savedResult) search(id, date string) *HandSearch {
 	if total := lenient[*int](r.SiteTotal); total != nil && *total >= 0 {
 		out.SiteTotal = total
 	}
+	out.Legacy = out.Address == ""
 	jobs := lenient[[]ManualJob](r.Jobs)
 	out.JobsRecorded = jobs != nil
 	for _, job := range jobs[:min(len(jobs), MaxManualJobs)] {

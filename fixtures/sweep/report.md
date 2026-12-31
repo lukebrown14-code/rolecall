@@ -21,16 +21,25 @@ they are before saving them.
 
 Jobs found passed every rule: a Track, the Search area, the Search rules and the blockers. Saved ones count.
 
-| Source | Target | Status | Jobs | Jobs found | Label | Note |
-| :-- | :-- | :-- | --: | --: | :-- | :-- |
-| greenhouse | exampleco | ok | 8 | 3 | Checked by Rolecall |  |
-| greenhouse | gone-board | **FAILED** | 0 | — | Unconfirmed | https://boards-api.greenhouse.io/v1/boards/gone-board/jobs?content=true -- HTTP Error 404: Not Found |
-| ashby | fictional-labs | ok | 8 | 4 | Checked by Rolecall |  |
-| ashby | broken-json | **FAILED** | 0 | — | Unconfirmed | ashby:broken-json: bad JSON |
-| lever | made-up-co | ok | 2 | 1 | Checked by Rolecall |  |
-| lever | no-such-co | **FAILED** | 0 | — | Unconfirmed | lever:no-such-co: Document not found |
-| smartrecruiters | InventedPty | ok | 3 | 1 | Checked by Rolecall |  |
-| michaelpage | https://www.michaelpage.com.au/jobs/technology | ok | 2 | 2 | Checked by Rolecall |  |
+| Source | Target | Status | Jobs | Jobs found | Note |
+| :-- | :-- | :-- | --: | --: | :-- |
+| greenhouse | exampleco | ok | 8 | 3 |  |
+| greenhouse | gone-board | **FAILED** | 0 | — | https://boards-api.greenhouse.io/v1/boards/gone-board/jobs?content=true -- HTTP Error 404: Not Found |
+| ashby | fictional-labs | ok | 8 | 4 |  |
+| ashby | broken-json | **FAILED** | 0 | — | ashby:broken-json: bad JSON |
+| lever | made-up-co | ok | 2 | 1 |  |
+| lever | no-such-co | **FAILED** | 0 | — | lever:no-such-co: Document not found |
+| smartrecruiters | InventedPty | ok | 3 | 1 |  |
+| michaelpage | https://www.michaelpage.com.au/jobs/technology | ok | 2 | 2 |  |
+
+## Source labels
+
+- **greenhouse** — Unconfirmed
+- **ashby** — Unconfirmed
+- **lever** — Unconfirmed
+- **smartrecruiters** — Checked by Rolecall
+- **michaelpage** — Checked by Rolecall
+- **Parked boards** (disabled) — Unconfirmed
 
 ## Filtered by Search rules
 
@@ -150,7 +159,7 @@ Visa, citizenship or clearance signals found in the ad text.
 - **Careers** — manual · access: unknown · Unconfirmed · https://careers.example.test/
   - last swept: 2026-02-01
   - rules: posted under 30 days ago
-- ~~Old Site~~ (disabled)
+- ~~Old Site~~ (disabled) · Unconfirmed
 - Sources without a public API need the skill's WebSearch path. Record every one
   searched, and why any could not be (403, login wall, Cloudflare), in the hand-back.
 

@@ -10,7 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
@@ -166,6 +168,10 @@ func TestTheReportSaysHowManyJobsAreMissing(t *testing.T) {
 		return ok(r, body), nil
 	})
 	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"board","type":"api","platform":"smartrecruiters","targets":["acme"]}]}`)
+	before := time.Now().AddDate(0, 0, -3)
+	if err := s.RecordBoardReads(map[string]map[string]store.BoardRead{"smartrecruiters": {"acme": {At: before, SucceededAt: before, Found: 7}}}); err != nil {
+		t.Fatal(err)
+	}
 	result, err := web.Run(t.Context(), s, sweep.Request{})
 	if err != nil {
 		t.Fatal(err)
@@ -181,7 +187,11 @@ func TestTheReportSaysHowManyJobsAreMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := listing.Sources[0].Trust; got.Label != sweep.LabelUnconfirmed || !strings.Contains(got.Boards[0].Problem, "50 jobs missing") || got.Boards[0].SucceededOn == "" {
+	// A read in part is not a successful one, so the last full read's date and count stay.
+	got := listing.Sources[0].Trust
+	board0 := got.Boards[0]
+	if got.Label != sweep.LabelUnconfirmed || !strings.Contains(board0.Problem, "50 jobs missing") || board0.SearchedOn != time.Now().Format(time.DateOnly) ||
+		board0.SucceededOn != before.Format(time.DateOnly) || board0.Found == nil || *board0.Found != 7 {
 		t.Errorf("trust = %+v", got)
 	}
 }

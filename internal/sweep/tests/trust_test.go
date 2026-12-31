@@ -71,11 +71,19 @@ func TestWhatASourceNeedsBeforeItCanBeConfirmed(t *testing.T) {
 	if got := listed(t, s, "Board").Trust; !strings.Contains(got.Problem, "login wall") || got.SucceededOn == "" {
 		t.Errorf("a blocked search does not show: %+v", got)
 	}
+	record(sweep.ManualResult{Status: sweep.ManualSearched, Count: &none, ResultsURL: "https://b.example.test/?q=engineer"})
+	needs("goes to b.example.test, which is not this job board’s site (a.example.test)")
 	// The search was of the old address, so it says nothing of the new one.
 	if err := s.UpdateSource("Board", store.Source{Name: "Board", Type: store.SourceBrowser, URL: "https://b.example.test"}); err != nil {
 		t.Fatal(err)
 	}
 	needs("has changed since the last recorded search")
+
+	if err := s.UpdateSource("Board", store.Source{Name: "Board", Type: store.SourceBrowser}); err != nil {
+		t.Fatal(err)
+	}
+	record(sweep.ManualResult{Status: sweep.ManualSearched, Count: &none, ResultsURL: "https://b.example.test/?q=engineer"})
+	needs("no address saved")
 
 	// What is on disk is read as untrusted too.
 	write(t, filepath.Join(root, "jobs", "manual-sweeps", "2999-01-01-x.json"), `{"recorded_at":"2999-01-01T00:00:00Z","date":"2999-01-01","results":[
@@ -140,5 +148,85 @@ func TestTheReportShowsTheLabel(t *testing.T) {
 		if !strings.Contains(string(report), want) {
 			t.Errorf("the report lacks %q:\n%s", want, report)
 		}
+	}
+}
+
+// Rolecall reading the board itself says nothing of the search the Owner compared, until it
+// has read all of it.
+func TestAConfirmedSourceThatBecomesAPIWantsCheckingAgain(t *testing.T) {
+	s, _ := openWorkspace(t, `{"sources":[{"name":"Board","type":"browser","url":"https://a.example.test"}]}`)
+	if err := s.ConfirmSource(listed(t, s, "Board").RegistrySource, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	read := func(at time.Time) {
+		t.Helper()
+		reads := map[string]map[string]store.BoardRead{"lever": {"acme": {At: at, SucceededAt: at}, "other": {At: at, SucceededAt: at}}}
+		if err := s.RecordBoardReads(reads); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read(time.Now().Add(-time.Hour)) // by another Source, before this one took the boards over
+	if err := s.UpdateSource("Board", store.Source{Name: "Board", Type: store.SourceAPI, Platform: "lever", Targets: []string{"acme", "other"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := listed(t, s, "Board").Trust; got.Label != sweep.LabelCheckAgain || got.ConfirmedOn != time.Now().Format(time.DateOnly) {
+		t.Errorf("after the change = %+v, want Check again", got)
+	}
+	read(time.Now().Add(time.Minute))
+	if got := listed(t, s, "Board").Trust; got.Label != sweep.LabelChecked {
+		t.Errorf("after a full read = %+v, want Checked by Rolecall", got)
+	}
+}
+
+func TestASourcesOwnAgeLimitGoesByItsName(t *testing.T) {
+	posted := time.Now().AddDate(0, 0, -10).UnixMilli()
+	web := serve(func(r *http.Request) (*http.Response, error) {
+		return ok(r, fmt.Sprintf(`[{"text":"Software Engineer","hostedUrl":"https://jobs.example.test/1","createdAt":%d}]`, posted)), nil
+	})
+	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"Fictional Labs careers","type":"api","platform":"lever","targets":["acme"],"rules":{"max_posting_age_days":5}}]}`)
+	result, err := web.Run(t.Context(), s, sweep.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := result.Health[0]; len(result.Filtered) != 1 || len(result.ToAssess) != 0 || h.Found != 0 {
+		t.Errorf("filtered %+v, to assess %+v, health %+v; want the old role left out", result.Filtered, result.ToAssess, h)
+	}
+}
+
+func TestTheReportAndTheListAgreeOnLabels(t *testing.T) {
+	web := serve(func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.URL.Path, "gone") {
+			return ok(r, `{"ok":false}`), nil
+		}
+		return ok(r, `[]`), nil
+	})
+	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[
+		{"name":"Half","type":"api","platform":"lever","targets":["acme","gone"]},
+		{"name":"Whole","type":"api","platform":"lever","targets":["acme"]},
+		{"name":"Off","type":"api","platform":"ashby","targets":["acme"],"enabled":false},
+		{"name":"Hand","type":"manual","enabled":false}]}`)
+	result, err := web.Run(t.Context(), s, sweep.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := os.ReadFile(result.Report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]struct{ label, line string }{
+		"Half":  {sweep.LabelUnconfirmed, "- **Half** — Unconfirmed\n"},
+		"Whole": {sweep.LabelChecked, "- **Whole** — Checked by Rolecall\n"},
+		"Off":   {sweep.LabelUnconfirmed, "- **Off** (disabled) — Unconfirmed\n"},
+		"Hand":  {sweep.LabelUnconfirmed, "- ~~Hand~~ (disabled) · Unconfirmed\n"},
+	} {
+		if got := listed(t, s, name).Trust.Label; got != want.label {
+			t.Errorf("%s is listed as %q, want %q", name, got, want.label)
+		}
+		if !strings.Contains(string(report), want.line) {
+			t.Errorf("the report lacks %q:\n%s", want.line, report)
+		}
+	}
+	if strings.Count(string(report), sweep.LabelChecked) != 1 {
+		t.Errorf("a board has a label of its own:\n%s", report)
 	}
 }

@@ -112,7 +112,7 @@ The places a role must be in, and whether remote roles count, for a Sweep to kee
 _Avoid_: location (alone), region
 
 **Source label**:
-How far a Source's search results can be trusted, shown on every Source. **Checked by Rolecall**: an api Source whose boards the last Sweep read in full. **Unconfirmed**: any other Source the Owner has not confirmed, an api one that was never read or last failed included. **Confirmed by you**: a Confirmation in force. **Check again**: a Confirmation over 30 days old, or whose Source has changed since.
+How far a Source's search results can be trusted, shown on every Source. **Checked by Rolecall**: an api Source whose boards the last Sweep read in full. **Unconfirmed**: any other Source the Owner has not confirmed, an api one that was never read in full, or whose last read failed or fell short, included. **Confirmed by you**: a Confirmation in force. **Check again**: a Confirmation over 30 days old, or whose Source has changed since, until Rolecall has read a new api one in full.
 _Avoid_: verified, trusted (for a Source)
 
 **Confirmation**:

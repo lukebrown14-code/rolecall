@@ -54,6 +54,7 @@ type sourceRow struct {
 	LastSearched      string       `json:"last_searched,omitempty" jsonschema:"the day of the last search by hand, a blocked one included; absent when it was never searched"`
 	LastSuccessful    string       `json:"last_successful_search,omitempty" jsonschema:"the day of the last search by hand that worked; absent when there was none"`
 	JobsFound         *int         `json:"jobs_found,omitempty" jsonschema:"how many roles passed the Owner's rules in that search; absent when it was not recorded"`
+	JobsReported      *int         `json:"jobs_reported,omitempty" jsonschema:"only for a search recorded the older way: how many roles were reported, whether or not they passed the Owner's rules"`
 	SiteTotal         *int         `json:"site_total,omitempty" jsonschema:"the total the site showed in that search"`
 	Problem           string       `json:"problem,omitempty" jsonschema:"why a search in the newest recorded run was blocked or skipped"`
 	Boards            []boardTrust `json:"boards,omitempty" jsonschema:"when run_sweep last read each target of an api Source"`
@@ -110,7 +111,7 @@ func (r *sourceRow) trust(src sweep.ListedSource) {
 	for _, b := range t.Boards {
 		r.Boards = append(r.Boards, boardTrust{Target: b.Target, LastSearched: b.SearchedOn, LastSuccessful: b.SucceededOn, JobsFound: b.Found, Problem: b.Problem})
 	}
-	r.LastSearched, r.LastSuccessful, r.JobsFound = t.SearchedOn, t.SucceededOn, t.Found
+	r.LastSearched, r.LastSuccessful, r.JobsFound, r.JobsReported = t.SearchedOn, t.SucceededOn, t.Found, t.Reported
 	if t.Search != nil && t.Search.Date == t.SucceededOn {
 		r.SiteTotal = t.Search.SiteTotal
 	}

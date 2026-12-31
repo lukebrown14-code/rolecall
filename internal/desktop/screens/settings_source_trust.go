@@ -44,7 +44,7 @@ func (a *app) addTrust(row *setting, board sweep.ListedSource) {
 		var lines []string
 		var problems []string
 		for _, b := range trust.Boards {
-			lines = append(lines, b.Target+": "+lastSearch(b.SearchedOn, b.SucceededOn, b.Found))
+			lines = append(lines, b.Target+": "+lastSearch(b.SearchedOn, b.SucceededOn, countText(sweep.Trust{Found: b.Found})))
 			if b.Problem != "" {
 				problems = append(problems, b.Target+": "+b.Problem)
 			}
@@ -53,10 +53,13 @@ func (a *app) addTrust(row *setting, board sweep.ListedSource) {
 		if len(problems) > 0 {
 			row.Warning = "Problem at the last search. " + strings.Join(problems, "; ")
 		}
+		if trust.Label == sweep.LabelCheckAgain {
+			controls = append(controls, control{Note: "Rolecall reads this board now. The label changes once a Sweep has read all of it."})
+		}
 		row.Controls = append(controls, row.Controls...)
 		return
 	}
-	line := lastSearch(trust.SearchedOn, trust.SucceededOn, trust.Found)
+	line := lastSearch(trust.SearchedOn, trust.SucceededOn, countText(trust))
 	if s := trust.Search; s != nil && s.Date == trust.SucceededOn {
 		line += " " + siteTotal(s)
 	}
@@ -89,21 +92,29 @@ func dayText(day string) string {
 
 // lastSearch says when a board was searched and what it found. A board never searched is
 // never said to have found 0 jobs.
-func lastSearch(searched, succeeded string, found *int) string {
+func lastSearch(searched, succeeded, count string) string {
 	switch {
 	case searched == "":
 		return "Never searched."
 	case succeeded == "":
-		return "Last searched " + dayText(searched) + ". No search has worked yet."
-	}
-	count := "Jobs found not recorded."
-	if found != nil {
-		count = plural(*found, "job", "jobs") + " found."
+		return "Last searched " + dayText(searched) + ". No successful search yet."
 	}
 	if searched == succeeded {
 		return "Last searched " + dayText(searched) + ". " + count
 	}
 	return "Last searched " + dayText(searched) + ". Last successful search " + dayText(succeeded) + ". " + count
+}
+
+// countText is what the last successful search found. An older record's count may be of every
+// job the site showed, so it is not called jobs found.
+func countText(t sweep.Trust) string {
+	switch {
+	case t.Found != nil:
+		return plural(*t.Found, "job", "jobs") + " found."
+	case t.Reported != nil:
+		return plural(*t.Reported, "job", "jobs") + " reported, whether or not they passed your rules."
+	}
+	return "Jobs found not recorded."
 }
 
 func siteTotal(s *sweep.HandSearch) string {
@@ -125,14 +136,16 @@ type sourceCompare struct {
 	Search *sweep.HandSearch
 	// These say Search in words.
 	Date, Reported, SiteTotal string
-	More                      string
+	// Host is the site the results link goes to.
+	Host string
+	More string
 }
 
 func (a *app) sourceCompareOf(board sweep.ListedSource, errMsg string) sourceCompare {
 	out := sourceCompare{Title: "Check " + board.Name, Action: a.path(sourceConfirmPath), Name: board.Name, Label: trustLabel(board.Trust),
 		Problem: board.Trust.Problem, Needs: board.NotConfirmable(), Error: errMsg, Search: board.Trust.Search}
 	if s := out.Search; s != nil {
-		out.Date, out.SiteTotal = dayText(s.Date), siteTotal(s)
+		out.Date, out.SiteTotal, out.Host = dayText(s.Date), siteTotal(s), sweep.LinkHost(s.ResultsURL)
 		out.Reported = plural(s.Count, "job", "jobs") + " reported."
 		if !s.JobsRecorded {
 			out.Reported += " Your AI client did not record which."
@@ -169,34 +182,26 @@ func (a *app) sourceCompareHandler(t *template.Template) http.HandlerFunc {
 }
 
 // confirmSource is POST /settings/source/confirm: the Owner's answer about the search the
-// dialog showed. A yes is taken only while that is still the last search and the board has not
-// changed; a no always takes a confirmation back.
+// dialog showed. sweep.Confirm takes a yes only while that is still the last search and the
+// board has not changed; a no always takes a confirmation back.
 func (a *app) confirmSource(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Read first, so a change to the settings after this refuses the write.
-		_, expected, err := a.currentSettings()
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
 		board, err := a.board(r.FormValue(fieldName))
 		if err != nil {
 			a.formError(w, t, err, nil)
 			return
 		}
-		again := func(reason string) { draw(w, t, "source-compare", a.sourceCompareOf(board, reason)) }
+		again := func(reason string) {
+			// Drawn from the records as they are now, which may be why it was refused.
+			if now, err := a.board(board.Name); err == nil {
+				board = now
+			}
+			draw(w, t, "source-compare", a.sourceCompareOf(board, reason))
+		}
 		message := "Confirmed " + board.Name
 		switch r.FormValue(fieldAnswer) {
 		case answerMatches:
-			if needs := board.NotConfirmable(); needs != "" {
-				again("Nothing was confirmed. " + needs)
-				return
-			}
-			if board.Trust.Search.ID != r.FormValue(fieldSearch) {
-				again("A newer search was recorded while this was open, so nothing was confirmed. Compare the one shown now.")
-				return
-			}
-			err = expected.ConfirmSource(board.RegistrySource, time.Now())
+			err = sweep.Confirm(r.Context(), a.workspace, board.Name, r.FormValue(fieldSearch), time.Now())
 		case answerMissing:
 			message = board.Name + " is Unconfirmed"
 			err = a.workspace.UnconfirmSource(board.Name)

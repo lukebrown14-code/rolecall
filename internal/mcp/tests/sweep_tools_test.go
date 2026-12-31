@@ -372,7 +372,7 @@ func TestRunSweepKeepsHostileAdsFromBreakingTheReport(t *testing.T) {
 		}
 	}
 	// One heading a section and one a role: nothing from an ad made another.
-	if len(headings) != 1+4+1+4 {
+	if len(headings) != 1+5+1+4 {
 		t.Errorf("headings = %q", headings)
 	}
 	// An unescaped tag, link or image would come out of an ad.

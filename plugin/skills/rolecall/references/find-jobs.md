@@ -88,7 +88,7 @@ one result per query. Use the Source name from the report. Report additional sea
 of API Sources in the hand-back. Record for each search:
 
 - `results_url`: the address of the results page you read, filters included. The Owner opens
-  it to compare, and cannot confirm the Source without it.
+  it to compare. They can confirm the Source only from a link on the Source's own site.
 - `jobs`: the `title`, `company` and `url` of each role that passed the Owner's rules, up to
   100. Send `[]` when none did.
 - `count`: how many roles passed the rules.

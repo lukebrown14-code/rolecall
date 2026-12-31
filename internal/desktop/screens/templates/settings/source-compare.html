@@ -20,7 +20,7 @@
 {{- end}}
 {{- with $.More}}<p>{{.}}</p>{{end}}
 {{- with .ResultsURL}}
-<p><a class="link" href="{{.}}" target="_blank" rel="noopener noreferrer">Open the results on the site</a></p>
+<p><a class="link" href="{{.}}" target="_blank" rel="noopener noreferrer">Open the results on {{$.Host}}</a></p>
 <p class="mono">{{.}}</p>
 {{- end}}
 {{- end}}

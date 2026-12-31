@@ -5,6 +5,7 @@ package mcp_test
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,6 +25,7 @@ type trustRow struct {
 	LastSearched   string `json:"last_searched"`
 	LastSuccessful string `json:"last_successful_search"`
 	JobsFound      *int   `json:"jobs_found"`
+	JobsReported   *int   `json:"jobs_reported"`
 	SiteTotal      *int   `json:"site_total"`
 	Problem        string
 	Boards         []struct {
@@ -219,7 +221,7 @@ func TestAClientCannotBringAConfirmationBack(t *testing.T) {
 // keeps the last success, and one recorded the older way claims nothing it did not say.
 func TestListSourcesSaysWhenEachBoardWasSearched(t *testing.T) {
 	t.Parallel()
-	session, _ := trustSession(t)
+	session, owner := trustSession(t)
 	if got := trustOf(t, session, "Other"); got.LastSearched != "" || got.LastSuccessful != "" || got.JobsFound != nil {
 		t.Errorf("never searched = %+v", got)
 	}
@@ -230,8 +232,19 @@ func TestListSourcesSaysWhenEachBoardWasSearched(t *testing.T) {
 		return trustOf(t, session, "Other")
 	}
 	today := time.Now().Format(time.DateOnly)
-	if got := record(args{"status": "searched", "count": 14}); got.LastSuccessful != today || got.JobsFound != nil {
-		t.Errorf("a search recorded the older way = %+v, want no jobs_found", got)
+	// A file from before the count left out what did not pass the rules.
+	older := filepath.Join(owner.Root(), "jobs", "manual-sweeps", "2020-01-01-older.json")
+	if err := os.MkdirAll(filepath.Dir(older), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(older, []byte(`{"recorded_at":"2020-01-01T00:00:00Z","date":"2020-01-01","results":[{"source":"Other","query":"engineer","status":"searched","count":14}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := trustOf(t, session, "Other"); got.LastSuccessful != "2020-01-01" || got.JobsFound != nil || got.JobsReported == nil || *got.JobsReported != 14 {
+		t.Errorf("a search recorded the older way = %+v, want 14 jobs_reported and no jobs_found", got)
+	}
+	if got := record(args{"status": "searched", "count": 14}); got.LastSuccessful != today || got.JobsFound == nil || *got.JobsFound != 14 || got.JobsReported != nil {
+		t.Errorf("a count without the jobs = %+v, want 14 jobs_found", got)
 	}
 	got := record(args{"status": "searched", "count": 1, "site_total": 31, "results_url": siteB + "?q=engineer",
 		"jobs": []any{args{"title": "Engineer", "company": "Fictional Labs", "url": siteB + "/1"}}})

@@ -6,6 +6,7 @@ package store
 // sees them.
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -42,6 +43,8 @@ type SourceConfirmation struct {
 	SettingsVersion int64 `json:"settings_version"`
 	// Changed reports that the Source has had another address since, even if it is back.
 	Changed bool `json:"-"`
+	// ChangedAt is when it took the address it has now, to the second; zero when unchanged.
+	ChangedAt time.Time `json:"-"`
 }
 
 // AddressKey stands for where and how a Source is searched: its type, address and search
@@ -78,16 +81,21 @@ func (s *Store) SourceConfirmations() (map[string]SourceConfirmation, error) {
 		if err != nil {
 			return err
 		}
+		now := map[string]string{} // the address each had at the version reached
 		for _, v := range history {
 			if v.Key != settingSources {
 				continue
 			}
 			for _, entry := range sourceEntries(v.Value) {
 				key := SourceNameKey(entry.name)
-				if c, ok := out[key]; ok && v.Version > c.SettingsVersion && entry.addressKey() != c.Address {
-					c.Changed = true
-					out[key] = c
+				c, ok := out[key]
+				address := entry.addressKey()
+				if !ok || v.Version <= c.SettingsVersion || address == cmp.Or(now[key], c.Address) {
+					continue
 				}
+				now[key], c.Changed = address, true
+				c.ChangedAt, _ = time.Parse(time.RFC3339, v.At)
+				out[key] = c
 			}
 		}
 		return nil
@@ -166,7 +174,7 @@ type BoardRead struct {
 	At time.Time `json:"at"`
 	// Problem says why that read failed or fell short; "" when it did neither.
 	Problem string `json:"problem,omitempty"`
-	// SucceededAt is when it was last read without failing, and Found how many of its roles
+	// SucceededAt is when all of it was last read, and Found how many of its roles
 	// then passed the Owner's rules. A zero time is never.
 	SucceededAt time.Time `json:"succeeded_at,omitzero"`
 	Found       int       `json:"found"`
@@ -184,7 +192,7 @@ func (s *Store) BoardReads() (map[string]map[string]BoardRead, error) {
 }
 
 // RecordBoardReads adds what a Sweep read. A failed read, which has no SucceededAt, keeps the
-// last successful one's date and count.
+// last successful one's date and count, as does one that left jobs out.
 func (s *Store) RecordBoardReads(reads map[string]map[string]BoardRead) error {
 	if !s.Imported() {
 		return ErrNotImported

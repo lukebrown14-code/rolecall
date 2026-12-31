@@ -6,6 +6,7 @@ package sweep
 // else; that is the Harness's triage.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -178,10 +179,8 @@ func (f Fetcher) Run(ctx context.Context, s *store.Store, req Request) (Result, 
 
 	var jobs []Candidate
 	var health []SourceHealth
-	var manual []ManualSource
 	if len(out.Tracks) != 0 {
 		jobs, health = f.fetchAll(ctx, sourcePlan(view.settings, view.roles), out.Tracks, view.roles, req)
-		manual = manualSources(view.settings, view.roles)
 	} else {
 		out.Warnings = append(out.Warnings, "All Tracks are paused")
 	}
@@ -189,6 +188,9 @@ func (f Fetcher) Run(ctx context.Context, s *store.Store, req Request) (Result, 
 		return out, err
 	}
 	for i, h := range health {
+		for k := range jobs[h.first : h.first+h.Count] {
+			jobs[h.first+k].registered = view.registered(h.Platform, h.Target)
+		}
 		health[i].Found = passes(jobs[h.first : h.first+h.Count])
 	}
 	out.Fetched, out.Health = len(jobs), health
@@ -203,14 +205,15 @@ func (f Fetcher) Run(ctx context.Context, s *store.Store, req Request) (Result, 
 	if err != nil {
 		return out, err
 	}
-	for i := range manual {
-		manual[i].Trust = trust.of(manual[i])
+	var sources []ListedSource
+	if len(out.Tracks) != 0 {
+		sources = view.sources(trust)
 	}
 	sift(&out, jobs, view, places, captured, coverage, now)
 
 	report := renderReport(reportData{
 		request: req, result: out, rules: view.settings.Rules, coverage: coverage,
-		manual:       manual,
+		sources:      sources,
 		catalogued:   view.roles != nil,
 		noSearchArea: len(view.settings.Places) == 0,
 		today:        now.Format(time.DateOnly),
@@ -357,7 +360,7 @@ func (v workspaceView) passing(places *area, now time.Time) func([]Candidate) in
 			}
 			seen[key], seen[url] = true, true
 			inside, _ := places.judge(j.Location)
-			_, ruled := v.settings.Rules.Judge(j.Source, j.Posted, j.Title, now).Deciding()
+			_, ruled := v.settings.Rules.Judge(j.ruleSource(), j.Posted, j.Title, now).Deciding()
 			if len(v.roles.matchesTrack(j.Title, v.tracks)) > 0 && inside && !ruled && len(v.settings.Blockers(j.ruleText())) == 0 {
 				found++
 			}
@@ -373,6 +376,19 @@ func (j Candidate) ruleText() string {
 		return j.Title
 	}
 	return j.Content
+}
+
+// ruleSource is the name a Source's own Search rules are looked up by.
+func (j Candidate) ruleSource() string { return cmp.Or(j.registered, j.Source) }
+
+// registered is the name of the first enabled api Source that lists this board, or "".
+func (v workspaceView) registered(platform, target string) string {
+	for _, src := range v.settings.Sources {
+		if src.Type == store.SourceAPI && src.On() && src.Platform == platform && slices.Contains(src.Targets, target) {
+			return src.Name
+		}
+	}
+	return ""
 }
 
 // adURLKey is the store's ad URL key, or the text itself when it is not a web address.
@@ -435,7 +451,7 @@ func sift(out *Result, jobs []Candidate, view workspaceView, places *area, captu
 			continue
 		}
 		// A board gives a posting date, never an age label, so no age is borderline.
-		if f, ruled := view.settings.Rules.Judge(j.Source, j.Posted, j.Title, now).Deciding(); ruled {
+		if f, ruled := view.settings.Rules.Judge(j.ruleSource(), j.Posted, j.Title, now).Deciding(); ruled {
 			out.Filtered = append(out.Filtered, FilteredRole{Title: j.Title, Company: j.Company, Reason: f.Reason, Note: f.Note})
 			continue
 		}
@@ -546,15 +562,26 @@ func listSources(s *store.Store, paused bool) (Listing, error) {
 			return out, nil
 		}
 	}
+	trust, err := readTrust(s, time.Now())
+	if err != nil {
+		return out, err
+	}
+	out.Sources = view.sources(trust)
+	return out, nil
+}
+
+// sources is every Source with its label, the api ones first. list_sources, the Desktop app
+// and the Sweep's report all show this list, so their labels cannot differ.
+func (v workspaceView) sources(trust trustRecords) []ListedSource {
 	var entries []ListedSource
-	if view.settings.SourcesSet {
-		for _, src := range view.settings.Sources {
+	if v.settings.SourcesSet {
+		for _, src := range v.settings.Sources {
 			if src.Type == store.SourceAPI {
 				entries = append(entries, ListedSource{ManualSource: ManualSource{RegistrySource: src}, Fetched: src.On()})
 			}
 		}
 	} else {
-		for _, p := range sourcePlan(view.settings, view.roles) {
+		for _, p := range sourcePlan(v.settings, v.roles) {
 			if len(p.targets) == 0 {
 				continue
 			}
@@ -563,20 +590,15 @@ func listSources(s *store.Store, paused bool) (Listing, error) {
 			entries = append(entries, ListedSource{ManualSource: ManualSource{RegistrySource: src}, Fetched: true})
 		}
 	}
-	for _, src := range manualSources(view.settings, view.roles) {
+	for _, src := range manualSources(v.settings, v.roles) {
 		entries = append(entries, ListedSource{ManualSource: src})
-	}
-	trust, err := readTrust(s, time.Now())
-	if err != nil {
-		return out, err
 	}
 	for i := range entries {
 		entries[i].Trust = trust.of(entries[i].ManualSource)
-		if limit, ok := view.settings.Rules.ApplicantCap(entries[i].Name); ok {
+		if limit, ok := v.settings.Rules.ApplicantCap(entries[i].Name); ok {
 			entries[i].MaxApplicants = &limit
 		}
-		entries[i].MaxPostingAgeDays = view.settings.Rules.AgeLimit(entries[i].Name)
+		entries[i].MaxPostingAgeDays = v.settings.Rules.AgeLimit(entries[i].Name)
 	}
-	out.Sources = entries
-	return out, nil
+	return entries
 }
