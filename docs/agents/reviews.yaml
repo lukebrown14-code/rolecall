@@ -1,0 +1,34 @@
+reviews:
+  - date: "2026-12-30T21:36:40Z"
+    skill: "docs"
+    scope: "Desktop pipe native actions"
+    version: null
+    commit: "a82bad7ae6e3005a2091195968f78cbaddcebe5d"
+    dirty: true
+    files_reviewed: ["cmd/rolecall/desktop_pipe.go", "desktop/main.js", "desktop/tests/native-peer.js", "desktop/tests/smoke.js", "desktop/tests/smoke.sh", "docs/reference/desktop-pipe.md", "internal/desktop/pipe/pipe.go", "internal/desktop/pipe/reveal_unix.go", "internal/desktop/pipe/reveal_windows.go"]
+    files_changed: ["docs/reference/desktop-pipe.md"]
+    page_sources: {"docs/reference/desktop-pipe.md": {"docs/reference/desktop-pipe.md": "ddd90326739e7de07d85f7997986639c01a9b4081dcb3a6df8676158f8bde57c", "internal/desktop/pipe/pipe.go": "a123a30417422ec97711274693c98447e1b96c416d9bc34eea29ac761f5e8298", "internal/desktop/pipe/reveal_unix.go": "ce5da87f9b900228f1224f04f12a8f90cbc50f2974686de2a3b64e1f990e0ec1", "internal/desktop/pipe/reveal_windows.go": "9ea87a7fce0ff7b0134e3d5d8556429ec42679ccc11ca409e2111e4bae7c8518", "cmd/rolecall/desktop_pipe.go": "96dd0e3065128d0e68b2e7502419e0dd7115dbcb37b3fc4fd054ba6ad7472f39", "cmd/rolecall/tests/desktop_pipe_test.go": "c1b04d6fe2e0411b2ecfc788fd419ccd3fa2de4619fad9f93e6afcba76ac46e0", "desktop/main.js": "7646569b4293faccc7e75278e7c63fc302f2f9ccb54f5747d76dfe70397d4fc1", "desktop/tests/native-peer.js": "f06276eedbc8eec91acc6f9e40c7062baeb931e3e2f1c8876d6448edaf5da219", "desktop/tests/smoke.js": "67bd83967d4506629d9fca4812ba52cad892442ff21b51a96f7aca447ec0feb7", "desktop/tests/smoke.sh": "3ad864266db29e69d074ac10938e2a25ce4b94582b7db21425c78b99092de7e4"}}
+    findings: {}
+    summary: "Updated the desktop pipe contract for reveal and appearance behavior."
+  - date: "2026-12-30T21:44:09Z"
+    skill: "docs"
+    scope: "Desktop pipe native actions"
+    version: null
+    commit: "a82bad7ae6e3005a2091195968f78cbaddcebe5d"
+    dirty: true
+    files_reviewed: ["cmd/rolecall/desktop_pipe.go", "cmd/rolecall/tests/desktop_pipe_test.go", "desktop/main.js", "desktop/tests/native-peer.js", "desktop/tests/smoke.js", "desktop/tests/smoke.sh", "docs/reference/desktop-pipe.md", "internal/desktop/pipe/pipe.go", "internal/desktop/pipe/reveal_unix.go", "internal/desktop/pipe/reveal_windows.go"]
+    files_changed: ["docs/reference/desktop-pipe.md"]
+    page_sources: {"docs/reference/desktop-pipe.md": {"docs/reference/desktop-pipe.md": "ddd90326739e7de07d85f7997986639c01a9b4081dcb3a6df8676158f8bde57c", "internal/desktop/pipe/pipe.go": "a123a30417422ec97711274693c98447e1b96c416d9bc34eea29ac761f5e8298", "internal/desktop/pipe/reveal_unix.go": "ce5da87f9b900228f1224f04f12a8f90cbc50f2974686de2a3b64e1f990e0ec1", "internal/desktop/pipe/reveal_windows.go": "9ea87a7fce0ff7b0134e3d5d8556429ec42679ccc11ca409e2111e4bae7c8518", "cmd/rolecall/desktop_pipe.go": "96dd0e3065128d0e68b2e7502419e0dd7115dbcb37b3fc4fd054ba6ad7472f39", "cmd/rolecall/tests/desktop_pipe_test.go": "c1b04d6fe2e0411b2ecfc788fd419ccd3fa2de4619fad9f93e6afcba76ac46e0", "desktop/main.js": "e4793d4aa319631fb24d635fab687e6244ce672f05a602ac9e1d052cf445deb3", "desktop/tests/native-peer.js": "f06276eedbc8eec91acc6f9e40c7062baeb931e3e2f1c8876d6448edaf5da219", "desktop/tests/smoke.js": "67bd83967d4506629d9fca4812ba52cad892442ff21b51a96f7aca447ec0feb7", "desktop/tests/smoke.sh": "3ad864266db29e69d074ac10938e2a25ce4b94582b7db21425c78b99092de7e4"}}
+    findings: {}
+    summary: "Verified the desktop pipe contract against the completed native action implementation."
+  - date: "2026-12-30T23:22:27Z"
+    skill: "docs"
+    scope: "Desktop pipe native actions"
+    version: null
+    commit: "56bc21560cecc11eab1db937d70ca50e32d57361"
+    dirty: true
+    files_reviewed: ["docs/reference/desktop-pipe.md"]
+    files_changed: ["docs/reference/desktop-pipe.md"]
+    page_sources: {"docs/reference/desktop-pipe.md": {"docs/reference/desktop-pipe.md": "4bd62595302d1cc77576c6f6f6d4ed7cf611b8d117850cb7ab0d4cf8cd100354", "internal/desktop/pipe/pipe.go": "7637a15c5ff56e1b4a69d69f4a31ebcb452b71a09017ee535c77fc8316d4c798", "internal/desktop/pipe/reveal_unix.go": "0333560df9da72d4dd67308f56ea5fab2bd19477fc3be06f5c98c1f1678a925e", "internal/desktop/pipe/reveal_windows.go": "c79817f91c8be5716982f3c52b8ea79c4a96a573b5b59a8ddf92106348016067", "internal/reveal/reveal_darwin.go": "9617ec863be2f3c6f202d538f1f05bd8657e948c3acb1029864f37fd94ea9797", "internal/reveal/reveal_linux.go": "d6798b2b883fe8109b74f547c74cbc2da01bb21bbc3ab39fc098f7d0ac279111", "internal/reveal/reveal_windows.go": "1f4057808559cd8b71277ecaccd3f4cee29b277fec1ecc7918d96c19e3ec7819", "cmd/rolecall/desktop_pipe.go": "fe1e2af647aab409a6878bb134721e6a4c511f94d351ff43c41fd920fbee946a", "desktop/main.js": "b69f7c01d7790ab052e1208c081b3a03a7dfd9c5fec8f0eb16c6054d73a892aa", "desktop/tests/smoke.js": "b21a9140a0093bff3be36daed70f2e55158ab8cbf65ae783670e32fc66d03b28"}}
+    findings: {}
+    summary: "Updated the native actions contract after moving reveal to Go on all supported desktops."

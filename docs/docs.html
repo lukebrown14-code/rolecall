@@ -1271,6 +1271,7 @@ go test ./internal/store/... -run TestName</code></pre>
 <li>Mac builds for Apple Silicon and Intel, with tests on Intel only</li>
 <li>Python tests of the Plugin’s guides and packaging</li>
 </ul>
+<p>Windows and Mac tests are split over three machines each, so they finish sooner. A pull request that changes only guides skips the app tests.</p>
 <p>The jobs are in <code>.github/workflows/go.yml</code>. GitHub does not yet block a merge when they fail, so wait for them.</p>
 </section>
 </article>
