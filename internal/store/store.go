@@ -155,6 +155,8 @@ type Store struct {
 	tx *sql.Tx
 	// activity is the Workspace's activity log, shared by every Store handed out.
 	activity *activityLog
+	// privacy is what the Owner must know about who can read the Workspace.
+	privacy *privacyNotes
 	// cache holds stat-validated file digests and parsed fit.md gaps across Scans.
 	cache *fileCache
 	// actor is who the Profile versions written through this Store name (actor.go); ""
@@ -197,7 +199,7 @@ func openFolder(root string, files FileSystem) (*Store, error) {
 	if !info.IsDir() {
 		return nil, &os.PathError{Op: "open", Path: root, Err: errors.New("Workspace is not a directory")}
 	}
-	return &Store{root: root, files: files, lock: newWorkspaceLock(root), attachMu: &sync.Mutex{}, watches: newCommitWatches(), own: &ownWrites{sums: map[string][sha256.Size]byte{}},
+	return &Store{root: root, files: files, lock: newWorkspaceLock(root), attachMu: &sync.Mutex{}, watches: newCommitWatches(), privacy: &privacyNotes{}, own: &ownWrites{sums: map[string][sha256.Size]byte{}},
 		activity: &activityLog{path: filepath.Join(root, ActivityFile)}, cache: newFileCache()}, nil
 }
 

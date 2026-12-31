@@ -9,6 +9,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
+	"github.com/lukebrown14-code/rolecall/internal/private"
 	"github.com/lukebrown14-code/rolecall/internal/process"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -76,7 +77,11 @@ func fixWorkspace(s *store.Store, workspace string) error {
 		return fmt.Errorf("make Workspace private: %w", err)
 	}
 	if fixed > 0 {
-		fmt.Printf("FIXED: Made %d files and folders private (chmod go-rwx).\n", fixed)
+		how := " (chmod go-rwx)"
+		if private.Windows != nil {
+			how = ""
+		}
+		fmt.Printf("FIXED: Made %d files and folders private%s.\n", fixed, how)
 	}
 	added, err := s.IgnoreLockAndKept()
 	if err != nil {

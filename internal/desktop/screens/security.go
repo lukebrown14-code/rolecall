@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 const (
@@ -115,27 +117,28 @@ func (g *gate) link(token string) string {
 }
 
 // browserFile writes a page only the Owner can read, which moves on to a link with a token
-// of its own. The page goes when its token is used, and in dropLinks.
-func (g *gate) browserFile() (string, error) {
+// of its own. The page goes when its token is used, and in dropLinks. exposed is why others may read
+// it, or nil.
+func (g *gate) browserFile() (path string, exposed, err error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.dropBrowserLocked()
 	token := rand.Text()
 	var content bytes.Buffer
 	if err := movePage.Execute(&content, g.link(token)); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	folder, err := os.MkdirTemp("", "rolecall-") // only the Owner can enter it
+	folder, exposed, err := private.MkdirTemp("", "rolecall-") // only the Owner can enter it
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	g.browser = browserLink{token: g.liveLocked(token), folder: folder}
 	file := filepath.Join(folder, browserFileName)
 	if err := os.WriteFile(file, content.Bytes(), browserFileMode); err != nil {
 		g.dropBrowserLocked()
-		return "", err
+		return "", nil, err
 	}
-	return file, nil
+	return file, exposed, nil
 }
 
 // printedLink mints a single-use sign-in link for the terminal, which its scrollback or a

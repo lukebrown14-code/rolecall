@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/private"
 	"github.com/lukebrown14-code/rolecall/internal/releasesig"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -122,7 +123,10 @@ func (a *app) prepareUpdate(request context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	defer stage.close()
+	defer func() {
+		a.workspace.NotePrivacy(private.Note("The folder that Rolecall downloads updates to", stage.exposed), private.CannotLimit(stage.exposed))
+		stage.close()
+	}()
 
 	backup, err := a.workspace.BackupForUpdate(ctx)
 	if err != nil {

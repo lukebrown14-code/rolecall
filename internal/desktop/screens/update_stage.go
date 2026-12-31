@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/lukebrown14-code/rolecall/internal/private"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -29,13 +31,14 @@ const (
 	stageRandomLength = 26
 	maxStageRecord    = 128
 	stageDirMode      = 0o700
-	stageFileMode     = 0o600
 	stageWindows      = "windows"
 )
 
 type updateStage struct {
 	root  *os.Root
 	lease *os.File
+	// exposed is why others may read what is in it, or nil.
+	exposed error
 }
 
 func openUpdateStage() (*updateStage, error) {
@@ -44,7 +47,8 @@ func openUpdateStage() (*updateStage, error) {
 		return nil, errUpdateDisk
 	}
 	dir := filepath.Join(cache, "rolecall", stageFolder)
-	if err := os.MkdirAll(dir, stageDirMode); err != nil {
+	exposed, err := makeStageDir(dir)
+	if err != nil {
 		return nil, errUpdateDisk
 	}
 	info, err := os.Lstat(dir)
@@ -74,7 +78,7 @@ func openUpdateStage() (*updateStage, error) {
 		_ = root.Close()
 		return nil, errUpdateDisk
 	}
-	s := &updateStage{root: root, lease: lease}
+	s := &updateStage{root: root, lease: lease, exposed: exposed}
 	lockInfo, err := lease.Stat()
 	if err != nil {
 		s.close()
@@ -92,6 +96,40 @@ func openUpdateStage() (*updateStage, error) {
 		return nil, errUpdateDisk
 	}
 	return s, nil
+}
+
+// makeStageDir makes the folder dir, private from the start, or makes one that is there private.
+func makeStageDir(dir string) (exposed, err error) {
+	if err := os.MkdirAll(filepath.Dir(dir), stageDirMode); err != nil {
+		return nil, err
+	}
+	exposed, err = private.Mkdir(dir)
+	if !errors.Is(err, os.ErrExist) {
+		return exposed, err
+	}
+	if info, err := os.Lstat(dir); err != nil || info.Mode().Type() != os.ModeDir {
+		return nil, errUpdateDisk // nothing that a link leads to is changed
+	}
+	if private.Windows != nil {
+		_, exposed = private.Windows.Folder(dir)
+	}
+	return exposed, nil
+}
+
+// create makes a new file in the folder, private from the start.
+func (s *updateStage) create(name string) (*os.File, error) {
+	file, exposed, err := private.CreateFile(filepath.Join(s.root.Name(), name))
+	if err != nil {
+		return nil, err
+	}
+	s.exposed = cmp.Or(s.exposed, exposed)
+	// It was made by its path, which must still lead to the folder that root holds.
+	made, err := file.Stat()
+	if held, rootErr := s.root.Lstat(name); err != nil || rootErr != nil || !os.SameFile(made, held) {
+		_ = file.Close()
+		return nil, errUpdateDisk
+	}
+	return file, nil
 }
 
 func (s *updateStage) close() {
@@ -153,7 +191,7 @@ func (s *updateStage) removeRegular(name string) error {
 
 func (s *updateStage) createPackage() (*os.File, error) {
 	name := stagePrefix + rand.Text()
-	record, err := s.root.OpenFile(stageRecordTemp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, stageFileMode)
+	record, err := s.create(stageRecordTemp)
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +202,7 @@ func (s *updateStage) createPackage() (*os.File, error) {
 	if err := s.root.Rename(stageRecordTemp, stageRecord); err != nil {
 		return nil, err
 	}
-	file, err := s.root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, stageFileMode)
+	file, err := s.create(name)
 	if err != nil {
 		return nil, errors.Join(err, s.root.Remove(stageRecord))
 	}

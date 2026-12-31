@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 type Config struct {
@@ -91,10 +93,14 @@ func Path(home string) string {
 
 // Ensure creates an empty config file (and its directory) at path if it is missing.
 func Ensure(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
+	if err := makeDir(filepath.Dir(path)); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, fileMode)
+	_ = KeepPrivate(path) // the file is empty; Patch, and the next start, say if this failed
+	f, _, err := private.CreateFile(path)
+	if errors.Is(err, os.ErrExist) {
+		f, err = os.OpenFile(path, os.O_RDWR, fileMode)
+	}
 	if err != nil {
 		return err
 	}
