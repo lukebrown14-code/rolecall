@@ -29,6 +29,7 @@ def scan_paths(tmp_path, files):
 
 
 BLOCKED = [
+    "notes/.rolecall-fetched/0123abcd",
     "workspace.json",
     "config.toml",
     "jobs/SWE/acme/jd.md",

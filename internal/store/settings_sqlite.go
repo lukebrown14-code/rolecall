@@ -74,7 +74,8 @@ func (s *Store) importSettings() error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.Exec(settingsSchema + trackSettingsSchema); err != nil {
+	// Create the current table before the version-1 IF NOT EXISTS definition.
+	if _, err = tx.Exec(settingsSchema + skippedAdsSchema + trackSettingsSchema); err != nil {
 		return err
 	}
 	if w.Raw != nil {
@@ -242,7 +243,7 @@ func syncSettingsTracks(tx *sql.Tx, names []string) error {
 
 func sqliteWorkspace(tx *sql.Tx, root string) (workspace, error) {
 	w := workspace{Path: filepath.Join(root, databaseName), Values: map[string]json.RawMessage{}}
-	hidden := []any{settingsHistoryKey, settingsHistoryKey}
+	hidden := []any{settingsHistoryKey, settingsHistoryKey, sourceConfirmationsKey, sourceReadsKey}
 	if key, err := firstOpenKeyIn(tx); err != nil {
 		return w, err
 	} else if key != "" {
@@ -254,7 +255,7 @@ func sqliteWorkspace(tx *sql.Tx, root string) (workspace, error) {
  WHEN p.value='[]' THEN json_group_array(json(i.value) ORDER BY i.position)
  ELSE json_group_object(i.name,json(i.value) ORDER BY i.position)
  END FROM preferences p LEFT JOIN setting_items i ON p.name=i.preference
- WHERE p.name NOT IN (?,?)
+ WHERE p.name NOT IN (?,?,?,?)
  GROUP BY p.name ORDER BY p.name`, hidden...)
 	if err != nil {
 		return w, err

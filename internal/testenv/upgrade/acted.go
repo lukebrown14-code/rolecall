@@ -306,6 +306,8 @@ func restore(s *store.Store, item deleted) error {
 		return restoreRole(s, item)
 	case store.DeletedTrack:
 		return restoreTrack(s, item)
+	case store.DeletedSource:
+		return restoreSource(s, item)
 	}
 	return errors.New("a kind of deleted item the comparison does not know")
 }
@@ -418,8 +420,7 @@ func sameJSON(got, want any) error {
 }
 
 func restoreTrack(s *store.Store, item deleted) error {
-	// A Track snapshot with search settings, skipped ads or roles is refused until this
-	// compares them.
+	// A Track snapshot with search settings or roles is refused until this compares them.
 	var kept struct {
 		Name        string `json:"name"`
 		Position    int    `json:"position"`
@@ -431,6 +432,16 @@ func restoreTrack(s *store.Store, item deleted) error {
 			Restrictions string `json:"restrictions"`
 			Revision     int64  `json:"revision"`
 		} `json:"positioning"`
+		// v0.11 kept only the key and the reason.
+		Skips []struct {
+			AdKey               string `json:"ad_key"`
+			Reason              string `json:"reason"`
+			Title               string `json:"title"`
+			Company             string `json:"company"`
+			URL                 string `json:"url"`
+			Date                string `json:"date"`
+			PreferencesRevision string `json:"preferences_revision"`
+		} `json:"skips"`
 	}
 	if err := strict(item.snapshot, &kept); err != nil {
 		return err
@@ -460,6 +471,43 @@ func restoreTrack(s *store.Store, item deleted) error {
 		if got.Emphasis != p.Emphasis || got.Tone != p.Tone || got.Restrictions != p.Restrictions {
 			return fmt.Errorf("its positioning came back as %q, %q, %q", got.Emphasis, got.Tone, got.Restrictions)
 		}
+	}
+	listed, err := s.SkippedAds(kept.Name)
+	if err != nil {
+		return err
+	}
+	want, got := map[string]string{}, map[string]string{}
+	for _, ad := range kept.Skips {
+		want[ad.AdKey] = entry(ad.Reason, ad.Title, ad.Company, ad.URL, ad.Date, ad.PreferencesRevision)
+	}
+	for _, ad := range listed {
+		got[ad.AdKey] = skipEntry(ad)
+	}
+	return errors.Join(differences(differs("skipped ad", want, got))...)
+}
+
+func restoreSource(s *store.Store, item deleted) error {
+	var kept struct {
+		Entry    string `json:"entry"`
+		Position int    `json:"position"`
+	}
+	if err := strict(item.snapshot, &kept); err != nil {
+		return err
+	}
+	if _, err := s.RestoreDeleted(item.id, ""); err != nil {
+		return err
+	}
+	values, _, err := s.SettingValues()
+	if err != nil {
+		return err
+	}
+	var sources []json.RawMessage
+	if err := json.Unmarshal(values["sources"], &sources); err != nil {
+		return err
+	}
+	at := min(kept.Position, len(sources)-1)
+	if at < 0 || canonical(sources[at]) != canonical([]byte(kept.Entry)) {
+		return fmt.Errorf("%s is not at position %d of %s", kept.Entry, kept.Position, sources)
 	}
 	return nil
 }

@@ -1,0 +1,90 @@
+# Install Rolecall
+
+Rolecall runs on macOS 12 or later (Universal: Apple Silicon and Intel) and Linux (`amd64` and `arm64`). Windows users run Rolecall inside WSL. Add `~/.local/bin` to your `PATH` so terminals and AI clients locate `rolecall`.
+
+## Quick install
+
+On Linux desktops, install the GTK4 and WebKitGTK 6.0 packages [listed below](#linux) first. Then run the installer:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh
+```
+
+Confirm the install with `rolecall --version` and `rolecall doctor`. Re-run the same command to update: the script unpacks the new release beside your current install, checks `rolecall --version` and `plugin/`, and swaps it into place atomically. Never store a Workspace inside `Rolecall.app` or `~/.local/share/rolecall`; the installer aborts rather than overwriting user data there.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `ROLECALL_VARIANT` | `desktop` | Set `nogui` for the pure-Go headless binary (no GTK or WebKit dependency) |
+| `ROLECALL_VERSION` | latest release | Pin an exact release tag, such as `v0.11.2` |
+| `ROLECALL_PREFIX` | `~/.local` | Prefix for `bin/rolecall` and (on Linux or `nogui`) `share/rolecall` |
+| `ROLECALL_APP_DIR` | `/Applications` (or `~/Applications`) | Target folder for `Rolecall.app` on macOS desktop installs |
+
+## macOS
+
+The install script mounts `rolecall_macos_universal.dmg`, verifies its SHA-256 checksum, copies `Rolecall.app` into `/Applications` (or `~/Applications` without write access), and links `~/.local/bin/rolecall` to `Rolecall.app/Contents/MacOS/rolecall`.
+
+To install manually, download `rolecall_macos_universal.dmg` from [GitHub Releases][releases], drag `Rolecall.app` to `Applications`, and link the CLI:
+
+```sh
+sudo ln -sf /Applications/Rolecall.app/Contents/MacOS/rolecall /usr/local/bin/rolecall
+```
+
+Releases carry ad-hoc signatures rather than Apple notarization. Installing with `install.sh` avoids Gatekeeper prompts; for a browser download, either Control-click `Rolecall.app` and choose **Open** twice, or run `xattr -dr com.apple.quarantine /Applications/Rolecall.app` (on macOS 15+, approve it under **System Settings › Privacy & Security › Open Anyway**).
+
+## Linux
+
+Install GTK4 and WebKitGTK 6.0 before running the desktop binary, or pass `ROLECALL_VARIANT=nogui` on headless servers and bare WSL.
+
+| Distribution | Runtime command |
+| --- | --- |
+| Arch Linux (`x86_64`, `aarch64`) | `sudo pacman -S gtk4 webkitgtk-6.0` |
+| Ubuntu 24.04+ / Debian 13+ | `sudo apt install libgtk-4-1 libwebkitgtk-6.0-4` |
+| Fedora | `sudo dnf install gtk4 webkitgtk6.0` |
+
+On Linux machines with 8 GiB of RAM or less, Rolecall defaults to software rendering to cut graphics memory; run `GSK_RENDERER=gl rolecall` to try hardware rendering.
+
+- **Headless install:** `curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | ROLECALL_VARIANT=nogui sh`
+- **Release tarballs:** [GitHub Releases][releases] provides `rolecall_linux_<arch>.tar.gz` (desktop + MCP + `.desktop` entry + SVG icon) and `rolecall_nogui_linux_<arch>.tar.gz` (headless MCP + [browser mode](browser-mode.md)). Keep `rolecall` beside `plugin/` when extracting manually.
+- **Arch Linux `PKGBUILD`:** Run `cd packaging/arch && makepkg -si` from a clone ([packaging/arch/PKGBUILD](../../../packaging/arch/PKGBUILD)); check `pkgver` first if you want a newer tag than the pinned release.
+
+## PDF build tools
+
+Building resumes and cover letters through `rolecall mcp` requires `pandoc` and `typst` on `PATH`, and uses `pdftotext` (`poppler`) for ATS contact verification when present.
+
+```sh
+brew install pandoc typst poppler   # macOS (or install via your Linux package manager)
+```
+
+## Verify a download
+
+`install.sh` verifies every archive against `checksums.txt` and checks its keyless `cosign` signature automatically when `cosign` is installed. Releases from `v0.8.0` onward ship `checksums.txt.sigstore.json`, build provenance attestations, and `<archive>.sbom.json`.
+
+Verify build provenance with the GitHub CLI:
+
+```sh
+gh attestation verify rolecall_linux_amd64.tar.gz --repo lukebrown14-code/rolecall
+```
+
+Or verify the signature with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) and check the SHA-256 digest (use `shasum -a 256` on macOS):
+
+```sh
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/lukebrown14-code/rolecall/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --ignore-missing -c checksums.txt
+```
+
+## Build from source
+
+Source builds require Git and Go 1.21 or newer (Go downloads the toolchain version in `go.mod`). Linux desktop builds also require CGo headers (`gtk4`, `webkitgtk-6.0`, and `pkgconf` / `pkg-config`, such as `libgtk-4-dev libwebkitgtk-6.0-dev` on Ubuntu/Debian or `gtk4-devel webkitgtk6.0-devel` on Fedora).
+
+```sh
+git clone https://github.com/lukebrown14-code/rolecall.git
+cd rolecall
+go build -o rolecall ./cmd/rolecall   # headless: CGO_ENABLED=0 go build -tags nogui -o rolecall ./cmd/rolecall
+mkdir -p ~/.local/bin && ln -sf "$PWD/rolecall" ~/.local/bin/rolecall
+```
+
+Keep the clone in place so `rolecall` locates `plugin/` beside the executable through the symlink (`go install github.com/lukebrown14-code/rolecall/cmd/rolecall@latest` installs only the binary without `plugin/`). Run `rolecall doctor` to confirm every path resolves.
+
+[releases]: https://github.com/lukebrown14-code/rolecall/releases

@@ -353,6 +353,7 @@ func TestMoveToAppliedAsksThenRecordsWhatWasSent(t *testing.T) {
 }
 
 func TestSentPreviewIncludesOptionalAndOtherPDFs(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t, moveRecord{slug: "ready", company: "Hooli", status: "Draft",
 		lines: []string{"cover_letter_requirement: omitted"}, files: []string{
 			"out/Ada Resume Role.pdf", "out/Ada Role Cover Letter.pdf", "out/Portfolio.pdf", "attached/cover-letter/Intro.pdf",
@@ -690,6 +691,7 @@ func TestADoubleSubmitWritesOnce(t *testing.T) {
 }
 
 func TestUndoRestoresFollowUpInToday(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "first", company: "Globex", status: "Applied", lines: []string{"followed_up: 2026-10-05"}},
 		moveRecord{slug: "next", company: "Acme", status: "Applied", lines: []string{"followed_up: 2026-10-06"}})

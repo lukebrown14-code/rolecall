@@ -16,7 +16,7 @@ import (
 // What a client removes, or replaces where no version history holds it, is first kept in
 // deleted_items, so that RestoreDeleted can put it back (ADR-0022). Rows are never removed.
 //
-// A Track or role family is database rows, so its copy and its removal share one
+// A Track, role family or Source is database rows, so its copy and its removal share one
 // transaction. A CV and the general CV's attached file are files, which cannot share one.
 // There the copy is committed first and the files are removed after, so a failure or a
 // crash in between leaves the file, the copy or both, and never neither.
@@ -42,10 +42,11 @@ const (
 	DeletedRole   = "role_family"
 	DeletedCV     = "cv"
 	DeletedCVFile = "cv_file"
+	DeletedSource = "source"
 )
 
 // DeletedItem is one thing kept for RestoreDeleted. Name is the Track's name, the role
-// family's ID, the CV's name or the attached file's name.
+// family's ID, the CV's name, the attached file's name or the Source's name.
 type DeletedItem struct {
 	ID        int64  `json:"id"`
 	Kind      string `json:"kind"`
@@ -114,7 +115,7 @@ func (s *Store) keepDeleted(db execer, kind, name string, snapshot any) (int64, 
 }
 
 // RestoreDeleted puts back one DeletedItem. A Track or role family is refused while its
-// name or ID is taken. For a CV or attached file, was is what is there now (RevisionOf the
+// name or ID is taken, as is a Source. For a CV or attached file, was is what is there now (RevisionOf the
 // CV's text, or the attached file's Version), "" when nothing is; anything there is kept
 // as a new DeletedItem first.
 func (s *Store) RestoreDeleted(id int64, was string) (DeletedItem, error) {
@@ -149,6 +150,12 @@ func (s *Store) restoreDeleted(id int64, was string) (DeletedItem, error) {
 			return item, err
 		}
 		return item, s.restoreCVFile(kept, was)
+	case DeletedSource:
+		var kept keptSource
+		if err := json.Unmarshal(data, &kept); err != nil {
+			return item, err
+		}
+		return item, s.restoreSource(item.Name, kept)
 	}
 	return item, fmt.Errorf("%w: unknown kind %q", ErrRestoreBlocked, item.Kind)
 }
@@ -180,7 +187,7 @@ type trackSnapshot struct {
 	Positioning *TrackPositioning `json:"positioning,omitempty"`
 	Preferences []keptPreference  `json:"preferences,omitempty"`
 	Thresholds  *keptThresholds   `json:"thresholds,omitempty"`
-	Skips       []keptSkip        `json:"skips,omitempty"`
+	Skips       []SkippedAd       `json:"skips,omitempty"`
 	Roles       []keptRole        `json:"roles,omitempty"`
 }
 
@@ -194,11 +201,6 @@ type keptThresholds struct {
 	MinimumFit      *string `json:"minimum_fit"`
 	MinimumInterest string  `json:"minimum_interest"`
 	Revision        int64   `json:"revision"`
-}
-
-type keptSkip struct {
-	AdKey  string `json:"ad_key"`
-	Reason string `json:"reason"`
 }
 
 type keptRole struct {
@@ -282,13 +284,13 @@ func readTrack(tx *sql.Tx, name string) (id int64, t trackSnapshot, err error) {
 		return id, t, err
 	}
 	if err = queried(tx, func(rows *sql.Rows) error {
-		var v keptSkip
-		if err := rows.Scan(&v.AdKey, &v.Reason); err != nil {
+		var v SkippedAd
+		if err := v.scan(rows); err != nil {
 			return err
 		}
 		t.Skips = append(t.Skips, v)
 		return nil
-	}, "SELECT ad_key,reason FROM skipped_ads WHERE track_id=? ORDER BY ad_key", id); err != nil {
+	}, "SELECT "+skipColumns+" FROM skipped_ads WHERE track_id=? ORDER BY ad_key", id); err != nil {
 		return id, t, err
 	}
 	t.Roles, err = readRoles(tx, "r.track_id=?", id)
@@ -428,13 +430,41 @@ func restoreTrack(tx *sql.Tx, t trackSnapshot) error {
 			return err
 		}
 	}
-	for _, v := range t.Skips {
-		if _, err := tx.Exec("INSERT INTO skipped_ads(track_id,ad_key,reason) VALUES(?,?,?)", id, v.AdKey, v.Reason); err != nil {
-			return err
-		}
+	if err := restoreSkips(tx, id, t.Skips); err != nil {
+		return err
 	}
 	for _, r := range t.Roles {
 		if err := restoreRole(tx, r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Both Undo and Restore can bring back a Track after another Track saved
+// one of its ads. Compare posting keys, falling back to company and title
+// only when neither side has a posting URL. Skips retain no ad text.
+func restoreSkips(tx *sql.Tx, id int64, skips []SkippedAd) error {
+	if len(skips) == 0 {
+		return nil
+	}
+	saved := map[string]bool{}
+	err := queried(tx, func(rows *sql.Rows) error {
+		var address, company, title string
+		if err := rows.Scan(&address, &company, &title); err != nil {
+			return err
+		}
+		saved[skipKey(address, company, title, "")] = true
+		return nil
+	}, "SELECT coalesce(url,''),company,title FROM applications")
+	if err != nil {
+		return err
+	}
+	for _, v := range skips {
+		if saved[v.AdKey] || (v.Title != "" && saved[skipKey(v.URL, v.Company, v.Title, "")]) {
+			continue
+		}
+		if _, err := tx.Exec("INSERT INTO skipped_ads(track_id,"+skipColumns+") VALUES(?,?,?,?,?,?,?,?)", id, v.AdKey, v.Reason, v.Title, v.Company, v.URL, v.Date, v.PreferencesRevision); err != nil {
 			return err
 		}
 	}

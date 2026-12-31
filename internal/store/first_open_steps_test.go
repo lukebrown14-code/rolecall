@@ -33,7 +33,7 @@ var openingShapes = map[string]struct {
 	// after are the steps between the backup and the mark.
 	after []string
 }{
-	"current": {"v0.11-workspace", afterDatabase},
+	"current": {"v0.12-workspace", afterDatabase},
 	"upgrade": {"old-releases/v0.10.1", afterDatabase},
 	"import": {"old-releases/v0.7.4", append([]string{"files taken for the import", "recovery folder published", "Document versions published",
 		"database about to be published", "database published", "database opened"}, afterDatabase...)},
@@ -926,7 +926,7 @@ func TestAFolderThatCannotBeMadeDurableStopsTheMark(t *testing.T) {
 			}
 			want := []string{".", "workspace", ".rolecall-copy-*", ".rolecall-copy-*/profile", ".rolecall-copy-*/" + oneApplication}
 			if backup == "reuse" {
-				saved := "workspace-backup-v" + map[string]string{"current": "3", "import": "0"}[shape] + "-*"
+				saved := "workspace-backup-v" + map[string]string{"current": "4", "import": "0"}[shape] + "-*"
 				want = []string{".", "workspace", saved, saved + "/profile", saved + "/" + oneApplication}
 			}
 			for _, name := range want {

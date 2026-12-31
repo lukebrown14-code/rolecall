@@ -32,6 +32,7 @@ var ErrOlderWorkspace = errors.New("rolecall.sqlite is from an older Rolecall")
 var migrations = []func(*Store, *sql.Tx) error{
 	(*Store).upgradeLegacyShape, // 1 → 2
 	(*Store).createDeletedItems, // 2 → 3
+	(*Store).upgradeSkippedAds,  // 3 → 4
 }
 
 // ErrUpgradedWhileOpen refuses a write from a Rolecall that was already running when a newer

@@ -346,7 +346,7 @@ func leftBeside(dir string) []string {
 func rolecallKeeps(name string) bool {
 	name = strings.ToLower(name)
 	return workspacePart(name) || slices.Contains(databaseFiles, name) ||
-		slices.Contains([]string{previousDir, lockFile, lastClientFile, privacySeenFile, updateUseFile, updateWorkspaceID}, name)
+		slices.Contains([]string{previousDir, FetchedAdsDir, lockFile, lastClientFile, privacySeenFile, updateUseFile, updateWorkspaceID}, name)
 }
 
 // privateStage makes a temporary folder in dir that is private before anything is in it. Of a disk

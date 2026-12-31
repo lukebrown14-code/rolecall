@@ -33,6 +33,8 @@ func RuleText(r SearchRules, key string) string {
 		return FormatApplicantCaps(r.MaxApplicants)
 	case RuleAmbiguousLabels:
 		return FormatAgeLabels(r.AmbiguousAgeLabels)
+	case RuleExcludeTitles:
+		return FormatTitleExcludes(r.ExcludeTitles)
 	}
 	return ""
 }

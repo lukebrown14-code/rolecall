@@ -146,7 +146,7 @@ version, because older versions put servers directly under `mcp`.
 
 Run `rolecall doctor` to find the **Plugin path**. If it's missing, reinstall the Plugin
 or set `ROLECALL_PLUGIN` or the `plugin` field in Rolecall's `config.toml` to its folder.
-The [install guide](install.md) explains where the Plugin comes from.
+The [install guide](handbook/setup/install.md) explains where the Plugin comes from.
 
 Link the Plugin's `skills/rolecall` folder into your client's personal skill directory.
 [Claude Code](https://code.claude.com/docs/en/skills) uses `~/.claude/skills`.
@@ -176,3 +176,11 @@ Start a new session after installing. If the skill doesn't activate, open your c
 skill picker or use `$rolecall` where supported.
 
 See the [MCP contract](reference/mcp.md) for the server's tools and resources.
+
+## AI guardrails
+
+Under **More › Settings › AI guardrails** in the Desktop app, you choose **Ask each time** (the
+default), **Block** or **Allow** for six categories of client changes: **Profile**, **Form answers**,
+**Applications**, **Documents and files**, **Tracks**, and **Search and settings**. Everyday work—saving
+Leads, updating job ads, assessing Fit, writing drafts and building PDFs—always proceeds without a
+guardrail prompt. See [AI guardrails, activity log and handoff](handbook/features/ai-guardrails-and-handoff.md) and [reference/mcp.md](reference/mcp.md#guardrails) for the full tool mapping.

@@ -1,0 +1,36 @@
+{{- /* source-compare (sourceCompare): the last recorded search of a job board searched by hand,
+   and the Owner's answer to whether the site shows the same. Everything a search recorded is
+   text from an AI client that read web pages. */}}
+{{define "source-compare"}}
+<form class="source-compare" hx-post="{{.Action}}" hx-target="#dialog-body">
+{{template "dialog-head" .Title}}
+<input type="hidden" name="name" value="{{.Name}}">
+<p>{{.Label}}</p>
+{{- with .Problem}}<p class="warning">Problem at the last search: {{.}}</p>{{end}}
+{{- with .Search}}
+<input type="hidden" name="search" value="{{.ID}}">
+<p>Last recorded search: {{$.Date}}, “{{.Query}}”{{with .Location}} in {{.}}{{end}}.</p>
+<p>{{$.Reported}}{{with $.SiteTotal}} {{.}}{{end}}</p>
+{{- if .Jobs}}
+<ul>
+{{- range .Jobs}}
+<li>{{.Title}}{{with .Company}}, {{.}}{{end}}{{if .URL}} <a href="{{.URL}}" target="_blank" rel="noopener noreferrer" aria-label="Open the ad for {{.Title}}">Open ad</a>{{end}}</li>
+{{- end}}
+</ul>
+{{- end}}
+{{- with $.More}}<p>{{.}}</p>{{end}}
+{{- with .ResultsURL}}
+<p><a class="link" href="{{.}}" target="_blank" rel="noopener noreferrer">Open the results on {{$.Host}}</a></p>
+<p class="mono">{{.}}</p>
+{{- end}}
+{{- end}}
+{{- if .Needs}}<p class="warning">{{.Needs}}</p>
+{{- else}}<p>Open the results, compare them with the jobs above, then choose.</p>{{end}}
+<p class="error-text" role="alert" data-dialog-error>{{.Error}}</p>
+<div class="dialog-end">
+<button type="submit" form="dialog-close">Cancel</button>
+{{- if .Search}}<button type="submit" class="button-outline" name="answer" value="missing">Jobs are missing</button>{{end}}
+{{- if not .Needs}}<button type="submit" class="button-primary" name="answer" value="matches">It matches</button>{{end}}
+</div>
+</form>
+{{end}}

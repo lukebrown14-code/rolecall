@@ -23,6 +23,9 @@ Before a client removes or replaces one of these, `internal/store` saves it ther
 - A restore never overwrites silently. A Track or role family is refused while its name or ID is
   taken. A file restore names what is there now, and keeps it as a new item first.
 
+A Source an MCP client removes on its own (`edit_source`) is kept there too. The settings history
+already holds it, but restoring that would also undo later changes to other Sources.
+
 The Desktop app's own removals do not write to the table.
 
 ## Consequences
