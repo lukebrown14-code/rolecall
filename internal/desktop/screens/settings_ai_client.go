@@ -54,7 +54,7 @@ func (a *app) connectAIPage(id string, read *settingsRead) (*connectAIView, erro
 	if err != nil {
 		return nil, err
 	}
-	windows := runtime.GOOS == "windows"
+	windows := runtime.GOOS == windowsOS
 	v := &connectAIView{
 		Shell:     "a terminal",
 		Workspace: workspace,

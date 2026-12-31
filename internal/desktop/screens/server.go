@@ -135,6 +135,7 @@ func newServer(options ...Option) (*Server, error) {
 	g := newGate(listener.Addr().String())
 	g.native = cfg.host != nil
 	s := &Server{listener: listener, gate: g, cfg: cfg, updates: cfg.updates}
+	s.restoreUpdateOffer()
 	s.handler = g.protect(http.HandlerFunc(s.serveActive))
 	return s, nil
 }
