@@ -212,6 +212,52 @@ func TestCheckRulesIsADryRunOverLeadsAndDrafts(t *testing.T) {
 	}
 }
 
+// exclude_titles rules a role out by its title alone, as a whole word, ignoring case. A
+// word in the ad body never counts, and a pattern is not found inside a longer word.
+func TestCheckRulesExcludesByTitle(t *testing.T) {
+	t.Parallel()
+	const config = `{"search_rules":{"exclude_titles":["Lead","Staff Engineer","C++"]}}`
+	title := func(t *testing.T, title string) []string {
+		t.Helper()
+		s := settingsStore(t, config)
+		writeLead(t, s, "lead", savedMeta("Paper Kite", "title: "+strconv.Quote(title)+"\n"))
+		return verdictLines(t, s)
+	}
+	for name, c := range map[string]struct {
+		title string
+		want  []string
+	}{
+		"a whole word in the title": {"Lead Engineer", []string{"lead: title certain: title contains Lead"}},
+		"a phrase":                  {"Senior Staff Engineer", []string{"lead: title certain: title contains Staff Engineer"}},
+		"literal plus signs":        {"C++ Engineer", []string{"lead: title certain: title contains C++"}},
+		"longer plus sequence":      {"C+++ Engineer", nil},
+		"unicode suffix":            {"Leadé Engineer", nil},
+		"unicode prefix":            {"ÉLead Engineer", nil},
+		"combining mark":            {"Lead\u0301 Engineer", nil},
+		"leading hash":              {"#Lead Engineer", nil},
+		"trailing hash":             {"Lead# Engineer", nil},
+		"leading plus":              {"+Lead Engineer", nil},
+		"trailing plus":             {"Lead+ Engineer", nil},
+		"ordinary punctuation":      {"(Lead) Engineer", []string{"lead: title certain: title contains Lead"}},
+		"case is ignored":           {"lead developer", []string{"lead: title certain: title contains Lead"}},
+		"not inside a longer word":  {"Leadership Coordinator", nil},
+		"no pattern in the title":   {"Software Engineer", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := title(t, c.title); !slices.Equal(got, c.want) {
+				t.Fatalf("title %q: verdicts = %q, want %q", c.title, got, c.want)
+			}
+		})
+	}
+	// A word in the ad body alone never rules a role out.
+	s := settingsStore(t, config)
+	folder := writeLead(t, s, "lead", savedMeta("Acme", "title: Backend Engineer\n"))
+	mustWrite(t, filepath.Join(folder, "jd.md"), "Work alongside Lead and Staff engineers every day.\n")
+	if got := verdictLines(t, s); len(got) != 0 {
+		t.Fatalf("an ad body word ruled the role out: %q", got)
+	}
+}
+
 func TestCheckRulesListsOnlyTheLaterOfTwoDuplicateLeads(t *testing.T) {
 	t.Parallel()
 	s := settingsStore(t, `{}`)
@@ -253,6 +299,8 @@ func TestCheckRulesRefusesRulesItCannotRead(t *testing.T) {
 		{"a negative cap", `{"search_rules":{"max_applicants":{"linkedin":-1}}}`, "max_applicants", true},
 		{"an unknown label action", `{"search_rules":{"ambiguous_age_labels":{"1mo ago":"maybe"}}}`, "ambiguous_age_labels", true},
 		{"not an object", `{"search_rules":["30"]}`, "search_rules", true},
+		{"a title list that is not a list", `{"search_rules":{"exclude_titles":"Lead"}}`, "exclude_titles", true},
+		{"a blank title word", `{"search_rules":{"exclude_titles":["Lead",""]}}`, "exclude_titles", true},
 		{"a fraction", `{"search_rules":{"max_contract_months":6.5}}`, "max_contract_months", true},
 		{"a text number", `{"search_rules":{"expiry_warning_days":"5"}}`, "expiry_warning_days", true},
 		{"a source's own age", `{"sources":[{"name":"x","rules":{"max_posting_age_days":0}}]}`, "max_posting_age_days", true},

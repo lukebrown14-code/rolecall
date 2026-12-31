@@ -210,6 +210,7 @@ func TestNativeWindowDropsOnlyTheOpenerPolicy(t *testing.T) {
 // No screen uses the Desktop host yet: wiring WithHost leaves every page unchanged and
 // triggers no host actions.
 func TestWithHostLeavesExistingPagesUnchanged(t *testing.T) {
+	t.Parallel()
 	fixed := time.Date(2026, time.January, 15, 9, 0, 0, 0, time.UTC)
 	clock := screens.WithClock(func() time.Time { return fixed })
 	h := &fakeHost{}

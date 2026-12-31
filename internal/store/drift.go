@@ -11,10 +11,11 @@ import (
 )
 
 // FactCheck is every reason a Document's text breaks the fact rules, given the text of
-// profile/master-profile.md and profile/projects.md; letter marks a Cover letter. The
-// store takes it from its caller, as the fact rules are the Build gates' (internal/documents),
-// which imports the store.
-type FactCheck func(master, projects, text string, letter bool) []string
+// profile/master-profile.md and profile/projects.md; letter marks a Cover letter and
+// company is its employer, whose name's own digits are not claims. The store takes it
+// from its caller, as the fact rules are the Build gates' (internal/documents), which
+// imports the store.
+type FactCheck func(master, projects, text string, letter bool, company string) []string
 
 // Drifted is one Document that breaks the fact rules against the Profile as it is now.
 type Drifted struct {
@@ -70,12 +71,21 @@ func (s *Store) Drift(folder string, check FactCheck) ([]Drifted, error) {
 			if strings.TrimSpace(string(b)) == "" {
 				continue
 			}
-			if reasons := check(master, projects, string(b), document == coverLetterFile); len(reasons) > 0 {
+			if reasons := check(master, projects, string(b), document == coverLetterFile, companyFor(document, a)); len(reasons) > 0 {
 				out = append(out, Drifted{Folder: a.Folder, Document: document, Reasons: reasons})
 			}
 		}
 	}
 	return out, nil
+}
+
+// companyFor is the employer a cover letter is to, whose name's digits are not claims;
+// a resume has none.
+func companyFor(document string, a Application) string {
+	if document == coverLetterFile {
+		return a.Company
+	}
+	return ""
 }
 
 // profileText is one Profile file as written, "" when the Owner has none.

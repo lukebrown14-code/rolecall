@@ -178,6 +178,61 @@ func TestDocumentPreparationUsesPrimaryTrack(t *testing.T) {
 	}
 }
 
+// A summary ad must warn when preparing Documents, and never block them. A full ad
+// must not.
+func TestDocumentPreparationWarnsOnSummaryAd(t *testing.T) {
+	for _, tc := range []struct {
+		name, completeness string
+	}{
+		{"full", "full"},
+		{"summary", "summary"},
+		{"blurb", "blurb"},
+		{"empty", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session, _, _ := buildSessionWith(t, nil, map[string]string{"jobs/SWE/acme/meta.yml": metaWithCompleteness(tc.completeness)})
+			got := decode[struct {
+				Warnings []string `json:"warnings"`
+			}](t, callTool(t, session, "get_document_preparation", map[string]any{"id": "SWE/acme"}))
+			if tc.completeness == "full" {
+				if len(got.Warnings) != 0 {
+					t.Fatalf("full ad warned: %v", got.Warnings)
+				}
+				return
+			}
+			if len(got.Warnings) != 1 || !strings.Contains(got.Warnings[0], "jd_completeness: full only when fetch_ad reports the whole ad") {
+				t.Fatalf("warnings = %v, want one advising to check the fetch", got.Warnings)
+			}
+		})
+	}
+}
+
+// An archived Application's summary ad still warns, but the warning cannot tell the client
+// to update_jd, because the archive refuses writes.
+func TestDocumentPreparationArchivedSummaryAdWarnsWithoutUpdateJD(t *testing.T) {
+	session, root, _ := buildSession(t)
+	if r := callTool(t, session, "update_jd", map[string]any{"id": "SWE/acme", "jd_markdown": "Acme needs a developer.\n", "jd_completeness": "summary"}); r.IsError {
+		t.Fatal(errorText(t, r))
+	}
+	// Move the Application into the read-only archive.
+	if err := os.Rename(filepath.Join(root, "jobs", "SWE"), filepath.Join(root, "jobs", "_archive")); err != nil {
+		t.Fatal(err)
+	}
+	sqlExec(t, root, "UPDATE applications SET folder='jobs/_archive/acme'")
+	got := decode[struct {
+		Warnings []string `json:"warnings"`
+	}](t, callTool(t, session, "get_document_preparation", map[string]any{"id": "_archive/acme"}))
+	if len(got.Warnings) != 1 {
+		t.Fatalf("warnings = %v, want one", got.Warnings)
+	}
+	if !strings.Contains(got.Warnings[0], "read-only archive") {
+		t.Errorf("warning should say the archive cannot be replaced: %s", got.Warnings[0])
+	}
+	if strings.Contains(got.Warnings[0], "update_jd") {
+		t.Errorf("archived warning must not tell the client to update_jd: %s", got.Warnings[0])
+	}
+}
+
 const preparationLetter = `Acme — Engineer
 
 Dear Acme team,

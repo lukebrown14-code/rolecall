@@ -3,10 +3,8 @@ package sweep
 // Which Sources a Sweep fetches and which the Owner searches by hand.
 
 import (
-	"encoding/json"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -81,14 +79,22 @@ type SearchLink struct {
 // ManualSource is a Source the Sweep cannot fetch, for the Owner or Harness to search.
 type ManualSource struct {
 	store.RegistrySource
-	// Searched is the latest day (YYYY-MM-DD) it was searched by hand, or "".
-	Searched    string
 	SearchLinks []SearchLink
+	Trust       Trust
+	// unlisted is one that is not in the registry, so the Owner cannot edit it.
+	unlisted bool
+}
+
+// defaultSites are the addresses of the default hand searches, by SourceNameKey. No list the
+// Owner can edit holds them, and a results link must be on one to be confirmed.
+var defaultSites = map[string]string{
+	"seek":     "https://www.seek.com.au/",
+	"linkedin": "https://www.linkedin.com/jobs/",
 }
 
 // manualSources are the registry's browser and manual entries, then the catalogue's older
 // free-text ones; with neither, Seek and LinkedIn, which refuse any fetch.
-func manualSources(settings store.SweepSettings, roles *catalogue, runs [][]byte) []ManualSource {
+func manualSources(settings store.SweepSettings, roles *catalogue) []ManualSource {
 	var out []ManualSource
 	for _, src := range settings.Sources {
 		if src.Type != store.SourceAPI {
@@ -96,7 +102,8 @@ func manualSources(settings store.SweepSettings, roles *catalogue, runs [][]byte
 		}
 	}
 	byHand := func(name, kind, access string) ManualSource {
-		return ManualSource{RegistrySource: store.RegistrySource{Source: store.Source{Name: name, Type: kind, Access: access}}}
+		src := store.Source{Name: name, Type: kind, Access: access, URL: defaultSites[store.SourceNameKey(name)]}
+		return ManualSource{RegistrySource: store.RegistrySource{Source: src}, unlisted: true}
 	}
 	if roles != nil {
 		for _, name := range roles.manual {
@@ -106,9 +113,7 @@ func manualSources(settings store.SweepSettings, roles *catalogue, runs [][]byte
 	if len(out) == 0 {
 		out = []ManualSource{byHand("Seek", store.SourceBrowser, "403"), byHand("LinkedIn", store.SourceBrowser, "403")}
 	}
-	swept := lastSwept(runs)
 	for i := range out {
-		out[i].Searched = max(out[i].LastSwept, swept[strings.ToLower(out[i].Name)])
 		if out[i].SearchURL == "" {
 			continue
 		}
@@ -134,43 +139,4 @@ func searchLink(template, place string) string {
 		}
 	}
 	return strings.ReplaceAll(template, "{location}", encoded.String())
-}
-
-// lastSwept is the latest successful search day per Source name, lower case, from the
-// recorded runs. A damaged record is skipped whole.
-func lastSwept(runs [][]byte) map[string]string {
-	dates := map[string]string{}
-	for _, data := range runs {
-		var run struct {
-			Date    string `json:"date"`
-			Results []struct {
-				Source *string `json:"source"`
-				Status *string `json:"status"`
-			} `json:"results"`
-		}
-		if json.Unmarshal(data, &run) != nil || run.Results == nil {
-			continue
-		}
-		day, err := time.Parse("2006-1-2", run.Date)
-		if err != nil {
-			continue
-		}
-		var searched []string
-		whole := true
-		for _, r := range run.Results {
-			switch {
-			case r.Status == nil || (*r.Status == "searched" && r.Source == nil):
-				whole = false
-			case *r.Status == "searched":
-				searched = append(searched, strings.ToLower(*r.Source))
-			}
-		}
-		if !whole {
-			continue
-		}
-		for _, name := range searched {
-			dates[name] = max(dates[name], day.Format(time.DateOnly))
-		}
-	}
-	return dates
 }

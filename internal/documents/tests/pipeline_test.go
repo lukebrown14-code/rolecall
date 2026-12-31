@@ -355,6 +355,46 @@ func TestBuildPublishesNamedPDFsAndMovesALeadToDraft(t *testing.T) {
 	}
 }
 
+func TestBuildKeepsAHyphenatedCompanyName(t *testing.T) {
+	for _, company := range []string{"4-Sight Australia", "Sight-Corp"} {
+		t.Run(company, func(t *testing.T) {
+			w := newWorkspace(t)
+			w.meta("Developer", company, store.StatusLead, "")
+			w.doc("cover-letter.md", strings.ReplaceAll(pipelineLetter, "Acme", company))
+			result := w.mustBuild()
+
+			letter := "Alex Quinn " + company + " Developer Cover Letter.pdf"
+			resume := "Alex Quinn Resume " + company + " Developer.pdf"
+			got := slices.Clone(w.pdfs(outDir))
+			want := []string{letter, resume}
+			slices.Sort(got)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Fatalf("out/ = %q, want %q", got, want)
+			}
+			for _, path := range result.PDFs {
+				if !strings.Contains(filepath.Base(path), company) {
+					t.Errorf("PDF name lost the company's hyphen: %s", path)
+				}
+			}
+		})
+	}
+}
+
+func TestBuildRefusesALetterThatMissesAHyphenatedCompany(t *testing.T) {
+	w := newWorkspace(t)
+	w.meta("Developer", "4-Sight Australia", store.StatusLead, "")
+	w.doc("cover-letter.md", strings.ReplaceAll(pipelineLetter, "Acme", "Zed"))
+	w.failure(documents.GateFailed, "company name '4-Sight Australia' is not mentioned")
+}
+
+func TestBuildShowsTheCompanyNameAsSaved(t *testing.T) {
+	w := newWorkspace(t)
+	w.meta("Developer", "sight-corp pty ltd", store.StatusLead, "")
+	w.doc("cover-letter.md", strings.ReplaceAll(pipelineLetter, "Acme", "Zed"))
+	w.failure(documents.GateFailed, "company name 'sight-corp pty ltd' is not mentioned")
+}
+
 func TestBuildAddsNoStatusToAnythingButALead(t *testing.T) {
 	for _, status := range []string{store.StatusDraft, store.StatusApplied, store.StatusDismissed} {
 		w := newWorkspace(t)

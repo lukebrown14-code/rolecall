@@ -339,11 +339,44 @@ func shownSettings(s *store.Store, f facts) error {
 			f.set(canonical(value), "setting", key)
 		}
 	}
+	if err := shownSourceTrust(s, f); err != nil {
+		return err
+	}
 	catalogue, _, err := s.RoleCatalogue()
 	if err := absent(err); err != nil {
 		return err
 	}
 	f.set(canonical(catalogue), "roles")
+	return nil
+}
+
+// shownSourceTrust is what the Owner confirmed of each Source, and how each board last read.
+func shownSourceTrust(s *store.Store, f facts) error {
+	set := func(value any, name ...string) error {
+		b, err := json.Marshal(value)
+		f.set(canonical(b), name...)
+		return err
+	}
+	confirmed, err := s.SourceConfirmations()
+	if err != nil {
+		return err
+	}
+	for source, c := range confirmed {
+		if err := set(c, "source confirmed", source); err != nil {
+			return err
+		}
+	}
+	boards, err := s.BoardReads()
+	if err != nil {
+		return err
+	}
+	for platform, targets := range boards {
+		for target, read := range targets {
+			if err := set(read, "board read", platform, target); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 

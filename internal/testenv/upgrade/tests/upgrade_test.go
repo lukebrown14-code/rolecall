@@ -21,10 +21,11 @@ func TestMain(m *testing.M) { testenv.Main(m) }
 
 const fixtures = "../../../../fixtures"
 
-// The two made to hold something in every place an Owner can put it
+// Those made to hold something in every place an Owner can put it
 // (fixtures/old-releases/README.md). The damage tests use them.
 const (
 	fullDatabase = "v0.11.2, every place filled"
+	fullLast     = "v0.12, every place filled"
 	fullFiles    = "before the database, every place filled"
 	// Made from v0.7.4's, with Applications added that kept no Status history.
 	emptyHistories = "before the database, an empty Status history"
@@ -38,6 +39,7 @@ var releaseFolders = map[string]string{
 	"v0.9.0":     "old-releases/v0.9.0",
 	"v0.10.1":    "old-releases/v0.10.1",
 	fullDatabase: "old-releases/v0.11.2-full",
+	fullLast:     "old-releases/v0.12-full",
 	fullFiles:    "old-releases/v0.7.4-full",
 }
 
@@ -191,8 +193,8 @@ func nothing(t *testing.T, what string, differences []string) {
 // oldReleases are the Workspaces the comparison runs on, by name. It runs on every system, so
 // a name missing here, or a folder missing, or a test that skips, fails.
 var oldReleases = []string{
-	"v0.7.4", "v0.8.0", "v0.9.0", "v0.10.1", "last release before V1", "without its recovery folder",
-	"before the database", fullDatabase, fullFiles, emptyHistories,
+	"v0.7.4", "v0.8.0", "v0.9.0", "v0.10.1", "v0.11.2", "last release before V1", "without its recovery folder",
+	"before the database", fullDatabase, fullLast, fullFiles, emptyHistories,
 }
 
 // failIfSkipped makes a skip of t a failure, so that a comparison which does not run cannot

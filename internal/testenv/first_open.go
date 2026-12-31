@@ -33,6 +33,10 @@ func ExistingWorkspaces(fixtures string) map[string]func(testing.TB) string {
 		"last release before V1": func(t testing.TB) string {
 			return BeforeV1Workspace(t, fixtures)
 		},
+		// Its database has the format of the release before that one, which this build upgrades.
+		"v0.11.2": func(t testing.TB) string {
+			return besideNothing(t, filepath.Join(fixtures, "v0.11-workspace"))
+		},
 		// Restored by a release whose backups left the recovery folder out. Opening one adds
 		// that folder, which must not happen before the backup either.
 		"without its recovery folder": func(t testing.TB) string {
@@ -49,10 +53,10 @@ func ExistingWorkspaces(fixtures string) map[string]func(testing.TB) string {
 	}
 }
 
-// BeforeV1Workspace is a copy of the Workspace v0.11.2 left, with nothing beside it.
+// BeforeV1Workspace is a copy of the Workspace v0.12 left, with nothing beside it.
 func BeforeV1Workspace(t testing.TB, fixtures string) string {
 	t.Helper()
-	return besideNothing(t, filepath.Join(fixtures, "v0.11-workspace"))
+	return besideNothing(t, filepath.Join(fixtures, "v0.12-workspace"))
 }
 
 // BeforeDatabaseWorkspace is the same Workspace as v0.7.4 and earlier kept it: the files

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
 // Job boards are the Source registry: where a search looks. A board is on or off; one that is
@@ -78,18 +79,29 @@ func (a *app) jobBoardsPage(page *settingsPage, read *settingsRead) error {
 			append(slices.Clone(sourceKindChoices), choice{Value: sourceKindUnset, Label: "Not set"})),
 	}
 	page.SourceFilters = filters
+	listed, err := sweep.JobBoards(a.workspace)
+	if err != nil {
+		// The boards can still be changed, which may be what puts it right.
+		page.Settings = append(page.Settings, setting{ID: "board-searches", Label: "Search records", Warning: "Rolecall could not read when each job board was searched: " + sentence(err.Error())})
+	}
+	shown := 0
 	for _, src := range read.ws.SourceList {
 		if filters.How.Selected != "" && filters.How.Selected != src.Type ||
 			filters.Kind.Selected != "" && filters.Kind.Selected != cmp.Or(src.EffectiveKind(), sourceKindUnset) {
 			continue
 		}
-		page.Settings = append(page.Settings, a.sourceSetting(read, src))
+		shown++
+		row := a.sourceSetting(read, src)
+		if board, ok := findBoard(listed.Sources, src.Name); ok {
+			a.addTrust(&row, board)
+		}
+		page.Settings = append(page.Settings, row)
 	}
-	filters.Count = strconv.Itoa(len(page.Settings)) + " of " + strconv.Itoa(len(read.ws.SourceList)) + " Sources match"
+	filters.Count = strconv.Itoa(shown) + " of " + strconv.Itoa(len(read.ws.SourceList)) + " Sources match"
 	page.Add = &rowAction{Label: "Add a job board", Href: a.path(sourceNewPath)}
 	if filters.How.Selected != "" || filters.Kind.Selected != "" {
 		filters.Clear = a.settingsHref(settingsView{Page: pageJobBoards})
-		if len(page.Settings) == 0 {
+		if shown == 0 {
 			page.Empty = "No Sources match these filters."
 		}
 		return nil
@@ -102,8 +114,16 @@ func (a *app) jobBoardsPage(page *settingsPage, read *settingsRead) error {
 			page.Settings = append(page.Settings, row)
 		}
 	}
+	heading := "Searched by default"
+	for _, board := range listed.Sources {
+		if _, ok := findSource(read.ws, board.Name); !ok {
+			row := setting{ID: "default-" + sourceID(board.Name), Heading: heading, Label: board.Name, Why: sourceHow(board.Source)}
+			a.addTrust(&row, board)
+			page.Settings, heading = append(page.Settings, row), ""
+		}
+	}
 	if len(read.ws.SourceList) == 0 {
-		page.Empty = "No job boards yet. Add a board or a company’s own careers page, and your AI client will look there."
+		page.Empty = "Rolecall searches the default boards listed here. If you add a board of your own, your list replaces them all, so add every board you want to keep."
 	}
 	return nil
 }

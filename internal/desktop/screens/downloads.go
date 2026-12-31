@@ -8,12 +8,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 
 	configfile "github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/downloads"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -40,10 +42,9 @@ const (
 	clashActionStop       = "stop"
 	pickFromDialog        = "dialog"
 
-	octetStreamMIME     = "application/octet-stream"
-	downloadTempPattern = ".rolecall-download-*"
-	revealMaxEntries    = 64
-	batchMaxEntries     = 32
+	octetStreamMIME  = "application/octet-stream"
+	revealMaxEntries = 64
+	batchMaxEntries  = 32
 
 	hostOnlyError        = "Not available in browser mode."
 	labelChooseFolder    = "Choose folder…"
@@ -156,7 +157,7 @@ func (a *app) downloadDirErrorView(dir, problem string, canPick bool) downloadDi
 
 // drawDownloadsProblem says why there is no Downloads folder to save in.
 func (a *app) drawDownloadsProblem(w http.ResponseWriter, t *template.Template, err error) {
-	var dirErr *downloadDirError
+	var dirErr *downloads.DirError
 	if errors.As(err, &dirErr) {
 		draw(w, t, tmplDownloadDirError, a.downloadDirErrorView(dirErr.Dir, dirErr.Error(), true))
 		return
@@ -190,14 +191,14 @@ func (a *app) downloadClashActionURL(routePath string, query url.Values) string 
 	return a.path(routePath) + "?" + clean.Encode()
 }
 
-func parseDownloadPolicy(raw string) downloadPolicy {
+func parseDownloadPolicy(raw string) downloads.Policy {
 	switch raw {
 	case clashActionReplace:
-		return downloadReplace
+		return downloads.Replace
 	case clashActionSkip:
-		return downloadSkip
+		return downloads.Skip
 	default:
-		return downloadAsk
+		return downloads.Ask
 	}
 }
 
@@ -269,9 +270,9 @@ func (a *app) saveDownload(w http.ResponseWriter, q *http.Request, t *template.T
 	}
 
 	policy := parseDownloadPolicy(q.FormValue(paramClashAction))
-	dst, safeName, outcome, err := copyToDownloads(dir, name, source, policy)
+	dst, safeName, outcome, err := downloads.Copy(dir, name, source, policy)
 	if err != nil {
-		var dirErr *downloadDirError
+		var dirErr *downloads.DirError
 		if errors.As(err, &dirErr) {
 			draw(w, t, tmplDownloadDirError, a.downloadDirErrorView(dirErr.Dir, dirErr.Error(), true))
 			return
@@ -282,14 +283,14 @@ func (a *app) saveDownload(w http.ResponseWriter, q *http.Request, t *template.T
 
 	var message string
 	switch outcome {
-	case copyClash:
+	case downloads.Clash:
 		draw(w, t, tmplDownloadClash, a.singleDownloadClashView(routePath, q.URL.Query(), safeName, dir))
 		return
-	case copySaved:
+	case downloads.Saved:
 		message = "Saved " + safeName
-	case copyReplaced:
+	case downloads.Replaced:
 		message = "Replaced " + safeName
-	case copySkipped:
+	case downloads.Skipped:
 		message = "Skipped " + safeName + " (kept existing file)"
 	}
 	draw(w, t, "feedback", feedback{Message: message, Action: a.revealAction(safeName, dst)})
@@ -310,6 +311,35 @@ func (a *app) revealDownloads(t *template.Template) http.HandlerFunc {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+}
+
+// effectiveDownloads returns the Downloads folder path from config.toml, or the OS default
+// when it is unset.
+func (a *app) effectiveDownloads(cfg configfile.Config) string {
+	dir := cfg.Downloads
+	if !filepath.IsAbs(dir) {
+		dir = strings.TrimSpace(dir)
+	}
+	if dir == "" {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			dir = filepath.Join(home, "Downloads")
+		}
+	}
+	return filepath.Clean(dir)
+}
+
+// downloadsFolder reads the current Downloads folder from config.toml (or the OS default
+// when unset). A broken config.toml returns its load error.
+func (a *app) downloadsFolder() (string, error) {
+	cfg, err := a.machineConfig()
+	if err != nil {
+		return "", err
+	}
+	dir := a.effectiveDownloads(cfg)
+	if dir == "" || dir == "." {
+		return "", &downloads.DirError{Missing: true}
+	}
+	return dir, nil
 }
 
 // downloadsSetting is the Downloads folder in Settings › Folders and editor when a native host

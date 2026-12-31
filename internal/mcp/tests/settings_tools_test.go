@@ -13,6 +13,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 type settingsOut struct {
@@ -165,6 +166,38 @@ func TestSettingsWritesRefuseAStaleRevision(t *testing.T) {
 	}
 }
 
+func TestSearchRulesPatchKeepsOmittedFields(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"],"search_rules":{
+		"max_posting_age_days":30,"exclude_titles":["Lead"],"max_applicants":{"seek":50},
+		"future_rule":{"value":7}}}`)
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	testenv.AllowGuardrails(t, s)
+	session := connect(t, mcp.BuildTools(s, pluginDir(t)))
+	check := func(values, want string) {
+		t.Helper()
+		decode[settingsWriteOut](t, update(t, session, values, false))
+		if actual := getSettings(t, session, "").Values["search_rules"]; !same(t, actual, want) {
+			t.Fatalf("search_rules = %s, want %s", actual, want)
+		}
+	}
+	check(`{"search_rules":{"max_posting_age_days":14}}`,
+		`{"max_posting_age_days":14,"exclude_titles":["Lead"],"max_applicants":{"seek":50},"future_rule":{"value":7}}`)
+	check(`{"search_rules":{"exclude_titles":null,"expiry_warning_days":0}}`,
+		`{"max_posting_age_days":14,"expiry_warning_days":0,"max_applicants":{"seek":50},"future_rule":{"value":7}}`)
+	history := getSettings(t, session, "search_rules").History
+	decode[settingsWriteOut](t, restore(t, session, history[len(history)-1].Version, false))
+	if actual := getSettings(t, session, "").Values["search_rules"]; !same(t, actual,
+		`{"max_posting_age_days":30,"exclude_titles":["Lead"],"max_applicants":{"seek":50},"future_rule":{"value":7}}`) {
+		t.Fatalf("restored search_rules = %s", actual)
+	}
+}
+
 func TestAnInvalidSettingChangesNothing(t *testing.T) {
 	t.Parallel()
 	session, _ := settingsSession(t)
@@ -181,6 +214,10 @@ func TestAnInvalidSettingChangesNothing(t *testing.T) {
 		`{"search_rules":{"ambiguous_age_labels":{"1mo ago":"maybe"}}}`,
 		`{"search_rules":{"ambiguous_age_labels":false}}`,
 		`{"search_rules":{"max_applicants":{"a,b":1}}}`,
+		`{"search_rules":{"exclude_titles":"Lead"}}`,
+		`{"search_rules":{"exclude_titles":["Lead",""]}}`,
+		`{"search_rules":{"exclude_titles":["Lead, Staff"]}}`,
+		`{"search_rules":{"exclude_titles":["Lead\nEngineer"]}}`,
 		`{"search_rules":{"typo_days":1}}`,
 		`{"search_rules":[]}`,
 		`{"sources":"greenhouse"}`,

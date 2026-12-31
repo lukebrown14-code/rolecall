@@ -11,10 +11,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/private"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // Visibility describes whether a GitHub repository is publicly visible.
@@ -68,7 +70,7 @@ func Check(root string, lookup VisibilityLookup) ([]string, error) {
 
 // Fix removes the group and other permission bits from every path Check would warn
 // about, as `chmod go-rwx` does, and returns how many it changed. The Owner's own bits
-// are kept. Symlinks, and hidden folders other than .previous/, are left alone, as Check
+// are kept. Symlinks, and hidden folders other than checkedHidden, are left alone, as Check
 // leaves them.
 func Fix(root string) (int, error) {
 	fixed := 0
@@ -132,8 +134,11 @@ const othersBits os.FileMode = 0o077
 // as private as the files themselves.
 const keptFolder = ".previous"
 
+// checkedHidden are the hidden folders that hold Workspace data.
+var checkedHidden = []string{keptFolder, store.FetchedAdsDir}
+
 // walkLoose calls found for each folder and regular file under root (root included)
-// that others can read. Hidden folders but keptFolder are skipped: they
+// that others can read. Hidden folders but checkedHidden are skipped: they
 // are not Workspace data. .git alone holds thousands of files whose modes git manages. Symlinks
 // and other special files are not followed or reported.
 func walkLoose(root string, found func(path string, mode os.FileMode, isDir bool) error) error {
@@ -141,7 +146,7 @@ func walkLoose(root string, found func(path string, mode os.FileMode, isDir bool
 		if walkErr != nil {
 			return walkErr
 		}
-		if path != root && entry.IsDir() && strings.HasPrefix(entry.Name(), ".") && entry.Name() != keptFolder {
+		if path != root && entry.IsDir() && strings.HasPrefix(entry.Name(), ".") && !slices.Contains(checkedHidden, entry.Name()) {
 			return fs.SkipDir
 		}
 		info, err := entry.Info()
