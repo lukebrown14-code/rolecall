@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -155,7 +156,7 @@ func TestAStoppedUpgradeNamesTheBackupFromBeforeIt(t *testing.T) {
 			}
 			defer func() { _ = s.Close() }()
 			told := s.FirstOpenBackup()
-			if !strings.Contains(told.Earlier, c.before) || !strings.Contains(told.Backup, "-backup-v4-") {
+			if !strings.Contains(told.Earlier, c.before) || !strings.Contains(told.Backup, fmt.Sprintf("-backup-v%d-", schemaVersion)) {
 				t.Fatalf("earlier = %q, backup = %q", told.Earlier, told.Backup)
 			}
 			if _, err := os.Stat(filepath.Join(told.Earlier, backupListName)); err != nil {
