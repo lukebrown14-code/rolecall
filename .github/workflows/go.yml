@@ -68,14 +68,14 @@ jobs:
       - name: Scan dependencies for known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...
 
-  # Every test with the race detector, split over four machines (scripts/ci-packages.sh).
+  # Every test with the race detector, split over five machines (scripts/ci-packages.sh).
   go:
     needs: changes
     if: needs.changes.outputs.app == 'true'
     strategy:
       fail-fast: false
       matrix:
-        group: [screens, mcp, store, other]
+        group: [screens, mcp, store, upgrade, other]
     runs-on: ubuntu-latest
     env:
       TMPDIR: /dev/shm
@@ -216,8 +216,8 @@ jobs:
           CGO_ENABLED=0 go test -tags nogui -run TestCLINoGUI ./cmd/rolecall/tests
 
   # The build without a window (ADR-0025). Tests of behaviour Windows does not have yet skip,
-  # and say which ticket adds it. The tests are split over four machines (scripts/ci-packages.sh),
-  # as on macOS; the other steps run on one of them.
+  # and say which ticket adds it. The tests are split over five machines (scripts/ci-packages.sh);
+  # the other steps run on one of them.
   # A draft pull request skips them.
   windows:
     needs: changes
@@ -225,7 +225,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [screens, mcp, store, other]
+        group: [screens, mcp, store, upgrade, other]
     runs-on: windows-latest
     env:
       CGO_ENABLED: "0"
@@ -339,6 +339,7 @@ jobs:
   # the full Go suite. It cannot run the arm64 build: GitHub often has no Apple Silicon runner
   # free, which stopped releases, so that runner is left out until V1 (#562).
   # GitHub Free runs five macOS jobs at once across the account, so pull requests skip this job.
+  # For the same reason it uses four machines, not five: `other` also runs the `upgrade` packages.
   # It runs after a merge, in a release, and on request: gh workflow run go.yml --ref <branch>
   macos:
     needs: changes
@@ -382,6 +383,9 @@ jobs:
       - name: Test the ${{ matrix.group }} packages
         run: |
           packages=$(scripts/ci-packages.sh ${{ matrix.group }})
+          if [ "${{ matrix.group }}" = other ]; then
+            packages+=" $(scripts/ci-packages.sh upgrade)"
+          fi
           go test -timeout 20m $packages
       - name: Smoke test the native reminder command
         if: matrix.group == 'other'
