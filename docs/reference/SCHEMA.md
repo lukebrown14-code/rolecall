@@ -228,14 +228,20 @@ The progress count tracks Markdown written and PDF current for each needed Docum
 `jd.md` and `gaps.md` are inputs and never counted. An unclear requirement is shown for
 review and the letter is still checked for readiness while it is unresolved.
 
-PDF names come from `build_documents`: `resume-<company>.pdf` and
-`cover-letter-<company>.pdf`, in lower case with a hyphen for each run of other characters. When another Application past Lead is to the
-same company, the role title follows the company. `browser_submission` stages each PDF under
-its own name when it is safe for upload and identifies the Document. Otherwise it uses
-`Resume.pdf` or `Cover Letter.pdf`. Earlier builds keep their names in `out/`.
-A manual move to Applied freezes only the newest build of each Document.
-To classify a file, readers match
-`resume-` / `cover-letter-` at the start of the name, or `Resume` / `Cover Letter` anywhere in it.
+`build_documents` names Application PDFs `resume-<company>.pdf` and
+`cover-letter-<company>.pdf`. When another Application past Lead is to the same company,
+the role title follows the company. The label uses lower-case letters, combining marks
+and numbers. Each run of spaces, punctuation or other characters becomes a single
+hyphen, with leading and trailing hyphens removed. This removes characters such as
+`< > : " | ? *` and control characters. The build refuses a label containing a slash,
+backslash or NUL. If the label is empty after trimming, it uses `application`.
+
+Earlier builds keep their names in `out/` and remain available for download and
+submission. A manual move to Applied freezes only the newest build of each Document.
+Readers identify the Document from the `resume-` or `cover-letter-` prefix or the
+legacy `Resume` and `Cover Letter` markers. `browser_submission` stages each PDF
+under its own name when it is safe for upload and identifies the Document.
+Otherwise it uses `Resume.pdf` or `Cover Letter.pdf`.
 
 ## `meta.yml`
 
