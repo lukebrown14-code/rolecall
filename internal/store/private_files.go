@@ -1,6 +1,8 @@
 package store
 
 import (
+	"cmp"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,9 +22,21 @@ import (
 // thisWorkspace starts a note about the Workspace folder.
 const thisWorkspace = "This Workspace"
 
-// privacySeenFile is a JSON list of the notes about a disk that the Owner has dismissed. It is a
-// file and not a setting, so that it stays with the folder: a copy on another such disk says it again.
+// privacySeenFile holds what the Owner has dismissed, as a seenPrivacy. It is a file and not a
+// setting, so that it stays with the folder. No backup or copy takes it along, so a restored
+// Workspace says it all again.
 const privacySeenFile = ".rolecall-privacy-seen.json"
+
+// seenVersion is the format of seenPrivacy. A file of any other says nothing was dismissed.
+const seenVersion = 1
+
+type seenPrivacy struct {
+	Version int `json:"version"`
+	// Notes are the texts of dismissed notes about a disk.
+	Notes []string `json:"notes,omitempty"`
+	// Leftovers are the leftoverKey of each dismissed leftover.
+	Leftovers []string `json:"leftovers,omitempty"`
+}
 
 // privacyNote is something the Owner must know about who can read what Rolecall keeps.
 type privacyNote struct {
@@ -31,6 +45,22 @@ type privacyNote struct {
 	// comes back at the next start for as long as it is true.
 	once      bool
 	dismissed bool
+	// left has a leftoverKey for each leftover that the note about them names, and full is that
+	// note with all their names. Only that note has either.
+	left []string
+	full string
+}
+
+// hidden reports a note about leftovers that the app no longer shows. The saved choice has the
+// last word, so one that can no longer be read hides nothing. A leftover without a key is never
+// saved: its note stays away only until this program ends.
+func (n privacyNote) hidden(seen seenPrivacy, readable bool) bool {
+	return readable && !slices.ContainsFunc(n.left, func(key string) bool {
+		if key == "" {
+			return !n.dismissed
+		}
+		return !slices.Contains(seen.Leftovers, key)
+	})
 }
 
 // privacyNotes are shared by every Store handed out for one Workspace.
@@ -49,7 +79,7 @@ func (s *Store) NotePrivacy(text string, once bool) {
 	if slices.ContainsFunc(s.privacy.notes, func(n privacyNote) bool { return n.text == text }) {
 		return
 	}
-	s.privacy.notes = append(s.privacy.notes, privacyNote{text: text, once: once, dismissed: once && slices.Contains(s.privacySeen(), text)})
+	s.privacy.notes = append(s.privacy.notes, privacyNote{text: text, once: once, dismissed: once && s.seenBefore(text)})
 }
 
 // NoteSettingsPrivacy notes for the Owner why others may read Rolecall's settings, unless err is nil.
@@ -57,22 +87,63 @@ func (s *Store) NoteSettingsPrivacy(err error) {
 	s.NotePrivacy(private.Note("Rolecall's settings folder", err), private.CannotLimit(err))
 }
 
-// PrivacyNotes are the notes, dismissed or not. They name no file, so an AI client may read them.
-func (s *Store) PrivacyNotes() []string { return s.privacyTexts(true) }
+// noteLeftovers notes what may be left of temporary copies. names are theirs, and keys has a
+// leftoverKey for each.
+func (s *Store) noteLeftovers(names, keys []string) {
+	if len(names) == 0 {
+		return
+	}
+	const start = "In this Workspace or beside it is what looks like a temporary copy from an earlier Rolecall. Rolecall did not change who can read it, so other Windows accounts on this computer may be able to: "
+	const end = ". Move or delete it if you do not need it."
+	all := make([]string, len(names))
+	for i, name := range names {
+		all[i] = DisplayText(name)
+	}
+	n := privacyNote{text: start + noteNames(names) + end, full: start + strings.Join(all, ", ") + end, left: keys}
+	if len(names) > noticeNames {
+		n.text += " Settings, under Backup and export, lists them all."
+	}
+	s.privacy.mu.Lock()
+	defer s.privacy.mu.Unlock()
+	// A second look at the folder takes the place of the first.
+	s.privacy.notes = append(slices.DeleteFunc(s.privacy.notes, func(was privacyNote) bool { return was.left != nil }), n)
+}
+
+// PrivacyNotes are what an AI client is told on asking: every note, dismissed or not, but for the
+// one about leftovers, which follows the Owner's choice. They name no file of the Owner's.
+func (s *Store) PrivacyNotes() []string {
+	return s.privacyTexts(func(n privacyNote, seen seenPrivacy, readable bool) (string, bool) {
+		return n.text, n.left == nil || !n.hidden(seen, readable)
+	})
+}
 
 // NewPrivacyNotes are the notes the Owner has not dismissed.
-func (s *Store) NewPrivacyNotes() []string { return s.privacyTexts(false) }
+func (s *Store) NewPrivacyNotes() []string {
+	return s.privacyTexts(func(n privacyNote, seen seenPrivacy, readable bool) (string, bool) {
+		if n.left != nil {
+			return n.text, !n.hidden(seen, readable)
+		}
+		return n.text, !n.dismissed
+	})
+}
 
-func (s *Store) privacyTexts(dismissed bool) []string {
+// AllPrivacyNotes are every note, with every leftover named.
+func (s *Store) AllPrivacyNotes() []string {
+	return s.privacyTexts(func(n privacyNote, _ seenPrivacy, _ bool) (string, bool) { return cmp.Or(n.full, n.text), true })
+}
+
+func (s *Store) privacyTexts(say func(n privacyNote, seen seenPrivacy, readable bool) (string, bool)) []string {
 	if s.privacy == nil {
 		return nil // a Store that opened no folder
 	}
 	s.privacy.mu.Lock()
 	defer s.privacy.mu.Unlock()
+	// Read each time, as the app may have saved a choice since this program started.
+	seen, readable := s.privacySeen()
 	var texts []string
 	for _, n := range s.privacy.notes {
-		if dismissed || !n.dismissed {
-			texts = append(texts, n.text)
+		if text, ok := say(n, seen, readable); ok {
+			texts = append(texts, text)
 		}
 	}
 	return texts
@@ -83,15 +154,21 @@ func (s *Store) DismissPrivacyNotes() error {
 	return s.exclusively(func(s *Store) error {
 		s.privacy.mu.Lock()
 		defer s.privacy.mu.Unlock()
-		seen := s.privacySeen()
-		before := len(seen)
+		was, readable := s.privacySeen()
+		next := seenPrivacy{Version: seenVersion, Notes: slices.Clone(was.Notes), Leftovers: was.Leftovers}
+		changed := false
 		for _, n := range s.privacy.notes {
-			if n.once && !slices.Contains(seen, n.text) {
-				seen = append(seen, n.text)
+			if n.left != nil {
+				// Only what is there now is remembered.
+				next.Leftovers = slices.DeleteFunc(slices.Clone(n.left), func(key string) bool { return key == "" })
+				changed = changed || !readable || !slices.Equal(next.Leftovers, was.Leftovers)
+			} else if n.once && !slices.Contains(next.Notes, n.text) {
+				next.Notes = append(next.Notes, n.text)
+				changed = true
 			}
 		}
-		if len(seen) > before {
-			data, err := json.Marshal(seen)
+		if changed {
+			data, err := json.Marshal(next)
 			if err != nil {
 				return err
 			}
@@ -106,17 +183,19 @@ func (s *Store) DismissPrivacyNotes() error {
 	})
 }
 
-// privacySeen reads privacySeenFile. One that cannot be read only means a note is shown again.
-func (s *Store) privacySeen() []string {
+// privacySeen reads privacySeenFile. readable is false for one that is missing, damaged or of
+// another format, and then seen is empty: that only means a note is shown again.
+func (s *Store) privacySeen() (seen seenPrivacy, readable bool) {
 	data, err := readRegular(filepath.Join(s.root, privacySeenFile))
-	if err != nil {
-		return nil
+	if err != nil || json.Unmarshal(data, &seen) != nil || seen.Version != seenVersion {
+		return seenPrivacy{}, false
 	}
-	var seen []string
-	if json.Unmarshal(data, &seen) != nil {
-		return nil
-	}
-	return seen
+	return seen, true
+}
+
+func (s *Store) seenBefore(note string) bool {
+	seen, _ := s.privacySeen()
+	return slices.Contains(seen.Notes, note)
 }
 
 // keepPrivate makes the Workspace folder and Rolecall's files in it private to the Owner's Windows
@@ -172,11 +251,16 @@ func (s *Store) keepPrivate() {
 		}
 	}
 	unsure := leftBeside(filepath.Dir(root))
+	var keys []string
+	for _, name := range unsure {
+		keys = append(keys, leftoverKey(root, filepath.Join(filepath.Dir(root), name)))
+	}
 	for _, entry := range left {
 		if asRolecallMakes(root, entry) {
 			keep(entry.Name())
 		} else {
 			unsure = append(unsure, entry.Name())
+			keys = append(keys, leftoverKey(root, filepath.Join(root, entry.Name())))
 		}
 	}
 	if len(closed) > 0 {
@@ -184,9 +268,7 @@ func (s *Store) keepPrivate() {
 		s.NotePrivacy("Rolecall made this Workspace private to your Windows account. These other accounts and groups could use some or all of it before, and no longer can: "+noteNames(slices.Compact(closed))+
 			". Sharing the folder again will not last, as Rolecall ends it each time it opens the Workspace. To share your Applications, give people an exported copy.", false)
 	}
-	if len(unsure) > 0 {
-		s.NotePrivacy("In this Workspace or beside it is what looks like a temporary copy from an earlier Rolecall. Rolecall did not change who can read it, so other Windows accounts on this computer may be able to: "+noteNames(unsure)+". Move or delete it if you do not need it.", false)
-	}
+	s.noteLeftovers(unsure, keys)
 	if missed > 0 {
 		s.NotePrivacy(fmt.Sprintf("Rolecall could not make everything in this Workspace private, so other Windows accounts on this computer may be able to read some of it. Files and folders affected: %d. The first reason: %s. Run rolecall doctor to see which.", missed, private.Reason(first)), false)
 	}
@@ -275,4 +357,66 @@ func (s *Store) privateStage(dir, pattern string) (string, error) {
 		s.NotePrivacy(private.Note("A temporary copy that Rolecall made in this Workspace", exposed), false)
 	}
 	return stage, err
+}
+
+// leftoverKey says which leftover is at path, who may use it and what is at its top level, as seen
+// from the Workspace at root. It changes when any of these does, or the Workspace is moved. It is ""
+// when that cannot be known, and the Owner is then told at each start: for a link or junction, which
+// is not followed, and for anything that cannot be read. File contents are not read.
+func leftoverKey(root, path string) string {
+	sum := sha256.New()
+	_, _ = fmt.Fprintf(sum, "%q\n", root)
+	add := func(path string) (fs.FileInfo, string, bool) {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return nil, "", false
+		}
+		is, err := private.Fingerprint(path)
+		if err != nil {
+			return nil, "", false
+		}
+		size := info.Size()
+		if info.IsDir() {
+			size = 0
+		}
+		_, _ = fmt.Fprintf(sum, "%q %q %v %d %d\n", info.Name(), is, info.Mode(), size, info.ModTime().UnixNano())
+		return info, is, true
+	}
+	info, is, ok := add(path)
+	if !ok || !info.IsDir() && !info.Mode().IsRegular() {
+		return ""
+	}
+	if info.IsDir() {
+		names, ok := listChecked(path, info)
+		if !ok {
+			return ""
+		}
+		for _, name := range names {
+			if _, _, ok := add(filepath.Join(path, name)); !ok {
+				return ""
+			}
+		}
+		// The entries were read by name, so look that the folder is still the one listed.
+		if after, err := private.Fingerprint(path); err != nil || after != is {
+			return ""
+		}
+	}
+	return fmt.Sprintf("%s:%x", filepath.Base(path), sum.Sum(nil))
+}
+
+// listChecked lists, in order, the folder that checked is of. It lists what it opened, and only if
+// that is the same folder. A link put at path since then is not followed.
+func listChecked(path string, checked fs.FileInfo) ([]string, bool) {
+	folder, err := private.OpenFolder(path)
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = folder.Close() }()
+	opened, err := folder.Stat()
+	if err != nil || !os.SameFile(checked, opened) {
+		return nil, false
+	}
+	names, err := folder.Readdirnames(-1)
+	slices.Sort(names)
+	return names, err == nil
 }
