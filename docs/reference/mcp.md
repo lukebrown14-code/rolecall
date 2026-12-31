@@ -309,12 +309,12 @@ parse.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
-| `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | open-world and not read-only; saves nothing. Refuses, as `invalid` with kind `too_long`, a `url` over 2,000 characters or with a query string over 1,024, before any request. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
+| `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `ad_ref`, `warnings` | open-world and not read-only; saves no Application, only the short-lived copy `ad_ref` names. Refuses, as `invalid` with kind `too_long`, a `url` over 2,000 characters or with a query string over 1,024, before any request. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
 | `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | roles to assess with favourable signals come first, then those in `search_area.preferred_place`, then by title; sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
 | `lookup_discovery` | capture fields directly | decision, optional id, reason or previous_skip | read before rating. Checks saved duplicates first, then excluded titles, then remembered Track skips. Assess only `assess` results unless the Owner requests another look. Manual capture remains available |
 | `discover_lead` | `ad` (capture fields), `assessment` (role assessment fields without id), `listing_status?`, `preferences_revision?`, `required?`, `deal_breaker?`, `one_off?`, `remember_skip?` | decision, optional id, reason, listing_status and previous_skip | automatic discovery in a migrated Workspace. Only saved creates a Lead. Duplicate returns its existing id. Review, excluded and skipped create no Application |
-| `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `cover_letter_requirement?`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap, or whose title matches an excluded word. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
+| `capture_lead` | track, `url?`, title, company (both optional with `ad_ref`), `ad_ref?` or `jd_markdown`, `jd_completeness?`, `cover_letter_requirement?`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `jd_completeness` of an `ad_ref` ad, `warnings` | creates the folder and its first `Lead` entry. Makes no web request. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap, or whose title matches an excluded word. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again, `previous` | `destructiveHint`; replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
 | `check_listings` | `ids?` (without them, every Lead with an http or https `url`) | counts `live`, `gone`, `closed`, `unchecked`, and `listings`: id, title, company, `state`, `reason` when unchecked | writes only `listing` and `listing_checked`, on a Lead; idempotent and open-world. Dismisses nothing. See below |
 | `record_manual_search` | `results`: a list of `source`, `query`, `location?`, `status` (`searched` · `blocked` · `skipped`), `count?`, `note?` | `path`, `date`, `recorded` | adds one file under `jobs/manual-sweeps/`, so the next report shows when each Source was last searched. See below |
@@ -330,6 +330,32 @@ tell a job ad's address from any other. So `fetch_ad` is not marked read-only: s
 to ask before each call, and check the host. Each call is recorded in the Workspace's activity
 log (`.rolecall-activity.log`, SCHEMA.md): the host, the time and the outcome, never the path,
 query string or page. Review it to see which hosts a client contacted.
+
+**Saving a fetched ad.** `fetch_ad` keeps the text and facts it read and returns their
+`ad_ref`. `capture_lead` with that `ad_ref` saves the text whole, so the client does not
+retype it. `capture_lead` never makes a web request: only `fetch_ad` sends an address, so one
+approval setting covers it.
+
+- The copy is in `.rolecall-fetched/` in the Workspace, which its own `.gitignore` keeps out
+  of Git, so a server restarted between the two
+  calls still has it. It lasts an hour, and 20 are kept, the oldest dropped first. An unknown
+  or expired `ad_ref` saves nothing and says to fetch again.
+- There is no `ad_ref` for a sign-in page or for text over 1 MiB. A warning says to paste. A
+  sign-in page is one at a sign-in address, one whose own title says to sign in or log in, or
+  one with a password field and no `JobPosting` data.
+- `title`, `company`, `url`, `posted` and `closes` come from the copy when left out. A warning
+  lists what was taken. What the client gives wins. A `url` equal to the one `fetch_ad` was
+  given is not a correction: the address the text was read from is saved, and for a followed
+  listing, the listing as `aggregator_url`. Duplicate checks cover both addresses too.
+- A close date the page gives but that cannot be read sets `closes_unclear`.
+- `jd_completeness` is normally left out. It is `summary` for a listing's own copy or a page
+  over 2 MB, `blurb` under 600 characters, and `full` only when the page's `JobPosting` data
+  holds a description of 600 characters or more, all of it in the saved text, the page has no
+  sign-in title or password field, and nothing in the text, that data or what the page shows reads as a teaser ("…", "continue reading",
+  "read more"). Otherwise it is not recorded, and a warning says so. The client may give
+  `summary` or `blurb` to lower it, never `full` to raise it.
+- Pasted text still goes as `jd_markdown` with `jd_completeness`. `discover_lead` and
+  `lookup_discovery` take no `ad_ref`: they need `jd_markdown`.
 
 Harness searches should supply the observed `listing_status`. Use `live` only for
 an open posting you verified. It needs an individual ad URL and full or summarised ad

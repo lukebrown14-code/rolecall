@@ -28,6 +28,12 @@ Rolecall writes it private (`0600`), only appends to it and renames it to
 `.1` at 256 KiB. Backups and restores carry it; no MCP tool, resource or
 export serves it.
 
+`.rolecall-fetched/` holds the ads `fetch_ad` read, so `capture_lead` can save one by its
+`ad_ref` ([MCP](mcp.md)): at most 20 private (`0600`) JSON files of up to 2 MiB, each usable
+for an hour. It is a cache: old files go when the next ad is kept, deleting it loses nothing
+saved, and backups leave it out. Its own `.gitignore` (`*`) keeps it out of Git, and
+`rolecall doctor` checks its permissions.
+
 `.rolecall-feedback.md` holds notes about improving Rolecall
 ([ADR 0020](../adr/0020-local-feedback-notes.md)): one Markdown list item each,
 with the date, app version and note. `record_feedback` creates it private
