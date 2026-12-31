@@ -10,14 +10,16 @@ import (
 	"unicode/utf16"
 )
 
-func TestWindowsMCPCommandQuotesTheArgumentSeparator(t *testing.T) {
+// The Windows command runs the client through cmd.exe, so PowerShell never looks for a .ps1
+// script, and `--%` passes the rest of the line on unchanged.
+func TestWindowsMCPCommandRunsTheClientThroughCmd(t *testing.T) {
 	for _, client := range aiClients {
 		t.Run(client.id, func(t *testing.T) {
 			const workspace = `C:\My Workspace`
 			command := addMCPCommand(client.add, workspace, true)
-			if !strings.Contains(command, " '--' ") || strings.Contains(command, " -- ") ||
-				!strings.HasSuffix(command, "--dir '"+workspace+"'") {
-				t.Errorf("expected a quoted separator and Workspace argument, got %q", command)
+			const want = "cmd /d /v:off /c --% set NoDefaultCurrentDirectoryInExePath=1& "
+			if !strings.HasPrefix(command, want+client.id+" ") || !strings.HasSuffix(command, ` --dir "`+workspace+`"`) {
+				t.Errorf("expected the variable, cmd /d /v:off /c --%% and a quoted Workspace argument, got %q", command)
 			}
 		})
 	}

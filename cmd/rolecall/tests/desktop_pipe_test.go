@@ -944,31 +944,18 @@ func TestDesktopPipeClosingFinishesStartingAWorkspace(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows cannot pause a program with a signal")
 	}
-	workspace := legacyWorkspace(t)
-	home := t.TempDir()
-	configPath := filepath.Join(home, ".config", "rolecall", "config.toml")
-	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(configPath, []byte(fmt.Sprintf("workspace = %q\ntheme = \"dark\"\n", workspace)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	database := filepath.Join(workspace, "rolecall.sqlite")
-	p := startParent(t, home, "--dir", workspace)
-	p.next()
-	p.send(`{"type":"start"}`)
-	// The import works in a folder of this name, so it has begun once there is one.
-	for deadline := time.Now().Add(pipeWait); ; {
-		if stages, _ := filepath.Glob(filepath.Join(workspace, ".rolecall-import-*")); len(stages) > 0 {
+	// A slow computer can miss the whole import, which is short, so it has more than one try.
+	var p *parent
+	var workspace, database string
+	for range 5 {
+		workspace = legacyWorkspace(t)
+		database = filepath.Join(workspace, "rolecall.sqlite")
+		if p = pausedInImport(t, workspace, database); p != nil {
 			break
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("the import never began")
-		}
 	}
-	p.signal("STOP")
-	if _, err := os.Stat(database); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the import ended before the parent went: %v", err)
+	if p == nil {
+		t.Fatal("every import ended before it could be paused")
 	}
 	if err := p.stdin.Close(); err != nil {
 		t.Fatal(err)
@@ -983,6 +970,41 @@ func TestDesktopPipeClosingFinishesStartingAWorkspace(t *testing.T) {
 	if stages, _ := filepath.Glob(filepath.Join(workspace, ".rolecall-import-*")); len(stages) > 0 {
 		t.Errorf("the import left %v behind", stages)
 	}
+}
+
+// pausedInImport starts Rolecall on workspace and pauses it while it imports, or is nil when the
+// import ended first.
+func pausedInImport(t *testing.T, workspace, database string) *parent {
+	t.Helper()
+	home := t.TempDir()
+	configPath := filepath.Join(home, ".config", "rolecall", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, []byte(fmt.Sprintf("workspace = %q\ntheme = \"dark\"\n", workspace)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := startParent(t, home, "--dir", workspace)
+	p.next()
+	p.send(`{"type":"start"}`)
+	// The import works in a folder of this name, so it has begun once there is one.
+	for deadline := time.Now().Add(pipeWait); ; {
+		if stages, _ := filepath.Glob(filepath.Join(workspace, ".rolecall-import-*")); len(stages) > 0 {
+			break
+		}
+		if _, err := os.Stat(database); err == nil {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the import never began")
+		}
+	}
+	p.signal("STOP")
+	if _, err := os.Stat(database); !errors.Is(err, os.ErrNotExist) {
+		p.signal("CONT")
+		return nil
+	}
+	return p
 }
 
 // The same with no config.toml, where starting finds a Workspace in the default folder, or the
