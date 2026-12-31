@@ -38,6 +38,8 @@ int rolecall_set_appearance(rolecall_app_state *state, int mode);
 int rolecall_reload(rolecall_app_state *state);
 int rolecall_open_external(rolecall_app_state *state, const char *uri);
 void *rolecall_pick_folder(rolecall_app_state *state, const char *title, const char *initial, uint64_t req_id);
+/* Returns a GCancellable, as rolecall_pick_folder does. */
+void *rolecall_confirm(rolecall_app_state *state, const char *message, const char *detail, const char *accept, uint64_t req_id);
 void rolecall_cancel_pick(void *cancellable);
 void rolecall_cancellable_unref(void *cancellable);
 

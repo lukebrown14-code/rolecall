@@ -60,6 +60,7 @@ static NSMenuItem *rolecall_add_item(NSMenu *menu, NSString *title, SEL action, 
     NSWindow *_window;
     WKWebView *_webView;
     NSMutableDictionary<NSNumber *, NSOpenPanel *> *_picks;
+    NSMutableDictionary<NSNumber *, NSAlert *> *_alerts;
 }
 
 - (instancetype)initWithConfig:(const rolecall_window_config *)cfg {
@@ -72,6 +73,7 @@ static NSMenuItem *rolecall_add_item(NSMenu *menu, NSString *title, SEL action, 
         _appearance = cfg->appearance;
         _handle = cfg->handle;
         _picks = [NSMutableDictionary dictionary];
+        _alerts = [NSMutableDictionary dictionary];
     }
     return self;
 }
@@ -219,6 +221,7 @@ static NSMenuItem *rolecall_add_item(NSMenu *menu, NSString *title, SEL action, 
     /* Go fails any pending folder pick once Run returns, so open panels are just dropped. */
     [self markStopped];
     [_picks removeAllObjects];
+    [_alerts removeAllObjects];
     _webView.navigationDelegate = nil;
     _webView.UIDelegate = nil;
     [_webView stopLoading];
@@ -404,6 +407,37 @@ static NSMenuItem *rolecall_add_item(NSMenu *menu, NSString *title, SEL action, 
     if (panel != nil) {
         [panel cancel:nil];
     }
+    NSAlert *alert = _alerts[@(reqID)];
+    if (alert != nil) {
+        [_window endSheet:alert.window returnCode:NSModalResponseCancel];
+    }
+}
+
+/* Cancel is the default button, so Return never accepts. */
+- (void)confirmMessage:(NSString *)message detail:(NSString *)detail accept:(NSString *)accept reqID:(uint64_t)reqID {
+    if (![self isRunning]) {
+        return;
+    }
+    if (_window == nil) {
+        rolecallConfirmDone(_handle, reqID, 0, "desktop window is not running");
+        return;
+    }
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.alertStyle = NSAlertStyleWarning;
+    alert.messageText = message;
+    alert.informativeText = detail;
+    [alert addButtonWithTitle:@"Cancel"].keyEquivalent = @"\r";
+    [alert addButtonWithTitle:accept].keyEquivalent = @"";
+    NSNumber *key = @(reqID);
+    _alerts[key] = alert;
+    [alert beginSheetModalForWindow:_window
+                  completionHandler:^(NSModalResponse result) {
+                      [self->_alerts removeObjectForKey:key];
+                      if ([self isRunning]) {
+                          rolecallConfirmDone(self->_handle, reqID,
+                                              result == NSAlertSecondButtonReturn ? 1 : 0, NULL);
+                      }
+                  }];
 }
 
 @end
@@ -509,6 +543,20 @@ int rolecall_pick_folder(rolecall_app_state *state, const char *title, const cha
     NSString *initialStr = string_or_empty(initial);
     dispatch_async(dispatch_get_main_queue(), ^{
         [shell pickFolderWithTitle:titleStr initial:initialStr reqID:req_id];
+    });
+    return 1;
+}
+
+int rolecall_confirm(rolecall_app_state *state, const char *message, const char *detail, const char *accept, uint64_t req_id) {
+    RolecallShell *shell = shell_of(state);
+    if (shell == nil || ![shell isRunning]) {
+        return 0;
+    }
+    NSString *messageStr = string_or_empty(message);
+    NSString *detailStr = string_or_empty(detail);
+    NSString *acceptStr = string_or_empty(accept);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [shell confirmMessage:messageStr detail:detailStr accept:acceptStr reqID:req_id];
     });
     return 1;
 }

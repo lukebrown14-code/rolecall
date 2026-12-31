@@ -38,6 +38,11 @@ const (
 // Server is one run of the Desktop app. Its port, path, token and session last for that run,
 // even when the active Workspace is bound or switched live (recovery, Settings).
 type Server struct {
+	// editorQuestion allows one Editor question at a time and guards editorRefusals, which
+	// lasts through recovery, reloads and Workspace switches.
+	editorQuestion sync.Mutex
+	editorRefusals int
+
 	listener net.Listener
 	gate     *gate
 	handler  http.Handler

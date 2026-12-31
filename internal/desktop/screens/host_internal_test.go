@@ -19,6 +19,9 @@ func (stubHost) Reveal(...string) error     { return nil }
 func (stubHost) OpenExternal(string) error  { return nil }
 func (stubHost) SetAppearance(string) error { return nil }
 func (stubHost) Reload() error              { return nil }
+func (stubHost) ConfirmEditor(context.Context, string) (bool, error) {
+	return false, nil
+}
 
 func TestWithHostAndHasHostDetection(t *testing.T) {
 	var def config

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -409,7 +410,12 @@ func TestRecoveryBrokenConfigShowsPathAndErrorAndNeverRewritesFile(t *testing.T)
 		t.Error("broken-config recovery page leaked config value")
 	}
 
-	// Open in editor launches editor on config.toml without modifying it.
+	// Open in editor asks first, then launches the editor on config.toml without modifying it.
+	declined := r.recoveryPost("/files/edit?kind=config&line=2", cookie, token)
+	if out := body(t, declined); len(started) != 0 || !strings.Contains(out, "cancelled") || !slices.Equal(h.asked, []string{`"code"`}) {
+		t.Fatalf("declined Editor: started=%d asked=%q\n%s", len(started), h.asked, out)
+	}
+	h.allowEditor = true
 	editRes := r.recoveryPost("/files/edit?kind=config&line=2", cookie, token)
 	if editRes.StatusCode != http.StatusOK || len(started) != 1 {
 		t.Fatalf("Open in editor = %d, started=%d", editRes.StatusCode, len(started))

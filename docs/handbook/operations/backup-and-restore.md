@@ -19,14 +19,14 @@ Keep Workspaces outside Git repositories; moving a Workspace leaves behind any f
 Keep backup folders private: backups are unencrypted. Machine preferences (`config.toml`) and `.git/` history stay outside backups, and CSV, JSON, or `.ics` exports cannot restore a Workspace.
 
 1. Finish and save open Editor changes so files do not change mid-copy.
-2. Open **More › Settings › Backup and export**, enter a new destination folder path outside the Workspace, and select **Save backup**.
+2. Open **More › Settings › Backup and export**, use **Choose backup parent…** to pick a folder outside the Workspace, and select **Save backup**. Rolecall names a new folder inside it. In browser mode, type the full path to a new folder instead.
 3. When copying backups across drives, include hidden files and preserve file modification times so PDF freshness checks stay valid.
 
 ## Restore a backup
 
 Only restore backups you trust—`rolecall-backup.sha256` proves integrity after creation, not origin. Restore always creates a new folder and leaves your active Workspace and `config.toml` unchanged.
 
-Choose **Restore a copy** under **More › Settings › Backup and export**, or run the CLI from a terminal when the Desktop app cannot start:
+Under **More › Settings › Backup and export**, use **Choose existing backup…** and **Choose restore parent…**, then select **Restore a copy**. Or run the CLI from a terminal when the Desktop app cannot start or you want to name the new folder yourself:
 
 ```sh
 rolecall restore ~/backups/rolecall-december ~/rolecall-recovered

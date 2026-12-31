@@ -40,6 +40,11 @@ type fakeHost struct {
 	opened      []string
 	appearances []string
 	reloads     int
+	// asked is each Editor command shown, and allowEditor the Owner's answer. onAsk runs
+	// while the question is open.
+	asked       []string
+	allowEditor bool
+	onAsk       func()
 
 	revealErr     error
 	openErr       error
@@ -59,6 +64,21 @@ func (h *fakeHost) PickFolder(_ context.Context, title, initial string) (string,
 	next := h.picks[0]
 	h.picks = h.picks[1:]
 	return next.path, next.ok, next.err
+}
+
+// ConfirmEditor answers as the window does: a page that has gone gets no approval.
+func (h *fakeHost) ConfirmEditor(ctx context.Context, command string) (bool, error) {
+	h.mu.Lock()
+	h.asked = append(h.asked, command)
+	allow, onAsk := h.allowEditor, h.onAsk
+	h.mu.Unlock()
+	if onAsk != nil {
+		onAsk()
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	return allow, nil
 }
 
 func (h *fakeHost) Reveal(paths ...string) error {

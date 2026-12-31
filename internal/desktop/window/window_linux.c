@@ -737,6 +737,120 @@ void *rolecall_pick_folder(rolecall_app_state *state, const char *title, const c
     return cancellable;
 }
 
+typedef struct {
+    rolecall_app_state *state;
+    char *message;
+    char *detail;
+    char *accept;
+    uint64_t req_id;
+    GCancellable *cancellable;
+} rolecall_confirm_req;
+
+static void confirm_req_free(gpointer data) {
+    rolecall_confirm_req *req = (rolecall_confirm_req *)data;
+    g_free(req->message);
+    g_free(req->detail);
+    g_free(req->accept);
+    g_object_unref(req->cancellable);
+    rolecall_state_unref(req->state);
+    g_free(req);
+}
+
+#if GTK_CHECK_VERSION(4, 10, 0)
+/* The buttons, in order. Closing the message or pressing Escape answers Cancel. */
+enum { ROLECALL_CONFIRM_CANCEL = 0, ROLECALL_CONFIRM_ACCEPT = 1 };
+
+static void on_confirm_done(GObject *source, GAsyncResult *res, gpointer user_data) {
+    rolecall_pick_cb *cb = (rolecall_pick_cb *)user_data;
+    GError *err = NULL;
+    int button = gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(source), res, &err);
+
+    g_mutex_lock(&cb->state->mu);
+    gboolean running = cb->state->running;
+    uintptr_t handle = cb->state->handle;
+    g_mutex_unlock(&cb->state->mu);
+
+    if (running) {
+        if (err != NULL &&
+            !g_error_matches(err, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) &&
+            !g_error_matches(err, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_CANCELLED)) {
+            rolecallConfirmDone(handle, cb->req_id, 0, err->message);
+        } else {
+            rolecallConfirmDone(handle, cb->req_id, err == NULL && button == ROLECALL_CONFIRM_ACCEPT, NULL);
+        }
+    }
+    if (err != NULL) {
+        g_error_free(err);
+    }
+    rolecall_state_unref(cb->state);
+    g_free(cb);
+}
+#endif
+
+static gboolean confirm_idle(gpointer data) {
+    rolecall_confirm_req *req = (rolecall_confirm_req *)data;
+    g_mutex_lock(&req->state->mu);
+    gboolean running = req->state->running;
+    uintptr_t handle = req->state->handle;
+    GtkWindow *win = (running && req->state->window != NULL)
+        ? GTK_WINDOW(g_object_ref(req->state->window))
+        : NULL;
+    g_mutex_unlock(&req->state->mu);
+
+    if (!running) {
+        return G_SOURCE_REMOVE;
+    }
+    if (win == NULL) {
+        rolecallConfirmDone(handle, req->req_id, 0, "desktop window is not running");
+        return G_SOURCE_REMOVE;
+    }
+
+#if GTK_CHECK_VERSION(4, 10, 0)
+    const char *buttons[] = {"Cancel", req->accept, NULL};
+    GtkAlertDialog *dialog = gtk_alert_dialog_new("%s", req->message);
+    gtk_alert_dialog_set_detail(dialog, req->detail);
+    gtk_alert_dialog_set_buttons(dialog, buttons);
+    gtk_alert_dialog_set_cancel_button(dialog, ROLECALL_CONFIRM_CANCEL);
+    gtk_alert_dialog_set_default_button(dialog, ROLECALL_CONFIRM_CANCEL);
+    gtk_alert_dialog_set_modal(dialog, TRUE);
+
+    rolecall_pick_cb *cb = g_new0(rolecall_pick_cb, 1);
+    rolecall_state_ref(req->state);
+    cb->state = req->state;
+    cb->req_id = req->req_id;
+
+    gtk_alert_dialog_choose(dialog, win, req->cancellable, on_confirm_done, cb);
+    g_object_unref(dialog);
+#else
+    rolecallConfirmDone(handle, req->req_id, 0, "native messages require GTK 4.10 or newer");
+#endif
+    g_object_unref(win);
+    return G_SOURCE_REMOVE;
+}
+
+void *rolecall_confirm(rolecall_app_state *state, const char *message, const char *detail, const char *accept, uint64_t req_id) {
+    if (state == NULL) {
+        return NULL;
+    }
+    g_mutex_lock(&state->mu);
+    if (!state->running) {
+        g_mutex_unlock(&state->mu);
+        return NULL;
+    }
+    GCancellable *cancellable = g_cancellable_new();
+    rolecall_confirm_req *req = g_new0(rolecall_confirm_req, 1);
+    rolecall_state_ref(state);
+    req->state = state;
+    req->message = g_strdup(message);
+    req->detail = g_strdup(detail);
+    req->accept = g_strdup(accept);
+    req->req_id = req_id;
+    req->cancellable = G_CANCELLABLE(g_object_ref(cancellable));
+    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, confirm_idle, req, confirm_req_free);
+    g_mutex_unlock(&state->mu);
+    return cancellable;
+}
+
 void rolecall_cancel_pick(void *cancellable) {
     if (cancellable != NULL) {
         g_cancellable_cancel(G_CANCELLABLE(cancellable));
