@@ -42,7 +42,7 @@ func TestSettingsConnectsTheOpenWorkspace(t *testing.T) {
 		page := s.page("/settings?page=connect-ai-client&client=" + test.client)
 		command := test.command + " '" + root + "'"
 		if runtime.GOOS == "windows" {
-			command = "$env:NoDefaultCurrentDirectoryInExePath = 1; cmd /d /v:off /c --% " + test.command + ` "` + root + `"`
+			command = "cmd /d /v:off /c --% set NoDefaultCurrentDirectoryInExePath=1& " + test.command + ` "` + root + `"`
 		}
 		says(t, page, "Connect your AI client", "No client has connected yet", html.EscapeString(command), `<p class="ai-path"><code>`+root+`</code></p>`, skill, "Copy MCP command", "Copy skill command", `role="status"`)
 		if runtime.GOOS == "windows" {

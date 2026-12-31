@@ -155,13 +155,14 @@ func windowsPathSafe(path string) bool {
 
 // addMCPCommand is the command that adds the server. On Windows it runs the client through
 // cmd.exe, which finds the client's .exe or .cmd and never a PowerShell .ps1 script, so the
-// Owner's execution policy does not matter. The current folder is not searched, and /v:off keeps
+// Owner's execution policy does not matter. The current folder is not searched: cmd.exe sets that
+// for itself, so it ends with the command and the Owner's own window is unchanged. /v:off keeps
 // cmd.exe from reading `!` as a variable. /d skips AutoRun. `--%` makes PowerShell pass the rest
 // of the line on unchanged, so the quotes reach cmd.exe as written. Callers check
 // windowsPathSafe first.
 func addMCPCommand(prefix, workspace string, windows bool) string {
 	if windows {
-		return "$env:" + noCurrentDirectoryEnv + " = 1; cmd /d /v:off /c --% " + prefix + `"` + workspace + `"`
+		return "cmd /d /v:off /c --% set " + noCurrentDirectoryEnv + "=1& " + prefix + `"` + workspace + `"`
 	}
 	return prefix + shellPath(workspace, windows)
 }

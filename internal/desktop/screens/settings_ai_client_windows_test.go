@@ -24,8 +24,8 @@ import (
 const (
 	recordFileEnv = "ROLECALL_TEST_CLIENT_ARGS"
 	trapFile      = "this-folder-is-a-trap"
-	// envPrefix is the part of the command that stops cmd.exe searching the current folder.
-	envPrefix = "$env:NoDefaultCurrentDirectoryInExePath = 1; "
+	// setVariable is the part of the command that stops cmd.exe searching the current folder.
+	setVariable = "set " + noCurrentDirectoryEnv + "=1& "
 )
 
 var standInNames = map[string]bool{"claude": true, "codex": true, "gemini": true, "opencode": true, "node": true}
@@ -99,9 +99,8 @@ func runShell(t *testing.T, sh shell, dir, script string) ([]byte, error) {
 // tests may have set it, and then the command's own setting would prove nothing.
 func withoutTheVariable(t *testing.T) {
 	t.Helper()
-	const name = "NoDefaultCurrentDirectoryInExePath"
-	t.Setenv(name, "")
-	if err := os.Unsetenv(name); err != nil {
+	t.Setenv(noCurrentDirectoryEnv, "")
+	if err := os.Unsetenv(noCurrentDirectoryEnv); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -131,8 +130,8 @@ func copyTestBinary(t *testing.T, to string) {
 // fixture is one client's stand-ins.
 //   - exeDir holds the client's .exe and a node.exe, both recording.
 //   - cmdDir holds an npm-style client .cmd that starts `node` by name, and nothing else.
-//   - trapDir is the working directory. It holds a claude.exe, a claude.cmd and a node.exe that
-//     each fail and leave a marker, and the test's PowerShell runs from there.
+//   - dir is the working directory, which the test's PowerShell runs from. It holds the traps
+//     named: programs that each fail and leave a marker.
 type fixture struct {
 	id                  string
 	exeDir, cmdDir, dir string
@@ -141,17 +140,21 @@ type fixture struct {
 // npmStyleCmd starts node by name, as npm's global launcher does when no node.exe sits beside it.
 const npmStyleCmd = "@ECHO off\r\nSETLOCAL\r\nIF EXIST \"%~dp0\\node.exe\" (SET \"_prog=%~dp0\\node.exe\") ELSE (SET \"_prog=node\")\r\n\"%_prog%\" \"%~dp0\\claude-cli.js\" %*\r\n"
 
-func newFixture(t *testing.T, id string) fixture {
+func newFixture(t *testing.T, id string, traps ...string) fixture {
 	t.Helper()
 	f := fixture{id: id, exeDir: t.TempDir(), cmdDir: t.TempDir(), dir: t.TempDir()}
-	for _, d := range []string{f.exeDir, f.dir} {
-		copyTestBinary(t, filepath.Join(d, id+".exe"))
-		copyTestBinary(t, filepath.Join(d, "node.exe"))
-	}
+	copyTestBinary(t, filepath.Join(f.exeDir, id+".exe"))
+	copyTestBinary(t, filepath.Join(f.exeDir, "node.exe"))
 	writeFile(t, f.cmdDir, id+".cmd", npmStyleCmd)
 	writeFile(t, f.cmdDir, "claude-cli.js", "")
 	writeFile(t, f.dir, trapFile, "")
-	writeFile(t, f.dir, id+".cmd", "@ECHO off\r\n>\"%~dp0ran-"+id+".cmd.txt\" ECHO ran\r\nEXIT /B 1\r\n")
+	for _, name := range traps {
+		if name == id+".cmd" {
+			writeFile(t, f.dir, name, "@ECHO off\r\n>\"%~dp0ran-"+name+".txt\" ECHO ran\r\nEXIT /B 1\r\n")
+		} else {
+			copyTestBinary(t, filepath.Join(f.dir, name))
+		}
+	}
 	return f
 }
 
@@ -179,11 +182,15 @@ func (f fixture) launch(t *testing.T, sh shell, launcher, script string) (receiv
 	t.Setenv(recordFileEnv, file)
 	withoutTheVariable(t)
 	t.Setenv("PATH", pathDirs+string(os.PathListSeparator)+os.Getenv("PATH"))
-	out, err := runShell(t, sh, f.dir, script)
+	// The command must succeed, and leave the Owner's window as it was.
+	out, err := runShell(t, sh, f.dir, script+"\nif ($LASTEXITCODE -ne 0) { exit 8 }\nif (Test-Path Env:"+noCurrentDirectoryEnv+") { exit 9 }\n")
 	data, readErr := os.ReadFile(file)
 	if readErr != nil {
 		t.Fatalf("%s/%s: the client received no arguments (%v; command failed: %v)\ncommand: %s\noutput: %s\nmarkers: %v",
 			sh.name, launcher, readErr, err, script, out, f.markers(t))
+	}
+	if err != nil {
+		t.Fatalf("%s/%s: %v (8: the command failed, 9: it left the variable set)\ncommand: %s\noutput: %s", sh.name, launcher, err, script, out)
 	}
 	if err := json.Unmarshal(data, &received); err != nil {
 		t.Fatalf("%s/%s: arguments %q: %v", sh.name, launcher, data, err)
@@ -221,7 +228,7 @@ func TestWindowsSetupCommandsReachEachClient(t *testing.T) {
 			if expectedAddArgs(client.id, "x") == nil {
 				t.Fatalf("no expected arguments for %s", client.id)
 			}
-			f := newFixture(t, client.id)
+			f := newFixture(t, client.id, client.id+".exe", client.id+".cmd", "node.exe")
 			for _, sh := range shells(t) {
 				for _, launcher := range []string{"exe", "cmd"} {
 					for _, workspace := range []string{`C:\Rolecall Files\Workspace`, specialWorkspace} {
@@ -246,35 +253,35 @@ func TestWindowsSetupCommandsReachEachClient(t *testing.T) {
 	}
 }
 
-// Without the variable the current folder wins. This control proves the trap works: the same
-// command, minus the variable, must run the stand-in in the folder.
+// Without the variable the current folder wins. These controls prove each trap works: the same
+// command, minus the variable, must run the one program planted in the folder.
 func TestWindowsWithoutTheVariableTheCurrentFolderWins(t *testing.T) {
 	const workspace = `C:\Rolecall Files\Workspace`
 	for _, client := range aiClients {
-		t.Run(client.id, func(t *testing.T) {
-			f := newFixture(t, client.id)
-			command := strings.TrimPrefix(addMCPCommand(client.add, workspace, true), envPrefix)
-			if command == addMCPCommand(client.add, workspace, true) {
-				t.Fatal("the command does not start with the variable, so the control cannot be built")
-			}
+		whole := addMCPCommand(client.add, workspace, true)
+		command := strings.Replace(whole, setVariable, "", 1)
+		if command == whole {
+			t.Fatal("the command does not set the variable, so the control cannot be built")
+		}
+		for _, trap := range []struct{ program, marker string }{
+			{client.id + ".exe", "ran-" + client.id + ".txt"},
+			{client.id + ".cmd", "ran-" + client.id + ".cmd.txt"},
+			// The trusted npm-style .cmd on PATH starts, and then finds node in the folder.
+			{"node.exe", "ran-node.txt"},
+		} {
 			for _, sh := range shells(t) {
-				t.Run(sh.name, func(t *testing.T) {
+				t.Run(client.id+"/"+trap.program+"/"+sh.name, func(t *testing.T) {
+					f := newFixture(t, client.id, trap.program)
 					t.Setenv(recordFileEnv, filepath.Join(t.TempDir(), "args.json"))
 					withoutTheVariable(t)
-					t.Setenv("PATH", f.exeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+					t.Setenv("PATH", strings.Join([]string{f.cmdDir, f.exeDir, os.Getenv("PATH")}, string(os.PathListSeparator)))
 					out, err := runShell(t, sh, f.dir, command)
-					markers := f.markers(t)
-					if len(markers) == 0 {
-						t.Errorf("the stand-in in the folder did not run without the variable; the trap cannot prove the variable works\ncommand: %s\nerror: %v\noutput: %s", command, err, out)
-					}
-					for _, marker := range markers { // the next shell must leave its own
-						if err := os.Remove(marker); err != nil {
-							t.Fatal(err)
-						}
+					if got, want := f.markers(t), []string{filepath.Join(f.dir, trap.marker)}; !slices.Equal(got, want) {
+						t.Errorf("markers = %q, want %q; the trap cannot prove the variable works\ncommand: %s\nerror: %v\noutput: %s", got, want, command, err, out)
 					}
 				})
 			}
-		})
+		}
 	}
 }
 
@@ -289,7 +296,7 @@ func TestWindowsGuideCommandsAreTheSettingsCommands(t *testing.T) {
 			if !strings.Contains(guide, "\n"+command+"\n") {
 				t.Fatalf("docs/harnesses.md has no line %q", command)
 			}
-			f := newFixture(t, client.id)
+			f := newFixture(t, client.id, client.id+".exe", client.id+".cmd", "node.exe")
 			for _, sh := range shells(t) {
 				for _, launcher := range []string{"exe", "cmd"} {
 					got, out := f.launch(t, sh, launcher, command)

@@ -38,15 +38,15 @@ with your Workspace's absolute path and keep the quotes around it.
 
 In Windows PowerShell, run the client through `cmd /c`. That finds the client's `.exe` or
 `.cmd` and never a PowerShell script, so you do not need to change your PowerShell execution
-policy. The first part of each line stops cmd.exe from looking in the current folder for
-programs, so a project you downloaded cannot start its own copy of a client. It applies to that
-PowerShell window only. Keep the `--%` exactly as shown:
+policy. The `set` part stops cmd.exe from looking in the current folder for programs, so a
+project you downloaded cannot start its own copy of a client. It ends with the command. Copy the
+line for your client exactly, and change only the path:
 
 ```powershell
-$env:NoDefaultCurrentDirectoryInExePath = 1; cmd /d /v:off /c --% claude mcp add --scope user rolecall -- rolecall mcp --dir "C:\Rolecall Files\Workspace"
-$env:NoDefaultCurrentDirectoryInExePath = 1; cmd /d /v:off /c --% codex mcp add rolecall -- rolecall mcp --dir "C:\Rolecall Files\Workspace"
-$env:NoDefaultCurrentDirectoryInExePath = 1; cmd /d /v:off /c --% gemini mcp add --scope user rolecall rolecall mcp -- --dir "C:\Rolecall Files\Workspace"
-$env:NoDefaultCurrentDirectoryInExePath = 1; cmd /d /v:off /c --% opencode mcp add rolecall --global -- rolecall mcp --dir "C:\Rolecall Files\Workspace"
+cmd /d /v:off /c --% set NoDefaultCurrentDirectoryInExePath=1& claude mcp add --scope user rolecall -- rolecall mcp --dir "C:\Rolecall Files\Workspace"
+cmd /d /v:off /c --% set NoDefaultCurrentDirectoryInExePath=1& codex mcp add rolecall -- rolecall mcp --dir "C:\Rolecall Files\Workspace"
+cmd /d /v:off /c --% set NoDefaultCurrentDirectoryInExePath=1& gemini mcp add --scope user rolecall rolecall mcp -- --dir "C:\Rolecall Files\Workspace"
+cmd /d /v:off /c --% set NoDefaultCurrentDirectoryInExePath=1& opencode mcp add rolecall --global -- rolecall mcp --dir "C:\Rolecall Files\Workspace"
 ```
 
 If Settings shows no command, your Workspace path contains a percent sign or ends with a
@@ -61,7 +61,15 @@ Both take the Workspace lock while they write and refuse stale writes.
 
 Settings shows no command when the Workspace path contains `%` or ends with a backslash. A
 Windows command cannot carry such a path safely. Add the server to your client's settings file
-instead. Keep everything else in that file, and write the path with the escaping the format needs:
+instead. Save a copy of that file first, then:
+
+- **It already has a `rolecall` entry:** change that entry. Do not add a second one.
+- **It already has other servers:** add only the `rolecall` part beside them, inside the same
+  `mcpServers` or `servers` braces, with a comma between entries. A second `mcpServers` can hide
+  the servers you have.
+- **It is new or empty:** use the whole example.
+
+Write the path with the escaping the format needs:
 
 - JSON: double each backslash. `D:\` becomes `"D:\\"`.
 - TOML: use single quotes, which take the path literally. `D:\` becomes `'D:\'`.
@@ -88,7 +96,8 @@ Add the entry under `mcpServers` in `~/.claude.json`, the user-level settings fi
 
 ### Codex
 
-Add the table to `~/.codex/config.toml`. See
+Add the table at the end of `~/.codex/config.toml`. If the file already has
+`[mcp_servers.rolecall]`, change that table, because Codex cannot read a file with two. See
 [Codex's MCP documentation](https://developers.openai.com/codex/mcp).
 
 ```toml
@@ -115,7 +124,8 @@ Add the entry under `mcpServers` in `~/.gemini/settings.json`. See
 
 ### opencode 2
 
-Add the server under `mcp.servers` in `~/.config/opencode/opencode.json`. Check the file's
+Add the server under `mcp.servers` in `~/.config/opencode/opencode.json`, or in
+`opencode.jsonc` in the same folder if you already have that file. Check the file's
 location in [opencode's MCP documentation](https://opencode.ai/docs/mcp-servers/) for your
 version, because older versions put servers directly under `mcp`.
 
