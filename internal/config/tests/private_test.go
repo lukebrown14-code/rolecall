@@ -138,11 +138,14 @@ func TestUpdateFilesArePrivateFromTheStart(t *testing.T) {
 	if err := config.SaveUpdateOffer(settings, []byte("[]")); err != nil {
 		t.Fatal(err)
 	}
+	// It also asks for those that are there already.
+	made := func(paths []string) []string { return slices.Compact(slices.Sorted(slices.Values(paths))) }
 	notices := filepath.Join(dir, "update-notices")
-	if want := []string{dir, notices}; !slices.Equal(k.NewFolders, want) {
+	if want := []string{dir, notices}; !slices.Equal(made(k.NewFolders), want) {
 		t.Errorf("folders made private = %q, want %q", k.NewFolders, want)
 	}
-	if len(k.NewFiles) != 2 || k.NewFiles[0] != filepath.Join(notices, "v1.0.0") || filepath.Dir(k.NewFiles[1]) != dir {
-		t.Errorf("files made private = %q, want the receipt and the offer's temporary file", k.NewFiles)
+	files := made(k.NewFiles)
+	if len(files) != 2 || filepath.Dir(files[0]) != dir || files[1] != filepath.Join(notices, "v1.0.0") {
+		t.Errorf("files made private = %q, want the offer's temporary file and the receipt", files)
 	}
 }
