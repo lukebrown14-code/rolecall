@@ -94,10 +94,12 @@ jobs:
             gocache-race-nogui-${{ runner.os }}-${{ matrix.group }}-
             gocache-race-nogui-${{ runner.os }}-
       # On a slow runner the largest packages can run past Go's 10-minute default.
+      # -race also turns on checkptr, which took 40% of the processor time of the upgrade tests,
+      # inside SQLite's translated C. It is off for that module only; our code keeps it.
       - name: Test the ${{ matrix.group }} packages
         run: |
           packages=$(scripts/ci-packages.sh ${{ matrix.group }} -tags nogui)
-          CGO_ENABLED=1 go test -timeout 30m -tags nogui -race $packages
+          CGO_ENABLED=1 go test -timeout 30m -tags nogui -race '-gcflags=modernc.org/...=-d=checkptr=0' $packages
 
   # Tests pin their own environment (internal/testenv); a developer shell with these
   # set must not change a result. Running in parallel with `go` keeps statement coverage
@@ -216,7 +218,7 @@ jobs:
           CGO_ENABLED=0 go test -tags nogui -run TestCLINoGUI ./cmd/rolecall/tests
 
   # The build without a window (ADR-0025). Tests of behaviour Windows does not have yet skip,
-  # and say which ticket adds it. The tests are split over five machines (scripts/ci-packages.sh);
+  # and say which ticket adds it. The tests are split over six machines (scripts/ci-packages.sh);
   # the other steps run on one of them.
   # A draft pull request skips them.
   windows:
@@ -225,7 +227,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [screens, mcp, store, upgrade, other]
+        group: [screens, mcp, store-internal, store-tests, upgrade, other]
     runs-on: windows-latest
     env:
       CGO_ENABLED: "0"

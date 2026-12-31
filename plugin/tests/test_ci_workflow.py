@@ -44,11 +44,19 @@ def test_windows_and_macos_use_unsynced_test_fs():
 
 
 def test_shards_include_mcp():
-    for name in ("go", "windows"):
-        assert "group: [screens, mcp, store, upgrade, other]" in job_block(name)
+    assert "group: [screens, mcp, store, upgrade, other]" in job_block("go")
+    # Windows runs `store` as two groups.
+    assert "group: [screens, mcp, store-internal, store-tests, upgrade, other]" in job_block("windows")
     # Four macOS machines: `other` runs the `upgrade` packages too.
     assert "group: [screens, mcp, store, other]" in job_block("macos")
     assert "scripts/ci-packages.sh upgrade" in job_block("macos")
+
+
+def test_race_detector_covers_every_package_and_checkptr_is_off_only_for_sqlite():
+    block = job_block("go")
+    assert "-race" in block
+    assert block.count("-gcflags") == 1
+    assert "'-gcflags=modernc.org/...=-d=checkptr=0'" in block
 
 
 def test_docs_only_pull_requests_gate_app_jobs():
