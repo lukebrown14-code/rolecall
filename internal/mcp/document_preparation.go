@@ -64,7 +64,7 @@ func getDocumentPreparation(s *store.Store) Tool {
 				LetterMaxWords: ws.LetterWordCap, LetterMinWords: ws.LetterWordMin,
 				KeySkillsMin: ws.KeySkillsMin, KeySkillsMax: ws.KeySkillsMax,
 				RemainingSteps: remainingDocumentSteps(*a),
-				Warnings:       adSummaryWarnings(a.JDCompleteness),
+				Warnings:       adSummaryWarnings(a.JDCompleteness, s.ArchivedApplication(folder)),
 			}, nil
 		})
 }
@@ -72,8 +72,10 @@ func getDocumentPreparation(s *store.Store) Tool {
 // adSummaryWarnings is the warning Document tools give when the saved ad is not the full
 // one. A summary can leave out requirements such as work rights or a fixed term, so it
 // tells the client to fetch the full ad first; it never blocks a build. completeness is
-// a.JDCompleteness: full, summary, blurb, or "" when unknown.
-func adSummaryWarnings(completeness string) []string {
+// a.JDCompleteness: full, summary, blurb, or "" when unknown. archived is whether the
+// Application is in the read-only archive: its ad cannot be replaced, so the warning says
+// that instead of telling the client to update it.
+func adSummaryWarnings(completeness string, archived bool) []string {
 	if completeness == "full" {
 		return nil
 	}
@@ -86,9 +88,16 @@ func adSummaryWarnings(completeness string) []string {
 	default:
 		what = "not the full ad (its completeness is unknown)"
 	}
+	if archived {
+		return []string{
+			"The saved ad is " + what + ", so it may leave out requirements such as work rights or a fixed term. " +
+				"This Application is in the read-only archive, so its ad cannot be replaced: tell the Owner what a summary may have left out.",
+		}
+	}
 	return []string{
 		"The saved ad is " + what + ", so it may leave out requirements such as work rights or a fixed term. " +
-			"Fetch the full ad first with fetch_ad, then save it over jd.md with update_jd (jd_completeness: full). " +
+			"Fetch the full ad with fetch_ad and check the text it returns and its warnings: save it over jd.md with update_jd, " +
+			"setting jd_completeness: full only when fetch_ad reports the whole ad, and keeping summary or blurb otherwise. " +
 			"If the full ad is no longer available, tell the Owner and proceed.",
 	}
 }

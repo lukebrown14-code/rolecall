@@ -125,7 +125,8 @@ func buildDocuments(b builds) Tool {
 			}
 			var warnings []string
 			if a, err := b.Store.Rescan(folder); err == nil && a != nil && a.Malformed == nil {
-				warnings = adSummaryWarnings(a.JDCompleteness)
+				// writableApplication refused the archive above, so an archived ad is never built.
+				warnings = adSummaryWarnings(a.JDCompleteness, false)
 			}
 			result, err := b.Application(ctx, folder, documents.Options{SkipURLCheck: in.SkipURLCheck, ResumePageTarget: in.ResumePageTarget, TemplatePreset: in.TemplatePreset})
 			if err != nil {

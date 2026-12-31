@@ -151,8 +151,8 @@ func TestBuildDocumentsWarnsOnSummaryAd(t *testing.T) {
 				}
 				return
 			}
-			if len(got.Warnings) != 1 || !strings.Contains(got.Warnings[0], "Fetch the full ad first with fetch_ad") {
-				t.Fatalf("warnings = %v, want one suggesting fetch_ad", got.Warnings)
+			if len(got.Warnings) != 1 || !strings.Contains(got.Warnings[0], "jd_completeness: full only when fetch_ad reports the whole ad") {
+				t.Fatalf("warnings = %v, want one advising to check the fetch", got.Warnings)
 			}
 		})
 	}

@@ -605,9 +605,12 @@ intact.
 the verified Profile facts. Both `get_document_preparation` and `build_documents` warn in
 `warnings` when `jd.md` holds only a summary or blurb of the ad, or when its completeness is
 unknown: a summary can leave out requirements such as work rights or a fixed term. The warning
-tells the client to fetch the full ad first with `fetch_ad` and save it over `jd.md` with
-`update_jd` (`jd_completeness: full`). It is a warning only, and never blocks a build: the Owner
-may still build when the full ad is no longer available. Save unsupported requirements in `gaps.md`. Use the returned revision
+tells the client to fetch the full ad with `fetch_ad`, check the text it returns and its warnings,
+and save it over `jd.md` with `update_jd` — setting `jd_completeness: full` only when `fetch_ad`
+reports the whole ad, and keeping `summary` or `blurb` otherwise. It is a warning only, and never
+blocks a build: the Owner may still build when the full ad is no longer available. For an
+Application in the read-only archive, the warning says the ad cannot be replaced, since the
+archive refuses writes. Save unsupported requirements in `gaps.md`. Use the returned revision
 as `expected_revision` for Application edits. Confirm an explicitly unclear Cover letter requirement
 before writing or building the Cover letter. The Resume can proceed. Omitted letters are skipped even if a draft still exists. Read current drafts before
 replacing them with `write_document`. Previous drafts and generated PDFs are retained in Desktop
