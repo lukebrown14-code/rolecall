@@ -16,11 +16,23 @@ var smallWords = []string{"of", "and", "the", "for", "in", "on", "at", "to", "a"
 
 var wordBreak = regexp.MustCompile(`[` + spaceChars + `_-]+`)
 
-// titlecase capitalises each word of a title or company for a PDF name. A word already
+// nameWordBreak is wordBreak without the hyphen, which an employer's name must keep:
+// "4-Sight Australia" is one name, and splitting it would change the name the letter
+// gate and the PDFs show.
+var nameWordBreak = regexp.MustCompile(`[` + spaceChars + `_]+`)
+
+// titlecase capitalises each word of a role title for a PDF name. A word already
 // spelled with a capital after its first letter ("GitLab") is left as it is.
-func titlecase(s string) string {
+func titlecase(s string) string { return titlecaseOn(wordBreak, s) }
+
+// companyTitlecase is the employer's name as the Build titles it: each word capitalised
+// as titlecase does, but with the hyphens kept, so a letter that names the company as
+// saved matches and the PDF names keep its hyphen.
+func companyTitlecase(s string) string { return titlecaseOn(nameWordBreak, s) }
+
+func titlecaseOn(boundaries *regexp.Regexp, s string) string {
 	var out []string
-	for i, w := range wordBreak.Split(strip(s), -1) {
+	for i, w := range boundaries.Split(strip(s), -1) {
 		switch {
 		case w == "":
 			continue

@@ -116,24 +116,30 @@ func writtenHere(t *testing.T, root string) (refused []string) {
 func TestABackupMadeHereWithHardNamesRestoresHere(t *testing.T) {
 	t.Parallel()
 	failIfSkipped(t)
-	root := collected()[fullDatabase](t)
-	refused := writtenHere(t, root)
-	t.Logf("%s refused %d of %d names: %q", runtime.GOOS, len(refused), len(hardNames), refused)
-	original := upgrade.Read(t, root)
-	done, err := opened(t, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]string{}
-	if runtime.GOOS == "windows" {
-		// Newer releases of Windows take a device name. Others do not, so a restore renames it on all.
-		for name, as := range map[string]string{"notes/CON.md": "notes/CON_.md", "notes/nul.txt": "notes/nul_.txt"} {
-			if !slices.Contains(refused, name) {
-				want[name] = as
+	for _, name := range []string{fullDatabase, fullLast} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			failIfSkipped(t)
+			root := collected()[name](t)
+			refused := writtenHere(t, root)
+			t.Logf("%s refused %d of %d names: %q", runtime.GOOS, len(refused), len(hardNames), refused)
+			original := upgrade.Read(t, root)
+			done, err := opened(t, root)
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
+			want := map[string]string{}
+			if runtime.GOOS == "windows" {
+				// Newer releases of Windows take a device name. Others do not, so a restore renames it on all.
+				for name, as := range map[string]string{"notes/CON.md": "notes/CON_.md", "notes/nul.txt": "notes/nul_.txt"} {
+					if !slices.Contains(refused, name) {
+						want[name] = as
+					}
+				}
+			}
+			restoredAndChecked(t, original, done.Backup, want)
+		})
 	}
-	restoredAndChecked(t, original, done.Backup, want)
 }
 
 // windowsForm is the name a Windows disk can hold for a name with characters it reserves, as

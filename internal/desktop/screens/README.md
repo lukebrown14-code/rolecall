@@ -41,7 +41,7 @@ stable when moving markup.
 | Profile | `profile.go` (directory, pages, answers), `profile_edit.go` (sections, Contact), `profile_entries.go` (jobs, projects, courses), `profile_file.go`, `profile_cv.go`, `profile_history.go` | `profile.html` and `profile-page/` |
 | Settings | `settings.go` (pages, answers), `settings_controls.go`, then one `settings_*.go` per page | `settings.html` and `settings/` |
 | Live refresh | `live_refresh.go` | `layout.html` loads `static/live-refresh.js` |
-| Downloads | `downloads.go`, `downloads_copy.go`, `downloads_batch.go` | `downloads.html` |
+| Downloads | `downloads.go`, `downloads_batch.go`, shared with MCP in [`downloads/`](../../downloads/downloads.go) | `downloads.html` |
 
 Add a partial to its feature folder. The screen loads every HTML file there.
 The list and Add routes share one parsed template set because adding a lead

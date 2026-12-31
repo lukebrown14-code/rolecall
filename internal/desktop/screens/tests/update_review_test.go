@@ -228,7 +228,7 @@ func TestUpdateRetentionDistinguishesWorkspacesAtTheSamePath(t *testing.T) {
 	if err := os.Rename(u.root, filepath.Join(filepath.Dir(u.root), "previous-search")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.CopyFS(u.root, os.DirFS("../../../../fixtures/v0.11-workspace")); err != nil {
+	if err := os.CopyFS(u.root, os.DirFS("../../../../fixtures/v0.12-workspace")); err != nil {
 		t.Fatal(err)
 	}
 	for range 4 {

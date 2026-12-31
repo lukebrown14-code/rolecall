@@ -112,6 +112,7 @@ func TestProfileDirectoryGroupsEveryPart(t *testing.T) {
 }
 
 func TestProfileDirectoryMarksTheDisplayedDestination(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, map[string]string{"profile/projects.md": "# Projects\n", "cv/general.md": "# Sam\n"})
 	importWorkspace(t, root)
 	r := startWithStore(t, migratedSettings(t, root))

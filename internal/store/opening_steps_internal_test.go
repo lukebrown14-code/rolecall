@@ -85,6 +85,25 @@ func Opened(root string) (bool, error) {
 	return opened, err
 }
 
+// BackupAsFound saves the backup that a build with no upgrade step for root's database saves
+// at its first open: whatever is wrong with the records is in it, and stops nothing.
+func BackupAsFound(root string) error {
+	s, err := openFolder(root, nil)
+	if err != nil {
+		return err
+	}
+	if s.db, err = workspaceDB(root); err != nil {
+		return err
+	}
+	defer func(db *sql.DB) { _ = db.Close() }(s.db)
+	version, err := databaseVersion(s.db)
+	if err != nil {
+		return err
+	}
+	_, err = s.backupWhole(version, false, nil)
+	return err
+}
+
 // Unopen makes root's database as one that this Rolecall has never opened, at version.
 func Unopen(root string, version int) error {
 	statements := []string{"DELETE FROM preferences WHERE name LIKE 'first_open_backup%'", "PRAGMA application_id=0"}

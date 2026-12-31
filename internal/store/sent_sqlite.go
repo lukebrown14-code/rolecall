@@ -56,6 +56,28 @@ func (s *Store) indexSent(tx *sql.Tx, folder string, id int64) error {
 	if err != nil {
 		return err
 	}
+	entries, err := manifestEntries(manifest, data)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if actual, found := sizes[entry.path]; !found || entry.size != actual {
+			return &advised{err: fmt.Errorf("missing or incomplete sent file %q", entry.path), path: manifest, line: entry.line,
+				do: "Put that file back in sent/ as it was sent, from a copy or a backup"}
+		}
+	}
+	return nil
+}
+
+// manifestEntry is one file a sent manifest lists, its path relative to sent/, on line.
+type manifestEntry struct {
+	path       string
+	size, line int
+}
+
+// manifestEntries is the files listed in data, the sent manifest at manifest.
+func manifestEntries(manifest string, data []byte) ([]manifestEntry, error) {
+	var entries []manifestEntry
 	for n, line := range strings.Split(string(data), "\n") {
 		raw, ok := strings.CutPrefix(line, "  - ")
 		if !ok {
@@ -63,18 +85,15 @@ func (s *Store) indexSent(tx *sql.Tx, folder string, id int64) error {
 		}
 		entry, _, err := parseFlow(raw)
 		if err != nil {
-			return &advised{err: err, path: manifest, line: n + 1, do: fixLine}
+			return nil, &advised{err: err, path: manifest, line: n + 1, do: fixLine}
 		}
 		size, ok := wholeNumber(entry["bytes"])
 		if !ok || entry["path"] == "" {
-			return &advised{err: errors.New("a sent file needs a path and its size in bytes"), path: manifest, line: n + 1, do: fixLine}
+			return nil, &advised{err: errors.New("a sent file needs a path and its size in bytes"), path: manifest, line: n + 1, do: fixLine}
 		}
-		if actual, found := sizes[entry["path"]]; !found || size != actual {
-			return &advised{err: fmt.Errorf("missing or incomplete sent file %q", entry["path"]), path: manifest, line: n + 1,
-				do: "Put that file back in sent/ as it was sent, from a copy or a backup"}
-		}
+		entries = append(entries, manifestEntry{path: entry["path"], size: size, line: n + 1})
 	}
-	return nil
+	return entries, nil
 }
 
 func (s *Store) verifySent(f *os.File) error {

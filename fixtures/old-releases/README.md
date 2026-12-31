@@ -12,24 +12,30 @@ All data is fictional: Owner Alex Quinn at `example.test`, invented employers, a
 | v0.8.0 | 2 | `v0.8.0/` | Complete |
 | v0.9.0 | 2 | `v0.9.0/` | Complete |
 | v0.10.1 | 2 | `v0.10.1/` | Complete |
-| v0.11.2 | not checked here | not here; see below | The v0.11 Workspace is `fixtures/v0.11-workspace` in #520 (PR #574, branch `v1-520-first-open-backup-tests`) |
+| v0.12 | 4 | not here; see below | `fixtures/v0.12-workspace`, made from `main` before v0.12.0 was released |
+| v0.11.2 | 3 | not here; see below | The v0.11 Workspace is `fixtures/v0.11-workspace` in #520 (PR #574, branch `v1-520-first-open-backup-tests`) |
 
 ## Made to hold everything
 
-Two more Workspaces serve the upgrade comparison (#524, `internal/testenv/upgrade`). Its damage tests use them.
+Three more Workspaces serve the upgrade comparison (#524, `internal/testenv/upgrade`). Its damage tests use them.
 
 | Folder | What it is | How it was made |
 | --- | --- | --- |
 | `v0.11.2-full/` | A schema 3 Workspace with rows in every table | [`generate-v0.11.2-full.go.txt`](generate-v0.11.2-full.go.txt), run inside a checkout of the `v0.11.2` tag as `cmd/genfull/main.go`: `CGO_ENABLED=0 go run -tags nogui ./cmd/genfull <new folder>`. It calls that release's own `store` functions. |
+| `v0.12-full/` | A schema 4 Workspace with all that `v0.11.2-full/` has, and what v0.12 adds | [`generate-v0.12-full.go.txt`](generate-v0.12-full.go.txt), run the same way inside a checkout of `main` at `d6db5f03`, just before v0.12.0 was released. |
 | `v0.7.4-full/` | A Workspace from before the database that **mixes several periods** | **Written by hand** to the file layout in `docs/reference/SCHEMA.md`. No release made it. v0.7.4 itself wrote no `sent/manifest.yml`, attached files, `form-answers.yml` or `.previous/`. |
 
-Both hold phone form answers, an attached Resume and cover letter, Resume and Cover letter Template overrides, a note of over 400 lines, passages that are not in English, and a file whose name starts like the database's.
+All hold phone form answers, an attached Resume and cover letter, Resume and Cover letter Template overrides, a note of over 400 lines, passages that are not in English, and a file whose name starts like the database's.
 
-Only `v0.11.2-full/` holds what a database alone keeps: a deleted attached CV (`cv_file`), an interview, an assessment and another Application event, a submission waiting for verification, and replaced notes.
+Only the two with a database hold what a database alone keeps: a deleted attached CV (`cv_file`), an interview, an assessment and another Application event, a submission waiting for verification, and replaced notes.
 
-The generator walks slices, not Go maps, so two runs give the same history. Clock times, and the names the release picks at random (submission folders and `resume-sources/`), still differ. A random `resume-sources` name of ten digits matches the personal-data phone pattern, so run `scripts/check-personal-data.py .` after regenerating.
+Each generator walks slices, not Go maps, so two runs give the same history. Clock times, and the names the release picks at random (submission folders and `resume-sources/`), still differ. A random `resume-sources` name of ten digits matches the personal-data phone pattern, so run `scripts/check-personal-data.py .` after regenerating.
 
-The `.gitignore` in `v0.11.2-full/` ignores everything, so add files under it with `git add -f`.
+`v0.12-full/` also holds Skipped ads with their details, one of them kept with a deleted Track, a deleted Source, a Source the Owner confirmed, and what a Sweep last read of a board.
+
+If v0.12.0 changes the database format after `d6db5f03`, make both v0.12 Workspaces again from its tag.
+
+The `.gitignore` in each of the two ignores everything, so add files under it with `git add -f`.
 
 ## Release folders
 
@@ -62,6 +68,10 @@ Run each release with `HOME` and `XDG_*` set to a scratch folder, and `--dir` se
 
 - The v0.11 Workspace is `fixtures/v0.11-workspace`, made by the real v0.11.2 program in #520 (PR #574). This folder does not copy it.
 - Here, the release's AI guardrails default to "Ask each time", and MCP refuses every write with `cannot_ask`. The guardrails stay as they are.
+
+**v0.12 (made here)**
+
+- `fixtures/v0.12-workspace` is a copy of `fixtures/v0.11-workspace` that `store.OpenWorkspace` of `main` at `d6db5f03` opened, which upgraded it to schema 4. The backup it saved beside the folder and `.rolecall-lock` are left out.
 
 ## Personal-data guard
 

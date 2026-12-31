@@ -209,6 +209,31 @@ func TestAddCreatesTheLeadThroughTheStore(t *testing.T) {
 	}
 }
 
+func TestOwnerAddsLeadDespiteTitleRule(t *testing.T) {
+	t.Parallel()
+	r, cookie, root := addServer(t, `{"tracks":["SWE"],"search_rules":{"exclude_titles":["Cloud"]}}`)
+	token := addToken(t, r, cookie)
+	nonce, _ := addDialog(t, r, cookie)
+	form := validAdd()
+	form.Set("nonce", nonce)
+	form.Del("closes")
+	says(t, body(t, addPost(r, cookie, token, "/leads/add", form)), "Added Lead · Cloud Engineer")
+
+	s := another(t, root)
+	verdicts, err := s.CheckRules(sweep.CompileBlockers, addNow)
+	if err != nil || len(verdicts) != 0 {
+		t.Fatalf("title rule would dismiss the Owner's Lead: %v, %v", verdicts, err)
+	}
+	apps := createdApps(t, root)
+	if len(apps) != 1 || apps[0].Title != "Cloud Engineer" || apps[0].FilterOverruled {
+		t.Fatalf("saved Applications = %+v", apps)
+	}
+	wrote, err := s.DismissByRule(apps[0].Folder, store.FilterTitle, "title contains Cloud", addNow)
+	if err != nil || wrote {
+		t.Fatalf("direct title dismissal wrote %t, error %v", wrote, err)
+	}
+}
+
 func TestAddRefusesEachInvalidField(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

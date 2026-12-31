@@ -763,7 +763,7 @@ func checkFlowFields(raw string, allowed ...string) error {
 	return nil
 }
 
-func (s *Store) createApplication(folder string, row *applicationColumnsRow, a *RoleAssessment) error {
+func (s *Store) createApplication(folder string, row *applicationColumnsRow, a *RoleAssessment, skippedKey string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -771,6 +771,11 @@ func (s *Store) createApplication(folder string, row *applicationColumnsRow, a *
 	defer func() { _ = tx.Rollback() }()
 	if _, err = s.insertRow(tx, folder, row); err != nil {
 		return err
+	}
+	if skippedKey != "" {
+		if _, err = tx.Exec("DELETE FROM skipped_ads WHERE ad_key=?", skippedKey); err != nil {
+			return err
+		}
 	}
 	if a != nil {
 		if _, err = tx.Exec(`INSERT INTO application_assessments(application_id,fit_level,fit_evidence,transferable_skills,gaps,uncertainty,predicted_interest,interest_reasoning)

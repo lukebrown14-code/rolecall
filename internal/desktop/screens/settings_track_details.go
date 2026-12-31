@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -24,6 +25,7 @@ const (
 	roleGapsField     = "gaps"
 )
 
+const saveSkippedPath = "/settings/track/save-skipped"
 const trackOverridePath = "/settings/track/override"
 
 // trackCategories are what a Track can search differently by, as its page lists them.
@@ -94,7 +96,22 @@ func (a *app) trackPage(page *settingsPage, read *settingsRead, name, uses strin
 		Controls: []control{{Actions: []rowAction{
 			{Label: "Rename", AccessibleName: "Rename " + name, Href: a.path(trackRenamePath) + "?" + fieldName + "=" + url.QueryEscape(name), Quiet: true},
 			a.trackRemoveAction(name, inUse)}}}}
-	page.Settings = append(page.Settings, add, pitch, own)
+	page.Settings = append(page.Settings, add, pitch)
+	ads, err := a.workspace.SkippedAds(name)
+	if err != nil {
+		return err
+	}
+	skipped := setting{ID: trackID(name) + "-skipped", Label: "Skipped ads", Why: "Save an ad as a Lead to keep it even if a Search rule excludes it."}
+	for _, ad := range ads {
+		row := setting{ID: "skip-" + ad.AdKey, Label: "Job details weren’t kept", Why: ad.Reason}
+		if ad.Title != "" && ad.Company != "" {
+			row.Label = ad.Title + " · " + ad.Company
+			row.Why = ad.Date + " · " + ad.Reason
+			row.Controls = []control{{Note: ad.URL, Actions: []rowAction{{Label: "Save as Lead", AccessibleName: "Save as Lead " + row.Label, Post: true, Href: a.path(saveSkippedPath) + "?track=" + url.QueryEscape(name), Field: "ad_key", Value: ad.AdKey}}}}
+		}
+		skipped.Inside = append(skipped.Inside, row)
+	}
+	page.Settings = append(page.Settings, skipped, own)
 	return nil
 }
 
@@ -244,5 +261,16 @@ func (a *app) saveTrackPositioning(t *template.Template) http.HandlerFunc {
 			return
 		}
 		a.answerSettings(w, r, t, settingsView{Page: pageTracks, Track: name}, feedback{Message: "Saved how to present you for " + name})
+	}
+}
+
+func (a *app) saveSkippedAd(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name := r.FormValue(paramTrack)
+		if err := a.workspace.SaveSkippedAd(name, r.FormValue("ad_key"), time.Now()); err != nil {
+			a.formError(w, t, err, nil)
+			return
+		}
+		a.answerSettings(w, r, t, settingsView{Page: pageTracks, Track: name}, feedback{Message: "Saved as Lead"})
 	}
 }

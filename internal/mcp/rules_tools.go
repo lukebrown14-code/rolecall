@@ -24,7 +24,7 @@ func rulesTools(s *store.Store, w *writer) []Tool {
 
 // ruleReason is one Search rule an Application breaks.
 type ruleReason struct {
-	Reason  string `json:"reason" jsonschema:"the filter_reason the rule records"`
+	Reason  string `json:"reason" jsonschema:"the Search rule that matched"`
 	Note    string `json:"note" jsonschema:"what about the Application breaks the rule"`
 	Certain bool   `json:"certain" jsonschema:"false for a borderline posting age the Owner must judge"`
 }
@@ -92,7 +92,7 @@ type applyRulesInput struct {
 type ruleResult struct {
 	ID        string `json:"id"`
 	Dismissed bool   `json:"dismissed"`
-	Reason    string `json:"reason,omitempty" jsonschema:"the filter_reason recorded"`
+	Reason    string `json:"reason,omitempty" jsonschema:"the Search rule that led to dismissal"`
 	Note      string `json:"note,omitempty" jsonschema:"the filter_note recorded"`
 	Code      Code   `json:"code,omitempty" jsonschema:"why it was not dismissed"`
 	Message   string `json:"message,omitempty"`
@@ -262,7 +262,8 @@ func driftFolder(s *store.Store, id string) (string, *Error) {
 	return folder, nil
 }
 
-// factErrors is the Build's fact gate over one Document.
-func factErrors(master, projects, text string, letter bool) []string {
-	return documents.Gates{Profile: documents.Profile{Master: master, Projects: projects}}.FactErrors(text, letter)
+// factErrors is the Build's fact gate over one Document; company is the employer of a
+// letter, whose name's own digits are not claims.
+func factErrors(master, projects, text string, letter bool, company string) []string {
+	return documents.Gates{Profile: documents.Profile{Master: master, Projects: projects}}.FactErrors(text, letter, company)
 }
