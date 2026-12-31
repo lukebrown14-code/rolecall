@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWindowsReminderShowsWhenSettingIsUnreadable(t *testing.T) {
@@ -28,5 +30,16 @@ $toast = 'toast shown'
 				t.Fatalf("show wanted %t, stdout %q, stderr %q, error %v", tc.show, got.Stdout, got.Stderr, got.Err)
 			}
 		})
+	}
+}
+
+// Closing Rolecall must not wait out the time limit of a slow reminder.
+func TestWindowsReminderStopsWhenRolecallCloses(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(time.Second, cancel)
+	start := time.Now()
+	got := runWindowsReminderScript(ctx, "Start-Sleep 60", "")
+	if took := time.Since(start); got.Err == nil || took > 10*time.Second {
+		t.Fatalf("stopped after %v with error %v, want an error well before the time limit", took, got.Err)
 	}
 }

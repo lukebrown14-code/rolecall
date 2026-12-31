@@ -717,7 +717,7 @@ func workspaceWithDueInterview(t *testing.T) (string, string) {
 // The Electron app's Go program sends reminders, also when --dir names the Workspace and config.toml
 // does not.
 func TestDesktopPipeRunsDueRemindersThroughTheSystemCommand(t *testing.T) {
-	testenv.SkipOnWindows(t, "the Unix shell stand-in is covered by a native executable stand-in on Windows")
+	testenv.SkipOnWindows(t, "the stand-in is a Unix shell script; reminders_windows_test.go covers the Windows script")
 	workspace, home := workspaceWithDueInterview(t)
 	commands := t.TempDir()
 	logPath := filepath.Join(t.TempDir(), "args")
