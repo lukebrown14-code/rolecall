@@ -82,6 +82,7 @@ func check(t *testing.T, q tracker.Query, want ...string) {
 }
 
 func TestRowsOfEveryView(t *testing.T) {
+	t.Parallel()
 	check(t, query(tracker.Leads, tracker.ViewLeads), "lead-ageing", "lead-soon", "lead-later", "lead-open", "lead-expired")
 	check(t, query(tracker.Leads, tracker.ViewDismissed), "dismissed")
 	check(t, query(tracker.Leads, tracker.ViewFiltered), "filtered")
@@ -97,17 +98,20 @@ func TestRowsOfEveryView(t *testing.T) {
 }
 
 func TestAViewOfAnotherScreenHasNoRows(t *testing.T) {
+	t.Parallel()
 	check(t, query(tracker.Leads, tracker.ViewAll))
 	check(t, query(tracker.Pipeline, tracker.ViewDeadlines))
 }
 
 func TestLeadsNewestFirstMixesExpiredBackIn(t *testing.T) {
+	t.Parallel()
 	q := query(tracker.Leads, tracker.ViewLeads)
 	q.Sort = tracker.SortNewest
 	check(t, q, "lead-expired", "lead-open", "lead-soon", "lead-later", "lead-ageing")
 }
 
 func TestTrackFilter(t *testing.T) {
+	t.Parallel()
 	q := query(tracker.Drafts, tracker.ViewDeadlines)
 	q.Track = tracker.OnTrack("Platform")
 	check(t, q, "draft")
@@ -125,6 +129,7 @@ func TestTrackFilter(t *testing.T) {
 }
 
 func TestSearch(t *testing.T) {
+	t.Parallel()
 	q := query(tracker.Pipeline, tracker.ViewAll)
 	q.Search = "APPLIED"
 	check(t, q, "applied-due", "applied-new")
@@ -145,6 +150,7 @@ func TestSearch(t *testing.T) {
 }
 
 func TestElsewhere(t *testing.T) {
+	t.Parallel()
 	x := tracker.NewIndex(sample())
 	q := query(tracker.Leads, tracker.ViewLeads)
 	q.Search = "draft"
@@ -167,6 +173,7 @@ func TestElsewhere(t *testing.T) {
 }
 
 func TestLocation(t *testing.T) {
+	t.Parallel()
 	for _, a := range sample() {
 		s, v := tracker.Location(a)
 		if !slices.Contains(tracker.Views(s), v) {
@@ -176,6 +183,7 @@ func TestLocation(t *testing.T) {
 }
 
 func TestPostingAgeAndWarning(t *testing.T) {
+	t.Parallel()
 	a := role("aged", store.StatusLead, "2026-06-01", func(a *store.Application) { a.Posted = "2026-05-18" })
 	if got := tracker.PostedAge(a, now); got != "28d" {
 		t.Errorf("PostedAge = %q", got)
@@ -191,6 +199,7 @@ func TestPostingAgeAndWarning(t *testing.T) {
 }
 
 func TestReadableCountsMatchDisplayedRows(t *testing.T) {
+	t.Parallel()
 	apps := sample()
 	apps[0].Malformed = errors.New("unreadable")
 	x := tracker.NewIndex(apps)
@@ -235,6 +244,7 @@ func TestCountingDoesNotAllocateListsAsMatchesGrow(t *testing.T) {
 }
 
 func TestLeadsPreferredPlaceBreaksDeadlineTies(t *testing.T) {
+	t.Parallel()
 	in := func(place, fit string) func(*store.Application) {
 		return func(a *store.Application) { a.Location, a.Fit = place, fit }
 	}

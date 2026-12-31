@@ -12,6 +12,7 @@ import (
 
 // Neither way to publish replaces what has the name already, whatever that is.
 func TestPublishingReplacesNothing(t *testing.T) {
+	t.Parallel()
 	for way, publish := range map[string]func(from, to string) error{
 		"with the system's operation": publishNew, "without it": publishWithoutRenameNew,
 	} {
@@ -70,6 +71,7 @@ func TestPublishingReplacesNothing(t *testing.T) {
 // A crash between the two halves of the way without the system's operation leaves the database
 // with two names. The next open takes the first away.
 func TestADatabaseWithTwoNamesLosesTheFirst(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	database, staged := filepath.Join(root, databaseName), filepath.Join(root, originalDir, databaseName)
 	if err := os.Mkdir(filepath.Dir(staged), 0o700); err != nil {
@@ -101,6 +103,7 @@ func TestADatabaseWithTwoNamesLosesTheFirst(t *testing.T) {
 
 // One entry reached by two paths is not two names: taking one away would lose the file.
 func TestAFileKeepsItsOnlyName(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	file, other, alias := filepath.Join(root, "file"), filepath.Join(root, "other"), filepath.Join(root, "alias")
 	if err := errors.Join(os.WriteFile(file, []byte("one"), 0o600), os.WriteFile(other, []byte("one"), 0o600)); err != nil {

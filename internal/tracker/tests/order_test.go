@@ -27,6 +27,7 @@ func ordered(t *testing.T, q tracker.Query, rows []store.Application, want ...st
 // One deadline is settled by Fit, best first, and one Fit by posting date, newest first,
 // with no posting date last. The names run against that order, so folders do not give it.
 func TestLeadsOnOneDeadlineGoByFitThenPosted(t *testing.T) {
+	t.Parallel()
 	day := closes("2026-07-01")
 	lead := func(name string, edit ...func(*store.Application)) store.Application {
 		return role(name, store.StatusLead, "2026-06-01", append(edit, day)...)
@@ -41,6 +42,7 @@ func TestLeadsOnOneDeadlineGoByFitThenPosted(t *testing.T) {
 }
 
 func TestDismissedIsNewestFirst(t *testing.T) {
+	t.Parallel()
 	ordered(t, query(tracker.Leads, tracker.ViewDismissed), []store.Application{
 		role("a-oldest", store.StatusDismissed, "2026-06-01"),
 		role("b-newest", store.StatusDismissed, "2026-06-09"),
@@ -49,6 +51,7 @@ func TestDismissedIsNewestFirst(t *testing.T) {
 }
 
 func TestInterviewingPutsFollowUpsFirst(t *testing.T) {
+	t.Parallel()
 	ordered(t, query(tracker.Pipeline, tracker.ViewInterviewing), []store.Application{
 		role("recent", store.StatusInterviewing, "2026-06-12"),
 		role("due", store.StatusInterviewing, "2026-05-20"),
@@ -57,6 +60,7 @@ func TestInterviewingPutsFollowUpsFirst(t *testing.T) {
 }
 
 func TestEqualDatesGoByFolder(t *testing.T) {
+	t.Parallel()
 	ordered(t, query(tracker.Pipeline, tracker.ViewOffer), []store.Application{
 		role("c", store.StatusOffer, "2026-06-01"), role("a", store.StatusOffer, "2026-06-01"), role("b", store.StatusOffer, "2026-06-01"),
 	}, "a", "b", "c")
@@ -72,6 +76,7 @@ func TestEqualDatesGoByFolder(t *testing.T) {
 // from another screen, and not from a view beside it. The rows are Rows, as a front end
 // that lists All would pass.
 func TestElsewhereDoesNotCountAll(t *testing.T) {
+	t.Parallel()
 	rows := func(s tracker.Screen, v tracker.View) []store.Application {
 		q := query(s, v)
 		q.Search = "offer"
@@ -94,6 +99,7 @@ func TestElsewhereDoesNotCountAll(t *testing.T) {
 // A Lead with a deadline is listed in Leads and, through Deadlines, under Drafts: once on
 // each screen.
 func TestElsewhereCountsALeadOnceOnEachScreen(t *testing.T) {
+	t.Parallel()
 	q := query(tracker.Pipeline, tracker.ViewAll)
 	q.Search = "lead-soon"
 	want := []tracker.Match{

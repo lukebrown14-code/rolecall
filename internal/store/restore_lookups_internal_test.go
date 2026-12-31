@@ -114,6 +114,7 @@ func readings(t *testing.T, root string) string {
 
 // Every name is planned for, alone and beside its own file.
 func TestEveryLookedUpNameIsKeptFree(t *testing.T) {
+	t.Parallel()
 	for _, name := range looked() {
 		file := ""
 		if strings.HasSuffix(name, "/") {
@@ -244,6 +245,7 @@ func TestRestoreNeverRenamesACVsWordFile(t *testing.T) {
 
 // Names made from another file's: a CV's kept copy, and an ending spelled otherwise.
 func TestRestoreKeepsDerivedNamesFree(t *testing.T) {
+	t.Parallel()
 	digest := strings.Repeat("ab", 32)
 	for name, held := range map[string][]string{
 		"cv/.previous/web.md":              {"cv", "cv/web.md", "cv/.previous", "cv/.previous/Web.md"},

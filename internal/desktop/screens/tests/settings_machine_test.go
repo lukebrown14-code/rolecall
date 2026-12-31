@@ -32,10 +32,7 @@ func startMachineSettings(t *testing.T) *machineSettingsRun {
 // options for the server.
 func startMachineSettingsWith(t *testing.T, lines string, opts ...screens.Option) *machineSettingsRun {
 	t.Helper()
-	root := filepath.Join(t.TempDir(), "workspace")
-	if err := testenv.PrepareSQLiteFixture(root, fixture); err != nil {
-		t.Fatal(err)
-	}
+	root := testenv.ImportedFixture(t, fixture)
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
 	path := config.Path(home)

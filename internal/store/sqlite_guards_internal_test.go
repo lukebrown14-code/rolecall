@@ -15,10 +15,7 @@ import (
 // sqliteFern opens the restart fixture as a SQLite Workspace and returns its one folder.
 func sqliteFern(t *testing.T) (*Store, string) {
 	t.Helper()
-	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("../../fixtures/restart-workspace")); err != nil {
-		t.Fatal(err)
-	}
+	root := copyRestartImported(t)
 	s, err := OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
@@ -44,6 +41,7 @@ func title(t *testing.T, s *Store, folder string) string {
 // A change built on a read another writer has since replaced is refused, and the other
 // writer's change stands.
 func TestSQLiteStaleRevisionIsAConflict(t *testing.T) {
+	t.Parallel()
 	s, folder := sqliteFern(t)
 	other, err := OpenWorkspace(s.root)
 	if err != nil {
@@ -67,6 +65,7 @@ func TestSQLiteStaleRevisionIsAConflict(t *testing.T) {
 // An edit may only append to the Status history: one that drops or alters an entry is
 // refused and the stored history is unchanged.
 func TestSQLiteStatusHistoryRewriteIsRefused(t *testing.T) {
+	t.Parallel()
 	for name, rewrite := range map[string]func([]StatusEntry) []StatusEntry{
 		"dropped": func([]StatusEntry) []StatusEntry {
 			return []StatusEntry{{Status: StatusShortlisted, At: "2026-09-25"}}
@@ -98,6 +97,7 @@ func TestSQLiteStatusHistoryRewriteIsRefused(t *testing.T) {
 
 // While a browser submission is open, the Status changes only with its attempt.
 func TestSQLiteStatusChangeDuringSubmissionIsRefused(t *testing.T) {
+	t.Parallel()
 	s, folder := sqliteFern(t)
 	if err := os.Mkdir(filepath.Join(folder, outDir), 0o700); err != nil {
 		t.Fatal(err)
@@ -129,6 +129,7 @@ func TestSQLiteStatusChangeDuringSubmissionIsRefused(t *testing.T) {
 // A write changes only what it names: every other column keeps its stored value exactly,
 // not the value its text form reads back as.
 func TestSQLiteWriteKeepsOtherColumnsAsStored(t *testing.T) {
+	t.Parallel()
 	s, folder := sqliteFern(t)
 	stored := "caf\xe9 board" // not UTF-8: it reads as "caf� board"
 	if _, err := s.db.Exec("UPDATE applications SET source=?, pay_min=? WHERE folder=?", stored, 120000.5, s.relativePath(folder)); err != nil {
@@ -153,6 +154,7 @@ func TestSQLiteWriteKeepsOtherColumnsAsStored(t *testing.T) {
 // A write that names a key the record has no column for, or gives a key a value its rules
 // refuse, is refused, and the record is as it was.
 func TestSQLiteWriteRefusesWhatTheRecordCannotHold(t *testing.T) {
+	t.Parallel()
 	for name, keys := range map[string]map[string]string{
 		"an unknown key":   {"mood": "hopeful"},
 		"a bad Fit":        {keyFit: "Superb"},

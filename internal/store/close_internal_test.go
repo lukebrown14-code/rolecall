@@ -83,6 +83,7 @@ func occupy(t *testing.T, s *Store) {
 
 // Close releases rolecall.sqlite even while something still watches it for commits.
 func TestCloseReleasesTheDatabaseFromItsWatcher(t *testing.T) {
+	t.Parallel()
 	s := watchedStore(t)
 	if err := s.WatchCommits(make(chan struct{}), time.Millisecond, func() {}); err != nil {
 		t.Fatal(err)
@@ -93,6 +94,7 @@ func TestCloseReleasesTheDatabaseFromItsWatcher(t *testing.T) {
 
 // A refresh that waits for something else does not hold Close up.
 func TestCloseDoesNotWaitForARefresh(t *testing.T) {
+	t.Parallel()
 	s := watchedStore(t)
 	entered, leave := make(chan struct{}, 1), make(chan struct{})
 	defer close(leave)
@@ -109,6 +111,7 @@ func TestCloseDoesNotWaitForARefresh(t *testing.T) {
 }
 
 func TestARefreshMayCloseTheStore(t *testing.T) {
+	t.Parallel()
 	s := watchedStore(t)
 	closed := make(chan error, 1)
 	if err := s.WatchCommits(make(chan struct{}), time.Millisecond, func() { closed <- s.Close() }); err != nil {
@@ -128,6 +131,7 @@ func TestARefreshMayCloseTheStore(t *testing.T) {
 
 // A watcher's query waits while another program keeps the database. Close cancels it.
 func TestCloseCancelsAWatchersQuery(t *testing.T) {
+	t.Parallel()
 	s := watchedStore(t)
 	w, _, err := s.watches.start(s)
 	if err != nil {
@@ -149,6 +153,7 @@ func TestCloseCancelsAWatchersQuery(t *testing.T) {
 
 // Closing just as a watcher begins a query ends the query. It once ended the whole program.
 func TestCloseAsAWatchersQueryBegins(t *testing.T) {
+	t.Parallel()
 	s := watchedStore(t)
 	for try := range 2000 {
 		w, _, err := s.watches.start(s)
@@ -175,6 +180,7 @@ func TestCloseAsAWatchersQueryBegins(t *testing.T) {
 
 // A watcher that is starting when the Store closes says that it does not watch.
 func TestCloseStopsAWatcherThatIsStarting(t *testing.T) {
+	t.Parallel()
 	s := watchedStore(t)
 	occupy(t, s)
 	started := make(chan error, 1)
@@ -191,6 +197,7 @@ func TestCloseStopsAWatcherThatIsStarting(t *testing.T) {
 
 // Closing begins before the last write has ended, and no watcher starts from then on.
 func TestNoWatcherStartsOnceClosingHasBegun(t *testing.T) {
+	t.Parallel()
 	s := watchedStore(t)
 	if !s.lock.enter() {
 		t.Fatal("the Store takes no write")
@@ -223,6 +230,7 @@ func (closingMeanwhile) Err() error { return context.Canceled }
 
 // Closing begins while a watcher opens what it needs. It is refused, and nothing keeps it.
 func TestAWatcherRefusedWhileClosingIsForgotten(t *testing.T) {
+	t.Parallel()
 	s := watchedStore(t)
 	watches := newCommitWatches()
 	watches.closing = closingMeanwhile{context.Background()}
@@ -236,6 +244,7 @@ func TestAWatcherRefusedWhileClosingIsForgotten(t *testing.T) {
 
 // Whichever of two calls returns first, the database is released by then.
 func TestASecondCloseWaitsForTheFirst(t *testing.T) {
+	t.Parallel()
 	s := watchedStore(t)
 	for range 3 {
 		if err := s.WatchCommits(make(chan struct{}), time.Millisecond, func() {}); err != nil {

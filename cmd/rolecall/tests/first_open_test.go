@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/desktop/window"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
@@ -143,6 +144,9 @@ func TestAFullDiskDuringTheFirstOpenBackupStopsTheOpen(t *testing.T) {
 // A Workspace V1 creates has nothing from before V1 to keep. This holds already, so it is not
 // skipped: it stops #521 from backing up every Workspace it has not seen.
 func TestANewWorkspaceNeedsNoFirstOpenBackup(t *testing.T) {
+	if !window.BuiltWithGUI() {
+		t.Skip("nogui build refuses default window mode before first-run starter setup")
+	}
 	binary := buildRolecall(t)
 	home := t.TempDir()
 	root := filepath.Join(home, ".rolecall", "workspace")
