@@ -357,7 +357,7 @@ func (v workspaceView) passing(places *area, now time.Time) func([]Candidate) in
 			}
 			seen[key], seen[url] = true, true
 			inside, _ := places.judge(j.Location)
-			_, ruled := v.settings.Rules.Judge(j.Source, j.Posted, now).Deciding()
+			_, ruled := v.settings.Rules.Judge(j.Source, j.Posted, j.Title, now).Deciding()
 			if len(v.roles.matchesTrack(j.Title, v.tracks)) > 0 && inside && !ruled && len(v.settings.Blockers(j.ruleText())) == 0 {
 				found++
 			}

@@ -96,9 +96,10 @@ func TestAnAPISourceIsCheckedOnlyAfterASuccessfulRead(t *testing.T) {
 		}
 		return ok(r, `[{"text":"Software Engineer","hostedUrl":"https://jobs.example.test/1"},
 			{"text":"Software Engineer","hostedUrl":"https://jobs.example.test/2","descriptionPlain":"COBOL needed"},
-			{"text":"Chef","hostedUrl":"https://jobs.example.test/3"}]`), nil
+			{"text":"Chef","hostedUrl":"https://jobs.example.test/3"},
+			{"text":"Principal Software Engineer","hostedUrl":"https://jobs.example.test/4"}]`), nil
 	})
-	s, _ := openWorkspace(t, `{"tracks":["SWE"],"blockers":["COBOL"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["acme"]}]}`)
+	s, _ := openWorkspace(t, `{"tracks":["SWE"],"blockers":["COBOL"],"search_rules":{"exclude_titles":["principal"]},"sources":[{"name":"lever","type":"api","platform":"lever","targets":["acme"]}]}`)
 	if got := listed(t, s, "lever").Trust; got.Label != sweep.LabelUnconfirmed || got.Boards[0].SearchedOn != "" || got.Boards[0].Found != nil {
 		t.Errorf("before a read = %+v", got)
 	}
