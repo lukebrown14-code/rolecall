@@ -193,6 +193,9 @@ func OpenWithFileSystem(root string, files FileSystem) (*Store, error) {
 func openFolder(root string, files FileSystem) (*Store, error) {
 	// Cleaned, so the root is a prefix of every path joined under it: "./ws" joins as "ws/…".
 	root = filepath.Clean(root)
+	if err := RefuseWSL(root); err != nil {
+		return nil, err
+	}
 	info, err := os.Stat(root)
 	if err != nil {
 		return nil, err
