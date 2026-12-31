@@ -56,33 +56,50 @@ func buildSessionOn(t *testing.T, files store.FileSystem) (session *sdk.ClientSe
 func buildSessionWith(t *testing.T, files store.FileSystem, extra map[string]string) (session *sdk.ClientSession, root string, tools *testenv.BuildTools) {
 	t.Helper()
 	tools = testenv.FakeBuildTools(t)
-	root = t.TempDir()
-	for rel, text := range map[string]string{
-		"workspace.json":            `{"tracks":["SWE"]}`,
-		"profile/master-profile.md": buildProfile,
-		"cv/general.md":             buildResume,
-		"jobs/SWE/acme/meta.yml": "schema: 1\ntitle: Developer\ncompany: Acme\ntrack: SWE\nresume_only: true\n" +
-			"status_log:\n  - {status: Lead, at: 2026-09-24T01:00:00Z}\n",
-		"jobs/SWE/acme/jd.md":     "Acme needs a developer.\n",
-		"jobs/SWE/acme/resume.md": buildResume,
-	} {
-		writeFile(t, filepath.Join(root, filepath.FromSlash(rel)), text)
+	populateBase := func(dir string) error {
+		for rel, text := range map[string]string{
+			"workspace.json":            `{"tracks":["SWE"]}`,
+			"profile/master-profile.md": buildProfile,
+			"cv/general.md":             buildResume,
+			"jobs/SWE/acme/meta.yml": "schema: 1\ntitle: Developer\ncompany: Acme\ntrack: SWE\nresume_only: true\n" +
+				"status_log:\n  - {status: Lead, at: 2026-09-24T01:00:00Z}\n",
+			"jobs/SWE/acme/jd.md":     "Acme needs a developer.\n",
+			"jobs/SWE/acme/resume.md": buildResume,
+		} {
+			path := filepath.Join(dir, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
-	for rel, text := range extra {
-		writeFile(t, filepath.Join(root, filepath.FromSlash(rel)), text)
-	}
-	imported, err := store.OpenWorkspace(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	testenv.AllowGuardrails(t, imported)
-	if err := imported.Close(); err != nil {
-		t.Fatal(err)
+	if len(extra) == 0 {
+		root = testenv.ImportedWorkspace(t, "mcp-build-base", populateBase)
+	} else {
+		root = t.TempDir()
+		if err := populateBase(root); err != nil {
+			t.Fatal(err)
+		}
+		for rel, text := range extra {
+			writeFile(t, filepath.Join(root, filepath.FromSlash(rel)), text)
+		}
+		imported, err := store.OpenWorkspace(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		testenv.AllowGuardrails(t, imported)
+		if err := imported.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	s, err := store.OpenWithFileSystem(root, files)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	clientSide, serverSide := sdk.NewInMemoryTransports()
 	server := mcp.NewServer("1.2.3", mcp.Tools(s, defaultDays))

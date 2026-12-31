@@ -8,6 +8,8 @@ import (
 	"os"
 	"sync"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // Unset lists the settings that could select a developer's own Editor, Plugin or config.
@@ -51,6 +53,9 @@ func Hermetic() {
 // Main is a TestMain body: Hermetic, the package's tests, then any package cleanups.
 func Main(m *testing.M) {
 	Hermetic()
+	if os.Getenv("ROLECALL_UNSYNCED_TEST_FS") == "1" {
+		store.SetUnsyncedForTest(true)
+	}
 	code := m.Run()
 	runCleanups()
 	os.Exit(code)

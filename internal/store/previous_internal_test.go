@@ -25,6 +25,7 @@ func (e editedFS) CreateTemp(dir, pattern string) (AtomicFile, error) {
 // An Editor does not take the lock. What it saves after the copy is made is in no copy, so
 // it is not replaced.
 func TestAnEditAfterTheCopyIsNotReplaced(t *testing.T) {
+	t.Parallel()
 	s, folder := lockBench(t)
 	path := filepath.Join(folder, "resume.md")
 	s.files = editedFS{path: path, text: "Saved just now.\n"}
@@ -40,6 +41,7 @@ func TestAnEditAfterTheCopyIsNotReplaced(t *testing.T) {
 // Only a Store that KeepingPrevious returned keeps copies: ordinary writes through the
 // store make none.
 func TestAnOrdinaryWriteKeepsNoCopy(t *testing.T) {
+	t.Parallel()
 	s, folder := lockBench(t)
 	if err := s.WriteDocument(folder, "resume.md", []byte("New.\n")); err != nil {
 		t.Fatal(err)
@@ -55,6 +57,7 @@ func TestAnOrdinaryWriteKeepsNoCopy(t *testing.T) {
 }
 
 func TestAKeptCVIsNoCV(t *testing.T) {
+	t.Parallel()
 	s, _ := lockBench(t)
 	kept := ""
 	if _, err := s.KeepingPrevious(func(path string) { kept = path }).WriteCV("general", []byte("New.\n"), true); err != nil {

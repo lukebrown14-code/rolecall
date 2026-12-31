@@ -20,7 +20,7 @@ func TestErrorsNameNoAbsolutePath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	root := filepath.Join(home, "Documents", "job-search")
-	if err := testenv.PrepareSQLiteFixture(root, fixtures); err != nil {
+	if err := os.CopyFS(root, os.DirFS(testenv.ImportedFixture(t, fixtures))); err != nil {
 		t.Fatal(err)
 	}
 	put(t, filepath.Join(home, "elsewhere.md"), "# CV\n")
@@ -67,7 +67,7 @@ func TestResourceErrorsNameNoAbsolutePath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	root := filepath.Join(home, "Documents", "job-search")
-	if err := testenv.PrepareSQLiteFixture(root, fixtures); err != nil {
+	if err := os.CopyFS(root, os.DirFS(testenv.ImportedFixture(t, fixtures))); err != nil {
 		t.Fatal(err)
 	}
 	// The import refuses a bad rule, so it is put in the database as damage would.

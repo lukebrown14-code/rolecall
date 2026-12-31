@@ -182,6 +182,7 @@ func TestPipelineBoardRefreshesAfterMCPMove(t *testing.T) {
 }
 
 func TestQueueOmitsOnlyRedundantAnnualPay(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "local", company: "Aster", status: "Lead", lines: []string{"pay_min: 110000", "pay_unit: year", "currency: AUD"}},
 		moveRecord{slug: "contract", company: "Azalea", status: "Lead", lines: []string{"pay_min: 900", "pay_unit: day", "currency: AUD"}},

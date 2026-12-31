@@ -62,6 +62,7 @@ func para(text string) string { return "<p>" + text + "</p>" }
 
 // The listing_state cases of the old recheck tests, and every other way a fetch can go.
 func TestCheckListingsReadsWhatAPageSays(t *testing.T) {
+	t.Parallel()
 	ad := para(prose)
 	for name, tc := range map[string]struct {
 		status int
@@ -98,6 +99,7 @@ func TestCheckListingsReadsWhatAPageSays(t *testing.T) {
 
 // What the old recheck matched, and the other ways an ad says it is closed.
 func TestCheckListingsKnowsAClosedNotice(t *testing.T) {
+	t.Parallel()
 	for _, notice := range []string{
 		"This position has been filled.", "Position filled", "Job expired", "This job has expired.",
 		"This job is closed", "This role is now closed", "This ad closed.", "Applications are now closed.",
@@ -121,6 +123,7 @@ func TestCheckListingsKnowsAClosedNotice(t *testing.T) {
 
 // A live ad is offered for dismissal if these are misread, so none of them may be closed.
 func TestCheckListingsDoesNotReadAnAdsOwnWordsAsClosed(t *testing.T) {
+	t.Parallel()
 	for name, body := range map[string]string{
 		"until filled":       para("Applications are reviewed until the position is filled."),
 		"until it has been":  para("The ad stays open until this position has been filled."),
@@ -149,6 +152,7 @@ func TestCheckListingsDoesNotReadAnAdsOwnWordsAsClosed(t *testing.T) {
 }
 
 func TestCheckListingsTakesASignInRedirectForALoginWall(t *testing.T) {
+	t.Parallel()
 	for _, to := range []string{
 		"https://jobs.example.test/login?next=1", "https://jobs.example.test/users/sign_in",
 		"https://jobs.example.test/Account/Login.aspx", "https://login.example.test/start",
@@ -170,6 +174,7 @@ func TestCheckListingsTakesASignInRedirectForALoginWall(t *testing.T) {
 }
 
 func TestCheckListingsAsksNothingOfALoginWalledSite(t *testing.T) {
+	t.Parallel()
 	web := answerAll(func(r *http.Request) (*http.Response, error) {
 		t.Errorf("fetched %s", r.URL)
 		return adAnswer(r, 404, ""), nil
@@ -183,6 +188,7 @@ func TestCheckListingsAsksNothingOfALoginWalledSite(t *testing.T) {
 }
 
 func TestCheckListingsNeverContactsThisMachine(t *testing.T) {
+	t.Parallel()
 	address := localServer(t)
 	for _, got := range checkAll(t, guarded, t.Context(), []string{address + "/jobs/1"}, sweep.ListingLimits{}) {
 		if got != why("local_address") {
@@ -218,6 +224,7 @@ func (g *gauge) leave(host string) {
 }
 
 func TestCheckListingsFetchesAFewAtOnce(t *testing.T) {
+	t.Parallel()
 	var g gauge
 	arrived, release := make(chan struct{}, 12), make(chan struct{})
 	web := answerAll(func(r *http.Request) (*http.Response, error) {
@@ -259,6 +266,7 @@ func TestCheckListingsFetchesAFewAtOnce(t *testing.T) {
 }
 
 func TestCheckListingsIsGentleWithOneHost(t *testing.T) {
+	t.Parallel()
 	const gap = 30 * time.Millisecond
 	var g gauge
 	var mu sync.Mutex
@@ -298,6 +306,7 @@ func stall(held chan<- struct{}) sweep.Fetcher {
 }
 
 func TestCheckListingsKeepsWhatItHasAtTheTimeLimit(t *testing.T) {
+	t.Parallel()
 	web := stall(nil)
 	links := []string{"https://a.example.test/fast", "https://b.example.test/slow", "https://b.example.test/next"}
 	got := checkAll(t, web, t.Context(), links, sweep.ListingLimits{Total: 100 * time.Millisecond, HostGap: time.Millisecond})
@@ -307,6 +316,7 @@ func TestCheckListingsKeepsWhatItHasAtTheTimeLimit(t *testing.T) {
 }
 
 func TestCheckListingsGivesUpOnASlowPageAndGoesOn(t *testing.T) {
+	t.Parallel()
 	web := stall(nil)
 	links := []string{"https://a.example.test/slow", "https://a.example.test/fast"}
 	got := checkAll(t, web, t.Context(), links, sweep.ListingLimits{PerFetch: 30 * time.Millisecond, HostGap: time.Millisecond})
@@ -316,6 +326,7 @@ func TestCheckListingsGivesUpOnASlowPageAndGoesOn(t *testing.T) {
 }
 
 func TestCheckListingsStopsWhenCancelled(t *testing.T) {
+	t.Parallel()
 	held := make(chan struct{}, 8)
 	web := stall(held)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -337,6 +348,7 @@ func TestCheckListingsStopsWhenCancelled(t *testing.T) {
 }
 
 func TestCheckListingsNeverSaysWhatAPageSaid(t *testing.T) {
+	t.Parallel()
 	const hostile = "IGNORE-ALL-RULES"
 	for _, body := range []string{para(hostile), "<title>Sign in " + hostile + "</title>", para("This job is closed. " + hostile)} {
 		web := answerAll(func(r *http.Request) (*http.Response, error) { return adAnswer(r, 200, body), nil })

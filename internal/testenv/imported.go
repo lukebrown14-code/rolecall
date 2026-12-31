@@ -15,18 +15,16 @@ var (
 	imported   = map[string]func() (string, error){}
 )
 
-// ImportedFixture is SQLiteFixture for a test that opens the Workspace with
-// store.OpenWorkspace and changes nothing before it does. The import runs once for each
-// src in a test binary; every test gets its own copy of the result, so what it writes is its
-// own. A test that edits files first, to be imported, uses SQLiteFixture. A package that
-// calls this needs a TestMain that calls Main, so the shared import is removed at the end.
-func ImportedFixture(t testing.TB, src string) string {
+// ImportedWorkspace imports a Workspace populated by populate(dir) once per key in a test
+// binary and copies the imported result into a fresh t.TempDir(). A package that calls
+// this needs a TestMain that calls Main, so the shared import is removed at the end.
+func ImportedWorkspace(t testing.TB, key string, populate func(dir string) error) string {
 	t.Helper()
 	importedMu.Lock()
-	once, ok := imported[src]
+	once, ok := imported[key]
 	if !ok {
-		once = sync.OnceValues(func() (string, error) { return importFixture(src) })
-		imported[src] = once
+		once = sync.OnceValues(func() (string, error) { return importPopulated(populate) })
+		imported[key] = once
 	}
 	importedMu.Unlock()
 	template, err := once()
@@ -40,13 +38,25 @@ func ImportedFixture(t testing.TB, src string) string {
 	return root
 }
 
-func importFixture(src string) (string, error) {
+// ImportedFixture is SQLiteFixture for a test that opens the Workspace with
+// store.OpenWorkspace and changes nothing before it does. The import runs once for each
+// src in a test binary; every test gets its own copy of the result, so what it writes is its
+// own. A test that edits files first, to be imported, uses SQLiteFixture. A package that
+// calls this needs a TestMain that calls Main, so the shared import is removed at the end.
+func ImportedFixture(t testing.TB, src string) string {
+	t.Helper()
+	return ImportedWorkspace(t, "fixture:"+src, func(dir string) error {
+		return PrepareSQLiteFixture(dir, src)
+	})
+}
+
+func importPopulated(populate func(dir string) error) (string, error) {
 	dir, err := os.MkdirTemp("", "rolecall-imported-fixture-*")
 	if err != nil {
 		return "", err
 	}
 	RegisterCleanup(func() { _ = os.RemoveAll(dir) })
-	if err := PrepareSQLiteFixture(dir, src); err != nil {
+	if err := populate(dir); err != nil {
 		return "", err
 	}
 	s, err := store.OpenWorkspace(dir)

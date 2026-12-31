@@ -12,7 +12,7 @@ import (
 // refreshing the queue brings no record.
 func TestListAnswersOnlyThePartsARequestSwaps(t *testing.T) {
 	t.Parallel()
-	s := startLists(t, testenv.SQLiteFixture(t, fixture))
+	s := startLists(t, testenv.ImportedFixture(t, fixture))
 	const queue, record, page = `id="row-list"`, `id="record-body"`, `class="masthead`
 	const beside = `id="selects"` // the counts and the chosen Application come with every answer
 	for _, tc := range []struct {

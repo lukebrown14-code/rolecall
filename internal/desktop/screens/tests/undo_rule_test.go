@@ -437,8 +437,7 @@ func allSettings(t *testing.T, s *store.Store) string {
 // alone is a Workspace that only another writer has changed.
 func alone(t *testing.T, changes ...func(*store.Store) error) string {
 	t.Helper()
-	root := filepath.Join(t.TempDir(), "workspace")
-	must(t, testenv.PrepareSQLiteFixture(root, fixture))
+	root := testenv.ImportedFixture(t, fixture)
 	s := another(t, root)
 	must(t, each(changes...)(s))
 	return allSettings(t, s)
@@ -461,6 +460,7 @@ func wantSettings(t *testing.T, got, want string) {
 // Every change is made by a second Store in this process, and the first of each kind by
 // another process too.
 func TestEveryUndoFollowsTheRule(t *testing.T) {
+	t.Parallel()
 	for name, row := range undoRows {
 		first := row.first
 		if first == nil {
@@ -534,6 +534,7 @@ func TestUndoTrackAddAfterAnMCPRename(t *testing.T) {
 
 // The form cannot save criteria that are a JSON null, but a Track that holds them holds its own.
 func TestUndoOfTheSamePutsBackNullCriteria(t *testing.T) {
+	t.Parallel()
 	for name, beside := range map[string]func(*store.Store) error{
 		"alone": each(), "beside every Track's": words(func(v *store.SearchCriteria) { v.Avoid = "Travel" }), "beside its own": salary("SWE", "AUD 1"),
 	} {

@@ -383,7 +383,8 @@ func TestAddNoteKeepsWhatWasThere(t *testing.T) {
 }
 
 func TestDetailDrawsOnEveryListScreen(t *testing.T) {
-	s := startLists(t, testenv.SQLiteFixture(t, fixture))
+	t.Parallel()
+	s := startLists(t, testenv.ImportedFixture(t, fixture))
 	for _, path := range []string{"/today", "/leads", "/drafts", "/pipeline", "/search"} {
 		if all, _ := tabs(s.get(path, "")); len(all) < 5 {
 			t.Errorf("%s: tabs %v", path, all)
@@ -529,6 +530,7 @@ func TestReadingTabSaysWhenItsFileIsGone(t *testing.T) {
 }
 
 func TestNotesDistinguishesEmptyFromUnreadable(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
 	s := startLists(t, root)
 	const route = "/drafts?tab=notes"

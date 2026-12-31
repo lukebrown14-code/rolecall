@@ -71,11 +71,12 @@ func served(wrap func(guarded *http.Transport) http.RoundTripper) mcp.Option {
 // fetchSession serves the sweep tools on a copy of the fixture Workspace.
 func fetchSession(t *testing.T, options ...mcp.Option) (*sdk.ClientSession, string) {
 	t.Helper()
-	_, root := workspaceCopy(t)
+	root := testenv.ImportedFixture(t, fixtures)
 	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	return connect(t, mcp.SweepTools(s, "", options...)), root
 }

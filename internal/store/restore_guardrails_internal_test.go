@@ -43,6 +43,7 @@ func restoreWithGuardrails(t *testing.T, stored string) (RestoreReport, string, 
 // A Guardrail at Allow comes back at Ask, so an old choice cannot return quietly. Every
 // other value stays as it was: Block and Ask, a mode never set, and one that does not read.
 func TestRestoreSetsAllowToAsk(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		stored, want string
 		loosened     []Guardrail
@@ -73,6 +74,7 @@ func TestRestoreSetsAllowToAsk(t *testing.T) {
 // A backup from before Guardrails holds no preference, and restores without one: a mode
 // never set is still Ask.
 func TestRestoreOfABackupWithoutGuardrailsLeavesThemUnset(t *testing.T) {
+	t.Parallel()
 	report, got, set := restoreWithGuardrails(t, "")
 	if set || len(report.GuardrailsSetToAsk) != 0 {
 		t.Errorf("restored preference = %s (set %v), report %v; want neither", got, set, report)
@@ -99,6 +101,7 @@ func treeBytes(t *testing.T, root string) map[string]string {
 // The backup and the open Workspace are unchanged, and the restored folder holds no journal
 // or WAL file from the change.
 func TestRestoreChangesOnlyTheNewFolder(t *testing.T) {
+	t.Parallel()
 	s, _ := sqliteFern(t)
 	storeGuardrails(t, s, `{"profile":"allow"}`)
 	backup := filepath.Join(t.TempDir(), "backup")
@@ -132,6 +135,7 @@ func TestRestoreChangesOnlyTheNewFolder(t *testing.T) {
 
 // A failure after the seal is verified publishes nothing and leaves no staged folder.
 func TestRestoreThatCannotChangeGuardrailsPublishesNothing(t *testing.T) {
+	t.Parallel()
 	s, _ := sqliteFern(t)
 	storeGuardrails(t, s, `{"profile":"allow"}`)
 	if _, err := s.db.Exec("CREATE TRIGGER refuse BEFORE UPDATE ON preferences BEGIN SELECT RAISE(ABORT,'refused'); END"); err != nil {
