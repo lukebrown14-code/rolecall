@@ -113,3 +113,22 @@ func TestAnUnconfirmedRemovalIsToldWithItsUndo(t *testing.T) {
 		t.Errorf("after the Undo the file holds %q, %v", text, err)
 	}
 }
+
+// An Undo that was made is used up, whatever its warning: pressed again it would only be refused.
+func TestAFinishedUndoIsUsedUp(t *testing.T) {
+	t.Parallel()
+	disk := failingFS{failed: &atomic.Bool{}, deleted: "New.md"}
+	s, folder := startFailing(t, disk, nil)
+	undo := address(t, s.upload(attachAt(t, s, "resume"), "New.md", []byte("new")), "hx-post", "/undo")
+	undone := s.form(undo, nil)
+	if !strings.Contains(undone, "Undone") || !strings.Contains(undone, "done, but") || !strings.Contains(undone, "New.md") {
+		t.Errorf("the Undo says: %s", undone)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "attached", "resume", "New.md")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("New.md is still there: %v", err)
+	}
+	disk.failed.Store(false)
+	if again := s.form(undo, nil); !strings.Contains(again, "no longer the last one") {
+		t.Errorf("the Undo again says: %s", again)
+	}
+}

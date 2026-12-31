@@ -25,7 +25,7 @@ const maxUndoBytes = 5 * store.MaxAttachedSize
 // undone. was is the Version of the file the caller showed, "" for none: if the Slot holds
 // another by now, that one is kept and the error is store.ErrAttachedChanged. A file that
 // cannot be attached is refused with one of the store's ErrAttached errors. One that is
-// attached with a store.UnfinishedError can be undone too.
+// attached with a warning (store.Made) can be undone too.
 //
 // r is read before the Session is locked, so a slow upload holds nothing else up.
 func (s *Session) Attach(slot store.Slot, name string, r io.Reader, was string) (*store.Attached, error) {
@@ -36,7 +36,7 @@ func (s *Session) Attach(slot store.Slot, name string, r io.Reader, was string) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	before, now, err := s.store.Attach(slot, u, was)
-	if _, unfinished := errors.AsType[*store.UnfinishedError](err); err != nil && !unfinished {
+	if err != nil && !store.Made(err) {
 		return nil, err
 	}
 	s.pushAttach(attachUndo{slot: slot, before: before, left: now.Version()})
@@ -44,12 +44,12 @@ func (s *Session) Attach(slot store.Slot, name string, r io.Reader, was string) 
 }
 
 // RemoveAttached deletes the Workspace's copy of the file in slot, and can be undone. was is
-// as for Attach. With a store.UnfinishedError the file is gone all the same.
+// as for Attach. With a warning (store.Made) the file is gone all the same.
 func (s *Session) RemoveAttached(slot store.Slot, was string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	before, err := s.store.RemoveAttached(slot, was)
-	if _, unfinished := errors.AsType[*store.UnfinishedError](err); err != nil && !unfinished {
+	if err != nil && !store.Made(err) {
 		return err
 	}
 	s.pushAttach(attachUndo{slot: slot, before: before})
@@ -100,6 +100,6 @@ func (s *Session) undoAttach(tx *store.Store, e *undoEntry) (Undone, error) {
 		u.Changed = true
 		return u, nil
 	}
-	u.Wrote = err == nil
+	u.Wrote = err == nil || store.Made(err)
 	return u, err
 }

@@ -2,6 +2,7 @@ package screens
 
 import (
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -82,13 +83,13 @@ func (a *app) profileCVAttach(t *template.Template) http.HandlerFunc {
 		if err == nil {
 			undo = a.undoLog.changeOf(profileCVTarget, func() (string, undoFunc) {
 				_, err = a.session.Attach(store.CVSlot(), filename, part, was)
-				if err != nil && !unfinished(err) {
+				if err != nil && !store.Made(err) {
 					return "", nil
 				}
 				return "General CV · attached", a.profileSessionUndo("the general CV")
 			})
 		}
-		if err != nil && !unfinished(err) {
+		if err != nil && !store.Made(err) {
 			draw(w, t, "feedback", feedback{Message: "Not attached: " + refusedFile(err) + "."})
 			return
 		}
@@ -127,13 +128,13 @@ func (a *app) profileCVRemove(t *template.Template) http.HandlerFunc {
 		var removeErr error
 		undo := a.undoLog.changeOf(profileCVTarget, func() (string, undoFunc) {
 			removeErr = a.session.RemoveAttached(store.CVSlot(), was)
-			if removeErr != nil && !unfinished(removeErr) {
+			if removeErr != nil && !store.Made(removeErr) {
 				return "", nil
 			}
 			return "General CV · removed", a.profileSessionUndo("the general CV")
 		})
 		message := "General CV removed"
-		if unfinished(removeErr) {
+		if store.Made(removeErr) {
 			message += " · " + removeErr.Error()
 		} else if removeErr != nil {
 			if errors.Is(removeErr, store.ErrAttachedChanged) || errors.Is(removeErr, os.ErrNotExist) {
@@ -163,8 +164,8 @@ func (a *app) profileCVRemoving(q *http.Request) (removeView, bool) {
 func (a *app) profileSessionUndo(who string) undoFunc {
 	return func() (string, error) {
 		res, err := a.session.Undo()
-		if unfinished(err) {
-			return "", errors.New(who + " · " + err.Error())
+		if partlyMade(err) {
+			return "", fmt.Errorf("%s · %w", who, err)
 		}
 		if err != nil {
 			return "", errors.New(who + " · rolecall could not put the file back")

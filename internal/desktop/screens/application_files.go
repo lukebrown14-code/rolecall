@@ -416,10 +416,8 @@ func uploadedFile(q *http.Request) (string, *multipart.Part, error) {
 	}
 }
 
-// unfinished reports that a file was attached, put back or removed, but not all of the change was
-// made or confirmed.
-// The error's own text tells the Owner so.
-func unfinished(err error) bool {
+// partlyMade is an error that says itself what was done of a change and what is left.
+func partlyMade(err error) bool {
 	_, ok := errors.AsType[*store.UnfinishedError](err)
 	return ok
 }
@@ -437,6 +435,8 @@ func refusedFile(err error) string {
 		return err.Error()
 	case errors.Is(err, store.ErrNotDurable):
 		return store.ErrNotDurable.Error()
+	case partlyMade(err):
+		return err.Error()
 	}
 	return "rolecall could not change the file in this Workspace"
 }
@@ -469,13 +469,13 @@ func (a *app) attach(t *template.Template) http.HandlerFunc {
 		var undo *undoAction
 		if err == nil {
 			undo = a.undoLog.change(func() (string, undoFunc) {
-				if _, err = a.session.Attach(slot, filename, part, query.Get("was")); err != nil && !unfinished(err) {
+				if _, err = a.session.Attach(slot, filename, part, query.Get("was")); err != nil && !store.Made(err) {
 					return "", nil
 				}
 				return name(id, r) + " · " + done, a.undoFile(id)
 			})
 		}
-		if unfinished(err) {
+		if store.Made(err) {
 			done += " · " + err.Error()
 		} else if err != nil {
 			if errors.Is(err, store.ErrAttachedChanged) {
@@ -498,7 +498,7 @@ func (a *app) undoFile(id string) undoFunc {
 			return "", moved
 		}
 		res, err := a.session.Undo()
-		if unfinished(err) {
+		if partlyMade(err) {
 			a.changedNow(id)
 			return "", err
 		}
@@ -568,7 +568,7 @@ func (a *app) removeFile(t *template.Template) http.HandlerFunc {
 		// The write and its Undo are recorded together, as a move's are (undo.go).
 		var err error
 		undo := a.undoLog.change(func() (string, undoFunc) {
-			if err = a.session.RemoveAttached(slot, q.URL.Query().Get("was")); err != nil && !unfinished(err) {
+			if err = a.session.RemoveAttached(slot, q.URL.Query().Get("was")); err != nil && !store.Made(err) {
 				if errors.Is(err, store.ErrAttachedChanged) || errors.Is(err, os.ErrNotExist) {
 					err = store.ErrAttachedChanged
 					a.changedNow(id)
@@ -577,7 +577,7 @@ func (a *app) removeFile(t *template.Template) http.HandlerFunc {
 			}
 			return name(id, r) + " · " + done, a.undoFile(id)
 		})
-		if unfinished(err) {
+		if store.Made(err) {
 			done += " · " + err.Error()
 		} else if err != nil {
 			v.Actions.Error = "Not removed: " + refusedFile(err) + "."
