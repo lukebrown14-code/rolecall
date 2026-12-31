@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/lukebrown14-code/rolecall/internal/private"
 	"github.com/lukebrown14-code/rolecall/internal/process"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -722,9 +723,12 @@ func (r *run) compile(ctx context.Context, d document, values []substitution) ([
 		return nil, &Failure{Kind: GateFailed, Message: "\n  " + d.name + " cannot be built: the PDF name " + repr(d.pdfName) +
 			" is not a file name. Take the \"/\" out of the title or company in meta.yml, or the Profile name."}
 	}
-	scratch, err := os.MkdirTemp("", "rolecall-build-*")
+	scratch, exposed, err := private.MkdirTemp("", "rolecall-build-*")
 	if err != nil {
 		return nil, unusable(err)
+	}
+	if exposed != nil {
+		r.note(private.Note("The temporary folder this Build used", exposed))
 	}
 	defer func() { _ = os.RemoveAll(scratch) }()
 

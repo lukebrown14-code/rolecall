@@ -292,12 +292,13 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 // (store.Revert), for what the file itself holds: a value Load would read the same, or a key
 // taken out, is a change.
 func (a *app) changeConfig(key string, value any) (back func() error, held any, err error) {
-	was, left, err := configfile.Edit(a.configFile(), func(map[string]any) (map[string]any, error) {
+	saved, err := configfile.Edit(a.configFile(), func(map[string]any) (map[string]any, error) {
 		return map[string]any{key: value}, nil
 	})
 	if err != nil {
 		return nil, nil, brokenConfig(err)
 	}
+	a.workspace.NoteSettingsPrivacy(saved.Exposed)
 	a.followTheme(key)
 	// Only this key counts: a nan elsewhere in the file never equals itself.
 	only := func(values map[string]any) map[string]any {
@@ -305,12 +306,12 @@ func (a *app) changeConfig(key string, value any) (back func() error, held any, 
 		maps.DeleteFunc(out, func(other string, _ any) bool { return other != key })
 		return out
 	}
-	was, left = only(was), only(left)
+	was, left := only(saved.Was), only(saved.Left)
 	if reflect.DeepEqual(was, left) {
 		return nil, was[key], nil
 	}
 	return func() error {
-		_, _, err := configfile.Edit(a.configFile(), func(now map[string]any) (map[string]any, error) {
+		saved, err := configfile.Edit(a.configFile(), func(now map[string]any) (map[string]any, error) {
 			next, ok := store.Revert(was, left, only(now))
 			if !ok {
 				return nil, store.UndoRefused(staleSetting)
@@ -318,6 +319,7 @@ func (a *app) changeConfig(key string, value any) (back func() error, held any, 
 			return map[string]any{key: next[key]}, nil
 		})
 		if err == nil {
+			a.workspace.NoteSettingsPrivacy(saved.Exposed)
 			a.followTheme(key)
 		}
 		return brokenConfig(err)

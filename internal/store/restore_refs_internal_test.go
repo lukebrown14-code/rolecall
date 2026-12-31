@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 // application are the statements that record an Application in folder on track.
@@ -246,6 +248,27 @@ func TestEveryRenameCanBeSeen(t *testing.T) {
 		t.Errorf("the list is at %s", report.RenamedList)
 	}
 	holds(t, filepath.Dir(dest), map[string]string{"restored-renamed-files.txt": "mine"})
+}
+
+// newFileKeeper stands in for Windows's access lists on a disk that cannot limit who reads it.
+type newFileKeeper struct{ private.Keeper }
+
+func (newFileKeeper) NewFile(path string) (*os.File, error, error) {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	return f, private.ErrNoPermissions, err
+}
+
+// The list is beside the Workspace, so it is made private itself and says when it could not be.
+func TestTheListOfRenamesIsMadePrivate(t *testing.T) {
+	defer func(was private.Keeper) { private.Windows = was }(private.Windows)
+	private.Windows = newFileKeeper{}
+	at, exposed, err := writeRenamedList(filepath.Join(t.TempDir(), "restored"), []Renamed{{Path: "a:b", As: "a-b"}})
+	if err != nil || !errors.Is(exposed, private.ErrNoPermissions) {
+		t.Fatalf("exposed = %v, %v", exposed, err)
+	}
+	if data, err := os.ReadFile(at); err != nil || !strings.Contains(string(data), `"a:b" as "a-b"`) {
+		t.Fatalf("list = %q, %v", data, err)
+	}
 }
 
 // firstBackup is the backup with a list that the first open of a folder saves, after add.

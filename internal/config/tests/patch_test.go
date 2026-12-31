@@ -35,10 +35,10 @@ func read(t *testing.T, p string) string {
 
 func TestPatchKeepsCommentsAndOtherLines(t *testing.T) {
 	p := patchFile(t, "# my config\nworkspace = \"~/work\" # where\n\n# editor of choice\neditor = 'vim' # old\nfollow_up_days = 14\n")
-	if err := config.Patch(p, "editor", "nano"); err != nil {
+	if _, err := config.Patch(p, "editor", "nano"); err != nil {
 		t.Fatal(err)
 	}
-	if err := config.Patch(p, "follow_up_days", 30); err != nil {
+	if _, err := config.Patch(p, "follow_up_days", 30); err != nil {
 		t.Fatal(err)
 	}
 	want := "# my config\nworkspace = \"~/work\" # where\n\n# editor of choice\neditor = \"nano\" # old\nfollow_up_days = 30\n"
@@ -49,7 +49,7 @@ func TestPatchKeepsCommentsAndOtherLines(t *testing.T) {
 
 func TestPatchAddsMissingKeyAndCreatesFile(t *testing.T) {
 	p := patchFile(t, "# c\nworkspace = \"/w\"\n[other]\nx = 1\n")
-	if err := config.Patch(p, "editor", `claude "/{skill} {dir}"`); err != nil {
+	if _, err := config.Patch(p, "editor", `claude "/{skill} {dir}"`); err != nil {
 		t.Fatal(err)
 	}
 	want := "# c\nworkspace = \"/w\"\neditor = \"claude \\\"/{skill} {dir}\\\"\"\n[other]\nx = 1\n"
@@ -57,7 +57,7 @@ func TestPatchAddsMissingKeyAndCreatesFile(t *testing.T) {
 		t.Fatalf("got:\n%s", got)
 	}
 	n := patchFile(t, "")
-	if err := config.Patch(n, "compact_rows", true); err != nil {
+	if _, err := config.Patch(n, "compact_rows", true); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, n); got != "compact_rows = true\n" {
@@ -68,16 +68,16 @@ func TestPatchAddsMissingKeyAndCreatesFile(t *testing.T) {
 func TestCompactRowsParsedAndRoundTrips(t *testing.T) {
 	home := t.TempDir()
 	p := config.Path(home)
-	if err := config.Patch(p, "workspace", "/w"); err != nil {
+	if _, err := config.Patch(p, "workspace", "/w"); err != nil {
 		t.Fatal(err)
 	}
 	if c, err := config.Load(home, ""); err != nil || c.CompactRows {
 		t.Fatalf("default: %+v %v", c, err)
 	}
-	if err := config.Patch(p, "editor", `a "b" \ c`); err != nil {
+	if _, err := config.Patch(p, "editor", `a "b" \ c`); err != nil {
 		t.Fatal(err)
 	}
-	if err := config.Patch(p, "compact_rows", true); err != nil {
+	if _, err := config.Patch(p, "compact_rows", true); err != nil {
 		t.Fatal(err)
 	}
 	if c, err := config.Load(home, ""); err != nil || !c.CompactRows || c.Editor != `a "b" \ c` {
@@ -91,7 +91,7 @@ func TestPatchFixtureConfigKeepsEveryComment(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := patchFile(t, string(orig))
-	if err := config.Patch(p, "compact_rows", true); err != nil {
+	if _, err := config.Patch(p, "compact_rows", true); err != nil {
 		t.Fatal(err)
 	}
 	want := string(orig) + "compact_rows = true\n"
@@ -114,7 +114,7 @@ func TestPatchNeverWritesIntoTheFileInPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()
-	if err := config.Patch(p, "compact_rows", true); err != nil {
+	if _, err := config.Patch(p, "compact_rows", true); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := io.ReadAll(f); err != nil || string(b) != old {
@@ -142,7 +142,7 @@ func TestPatchSavesThroughALink(t *testing.T) {
 	if err := os.Symlink(target, p); err != nil {
 		t.Skip(err)
 	}
-	if err := config.Patch(p, "editor", "nano"); err != nil {
+	if _, err := config.Patch(p, "editor", "nano"); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, target); got != "editor = \"nano\"\n" {
@@ -166,7 +166,7 @@ func TestPatchRefusesAReadOnlyFile(t *testing.T) {
 	if err := os.Chmod(p, 0o400); err != nil {
 		t.Fatal(err)
 	}
-	if err := config.Patch(p, "editor", "nano"); err == nil {
+	if _, err := config.Patch(p, "editor", "nano"); err == nil {
 		t.Error("a read-only config.toml was written")
 	}
 	if got := read(t, p); got != old {
@@ -180,7 +180,7 @@ func TestPatchEscapesWhatAStringCannotHold(t *testing.T) {
 	p := config.Path(home)
 	const editor = "a \"b\" \\ c\n\t\x7f--wait"
 	for range 2 { // the second replaces the first
-		if err := config.Patch(p, "editor", editor); err != nil {
+		if _, err := config.Patch(p, "editor", editor); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -192,7 +192,7 @@ func TestPatchEscapesWhatAStringCannotHold(t *testing.T) {
 func TestPatchRefusesToLeaveAFileItCannotRead(t *testing.T) {
 	for old, value := range map[string]string{"editor = \"\"\"\ncode\n\"\"\"\n": "nano", "editor = \"vim\"\n": "/bin/\xff"} {
 		p := patchFile(t, old)
-		if err := config.Patch(p, "editor", value); err == nil || read(t, p) != old {
+		if _, err := config.Patch(p, "editor", value); err == nil || read(t, p) != old {
 			t.Errorf("Patch = %v and left:\n%s", err, read(t, p))
 		}
 	}
@@ -209,7 +209,7 @@ func TestEditLeavesALongerStringAlone(t *testing.T) {
 		"taken out":         {note, nil},
 	} {
 		p := patchFile(t, c.old)
-		_, _, err := config.Edit(p, func(map[string]any) (map[string]any, error) { return map[string]any{"editor": c.value}, nil })
+		_, err := config.Edit(p, func(map[string]any) (map[string]any, error) { return map[string]any{"editor": c.value}, nil })
 		if err == nil || read(t, p) != c.old {
 			t.Errorf("%s: Edit = %v and left:\n%s", name, err, read(t, p))
 		}
@@ -220,7 +220,7 @@ func TestEditLeavesALongerStringAlone(t *testing.T) {
 func TestPatchSavesBesideNaN(t *testing.T) {
 	for _, other := range []string{"score = nan\n", "limits = { low = 1, high = nan }\n"} {
 		p := patchFile(t, other+"editor = \"vim\"\n")
-		if err := config.Patch(p, "editor", "nano"); err != nil {
+		if _, err := config.Patch(p, "editor", "nano"); err != nil {
 			t.Errorf("beside %q: %v", other, err)
 		}
 		if got, want := read(t, p), other+"editor = \"nano\"\n"; got != want {
@@ -231,7 +231,7 @@ func TestPatchSavesBesideNaN(t *testing.T) {
 
 func TestEditTakesAKeyOutAndKeepsItsComment(t *testing.T) {
 	p := patchFile(t, "theme = \"dark\" # evenings\neditor = \"vim\"\n")
-	if _, _, err := config.Edit(p, func(map[string]any) (map[string]any, error) {
+	if _, err := config.Edit(p, func(map[string]any) (map[string]any, error) {
 		return map[string]any{"theme": nil, "editor": nil, "plugin": nil}, nil
 	}); err != nil {
 		t.Fatal(err)
@@ -244,7 +244,7 @@ func TestEditTakesAKeyOutAndKeepsItsComment(t *testing.T) {
 func TestPatchPreservesSpecialCharactersInWorkspacePath(t *testing.T) {
 	p := patchFile(t, "workspace = \"old\" # keep\n")
 	want := filepath.Join(t.TempDir(), "a café \"quoted\"\n")
-	if err := config.Patch(p, "workspace", want); err != nil {
+	if _, err := config.Patch(p, "workspace", want); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_CONFIG_HOME", filepath.Dir(filepath.Dir(p)))

@@ -737,7 +737,7 @@ func TestNothingIsDownloadedOrInstalledWithoutAClick(t *testing.T) {
 		t.Fatal("an update is offered before any check")
 	}
 	app.close()
-	if err := config.Patch(config.Path(u.home), "automatic_update_checks", true); err != nil {
+	if _, err := config.Patch(config.Path(u.home), "automatic_update_checks", true); err != nil {
 		t.Fatal(err)
 	}
 	for launch := range 2 {

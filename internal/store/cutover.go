@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 const (
@@ -66,6 +68,9 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress), writing fu
 	}
 	s, err := openFolder(root, nil)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.refuseOtherFolder(); err != nil {
 		return nil, err
 	}
 	if report == nil {
@@ -164,7 +169,7 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 	defer func() { _ = watch.conn.Close() }()
 	if imported256 != "" {
 		// Another program may have found the database before this one did.
-		if now, err := databaseDigest(s.db, s.root); err != nil {
+		if now, err := s.databaseDigest(s.db, s.root); err != nil {
 			return nil, err
 		} else if now != imported256 {
 			return nil, fmt.Errorf("%s %w", databaseName, errChanged)
@@ -175,11 +180,15 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 	}
 	// Before anything below changes the Workspace. An import from an older release's
 	// interrupted one may still need upgrading: the backup before it holds that too.
-	if first == nil {
-		if first, err = s.backupBeforeOpening(watch); err != nil {
-			return nil, backupError(err)
-		}
+	var exposed error
+	if first != nil {
+		exposed = first.exposed
+	} else if first, exposed, err = s.backupBeforeOpening(watch); err != nil {
+		return nil, backupError(err)
 	}
+	// Once the backup is saved, and before any write: SQLite puts the records it replaces in a
+	// journal, which others can read in a folder that is open to them.
+	s.keepPrivate()
 	files := &checkedSync{FileSystem: s.fs()}
 	defer func(was FileSystem) { s.files = was }(s.files)
 	s.files = files
@@ -211,6 +220,7 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 	if err := s.tightenModes(); err != nil {
 		return nil, err
 	}
+	s.noteBackup(exposed)
 	if err := atStep(s.root, stepUpgraded); err != nil {
 		return nil, err
 	}
@@ -337,8 +347,12 @@ func (s *Store) syncFolders() error {
 // tightenModes makes the Workspace private (ADR-0005) when a writer opens one copied or
 // restored with looser modes: the root, which closes everything below it to other users,
 // and the files Rolecall keeps whole Workspace state in. Only group and other bits are
-// cleared, so a stricter mode stays. A path owned by another user is left for doctor.
+// cleared, so a stricter mode stays. A path owned by another user is left for doctor. Windows has
+// no such modes: see keepPrivate.
 func (s *Store) tightenModes() error {
+	if private.Windows != nil {
+		return nil
+	}
 	for _, name := range []string{".", databaseName, databaseName + "-wal", databaseName + "-shm", lockFile, originalDir} {
 		path := filepath.Join(s.root, name)
 		info, err := os.Lstat(path)
@@ -493,7 +507,7 @@ func (s *Store) cutover(report func(ImportProgress), saved *savedBackup, made *m
 	}
 	digest := ""
 	if err = checkDatabase(db, true); err == nil {
-		digest, err = databaseDigest(db, s.root)
+		digest, err = s.databaseDigest(db, s.root)
 	}
 	if err = errors.Join(err, db.Close()); err != nil {
 		return "", err
@@ -514,6 +528,9 @@ func (s *Store) cutover(report func(ImportProgress), saved *savedBackup, made *m
 	if err = saved.importsSame(files); err != nil {
 		return "", err
 	}
+	// Not before: a folder whose records cannot be imported may be no Workspace, and stays as others
+	// use it. What was made in it so far is private by itself.
+	s.keepPrivate()
 	if err = s.publishImportedVersions(original); err != nil {
 		return "", err
 	}
@@ -639,7 +656,7 @@ func (s *Store) publishImportedVersions(original string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	stage, err := os.MkdirTemp(s.root, ".rolecall-versions-")
+	stage, err := s.privateStage(s.root, ".rolecall-versions-")
 	if err != nil {
 		return err
 	}
@@ -658,7 +675,7 @@ func (s *Store) publishImportedVersions(original string) error {
 }
 
 func (s *Store) prepareOriginal(original string, report func(ImportProgress), saved *savedBackup) (digest string, err error) {
-	stage, err := os.MkdirTemp(s.root, ".rolecall-import-")
+	stage, err := s.privateStage(s.root, ".rolecall-import-")
 	if err != nil {
 		return "", err
 	}
@@ -684,7 +701,7 @@ func (s *Store) prepareOriginal(original string, report func(ImportProgress), sa
 		}
 	}
 	if !legacy {
-		return "", errors.New("no rolecall.sqlite or legacy Workspace records found. Restore a complete Workspace or create a new Workspace in the Desktop app")
+		return "", errNoRecords
 	}
 	if err = saved.importsSame(files); err != nil {
 		return "", err
@@ -705,7 +722,7 @@ func (s *Store) prepareOriginal(original string, report func(ImportProgress), sa
 	if err != nil {
 		return "", err
 	}
-	digest, err = databaseDigest(db, s.root)
+	digest, err = s.databaseDigest(db, s.root)
 	if err = errors.Join(err, db.Close()); err != nil {
 		return "", err
 	}
@@ -713,6 +730,22 @@ func (s *Store) prepareOriginal(original string, report func(ImportProgress), sa
 		return "", appeared(originalDir, err)
 	}
 	return digest, s.fs().SyncDir(s.root)
+}
+
+var errNoRecords = errors.New("no rolecall.sqlite or legacy Workspace records found. Restore a complete Workspace or create a new Workspace in the Desktop app")
+
+// refuseOtherFolder is errNoRecords for a folder with nothing of a Workspace to open, so that not even
+// a lock file is made there. What it cannot look at it leaves to opening, which says why.
+func (s *Store) refuseOtherFolder() error {
+	for _, name := range []string{databaseName, originalDir} {
+		if _, err := os.Lstat(filepath.Join(s.root, name)); !errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+	}
+	if records, err := s.hasLegacyRecords(); err != nil || records {
+		return nil
+	}
+	return fmt.Errorf(migrationStopped, errNoRecords)
 }
 
 func legacyRecord(rel string) bool {

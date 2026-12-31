@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 // A path that Rolecall reads, derives or records is never given another name: only a file
@@ -431,8 +433,9 @@ func rewritePaths(db *sql.DB, to map[string]string) (err error) {
 }
 
 // writeRenamedList saves every rename in a file beside dest, so that each can be seen however
-// many there are. Names are quoted, so that nothing in one is hidden.
-func writeRenamedList(dest string, renamed []Renamed) (string, error) {
+// many there are. Names are quoted, so that nothing in one is hidden. exposed is why others may
+// read the list, or nil.
+func writeRenamedList(dest string, renamed []Renamed) (path string, exposed, err error) {
 	var list strings.Builder
 	list.WriteString("Rolecall gave these files and folders another name when it restored " + strconv.Quote(dest) +
 		", because this computer cannot keep the old one. Each line has the old name and then the new one.\r\n\r\n")
@@ -445,9 +448,15 @@ func writeRenamedList(dest string, renamed []Renamed) (string, error) {
 			at += "-" + strconv.Itoa(n)
 		}
 		at += textExt
-		if err := writeNew(at, []byte(list.String())); !errors.Is(err, os.ErrExist) {
-			return at, err
+		f, exposed, err := private.CreateFile(at)
+		if errors.Is(err, os.ErrExist) {
+			continue
 		}
+		if err != nil {
+			return "", nil, err
+		}
+		_, err = f.WriteString(list.String())
+		return at, exposed, errors.Join(err, flushFile(f), f.Close())
 	}
 }
 

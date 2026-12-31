@@ -45,6 +45,62 @@ with what was built from it, or the general CV's attached file. Each row has its
 contents, who removed it and when. Rows are never removed. Backups carry them; the portable
 export does not.
 
+`.rolecall-privacy-seen.json` is a JSON list of the notes about the Workspace's disk that the Owner
+has dismissed (see below). It holds no names or paths. Backups made after the first one leave it out.
+
+## Who can read it on Windows
+
+Windows ignores the modes this file names (`0600`, `0700`), so Rolecall sets access lists there.
+Linux and macOS are not affected.
+
+- **Only the Owner's Windows account, the system and the Administrators group may have access.**
+  Windows gives that group access to every user's folders, and an administrator can take any file over,
+  like root on Linux. So Rolecall does not count the group as others: it keeps the access it has, and
+  does not get any it lacks.
+- **The Workspace folder** is left as it is when nobody else has access, as in the Owner's own user
+  folder. Otherwise it gets a list of its own, which takes nothing from the folder it is in. What is
+  made in the folder inherits the list.
+- **Rolecall's own files in it** are checked each time the Workspace opens, because a file moved in
+  keeps the list it had. They are the files and folders this page names, by their exact names. The
+  Owner's other files in the folder, and `.git`, are left as they are. `rolecall doctor` lists any
+  that others can read, but for what is in hidden folders, and `rolecall doctor --fix` makes those
+  private too.
+- **An older Workspace** is made private once the backup before its first open is saved, and before
+  an upgrade or the imported database is written there. A folder whose records cannot be imported
+  keeps the access it has.
+- **What a crash of an earlier release left** at the Workspace's root is made private too: a folder
+  named `.rolecall-import-`, `.rolecall-versions-` or `.rolecall-db-` and a number, and a file named
+  `.meta-` and a number. One with a link in it, or with anything of a name or type that Rolecall does
+  not put in that kind of folder, is left as it is, and so is anything else with such a name. Rolecall
+  names it to the Owner. Beside the Workspace, it names a `.rolecall-copy-` folder that others can
+  read and any `.rolecall-retiring-` folder, which holds an old update backup. It changes neither, as
+  they may be of another Workspace. A `.config-` file with a number
+  beside `config.toml` is made private as well. What is in use is made private first.
+- **Backups, restored copies, new Workspaces and temporary copies** are made with a list of their own,
+  with the Administrators group on it, so nobody else can open them even while they are empty. So are
+  a new `config.toml`, the update files and reminder receipts beside it, the folder for downloaded updates and its files, the file `rolecall export --out` writes, and what Rolecall puts in the
+  temporary folder.
+- **The settings folder** is treated like the Workspace folder, and only the files
+  named here are looked at. If it is a link, the folder it leads to is left as it is.
+- **A new list is written only once Windows has worked out that it gives the Owner full control.**
+  Each file changes in one step.
+
+These are left as they are, and the Workspace still opens:
+
+- a disk without access lists (FAT, exFAT), and a network drive, whose server may know the Owner by
+  another account;
+- a file or folder that another account owns, or may own;
+- a file with more than one name on the disk (a hard link), as another name may be elsewhere;
+- a file that others can read, or any folder, with an entry that denies access, as the outcome of a new list would not be certain.
+
+An account that Windows cannot look up keeps its access while everyone else is shut out. It may be the
+Owner's on another computer.
+
+Rolecall tells the Owner of anything it could not make private, and of everyone it shut out: in a
+notice in the app, under **Settings → Backup and export**, and to an AI client as it connects and in
+`check_workspace`. A dismissed note about the disk does not come back. A failure does, at the next
+start, until it is put right. Who was shut out is said only by the program that did it, until it closes.
+
 ## Legacy import and field names
 
 Below, `workspace.json`, `meta.yml` and structured Profile files describe

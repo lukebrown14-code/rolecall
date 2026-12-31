@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 const (
@@ -59,9 +61,11 @@ func (s *Store) BackupForUpdate(ctx context.Context) (UpdateBackup, error) {
 		// Keep one retention set across database formats.
 		prefix := strings.TrimSuffix(backupPrefix(root, 0), "v0-") + "update-"
 		dest := prefix + time.Now().UTC().Format("20060102-150405.000000000-") + rand.Text()
-		if _, err := held.saveWholeBackup(dest, version, true, watch, identity); err != nil {
+		saved, err := held.saveWholeBackup(dest, version, true, watch, identity)
+		if err != nil {
 			return err
 		}
+		held.noteBackup(saved.exposed)
 		backup = UpdateBackup{owner: s, path: dest, identity: identity, prefix: prefix}
 		backup.retire(false)
 		return nil
@@ -187,10 +191,11 @@ func (b UpdateBackup) retireOne(path string, handedOver bool) {
 	if info, err := os.Lstat(path); err != nil || info.Mode().Perm()&0o200 == 0 {
 		return
 	}
-	pending, err := os.MkdirTemp(filepath.Dir(path), ".rolecall-retiring-")
+	pending, exposed, err := private.MkdirTemp(filepath.Dir(path), ".rolecall-retiring-")
 	if err != nil {
 		return
 	}
+	b.owner.noteBackup(exposed)
 	defer func() { _ = os.Remove(pending) }()
 	moved := filepath.Join(pending, filepath.Base(path))
 	if err := publishNew(path, moved); err != nil {

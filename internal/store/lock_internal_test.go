@@ -169,6 +169,9 @@ var writers = map[string]func(s *Store, folder string) error{
 	"DismissFirstOpenBackup": func(s *Store, _ string) error {
 		return s.DismissFirstOpenBackup()
 	},
+	"DismissPrivacyNotes": func(s *Store, _ string) error {
+		return s.DismissPrivacyNotes()
+	},
 	"RecordClientConnection": func(s *Store, _ string) error {
 		return s.RecordClientConnection(context.Background(), "test")
 	},
@@ -384,6 +387,8 @@ func prepare(t *testing.T, s *Store, name, folder string) {
 		}
 	}
 	switch name {
+	case "DismissPrivacyNotes":
+		s.NotePrivacy("a note about the disk", true)
 	case "DeleteTargetRole":
 		if err := s.SaveTargetRole(TargetRole{ID: "sre", Track: "SWE", Category: "Operations", Priority: "primary",
 			Titles: []string{"SRE"}, SearchTerms: []string{"SRE"}, Evidence: "On call", Gaps: "None"}); err != nil {
@@ -434,6 +439,9 @@ func TestEveryWriterIsInTheTable(t *testing.T) {
 var snapshotWriters = map[string]func(*Store, string, *bytes.Buffer) error{
 	"Backup": func(s *Store, dest string, _ *bytes.Buffer) error {
 		return s.Backup(dest)
+	},
+	"BackupReport": func(s *Store, dest string, _ *bytes.Buffer) error {
+		return only(s.BackupReport(dest))
 	},
 	"BackupForUpdate": func(s *Store, _ string, out *bytes.Buffer) error {
 		backup, err := s.BackupForUpdate(context.Background())

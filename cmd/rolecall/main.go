@@ -73,7 +73,7 @@ func main() {
 func doctorCommand(args []string) error {
 	flags := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	dir := flags.String("dir", "", "Workspace path (default: workspace in config.toml)")
-	fix := flags.Bool("fix", false, "Make every Workspace file and folder private (chmod go-rwx) before checking")
+	fix := flags.Bool("fix", false, "Make every Workspace file and folder private before checking")
 	flags.Usage = func() {
 		_, _ = fmt.Fprintln(flags.Output(), "usage: rolecall doctor [--fix] [--dir PATH]\n\nChecks the Workspace, its privacy, and the tools rolecall uses.")
 		flags.PrintDefaults()
@@ -142,7 +142,18 @@ Flags:
 // Desktop and MCP migrate legacy Workspaces before writing, reporting the one-time import
 // on stderr. Export only inspects them.
 func openWorkspaceConfig(home, dir string) (*store.Store, config.Config, error) {
-	return loadWorkspace(home, dir, openWorkspaceReporting(os.Stderr))
+	s, cfg, err := loadWorkspace(home, dir, openWorkspaceReporting(os.Stderr))
+	if err != nil {
+		return s, cfg, err
+	}
+	keepSettingsPrivate(home, s)
+	return s, cfg, nil
+}
+
+// keepSettingsPrivate makes the settings folder private on Windows. What it could not do it notes
+// with s, which shows it to the Owner.
+func keepSettingsPrivate(home string, s *store.Store) {
+	s.NoteSettingsPrivacy(config.KeepPrivate(config.Path(home)))
 }
 
 func loadWorkspace(home, dir string, open func(string) (*store.Store, error)) (*store.Store, config.Config, error) {

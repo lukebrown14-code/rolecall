@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 // SearchArea configures which role locations the Plugin's Sweep keeps.
@@ -52,7 +54,7 @@ func InitializeStarterWorkspace(root string) error {
 	if err := makeWorkspaceDirs(root, nil); err != nil {
 		return err
 	}
-	stage, err := os.MkdirTemp(root, ".rolecall-import-")
+	stage, _, err := private.MkdirTemp(root, ".rolecall-import-") // opening tells the Owner of a failure
 	if err != nil {
 		return err
 	}
@@ -90,12 +92,24 @@ func makeWorkspaceDirs(root string, files FileSystem) error {
 	if err := ValidateWorkspacePath(root); err != nil {
 		return err
 	}
+	_, missing := os.Lstat(root)
 	fs := fsOrOS(files)
-	if err := fs.MkdirAll(root, privateDirMode); err != nil {
+	if private.Windows != nil && errors.Is(missing, os.ErrNotExist) {
+		if err := fs.MkdirAll(filepath.Dir(root), privateDirMode); err != nil {
+			return err
+		}
+		// Opening the Workspace looks again, and tells the Owner of a failure.
+		if _, err := private.Mkdir(root); err != nil {
+			return err
+		}
+	} else if err := fs.MkdirAll(root, privateDirMode); err != nil {
 		return err
 	}
 	if err := os.Chmod(root, privateDirMode); err != nil {
 		return err
+	}
+	if private.Windows != nil && missing == nil {
+		_, _ = private.Windows.Folder(root) // before anything is in it; as above
 	}
 	for _, dir := range []string{profileDir, cvDir, jobsSegment} {
 		if err := fs.Mkdir(filepath.Join(root, dir), privateDirMode); err != nil {

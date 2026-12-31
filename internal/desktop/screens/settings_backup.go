@@ -10,9 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	configfile "github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/private"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -53,7 +55,16 @@ func (a *app) firstBackupNotice() *store.FirstOpen {
 }
 
 func (a *app) dismissFirstBackup(w http.ResponseWriter, _ *http.Request) {
-	if err := a.workspace.DismissFirstOpenBackup(); err != nil {
+	dismissed(a, w, a.workspace.DismissFirstOpenBackup())
+}
+
+func (a *app) dismissPrivacyNotes(w http.ResponseWriter, _ *http.Request) {
+	dismissed(a, w, a.workspace.DismissPrivacyNotes())
+}
+
+// dismissed answers a notice's button: with nothing, which takes the notice away, or with err.
+func dismissed(a *app, w http.ResponseWriter, err error) {
+	if err != nil {
 		w.Header().Set("HX-Retarget", "#feedback")
 		w.Header().Set("HX-Reswap", "innerHTML")
 		draw(w, a.parse(), "feedback", feedback{Message: "Could not dismiss the notice: " + store.DisplayText(err.Error())})
@@ -65,6 +76,7 @@ func (a *app) backupPage(page *settingsPage, _ *settingsRead) error {
 	if first := a.workspace.FirstOpenBackup(); first.Backup != "" {
 		page.FirstOpenBackup = &first
 	}
+	page.PrivacyNotes = a.workspace.PrivacyNotes()
 	page.BackupPaths, page.ExportURL = backupPathFields, a.path(portableExportPath)
 	if home, err := os.UserHomeDir(); err == nil {
 		_, err = os.Lstat(configfile.DefaultWorkspace(home))
@@ -154,8 +166,8 @@ func newBackupChild(parent, stem string, protected ...string) (string, error) {
 }
 
 func (a *app) saveBackup(w http.ResponseWriter, r *http.Request) {
-	err := a.workspace.Backup(r.PostFormValue("destination"))
-	backupResult(w, err, "Backup saved.")
+	note, err := a.workspace.BackupReport(r.PostFormValue("destination"))
+	backupResult(w, err, strings.TrimSpace("Backup saved. "+note))
 }
 
 func (a *app) restoreBackup(w http.ResponseWriter, r *http.Request) {
@@ -173,10 +185,15 @@ func backupResult(w http.ResponseWriter, err error, message string) {
 
 const portableExportPath = "/settings/export"
 
+// noteTemporary notes for the Owner why others may read what Rolecall puts in the temporary folder.
+func (a *app) noteTemporary(exposed error) {
+	a.workspace.NotePrivacy(private.Note("What Rolecall puts in the temporary folder", exposed), private.CannotLimit(exposed))
+}
+
 // Complete the archive before sending download headers so an export error can
 // be reported as a page and never leaves the browser with a partial ZIP.
 func (a *app) portableExport(w http.ResponseWriter, q *http.Request, downloads *template.Template) {
-	file, err := os.CreateTemp("", "rolecall-export-*.zip")
+	file, exposed, err := private.CreateTemp("", "rolecall-export-*.zip")
 	if err != nil {
 		http.Error(w, "Could not create a temporary export. Check the available disk space and try again.", http.StatusInternalServerError)
 		return
@@ -185,6 +202,7 @@ func (a *app) portableExport(w http.ResponseWriter, q *http.Request, downloads *
 		_ = file.Close()
 		_ = os.Remove(file.Name())
 	}()
+	a.noteTemporary(exposed)
 	if err := a.workspace.WritePortableExport(q.Context(), file); err != nil {
 		http.Error(w, "Could not export the Workspace. Check that its records and Documents are readable and try again.", http.StatusInternalServerError)
 		return
@@ -231,13 +249,17 @@ func (a *app) copyToDefault(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	backup, err := newBackupChild(parent, "before-move", a.workspace.Root())
+	note := ""
 	if err == nil {
-		err = a.workspace.Backup(backup)
+		note, err = a.workspace.BackupReport(backup)
 	}
 	if err != nil {
 		backupResult(w, err, "")
 		return
 	}
 	report, err := store.RestoreBackupReport(backup, dest, a.workspace.Root())
-	backupResult(w, err, "Verified a copy at "+dest+". "+report.Note()+"Use Folders and editor → Switch Workspace to open it, then restart AI clients.")
+	if note != "" {
+		note += " "
+	}
+	backupResult(w, err, "Verified a copy at "+dest+". "+note+report.Note()+"Use Folders and editor → Switch Workspace to open it, then restart AI clients.")
 }

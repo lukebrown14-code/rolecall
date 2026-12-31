@@ -5,6 +5,7 @@ package mcp
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,8 +29,13 @@ const instructions = "Rolecall tracks the Owner's job search in their Workspace.
 	"When the Owner declines a change, or an AI guardrail refuses it, do not retry it or make it another way."
 
 // NewServer serves tools, usually the table from Tools. The caller connects it to a
-// transport; for `rolecall mcp` that is stdio only (ADR-0005).
-func NewServer(version string, tools []Tool) *sdk.Server {
+// transport; for `rolecall mcp` that is stdio only (ADR-0005). ownerNotes are what the client's model
+// is told to pass on to the Owner.
+func NewServer(version string, tools []Tool, ownerNotes ...string) *sdk.Server {
+	instructions := instructions
+	if len(ownerNotes) > 0 {
+		instructions += " Tell the Owner this once, before anything else: " + strings.Join(ownerNotes, " ")
+	}
 	server := sdk.NewServer(&sdk.Implementation{Name: serverName, Version: version}, &sdk.ServerOptions{
 		// The table is fixed while the server runs. Naming the capability advertises tools
 		// even when the table is empty, and leaves out the SDK's default logging capability.

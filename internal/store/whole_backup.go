@@ -390,6 +390,8 @@ type savedBackup struct {
 	// changeTimes are those of the backup's files before readAgain read them, or nil when the
 	// system does not say.
 	changeTimes map[string]int64
+	// exposed is why others may read it, or nil.
+	exposed error
 }
 
 // stillThere is errChanged when the backup is not where it was saved, as it was checked.
@@ -505,7 +507,7 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch 
 	if forUpdate {
 		reserved = []string{updateBackupMarker}
 	}
-	err = publishCopy([]string{root}, dest, func(stage string) error {
+	exposed, err := publishCopy([]string{root}, dest, func(stage string) error {
 		w, err := newWholeCopy(root, reserved...)
 		if err != nil {
 			return err
@@ -589,6 +591,9 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch 
 	})
 	if err != nil && !errors.Is(err, errKept) {
 		return nil, appeared(filepath.Base(dest), err)
+	}
+	if err == nil {
+		saved.exposed = exposed
 	}
 	if err := atStep(root, stepSaved); err != nil {
 		return nil, err
@@ -790,10 +795,10 @@ func (w *databaseWatch) unchangedIn(db queryRower) error {
 
 // databaseDigest is the SHA-256 of a copy of what is in the database, which is the same for the
 // same records wherever their file is. The copy is made under dir and removed.
-func databaseDigest(db *sql.DB, dir string) (string, error) {
+func (s *Store) databaseDigest(db *sql.DB, dir string) (string, error) {
 	// Shorter than the name of an import's folder: SQLite opens no path over 512 bytes, and one
 	// that let the import make its database must do for this too.
-	stage, err := os.MkdirTemp(dir, ".rolecall-db-")
+	stage, err := s.privateStage(dir, ".rolecall-db-")
 	if err != nil {
 		return "", err
 	}
