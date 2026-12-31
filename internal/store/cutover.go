@@ -388,6 +388,8 @@ func (s *Store) upgradeWorkspace() error {
 	if err := s.migrate(); err != nil {
 		return err
 	}
+	// Before recoverDocuments, which asks what each Document holds.
+	s.settleAllHolds()
 	return s.recoverDocuments()
 }
 

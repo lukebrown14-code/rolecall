@@ -19,6 +19,7 @@ exercise the whole flow.
 | PDF output | [Document pipeline](documents/pipeline.go) | [Templates](../plugin/templates/) and [build tests](documents/tests/) |
 | Job search and ad collection | [Sweep](sweep/run.go) | [Sources](sweep/sources.go) and [search settings](desktop/screens/settings_search.go) |
 | Follow-ups and deadlines | [Scheduling](schedule/) | [Today](tracker/today.go) and [Stats](reporting/report.go) |
+| Replacing or deleting a file safely | [Confirmed copies](store/replace.go) | [Another program's save at the same moment](store/outside_save.go) |
 | Workspace creation, migration or backup | [Setup](store/workspace_init.go), [migration](store/cutover.go) and [backup](store/backup.go) | [Recovery screen](desktop/screens/recovery.go) |
 | Proof that an upgrade loses nothing | [Comparison](testenv/upgrade/compare.go) | [Old Workspaces](../fixtures/old-releases/README.md) |
 | Live refresh | [Filesystem watcher](watch/watch.go) | [Server events](desktop/screens/live_refresh.go) and [browser updates](desktop/screens/static/live-refresh.js) |

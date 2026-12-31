@@ -77,6 +77,8 @@ func (f *refusingFiles) refuse() error {
 
 func (f *refusingFiles) CreateTemp(string, string) (AtomicFile, error) { return nil, f.refuse() }
 func (f *refusingFiles) Rename(string, string) error                   { return f.refuse() }
+func (f *refusingFiles) RenameNew(string, string) error                { return f.refuse() }
+func (f *refusingFiles) Swap(string, string) error                     { return f.refuse() }
 func (f *refusingFiles) Remove(string) error                           { return f.refuse() }
 func (f *refusingFiles) RemoveAll(string) error                        { return f.refuse() }
 func (f *refusingFiles) SyncDir(string) error                          { return nil }

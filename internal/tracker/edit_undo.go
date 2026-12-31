@@ -29,11 +29,17 @@ func (s *Session) SaveEdit(ctx context.Context, folder string, decide func(tx *s
 		if err != nil {
 			return err
 		}
-		applied := plan.Apply(tx, folder)
+		adSaved, applied := plan.Apply(tx, folder)
 		after, err := tx.ReadEditFiles(folder, jd)
 		if err != nil {
 			// What was written cannot be told, so it is not offered to undo.
 			return errors.Join(applied, err)
+		}
+		// Undo holds only what Rolecall wrote. What jd.md has now can be another program's.
+		if adSaved {
+			after = after.WithJD(plan.adBytes())
+		} else {
+			before, after = before.WithoutJD(), after.WithoutJD()
 		}
 		if !after.Same(before) {
 			wrote = true

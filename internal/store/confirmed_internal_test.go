@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +35,8 @@ type watchedDisk struct {
 	lasting bool
 	// noFlush is a disk with no way to flush a folder.
 	noFlush bool
+	// noSwap is a disk that cannot swap two files.
+	noSwap bool
 
 	step       int
 	failed     []string
@@ -100,6 +103,40 @@ func (w *watchedDisk) Rename(from, to string) error {
 	w.change(filepath.Dir(to))
 	w.placed[to] = true
 	return os.Rename(from, to)
+}
+
+func (w *watchedDisk) RenameNew(from, to string) error {
+	if err := w.next("rename", to); err != nil {
+		return err
+	}
+	if w.unflushed[from] {
+		w.violations = append(w.violations, "published before its contents were flushed: "+to)
+	}
+	err := osFiles{}.RenameNew(from, to)
+	if err == nil {
+		w.change(filepath.Dir(to))
+		w.placed[to] = true
+	}
+	return err
+}
+
+func (w *watchedDisk) Swap(a, b string) error {
+	if err := w.next("swap", b); err != nil {
+		return err
+	}
+	if w.noSwap {
+		return errNoSwap
+	}
+	if w.unflushed[a] {
+		w.violations = append(w.violations, "published before its contents were flushed: "+b)
+	}
+	err := osFiles{}.Swap(a, b)
+	if err == nil {
+		w.change(filepath.Dir(a))
+		w.change(filepath.Dir(b))
+		w.placed[b] = true
+	}
+	return err
 }
 
 func (w *watchedDisk) Remove(path string) error {
@@ -294,7 +331,7 @@ func ownersFiles(t *testing.T, root string) map[string]string {
 	files := map[string]string{}
 	for path, data := range filesUnder(t, root) {
 		rel, _ := filepath.Rel(root, path)
-		if rel = filepath.ToSlash(rel); !strings.HasPrefix(rel, versionsDir) && !strings.Contains(rel, previousDir+"/") {
+		if rel = filepath.ToSlash(rel); !strings.HasPrefix(rel, versionsDir) && !strings.Contains(rel, previousDir+"/") && !inHold(rel) {
 			files[rel] = string(data)
 		}
 	}
@@ -762,13 +799,16 @@ func TestAFailedDiskNeverCostsTheOwnersOnlyCopy(t *testing.T) {
 			if err := errors.Join(c.prepare(t, s, filepath.Join(s.root, fernFolder)), s.Close()); err != nil {
 				t.Fatal(err)
 			}
-			for _, lasting := range []bool{false, true} {
+			for _, way := range []watchedDisk{{}, {lasting: true}, {noSwap: true}, {noSwap: true, lasting: true}} {
+				if way.noSwap && runtime.GOOS == windowsOS {
+					continue // it has no swap to go without
+				}
 				const tooMany = 400
 				for at := 1; ; at++ {
 					if at > tooMany {
 						t.Fatal("the change never ends")
 					}
-					if !c.failsAt(t, prepared, at, lasting) {
+					if !c.failsAt(t, prepared, at, way.lasting, way.noSwap) {
 						if at == 1 {
 							t.Error("the change never used the disk")
 						}
@@ -781,7 +821,7 @@ func TestAFailedDiskNeverCostsTheOwnersOnlyCopy(t *testing.T) {
 }
 
 // failsAt makes the change with the disk failing at one step, and reports whether it got there.
-func (c guardedChange) failsAt(t *testing.T, prepared string, at int, lasting bool) bool {
+func (c guardedChange) failsAt(t *testing.T, prepared string, at int, lasting, noSwap bool) bool {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS(prepared)); err != nil {
@@ -791,7 +831,7 @@ func (c guardedChange) failsAt(t *testing.T, prepared string, at int, lasting bo
 	defer func() { _ = errors.Join(disk.db.Close(), s.Close()) }()
 	folder := filepath.Join(s.root, fernFolder)
 	before := ownersFiles(t, s.root)
-	disk.failAt, disk.lasting = at, lasting
+	disk.failAt, disk.lasting, disk.noSwap = at, lasting, noSwap
 	err := c.change(t, s, folder)
 	where := strings.Join(disk.failed, ", ")
 	complain := func(format string, args ...any) {
@@ -836,6 +876,9 @@ func (c guardedChange) failsAt(t *testing.T, prepared string, at int, lasting bo
 		}
 	default:
 		c.checkDone(complain, after)
+	}
+	if told && strings.Contains(left.Next, keptDir) {
+		return true // the file is out of the way, and stays with the copies: there is nothing to delete again
 	}
 	c.retry(t, s, disk, complain, err == nil || Made(err))
 	return true

@@ -61,15 +61,18 @@ func TestARehearsalStopsAtTheFirstWrite(t *testing.T) {
 // does not stop them. None is reached by a client's change under a Guardrail before a write
 // that a rehearsal refuses.
 var writeAround = []string{
+	// renameFree and renameWithALook are the FileSystem's own.
 	// Making, importing, opening, backing up and restoring a whole Workspace.
 	"backup", "InitializeStarterWorkspace", "createDatabaseFile", "cutover", "makeWorkspaceDirs", "markImported",
-	"prepareOriginal", "publishCopy", "copyHashed", "copyListed", "emptyBut", "copyDatabase", "databaseDigest", "dropName", "publishWithoutRenameNew", "withdrawFromLog", "writeNew", "checkCopy", "publishImportedVersions", "copyWorkspaceFiles", "RestoreBackupReport", "tightenModes", "finishStagedDatabase",
+	"prepareOriginal", "publishCopy", "copyHashed", "copyListed", "emptyBut", "copyDatabase", "databaseDigest", "dropName", "publishWithoutRenameNew", "renameFree", "renameWithALook", "withdrawFromLog", "writeNew", "checkCopy", "publishImportedVersions", "copyWorkspaceFiles", "RestoreBackupReport", "tightenModes", "finishStagedDatabase",
 	// Retention runs only when the Desktop app saves an update backup.
 	"retireOne",
 	// A copy for the Owner to open, the activity log, and feedback, which is everyday work.
 	"VersionCopy", "appendLine", "appendFeedback",
 	// These date or sync a file that the FileSystem made just before.
 	"dateFile", "stamp", "syncFile",
+	// Puts back a file that the FileSystem has moved, when it cannot.
+	"copyNew",
 	// Opens read-only: it changes nothing.
 	"FetchedAd",
 }

@@ -29,10 +29,22 @@ func (f sentFS) CreateTemp(d, p string) (store.AtomicFile, error) {
 	return os.CreateTemp(d, p)
 }
 func (f sentFS) Rename(a, b string) error {
+	if strings.Contains(b, ".rolecall-saving-") { // on its way: only a name in use counts
+		return os.Rename(a, b)
+	}
+	return f.place(a, b, os.Rename)
+}
+
+func (f sentFS) RenameNew(a, b string) error { return f.place(a, b, store.OSFiles{}.RenameNew) }
+
+func (f sentFS) Swap(a, b string) error { return f.place(a, b, store.OSFiles{}.Swap) }
+
+// place gives a file a name that is in use.
+func (f sentFS) place(a, b string, rename func(string, string) error) error {
 	if f.failRename != "" && filepath.Base(b) == f.failRename {
 		return errors.New("injected rename")
 	}
-	return os.Rename(a, b)
+	return rename(a, b)
 }
 func (f sentFS) Remove(p string) error                     { return os.Remove(p) }
 func (f sentFS) MkdirAll(p string, mode os.FileMode) error { return os.MkdirAll(p, mode) }

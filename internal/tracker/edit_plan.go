@@ -242,22 +242,30 @@ type EditPlan struct {
 func (p EditPlan) Empty() bool { return p.Patch.Empty() && p.Ad == nil }
 
 // Apply writes the plan to the Application in folder: meta.yml first, then jd.md through
-// the store, which keeps jd_completeness true to the text beside it.
-func (p EditPlan) Apply(s *store.Store, folder string) error {
-	if err := p.Patch.Apply(s, folder); err != nil {
-		return err
+// the store, which keeps jd_completeness true to the text beside it. adSaved says that jd.md was written,
+// which an error can follow.
+func (p EditPlan) Apply(s *store.Store, folder string) (adSaved bool, err error) {
+	if err := p.Patch.Apply(s, folder); err != nil || p.Ad == nil {
+		return false, err
 	}
-	switch {
-	case p.Ad == nil:
+	if p.Ad.Completeness != "" {
+		err = s.ReplaceJD(folder, p.Ad.Text, p.Ad.Completeness)
+	} else {
+		err = s.WriteDocument(folder, "jd.md", p.adBytes())
+	}
+	return store.Saved(err), err
+}
+
+// adBytes is the ad as Apply writes it to jd.md. ReplaceJD trims the text itself.
+func (p EditPlan) adBytes() []byte {
+	text := p.Ad.Text
+	if p.Ad.Completeness != "" {
+		text = strings.TrimSpace(text)
+	}
+	if text == "" {
 		return nil
-	case p.Ad.Completeness != "":
-		return s.ReplaceJD(folder, p.Ad.Text, p.Ad.Completeness)
 	}
-	var data []byte
-	if p.Ad.Text != "" {
-		data = []byte(p.Ad.Text + "\n")
-	}
-	return s.WriteDocument(folder, "jd.md", data)
+	return []byte(text + "\n")
 }
 
 // ErrAdChanged refuses new ad text when jd.md changed since the form opened.
