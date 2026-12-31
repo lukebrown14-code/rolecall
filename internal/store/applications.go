@@ -183,18 +183,26 @@ func (s *Store) importFolders(tx *sql.Tx, report func(ImportProgress)) error {
 		if report != nil {
 			report(ImportProgress{Step: ImportApplications, Done: i, Total: len(dirs)})
 		}
-		data, err := readRegular(filepath.Join(dir, metaFile))
-		if err != nil {
-			return fmt.Errorf("%s: %w", filepath.Join(dir, metaFile), err)
-		}
-		if err = s.insertApplication(tx, dir, data); err != nil {
-			return fmt.Errorf("%s: %w", filepath.Join(dir, metaFile), err)
+		if err = s.importFolder(tx, dir); err != nil {
+			return stopImport(filepath.Join(dir, metaFile), err)
 		}
 	}
 	if report != nil {
 		report(ImportProgress{Step: ImportApplications, Done: len(dirs), Total: len(dirs)})
 	}
 	return nil
+}
+
+// importFolder imports the record of the Application folder dir.
+func (s *Store) importFolder(tx *sql.Tx, dir string) error {
+	data, err := readRegular(filepath.Join(dir, metaFile))
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return &advised{err: errors.New("this Application's record is missing"), do: "Put it back, or move the folder out of jobs/"}
+	case err != nil:
+		return &advised{err: err, do: "Replace it with an ordinary file that can be read"}
+	}
+	return s.insertApplication(tx, dir, data)
 }
 
 // legacyFolders lists the Application folders under jobs/ an import reads, refusing links.
@@ -216,7 +224,7 @@ func (s *Store) legacyFolders() ([]string, error) {
 			continue
 		}
 		if track.Type()&os.ModeSymlink != 0 {
-			return nil, fmt.Errorf("linked Track %s", track.Name())
+			return nil, stopImport(filepath.Join(jobs, track.Name()), &advised{err: errors.New("linked Track"), do: fixLink})
 		}
 		if !track.IsDir() {
 			continue
@@ -228,13 +236,13 @@ func (s *Store) legacyFolders() ([]string, error) {
 		for _, folder := range folders {
 			dir := filepath.Join(jobs, track.Name(), folder.Name())
 			if folder.Type()&os.ModeSymlink != 0 {
-				return nil, fmt.Errorf("linked Application %s", dir)
+				return nil, stopImport(dir, &advised{err: errors.New("linked Application"), do: fixLink})
 			}
 			if !folder.IsDir() {
 				continue
 			}
 			if strings.ContainsAny(track.Name()+folder.Name(), `\`) {
-				return nil, fmt.Errorf("invalid Application identity %q", dir)
+				return nil, stopImport(dir, &advised{err: errors.New("invalid Application identity"), do: "Rename the folder to take the backslash out"})
 			}
 			dirs = append(dirs, dir)
 		}
@@ -419,13 +427,9 @@ func (r *applicationColumnsRow) lines() []string {
 // an Application. A row those rules refuse is Malformed with the reason its text
 // projection would give, naming the folder since the Owner cannot open the text.
 func (r *applicationColumnsRow) application(folder string) Application {
-	if r.broken != nil || len(r.history) == 0 {
-		err := r.broken
-		if err == nil {
-			err = fmt.Errorf("missing %w", errBrokenHistory)
-		}
+	if r.broken != nil {
 		// A history the record cannot be read from is one bad record, not a store failure.
-		return Application{Folder: folder, Schema: 1, Status: StatusLead, Malformed: &ParseError{Path: folder, Reason: err}}
+		return Application{Folder: folder, Schema: 1, Status: StatusLead, Malformed: &ParseError{Path: folder, Reason: r.broken}}
 	}
 	a, err := r.typed(folder)
 	if err != nil {
@@ -515,11 +519,34 @@ func (r applicationRecordRow) metadata() []byte {
 // errBrokenHistory marks a record whose status_history rows do not form a log.
 var errBrokenHistory = errors.New("Status history")
 
+// errLostHistory marks a record with submitted files and no Status history. Read as a Lead,
+// it would look as if nothing had been sent.
+var errLostHistory = fmt.Errorf("missing %w, but the Application has submitted files in sent/", errBrokenHistory)
+
 const contactsSelect = "SELECT application_id,name,role,email,url FROM application_contacts"
 const historySelect = "SELECT application_id,seq,status,at,approx FROM status_history"
 
 func (r *applicationColumnsRow) loadChildren(tx *sql.Tx) error {
-	return loadChildren(tx, " WHERE application_id=?", []any{r.id}, func(int64) *applicationColumnsRow { return r })
+	if err := loadChildren(tx, " WHERE application_id=?", []any{r.id}, func(int64) *applicationColumnsRow { return r }); err != nil {
+		return err
+	}
+	return r.checkNoHistory(tx)
+}
+
+// checkNoHistory marks a record with submitted files and no Status history as broken. A
+// browser submission still open has no indexed files, so it is not one of these.
+func (r *applicationColumnsRow) checkNoHistory(tx *sql.Tx) error {
+	if r.broken != nil || len(r.history) != 0 {
+		return nil
+	}
+	var sent bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM application_sent_files WHERE application_id=?)", r.id).Scan(&sent); err != nil {
+		return err
+	}
+	if sent {
+		r.broken = errLostHistory
+	}
+	return nil
 }
 
 // loadChildren reads the contacts and Status history of the rows find returns, in order.
@@ -567,10 +594,10 @@ func applicationFlag(key string) bool {
 
 func applicationValues(a Application, lines []string) ([]any, error) {
 	args := make([]any, len(applicationColumns))
-	for _, line := range lines {
+	for n, line := range lines {
 		if raw, ok := strings.CutPrefix(line, "  - "); ok && !entryPattern.MatchString(line) {
 			if err := checkFlowFields(raw, "name", "role", "email", "url"); err != nil {
-				return nil, err
+				return nil, &advised{err: err, line: n + 1, do: fixNested}
 			}
 		}
 		if blank(line) || strings.HasPrefix(line, "#") || strings.HasPrefix(line, " ") {
@@ -583,14 +610,15 @@ func applicationValues(a Application, lines []string) ([]any, error) {
 		case keyNextStep:
 			if !blank(raw) {
 				if err := checkFlowFields(raw, "at", "what"); err != nil {
-					return nil, err
+					return nil, &advised{err: err, line: n + 1, do: fixNested}
 				}
 			}
 			continue
 		}
 		i := slices.Index(applicationColumns, key)
 		if i < 0 {
-			return nil, errors.New("unsupported Application field")
+			return nil, &advised{err: errors.New("unsupported Application field"), line: n + 1,
+				do: "Move that line to notes.md in the same folder"}
 		}
 		v, err := scalar(raw)
 		if err != nil {
@@ -600,7 +628,8 @@ func applicationValues(a Application, lines []string) ([]any, error) {
 			continue
 		}
 		if key == keyFollowedUp && a.FollowedUp == "" {
-			return nil, errors.New("invalid followed_up date")
+			return nil, &advised{err: errors.New("invalid followed_up date"), line: n + 1,
+				do: "Write the date as YYYY-MM-DD, or delete the line"}
 		}
 		if applicationFlag(key) {
 			args[i] = v == "true"
@@ -619,6 +648,14 @@ func (s *Store) insertApplication(tx *sql.Tx, folder string, data []byte) error 
 	if err != nil {
 		return err
 	}
+	var listed bool
+	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM tracks WHERE name=?)", want.Track).Scan(&listed); err != nil {
+		return err
+	}
+	if !listed {
+		return &advised{err: errors.New("its Track is not listed in workspace.json"),
+			do: fmt.Sprintf("Add it to \"tracks\" in %s, or change the track: line", filepath.Join(s.root, legacyWorkspaceFile))}
+	}
 	got, err := s.insertRow(tx, folder, row)
 	if err != nil {
 		return err
@@ -626,7 +663,15 @@ func (s *Store) insertApplication(tx *sql.Tx, folder string, data []byte) error 
 	if !reflect.DeepEqual(got, want) {
 		return errors.New("Application verification failed")
 	}
-	return nil
+	if len(want.StatusLog) != 0 {
+		return nil
+	}
+	// The sent files are indexed only now, so read the record again with them.
+	_, err = s.loadApplication(tx, folder)
+	if errors.Is(err, errBrokenHistory) {
+		return &advised{err: errLostHistory, do: fixHistory}
+	}
+	return err
 }
 
 // insertRow adds row as folder's record, with its contacts, Status history, Documents and

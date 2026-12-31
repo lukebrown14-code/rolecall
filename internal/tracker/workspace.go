@@ -75,6 +75,10 @@ func CreateWorkspace(home, target string, opts CreateWorkspaceOptions) (CreateWo
 	if err != nil {
 		return CreateWorkspaceResult{}, err
 	}
+	// Before config.toml could name it.
+	if err := store.RefuseWSL(root); err != nil {
+		return CreateWorkspaceResult{}, err
+	}
 	cfgPath := config.Path(home)
 	res := CreateWorkspaceResult{Root: root, ConfigPath: cfgPath}
 

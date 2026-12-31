@@ -60,7 +60,7 @@ func (s *Store) ReadSweepCatalogue() (SweepCatalogue, error) {
 		}
 		return SweepCatalogue{Data: data, Path: path}, err
 	}
-	out := SweepCatalogue{Path: filepath.Join(s.root, "jobs", "roles.json")}
+	out := SweepCatalogue{Path: filepath.Join(s.root, "jobs", rolesFile)}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return out, err

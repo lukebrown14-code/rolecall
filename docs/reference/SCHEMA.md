@@ -110,6 +110,9 @@ is imported, every write to it is refused. File-writing rules for those records
 describe what older versions and tools wrote. New Workspaces omit those files.
 Managed file layout and Owner permissions still apply after migration.
 
+A record the import cannot read stops it, and nothing is changed. The message names the
+file, the line if one is at fault, what is wrong and what to do.
+
 Schema version: 1. A missing `schema` in `workspace.json` or `meta.yml` means 1 for
 pre-schema files. Readers refuse a newer schema and tell the Owner to upgrade Rolecall;
 they must not interpret files written for a format they do not know. A `meta.yml` with a
@@ -434,7 +437,9 @@ Each entry is a flow map on one line:
 - An exact repeat (same Status and `at`) is never written: a write that replaces the whole
   log (migration) keeps only the last copy, and `rolecall doctor` names any repeat already
   in a file.
-- An empty log (`status_log: []` or no entries) is read as `Lead`.
+- An empty log (`status_log: []`, `status_log:` with no entries, or no `status_log` key) is
+  read as `Lead`. The import keeps it empty, so the database has no Status entry and no date
+  is made up; the first move writes the first entry.
 - **Applied date** = `at` of the first `Applied` entry. It is never stored separately.
 - **Last change** = `at` of the last entry. Follow-up due is measured from it, or from
   `followed_up` when that day is later.
@@ -964,6 +969,38 @@ the Plugin default for the rest, and names the overrides it used.
 - Nothing else is read from `templates/`. `rolecall doctor` warns about any other file
   there, such as a `style.md` (writing rules belong in `profile/writing-preferences.md`) or
   `fonts/` (fonts load from the Plugin).
+
+## Restore on Windows
+
+A backup saved on Linux may hold names that Windows cannot keep: one with `< > : " | ? * \` or
+a control character, one ending in a dot or a space, a device name, or two that differ only in
+letter case. The backup is never written.
+
+- A path that Rolecall reads, derives or records is never given another name. That covers
+  Documents and their built and attached files, `.previous/` and `sent/`, CVs and
+  `cv/out/<name>/`, the Profile files, templates, `.versions/` snapshots, imported Resumes,
+  manual Sweeps, and every path in the database or a sent `manifest.yml`. Only another file
+  is renamed, with `_` for a character or `-2` for a clash.
+- A name Rolecall looks up is kept free even when nothing has it, so another spelling of it
+  is renamed. On a disk that ignores letter case, each such name finds what had exactly that
+  name in the backup, or nothing. That includes each CV's copy in `cv/.previous/`, and the `.pdf`
+  name of a built file. `internal/store/restore_lookups.go` lists them.
+- If two such paths clash, or one has a name the computer cannot keep, nothing is restored.
+  Restore names the files. The Owner renames one in the original Workspace and saves another
+  backup.
+- The exception is the folder of a Track or an Application under `jobs/`, which is renamed
+  together with every record of it. A Track whose name Windows cannot keep keeps that name;
+  its folder is the safe name with a short hash, for a restored and a new Application alike.
+  `applications.folder`, `application_sent_files.path` and `profile_versions.application`
+  follow the folder.
+- Links inside the folder follow renames. One that no longer leads where it did is named.
+- Every rename is listed in `<restored folder>-renamed-files.txt`.
+
+A disk that takes names differing only in letter case for one, such as a Mac's, follows the
+same rules for those clashes, and renames nothing else. Restore asks the disk. Two forms of
+one accented letter, which a Mac takes for one name, also stop the restore. A Save backup also
+holds `rolecall-backup-names.txt`, one quoted path to a line, so that restore can name a file
+lost in copying. The seal does not cover it and nothing is restored from it.
 
 ## Fixtures
 
