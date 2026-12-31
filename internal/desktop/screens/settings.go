@@ -134,8 +134,10 @@ type settingsPage struct {
 	OfferMigration bool
 	// FirstOpenBackup is the backup taken before the first open, or nil.
 	FirstOpenBackup *store.FirstOpen
-	BackupPaths     map[string]backupPathField
-	ExportURL       string
+	// PrivacyNotes say who else can read the Workspace.
+	PrivacyNotes []string
+	BackupPaths  map[string]backupPathField
+	ExportURL    string
 	// Error is settings this build cannot use, with every write blocked.
 	Error *errorState
 	// OOB marks the page for the out-of-band swap a POST answers with.

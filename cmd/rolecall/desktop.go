@@ -219,6 +219,9 @@ func startDesktopServer(home, dir string, options ...screens.Option) (*screens.S
 // startDesktopServerFrom is startDesktopServer telling start before it first writes.
 func startDesktopServerFrom(start *startup, home, dir string, options ...screens.Option) (*screens.Server, error) {
 	ws, cfg, rec := resolveDesktopLaunch(home, dir, start)
+	if ws != nil {
+		keepSettingsPrivate(home, ws)
+	}
 	allOpts := append(configOptions(home, "", cfg.Workspace, cfg), options...)
 	if rec != nil {
 		var retry func() (*store.Store, *screens.Recovery, error)
@@ -228,6 +231,7 @@ func startDesktopServerFrom(start *startup, home, dir string, options ...screens
 				nextRec.Retry = retry
 				return nil, nextRec, nil
 			}
+			keepSettingsPrivate(home, nextWS)
 			return nextWS, nil, nil
 		}
 		rec.Retry = retry

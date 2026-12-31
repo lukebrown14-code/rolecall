@@ -1,12 +1,14 @@
 package doctor
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/lukebrown14-code/rolecall/internal/private"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
@@ -117,7 +119,7 @@ func TestCollapsePermissionsFoldsPerPathWarnings(t *testing.T) {
 		"git remote origin is public",
 	}
 	got := CollapsePermissions(in, "/w")
-	if len(got) != 2 || !strings.Contains(got[0], "3 files and folders") || !strings.Contains(got[0], "rolecall doctor --fix") || !strings.Contains(got[0], "rolecall doctor --fix") || !strings.Contains(got[0], "chmod -R go-rwx /w") || got[1] != in[3] {
+	if len(got) != 2 || !strings.Contains(got[0], "3 files and folders") || !strings.Contains(got[0], "rolecall doctor --fix") || strings.Contains(got[0], "chmod -R go-rwx /w") != (private.Windows == nil) || got[1] != in[3] {
 		t.Fatalf("collapsed = %q", got)
 	}
 	// One path keeps its own, more precise line.
@@ -207,5 +209,35 @@ func TestFixMakesTheWorkspacePrivate(t *testing.T) {
 	}
 	if warnings, err := Check(root, nil); err != nil || len(warnings) != 0 {
 		t.Errorf("Check after Fix = %v, %v; want none", warnings, err)
+	}
+}
+
+func TestDoctorOnWindowsAsksTheAccessLists(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "profile.md")
+	if err := os.WriteFile(file, []byte("fictional"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k := testenv.UseKeeper(t, &testenv.Keeper{})
+	warnings, err := Check(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warnings) != 2 || !strings.Contains(warnings[1], file) || strings.Contains(strings.Join(warnings, ""), "chmod") {
+		t.Errorf("warnings = %q", warnings)
+	}
+	if one := CollapsePermissions(warnings, root); len(one) != 1 || !strings.Contains(one[0], "doctor --fix") || strings.Contains(one[0], "chmod") {
+		t.Errorf("collapsed = %q", one)
+	}
+	if fixed, err := Fix(root); err != nil || fixed != 2 || len(k.Folders) != 1 || len(k.Insides) != 1 {
+		t.Errorf("fixed %d, %v: folders %q, files %q", fixed, err, k.Folders, k.Insides)
+	}
+	k.InsideErr = private.ErrLinked // one that is left as it is does not stop the rest
+	if fixed, err := Fix(root); !errors.Is(err, private.ErrLinked) || fixed != 1 {
+		t.Errorf("fixed %d, %v", fixed, err)
+	}
+	k.Err = private.ErrNoPermissions
+	if warnings, err = Check(root, nil); err != nil || len(warnings) != 1 || !strings.Contains(warnings[0], "FAT") {
+		t.Errorf("on a disk without permissions: %q, %v", warnings, err)
 	}
 }

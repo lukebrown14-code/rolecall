@@ -30,6 +30,7 @@
 <div id="corner-pop-ups"></div>
 <div id="corner-announcement" role="status" class="visually-hidden"></div>{{end}}
 {{with .FirstBackup}}{{template "first-backup-notice" .}}{{end}}
+{{with .PrivacyNotes}}{{template "privacy-notice" .}}{{end}}
 <main id="main" tabindex="-1">
 {{- block "content" .}}
 {{- /* A screen that is not built yet. */}}

@@ -4,6 +4,7 @@ package doctor
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 // Visibility describes whether a GitHub repository is publicly visible.
@@ -34,10 +37,21 @@ const (
 // rolecall's private-file defaults. Symlinks are not followed.
 func Check(root string, lookup VisibilityLookup) ([]string, error) {
 	var warnings []string
-	err := walkLoose(root, func(path string, mode os.FileMode, isDir bool) error {
+	open, err := cannotLimit(root)
+	if err != nil {
+		return nil, err
+	}
+	if open != "" {
+		warnings = append(warnings, open)
+	}
+	err = walkLoose(root, func(path string, mode os.FileMode, isDir bool) error {
 		kind, fix := "file", "600"
 		if isDir {
 			kind, fix = "directory", "700"
+		}
+		if private.Windows != nil {
+			warnings = append(warnings, fmt.Sprintf("%s (%s): permissions let other Windows accounts read it; fix with rolecall doctor --fix", path, kind))
+			return nil
 		}
 		warnings = append(warnings, fmt.Sprintf("%s (%s): permissions %04o; fix with chmod %s %s", path, kind, mode, fix, shellQuote(path)))
 		return nil
@@ -58,14 +72,57 @@ func Check(root string, lookup VisibilityLookup) ([]string, error) {
 // leaves them.
 func Fix(root string) (int, error) {
 	fixed := 0
+	var left error
 	err := walkLoose(root, func(path string, mode os.FileMode, _ bool) error {
-		if err := os.Chmod(path, mode&^othersBits); err != nil {
-			return err
+		err := tighten(root, path, mode)
+		if err != nil && private.Windows != nil {
+			left = errors.Join(left, err) // one that must be left as it is does not stop the rest
+			return nil
 		}
-		fixed++
-		return nil
+		if err == nil {
+			fixed++
+		}
+		return err
 	})
-	return fixed, err
+	return fixed, errors.Join(left, err)
+}
+
+// tighten makes one path that walkLoose found private. The root comes first, so on Windows
+// everything else is in a private folder by then.
+func tighten(root, path string, mode os.FileMode) error {
+	switch {
+	case private.Windows == nil:
+		return os.Chmod(path, mode&^othersBits)
+	case path == root:
+		_, err := private.Windows.Folder(path)
+		return err
+	}
+	_, err := private.Windows.Inside(path)
+	return err
+}
+
+// cannotLimit is what to say of a Workspace on a disk that cannot keep it private, or "".
+func cannotLimit(root string) (string, error) {
+	if private.Windows == nil {
+		return "", nil
+	}
+	_, err := private.Windows.Loose(root)
+	if private.CannotLimit(err) {
+		return private.Note("This Workspace", err), nil
+	}
+	return "", err
+}
+
+// loose reports a file or folder that others can read.
+func loose(path string, info os.FileInfo) (bool, error) {
+	if private.Windows == nil {
+		return info.Mode().Perm()&othersBits != 0, nil
+	}
+	open, err := private.Windows.Loose(path)
+	if private.CannotLimit(err) {
+		return false, nil
+	}
+	return open, err
 }
 
 // othersBits are the group and other permission bits: none belong in a Workspace.
@@ -75,11 +132,11 @@ const othersBits os.FileMode = 0o077
 // as private as the files themselves.
 const keptFolder = ".previous"
 
-// walkLoose calls loose for each folder and regular file under root (root included)
-// whose permission has a group or other bit. Hidden folders but keptFolder are skipped: they
+// walkLoose calls found for each folder and regular file under root (root included)
+// that others can read. Hidden folders but keptFolder are skipped: they
 // are not Workspace data. .git alone holds thousands of files whose modes git manages. Symlinks
 // and other special files are not followed or reported.
-func walkLoose(root string, loose func(path string, mode os.FileMode, isDir bool) error) error {
+func walkLoose(root string, found func(path string, mode os.FileMode, isDir bool) error) error {
 	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -94,10 +151,10 @@ func walkLoose(root string, loose func(path string, mode os.FileMode, isDir bool
 		if !info.IsDir() && !info.Mode().IsRegular() {
 			return nil
 		}
-		if mode := info.Mode().Perm(); mode&othersBits != 0 {
-			return loose(path, mode, info.IsDir())
+		if open, err := loose(path, info); err != nil || !open {
+			return err
 		}
-		return nil
+		return found(path, info.Mode().Perm(), info.IsDir())
 	})
 }
 
@@ -124,7 +181,10 @@ func CollapsePermissions(warnings []string, root string) []string {
 	if count < minCollapsed {
 		return warnings
 	}
-	summary := fmt.Sprintf("%d files and folders in the Workspace are not private (open to other users); fix them all with rolecall doctor --fix (or chmod -R go-rwx %s)", count, shellQuote(root))
+	summary := fmt.Sprintf("%d files and folders in the Workspace are not private (open to other users); fix them all with rolecall doctor --fix", count)
+	if private.Windows == nil {
+		summary += fmt.Sprintf(" (or chmod -R go-rwx %s)", shellQuote(root))
+	}
 	return append([]string{summary}, out...)
 }
 
