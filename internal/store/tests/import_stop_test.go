@@ -35,6 +35,7 @@ func TestARecordThatStopsAnImportIsNamedWithWhatToDo(t *testing.T) {
 		says  []string
 	}{
 		"line endings":    {files: changed("\n", "\r\n"), where: meta, says: []string{"LF", "Save it as UTF-8"}},
+		"Track capitals":  {files: changed("track: SWE", "track: swe"), where: meta, says: []string{"Track is not listed", "workspace.json"}},
 		"repeated key":    {files: with("title: x"), where: meta + ":7", says: []string{"duplicate key", "Correct that line"}},
 		"Status":          {files: changed("Lead", "lead"), where: meta + ":6", says: []string{"unknown Status", "Correct that line"}},
 		"Status date":     {files: changed("2026-01-01", "soon"), where: meta + ":6", says: []string{"invalid status timestamp"}},
@@ -42,13 +43,10 @@ func TestARecordThatStopsAnImportIsNamedWithWhatToDo(t *testing.T) {
 		"next step":       {files: with("next_step: {what: a}"), where: meta + ":7", says: []string{"invalid next_step at"}},
 		"contacts":        {files: with("contacts:\n  - nope"), where: meta + ":8", says: []string{"invalid flow map"}},
 		"nested field":    {files: with("next_step: {at: 2026-01-01, x: b}"), where: meta + ":7", says: []string{"unsupported nested field", "Delete the extra field"}},
-		"unknown key":     {files: with("applied: 2026-01-01"), where: meta + ":7", says: []string{"unsupported Application field", "notes.md"}},
-		"followed up":     {files: with("followed_up: soon"), where: meta + ":7", says: []string{"invalid followed_up date", "YYYY-MM-DD"}},
 		"newer record":    {files: changed("schema: 1", "schema: 2"), where: meta + ":1", says: []string{"newer than this version", "Update Rolecall"}},
 		"no title":        {files: changed("title: Engineer\n", ""), where: meta, says: []string{"missing title", "Add a title: line"}},
 		"empty title":     {files: changed("title: Engineer", "title:"), where: meta, says: []string{"missing title", "Add a title: line"}},
-		"unlisted Track":  {files: changed("track: SWE", "track: Other"), where: meta, says: []string{"Track is not listed", "workspace.json"}},
-		"no record":       {files: file("jobs/SWE/y/jd.md", "ad"), where: "jobs/SWE/y/meta.yml", says: []string{"is missing", "move the folder out of jobs"}},
+		"no record":       {files: file("jobs/SWE/y/sent/jd.md", "ad"), where: "jobs/SWE/y/meta.yml", says: []string{"is missing", "move the folder out of jobs"}},
 		"record a folder": {files: file("jobs/SWE/y/meta.yml/z", "a"), where: "jobs/SWE/y/meta.yml", says: []string{"not a regular file", "ordinary file"}},
 		"sent manifest":   {files: file("jobs/SWE/x/sent/manifest.yml", "files:\n  - {path: resume.md, bytes: 3}\n"), where: "jobs/SWE/x/sent/manifest.yml:2", says: []string{`"resume.md"`, "Put that file back"}},
 		"sent size":       {files: file("jobs/SWE/x/sent/manifest.yml", "files:\n  - {path: resume.md, bytes: x}\n"), where: "jobs/SWE/x/sent/manifest.yml:2", says: []string{"size in bytes", "Correct that line"}},

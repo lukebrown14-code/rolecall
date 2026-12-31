@@ -44,6 +44,20 @@ The first backup holds the whole Workspace folder as it was found, your own file
   does, because it changes the database format.
 - **Which of your own files the backup does not hold in full, and why**: one that could not be read, a
   link that leads out of the folder, or a file that never stopped changing. Restoring names them again.
+- **Tracks Rolecall added**, from v0.7.4 or earlier: an Application named a Track that
+  `workspace.json` did not list.
+- **Folders under `jobs/` with no `meta.yml`**, from v0.7.4 or earlier: they are not Applications,
+  and their files are left as they are. A folder with sent files and no `meta.yml` stops the
+  upgrade.
+- **Each `meta.yml` with lines Rolecall does not use**, such as `salary:` or a mistyped key. Check
+  these: a mistyped key means the value was not read.
+
+Those lines stay in the file. Each Application shows its own under **Old details Rolecall does not
+use**, and the portable export includes them. Your AI client is not given them.
+
+A list, a `|` block or other indented lines under such a key stop the upgrade, as v0.12 and v0.7.4
+could not read them. The message names the file and the line. Put the value on the key's line, or
+move it to `notes.md` in the same folder, then open again.
 
 Rolecall's own files must all be in it. If one cannot be copied, such as a submitted file you have no
 permission to read, this version does not open the Workspace, even if v0.12 does. The message names

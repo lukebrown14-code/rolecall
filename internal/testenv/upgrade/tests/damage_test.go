@@ -4,12 +4,14 @@ import (
 	dbsql "database/sql"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	"github.com/lukebrown14-code/rolecall/internal/testenv/upgrade"
 )
 
@@ -325,4 +327,57 @@ func TestComparisonNamesADamagedRestore(t *testing.T) {
 	requireNamed(t, differences, "table applications [")
 	requireNamed(t, differences, "file cv/general.md")
 	requireNamed(t, differences, "V1 fact cv/general/body")
+}
+
+// A dropped old line is named by what the screens read, apart from the file that changed, as
+// is a Track or a folder the Owner is no longer told of (#636).
+func TestComparisonNamesADroppedOldLine(t *testing.T) {
+	t.Parallel()
+	u := upgradedOnce(t, allOldDetails)
+	for folder, lines := range testenv.OldLines(testenv.OldDetailCases...) {
+		for _, line := range lines {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			t.Run(path.Base(folder)+" "+line, func(t *testing.T) {
+				t.Parallel()
+				root := damaged(t, u)
+				meta := filepath.Join(root, filepath.FromSlash(folder), "meta.yml")
+				data, err := os.ReadFile(meta)
+				if err != nil {
+					t.Fatal(err)
+				}
+				dropped := strings.Replace(string(data), line+"\n", "", 1)
+				if dropped == string(data) {
+					t.Fatalf("no line %q", line)
+				}
+				if err := os.WriteFile(meta, []byte(dropped), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				requireNamed(t, upgrade.Differences(u.original, root, u.upgrade), "V1 ", "olddetails/"+folder)
+			})
+		}
+	}
+	t.Run("the setting that lists the Tracks holds a name", func(t *testing.T) {
+		t.Parallel()
+		root := damaged(t, u)
+		write(t, root, `UPDATE preferences SET value='["Nope"]' WHERE name='tracks'`)
+		requireNamed(t, upgrade.Differences(u.original, root, u.upgrade), "table preferences")
+	})
+	// The notice's record of the import must say exactly what the old files did.
+	for name, change := range map[string]string{
+		"nothing of what the import did": "json_remove(value,'$.import')",
+		"a folder left out":              "json_remove(value,'$.import.folders[0]')",
+		"a file with old lines":          "json_remove(value,'$.import.files[0]')",
+		"a Track added":                  "json_remove(value,'$.import.tracks[0]')",
+		"a folder twice":                 "json_insert(value,'$.import.folders[#]',json_extract(value,'$.import.folders[0]'))",
+		"a field nobody knows":           "json_set(value,'$.import.extra',1)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := damaged(t, u)
+			write(t, root, "UPDATE preferences SET value="+change+" WHERE name='first_open_backup'")
+			requireNamed(t, upgrade.Differences(u.original, root, u.upgrade), "first-open notice")
+		})
+	}
 }

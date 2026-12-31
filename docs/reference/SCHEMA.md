@@ -242,6 +242,35 @@ defined in `GLOSSARY.md`.
 - `<track>` is where the folder was created. After that, the `track` key in `meta.yml` wins.
   Folders are never moved when the track changes.
 
+### What an import keeps apart from the records
+
+The import of a Workspace from before the database opens what v0.7.4 opened:
+
+- **Lines Rolecall does not use** in a `meta.yml`: each key this file does not give with a value
+  on its line, and a `followed_up` that is not a date (imported as unset). They stay in the file,
+  which the import and Rolecall never write. The Application page shows them word for word as
+  plain text, read from the file as it is now, so an edit to it shows there. The portable export
+  has them in `old_details` in `applications.json`. No MCP tool gives them. The value must be
+  one v0.7.4 could read: plain or in double quotes. A list, a map, a `|` or `>` block, single
+  quotes, `: ` in a plain value and any indented line under the key stop the import, as they made
+  v0.7.4 mark the record as damaged.
+- **A Track that `workspace.json` does not list** and a record names is added to the database
+  after the listed ones, before the role catalogue is read. `workspace.json` is not changed. A
+  name a Track may not have, one that differs from another only in capitals among them, still
+  stops the import, as does a Track only the role catalogue names.
+- **A folder under `jobs/` with no `meta.yml`** is left out, with its files as they are, and the
+  export holds them. One with `sent`, or a `sent.*` or `.submission-*` folder, stops the import:
+  its record was most likely lost. Hidden folders, `_archive` and `manual-sweeps` are neither named
+  nor exported.
+
+The first-open notice names the Tracks added, the folders left out and each `meta.yml` with
+lines that are not used: 20 of a kind, and the rest behind one line that opens them. The import
+writes these with its records to a preference `rolecall_import_notes-N`, where `PRAGMA
+application_id` gives N, so a setting of the Owner's with such a name stays theirs. The first
+open moves them into its own record (`import` in `first_open_backup`). No settings read holds
+either. A V1 build from before this reads the preference as a setting, which happens only after
+an open that stopped between the import and the notice.
+
 ### The Workspace lock
 
 `.rolecall-lock` is an empty private file (`0600`) in the Workspace folder. The Desktop app and the MCP server hold the system's lock on it (`flock`; `LockFileEx` on Windows) while they read,

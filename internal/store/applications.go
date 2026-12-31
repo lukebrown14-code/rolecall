@@ -184,6 +184,11 @@ func migrateApplications(root string, files FileSystem, report func(ImportProgre
 		if err != nil {
 			return err
 		}
+		added, err := s.unlistedTracks(tracks)
+		if err != nil {
+			return err
+		}
+		tracks = append(tracks, added...)
 		for pos, name := range tracks {
 			if _, err = tx.Exec("INSERT INTO tracks(name,position) VALUES(?,?) ON CONFLICT(name) DO NOTHING", name, pos); err != nil {
 				return err
@@ -203,14 +208,14 @@ func migrateApplications(root string, files FileSystem, report func(ImportProgre
 		if count != len(tracks) {
 			return errors.New("tracks disagree with workspace.json")
 		}
-		if err = s.importFolders(tx, report); err != nil {
+		if err = s.importFolders(tx, report, importNotes{Tracks: added}); err != nil {
 			return err
 		}
 		return tx.Commit()
 	})
 }
 
-func (s *Store) importFolders(tx *sql.Tx, report func(ImportProgress)) error {
+func (s *Store) importFolders(tx *sql.Tx, report func(ImportProgress), notes importNotes) error {
 	dirs, err := s.legacyFolders()
 	if err != nil {
 		return err
@@ -219,24 +224,42 @@ func (s *Store) importFolders(tx *sql.Tx, report func(ImportProgress)) error {
 		if report != nil {
 			report(ImportProgress{Step: ImportApplications, Done: i, Total: len(dirs)})
 		}
-		if err = s.importFolder(tx, dir); err != nil {
+		if err = s.importFolder(tx, dir, &notes); err != nil {
 			return stopImport(filepath.Join(dir, metaFile), err)
 		}
 	}
 	if report != nil {
 		report(ImportProgress{Step: ImportApplications, Done: len(dirs), Total: len(dirs)})
 	}
-	return nil
+	return notes.write(tx)
 }
 
-// importFolder imports the record of the Application folder dir.
-func (s *Store) importFolder(tx *sql.Tx, dir string) error {
+// importFolder imports the record of the Application folder dir. A folder without one is
+// left out and noted, unless it has sent files: then its record was most likely lost.
+func (s *Store) importFolder(tx *sql.Tx, dir string, notes *importNotes) error {
 	data, err := readRegular(filepath.Join(dir, metaFile))
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return &advised{err: errors.New("this Application's record is missing"), do: "Put it back, or move the folder out of jobs/"}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			// A sent copy is a folder. A file in the place of sent/ may be damage, so it stops too.
+			name := entry.Name()
+			if name == sentDir || entry.IsDir() && (isSentFolder(name) || strings.HasPrefix(name, submissionPrefix)) {
+				return &advised{err: errors.New("this Application's record is missing"), do: "Put it back, or move the folder out of jobs/"}
+			}
+		}
+		if !hiddenOrReserved(filepath.Base(filepath.Dir(dir)), filepath.Base(dir)) {
+			notes.Folders = append(notes.Folders, s.relativePath(dir))
+		}
+		return nil
 	case err != nil:
 		return &advised{err: err, do: "Replace it with an ordinary file that can be read"}
+	}
+	if len(oldDetails(data)) != 0 {
+		notes.Files = append(notes.Files, s.relativePath(filepath.Join(dir, metaFile)))
 	}
 	return s.insertApplication(tx, dir, data)
 }
@@ -640,6 +663,9 @@ func applicationValues(a Application, lines []string) ([]any, error) {
 			continue
 		}
 		key, raw, _ := strings.Cut(line, ":")
+		if !usedKey(key) {
+			continue
+		}
 		switch key {
 		case formSchemaKey, keyTrack, keyContacts, keyLegacyContact, keyStatusLog:
 			continue
@@ -652,10 +678,6 @@ func applicationValues(a Application, lines []string) ([]any, error) {
 			continue
 		}
 		i := slices.Index(applicationColumns, key)
-		if i < 0 {
-			return nil, &advised{err: errors.New("unsupported Application field"), line: n + 1,
-				do: "Move that line to notes.md in the same folder"}
-		}
 		v, err := scalar(raw)
 		if err != nil {
 			return nil, err
@@ -664,8 +686,7 @@ func applicationValues(a Application, lines []string) ([]any, error) {
 			continue
 		}
 		if key == keyFollowedUp && a.FollowedUp == "" {
-			return nil, &advised{err: errors.New("invalid followed_up date"), line: n + 1,
-				do: "Write the date as YYYY-MM-DD, or delete the line"}
+			continue // not a date: it reads as unset, and OldDetails shows the line
 		}
 		if applicationFlag(key) {
 			args[i] = v == "true"
@@ -688,6 +709,7 @@ func (s *Store) insertApplication(tx *sql.Tx, folder string, data []byte) error 
 	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM tracks WHERE name=?)", want.Track).Scan(&listed); err != nil {
 		return err
 	}
+	// unlistedTracks added every Track the record may name.
 	if !listed {
 		return &advised{err: errors.New("its Track is not listed in workspace.json"),
 			do: fmt.Sprintf("Add it to \"tracks\" in %s, or change the track: line", filepath.Join(s.root, legacyWorkspaceFile))}

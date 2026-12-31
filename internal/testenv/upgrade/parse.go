@@ -58,8 +58,7 @@ func yamlLines(data []byte) ([]yamlLine, error) {
 			}
 		case strings.HasPrefix(value, "#"):
 		default:
-			plain, _, _ := strings.Cut(value, " #")
-			read.value = strings.TrimSpace(plain)
+			read.value = withoutComment(value)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%q: %w", line, err)
@@ -67,6 +66,16 @@ func yamlLines(data []byte) ([]yamlLine, error) {
 		found = append(found, read)
 	}
 	return found, nil
+}
+
+// withoutComment is a plain value without the comment a space or a tab starts after it.
+func withoutComment(value string) string {
+	for i := 1; i < len(value); i++ {
+		if value[i] == '#' && (value[i-1] == ' ' || value[i-1] == '\t') {
+			return strings.TrimSpace(value[:i])
+		}
+	}
+	return value
 }
 
 func quoted(text string) (value, rest string, err error) {
