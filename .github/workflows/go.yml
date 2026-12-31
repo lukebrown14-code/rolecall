@@ -66,14 +66,14 @@ jobs:
       - name: Scan dependencies for known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...
 
-  # Every test with the race detector, split over three machines (scripts/ci-packages.sh).
+  # Every test with the race detector, split over four machines (scripts/ci-packages.sh).
   go:
     needs: changes
     if: needs.changes.outputs.app == 'true'
     strategy:
       fail-fast: false
       matrix:
-        group: [screens, store, other]
+        group: [screens, mcp, store, other]
     runs-on: ubuntu-latest
     env:
       TMPDIR: /dev/shm

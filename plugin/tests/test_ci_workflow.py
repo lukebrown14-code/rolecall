@@ -32,3 +32,7 @@ def test_go_and_coverage_use_tmpfs_and_unsynced_test_fs_without_gtk_apt():
 def test_docs_only_pull_requests_gate_app_jobs():
     for name in ("go", "coverage", "nogui", "build-tools", "macos"):
         assert "needs.changes.outputs.app == 'true'" in job_condition(name)
+
+
+def test_go_shards_include_mcp():
+    assert "group: [screens, mcp, store, other]" in job_block("go")
