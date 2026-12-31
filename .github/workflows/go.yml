@@ -1,10 +1,12 @@
 name: CI
 on:
-  # main pushes only: pull_request covers branch pushes on open PRs without running twice,
+  # main and v1 pushes only: pull_request covers branch pushes on open PRs without running twice,
   # and a tag push runs these same jobs through release.yml.
   push:
-    branches: [main]
+    branches: [main, v1]
   pull_request:
+    # ready_for_review starts the Windows tests that a draft skips.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
   # release.yml calls this workflow as its gate, so a release runs every CI check.
   workflow_call:
@@ -194,9 +196,10 @@ jobs:
   # The build without a window (ADR-0025). Tests of behaviour Windows does not have yet skip,
   # and say which ticket adds it. The tests are split over three machines (scripts/ci-packages.sh),
   # as on macOS; the other steps run on one of them.
+  # A draft pull request skips them.
   windows:
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app == 'true' && !github.event.pull_request.draft
     strategy:
       fail-fast: false
       matrix:
@@ -310,9 +313,11 @@ jobs:
   # The AppKit + WKWebView shell (ADR-0014). The Intel runner builds both architectures and runs
   # the full Go suite. It cannot run the arm64 build: GitHub often has no Apple Silicon runner
   # free, which stopped releases, so that runner is left out until V1 (#562).
+  # GitHub Free runs five macOS jobs at once across the account, so pull requests skip this job.
+  # It runs after a merge, in a release, and on request: gh workflow run go.yml --ref <branch>
   macos:
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app == 'true' && github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
