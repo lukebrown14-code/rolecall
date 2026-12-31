@@ -55,14 +55,14 @@
 {{/* Supply the notice text and an optional action. ActionHref opens a screen.
      The available-update notice uses the update card when ActionHref is empty. */}}
 {{define "corner-pop-up"}}
-<section class="corner-pop-up corner-panel" data-corner-pop-up{{with .ReturnFocus}} data-return-focus="{{.}}"{{end}} aria-label="{{.Title}}">
+<section class="corner-pop-up corner-panel" data-corner-pop-up data-notice-receipt="{{.Receipt}}"{{with .ReturnFocus}} data-return-focus="{{.}}"{{end}} aria-label="{{.Title}}">
 <div data-pop-up-message>
 {{with .Label}}<span class="update-security">{{.}}</span>{{end}}
 <h2>{{.Title}}</h2>
 <p>{{.Message}}</p>
 </div>
 <div class="cluster cluster-wrap">
-{{if .ActionHref}}<a class="button-primary" href="{{.ActionHref}}">{{.ActionLabel}}</a>
+{{if .ActionHref}}<a class="button-primary" data-pop-up-link href="{{.ActionHref}}">{{.ActionLabel}}</a>
 {{else if .ActionLabel}}<button type="button" class="button-primary" data-update-open>{{.ActionLabel}}</button>{{end}}
 <button type="button" class="link" data-pop-up-close>Not now</button>
 </div>

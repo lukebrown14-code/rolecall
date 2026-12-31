@@ -14,7 +14,7 @@ import (
 func TestMCPWarnsAndStartsWhenUpdateLockIsUnavailable(t *testing.T) {
 	for _, name := range []string{"read-only folder", "disk cannot lock"} {
 		t.Run(name, func(t *testing.T) {
-			root := testenv.SQLiteFixture(t, "../../fixtures/workspace")
+			root := testenv.ImportedFixture(t, "../../fixtures/workspace")
 			ws, err := store.OpenWorkspace(root)
 			if err != nil {
 				t.Fatal(err)

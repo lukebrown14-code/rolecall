@@ -87,6 +87,7 @@ func (b *moveBench) rename(from, to string) {
 // Every change refuses an Application that is not where its caller read it, says where it
 // is now, writes nothing and leaves nothing to undo.
 func TestAChangeFromAStaleReadIsRefused(t *testing.T) {
+	t.Parallel()
 	move := func(status string, force bool) func(*moveBench, store.Application) error {
 		return func(b *moveBench, a store.Application) error {
 			_, err := b.Move(a, status, tracker.MoveOptions{Force: force})
@@ -132,6 +133,7 @@ func TestAChangeFromAStaleReadIsRefused(t *testing.T) {
 // Two requests made from one read of a Draft: one is carried out and the other refused,
 // whichever comes first. Run it with -race -count=50.
 func TestTwoRequestsFromOneReadMoveOnce(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	const each = 6
 	var drafts []store.Application
@@ -174,6 +176,7 @@ func TestTwoRequestsFromOneReadMoveOnce(t *testing.T) {
 // Ready is worked out again before a move to Applied: PDFs deleted since the caller looked
 // are missed.
 func TestMoveToAppliedLooksForThePDFsAgain(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	one, two := b.add("one", store.StatusDraft, "", ready...), b.add("two", store.StatusDraft, "", ready...)
 	b.remove("two", "out")
@@ -192,6 +195,7 @@ func TestMoveToAppliedLooksForThePDFsAgain(t *testing.T) {
 
 // What an undo puts back is what the move found on disk, not what its caller had read.
 func TestUndoPutsBackWhatWasOnDisk(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	a := b.add("ended", store.StatusRejected, "")
 	if err := b.store.SetCloseReason(a.Folder, "salary"); err != nil {
@@ -217,6 +221,7 @@ func TestUndoPutsBackWhatWasOnDisk(t *testing.T) {
 // A close reason is only for an Application that is Rejected or Withdrawn on disk. apps are
 // as they were before the move that closed them.
 func TestSetCloseReasonSkipsWhatIsNotClosed(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	var apps []store.Application
 	for _, name := range []string{"closed", "reopened", "gone", "withdrawn"} {
@@ -243,6 +248,7 @@ func TestSetCloseReasonSkipsWhatIsNotClosed(t *testing.T) {
 // A bulk move passes over those that changed since they were read, marks them, and moves
 // the rest.
 func TestMoveBulkPassesOverThoseThatChanged(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	var apps []store.Application
 	for _, name := range []string{"a", "b", "c", "d"} {
@@ -268,6 +274,7 @@ func TestMoveBulkPassesOverThoseThatChanged(t *testing.T) {
 // An undo whose folder was deleted or renamed says so and is dropped, so the one before it
 // can be reached; a bulk undo goes past it and puts back the rest.
 func TestUndoDropsAFolderThatIsGone(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	older, renamed := b.add("older", store.StatusLead, ""), b.add("renamed", store.StatusLead, "")
 	deleted := b.add("deleted", store.StatusApplied, "")
@@ -323,6 +330,7 @@ func (b *moveBench) failAfter(n int, name, path string) {
 // An undo that fails after the Status went back stays on the stack, and trying again does
 // the step that failed without repeating the ones before it.
 func TestUndoCanBeTriedAgainFromTheStepThatFailed(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, from, extra, to string
 		fail                  func(b *moveBench)
@@ -372,6 +380,7 @@ func TestUndoCanBeTriedAgainFromTheStepThatFailed(t *testing.T) {
 // Trying again leaves alone what changed after the try that failed: another Status, a
 // newer close reason, or a sent/ no longer there to set aside.
 func TestUndoTriedAgainOverwritesNothingNewer(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	apply := func(name string) {
 		t.Helper()
@@ -410,6 +419,7 @@ func TestUndoTriedAgainOverwritesNothingNewer(t *testing.T) {
 
 // An undo of a malformed Application waits for the Owner to fix it.
 func TestUndoKeepsAMalformedApplication(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	a := b.add("role", store.StatusLead, "")
 	b.move(a, store.StatusDraft)
@@ -427,6 +437,7 @@ func TestUndoKeepsAMalformedApplication(t *testing.T) {
 // Undoing a follow-up leaves a newer one, or one taken out since, as it is; and says it
 // wrote when it did.
 func TestUndoOfAFollowUpKeepsANewerOne(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	for _, since := range []string{"2026-10-03", ""} {
 		a := b.add("role", store.StatusApplied, "followed_up: 2026-09-25\n")
@@ -457,6 +468,7 @@ func TestUndoOfAFollowUpKeepsANewerOne(t *testing.T) {
 // takes back a move no other undo did, and between them they leave nothing half done. Run it
 // with -race -count=50.
 func TestOneSessionSharedByManyRequests(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	const tabs = 4
 	var single, bulk [tabs][]store.Application

@@ -765,6 +765,29 @@ async function goStoppingFirstIsExplained() {
   await expectFailure(run, /stopped working/, /Open Rolecall again/);
 }
 
+async function aFailedRecoveryReplacesTheLinkQuestion() {
+  newWorkspace();
+  const run = await startWorking({ ROLECALL_TEST_FAILED_NAVIGATION: "1" });
+  await run.do("askAboutLink");
+  await run.line("LINK-QUESTION");
+  await run.do("failNavigationRecovery");
+  await run.line("DIALOG ");
+  assert.ok(run.has("LINK-ABORTED"), "The link question still blocks the failure message");
+  await expectFailure(run, /stopped working/, /Open Rolecall again/);
+  assert.ok(!run.has("RECOVERY REENTERED"), "Recovery started inside the failed navigation event");
+  assert.equal(run.all("DIALOG ").length, 1, "The failed recovery showed more than one message");
+}
+
+async function aSecondBlankPageIsRecoveredFrom() {
+  newWorkspace();
+  const run = await startWorking({ ROLECALL_TEST_FAILED_NAVIGATION: "1" });
+  await run.do("blankTwice");
+  await until(async () => (await run.do("heading")) === "Today", "The window stayed blank");
+  assert.equal(run.all("DIALOG ").length, 0, "A recovery that worked showed a message");
+  await run.do("close");
+  await assertEnded(run);
+}
+
 async function differentVersionsAreRefused() {
   const workspace = newWorkspace();
   const other = () => cpSync(path.join(root, "rolecall-other-version"), goProgram);
@@ -1323,7 +1346,8 @@ async function main() {
     aCrashDuringACloseIsExplained, aCrashHeardOfLateIsExplained, anErrorIsNotThePagesAnswer,
     aSwapSendsASaveHeldBack, closingWaitsForAStalledGo, aRefusalIsSaidWhenItsFormHasGone, theTitleIsPutBackAfterADroppedRequest,
     aStuckPageDoesNotTrapTheWindow, aCrashedPageIsExplained,
-    aSlowStartIsNotCutShort, killingElectronEndsGo, goStoppingFirstIsExplained,
+    aSlowStartIsNotCutShort, killingElectronEndsGo, goStoppingFirstIsExplained, aFailedRecoveryReplacesTheLinkQuestion,
+    aSecondBlankPageIsRecoveredFrom,
     differentVersionsAreRefused, aMissingGoProgramIsExplained, aSilentGoProgramIsExplained,
     aGarbledGoProgramIsExplained, aFailureBeforeReadyUsesStartupAdvice,
     firstActivateWaitsForTheStartingNoticeDelay, laterActivateRestoresTheStartingNotice]) {

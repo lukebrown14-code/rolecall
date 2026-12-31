@@ -83,6 +83,9 @@ func Edit(path string, edit func(held map[string]any) (map[string]any, error)) (
 			return Saved{}, fmt.Errorf("%s cannot be changed safely in %s, so nothing was saved; change it there by hand", key, filepath.Base(path))
 		}
 	}
+	if text == string(b) {
+		return Saved{Was: was, Left: left}, nil
+	}
 	exposed, err := write(path, text)
 	return Saved{Was: was, Left: left, Exposed: exposed}, err
 }

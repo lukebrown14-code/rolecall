@@ -20,6 +20,13 @@ const goRunning = () => readdirSync("/proc").some((pid) => {
 const showMessageBox = dialog.showMessageBox;
 dialog.showMessageBox = async (...args) => {
   const options = args.at(-1);
+  if (process.env.ROLECALL_TEST_FAILED_NAVIGATION && options.message === "Open this link?") {
+    console.log("LINK-QUESTION");
+    return new Promise(resolve => options.signal?.addEventListener("abort", () => {
+      console.log("LINK-ABORTED");
+      resolve({ response: 0 });
+    }, { once: true }));
+  }
   // macOS holds up the whole program while an unparented message is open. Do the same for a
   // second, without one turn of the event loop, then see that Go has already been ended.
   const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -205,6 +212,17 @@ function press(window, keyCode) {
   for (const type of ["rawKeyDown", "char", "keyUp"]) window.webContents.sendInputEvent({ type, keyCode });
 }
 
+async function followLink(window, href, target = "_self") {
+  await inPage(window, `(() => {
+    const link = Object.assign(document.createElement("a"), {
+      href: ${JSON.stringify(href)}, target: ${JSON.stringify(target)}, textContent: "Example link",
+    });
+    document.body.append(link);
+    link.focus();
+  })()`);
+  press(window, "Return");
+}
+
 async function open(window, { page, prepare }) {
   const contents = window.webContents;
   const loaded = finished(window, page);
@@ -361,12 +379,41 @@ const commands = {
       contents.debugger.detach();
     }
   },
-  followHTTPS: (window) => window.webContents.executeJavaScript(
-    'void location.assign("https://example.test/from-page")'),
-  followRedirect: (window) => window.webContents.executeJavaScript('void location.assign("/redirect")'),
-  followRefusedRedirect: (window) => window.webContents.executeJavaScript('void location.assign("/refuse")'),
-  followBrowserFailure: (window) => window.webContents.executeJavaScript(
-    'void window.open("https://example.test/browser-failure")'),
+  followHTTPS: (window) => followLink(window, "https://example.test/from-page"),
+  followRedirect: (window) => followLink(window, "/redirect"),
+  followRefusedRedirect: (window) => followLink(window, "/refuse"),
+  followBrowserFailure: (window) => followLink(window, "https://example.test/browser-failure", "_blank"),
+  askAboutLink: (window) => inPage(window, 'void window.open("https://example.test/job")'),
+  failNavigationRecovery(window) {
+    let handlingFailure = false;
+    window.webContents.prependOnceListener("did-fail-load", () => {
+      handlingFailure = true;
+      queueMicrotask(() => { handlingFailure = false; });
+    });
+    const loadURL = window.loadURL.bind(window);
+    window.loadURL = (address) => {
+      if (handlingFailure) console.log("RECOVERY REENTERED");
+      return loadURL(address);
+    };
+    window.webContents.session.webRequest.onBeforeRequest({ urls: ["http://127.0.0.1/*"] },
+      ({ resourceType }, reply) => reply({ cancel: resourceType === "mainFrame" }));
+    void window.loadURL("about:srcdoc").catch(() => {});
+  },
+  // A second blank page cancels the recovery from the first while it is still loading.
+  async blankTwice(window) {
+    const { webContents } = window;
+    let asked;
+    const recovering = new Promise((resolve) => { asked = resolve; });
+    webContents.session.webRequest.onBeforeRequest({ urls: ["http://127.0.0.1/*"] }, ({ resourceType }, reply) => {
+      if (resourceType !== "mainFrame") return reply({});
+      asked();
+      setTimeout(() => reply({}), 500);
+    });
+    const blank = () => window.loadURL("about:blank").catch(() => {});
+    void blank();
+    await recovering;
+    await blank();
+  },
   downloadLinks: (window) => {
     window.webContents.downloadURL(new URL("/local-download", window.webContents.getURL()).href);
     window.webContents.downloadURL(new URL("/foreign-download", window.webContents.getURL()).href);

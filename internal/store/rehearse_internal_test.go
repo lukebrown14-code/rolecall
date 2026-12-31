@@ -25,6 +25,7 @@ func rehearsed(t *testing.T, s *Store, change func(*Store) error) (wrote bool, e
 }
 
 func TestARehearsalStopsAtTheFirstWrite(t *testing.T) {
+	t.Parallel()
 	s, folder := sqliteFern(t)
 	tracks, err := s.Tracks()
 	if err != nil {
@@ -72,6 +73,7 @@ var writeAround = []string{
 }
 
 func TestOnlyTheseWriteAroundTheFileSystem(t *testing.T) {
+	t.Parallel()
 	p := parseStore(t)
 	for _, name := range slices.Sorted(maps.Keys(p.funcs)) {
 		direct := false
@@ -91,6 +93,7 @@ func TestOnlyTheseWriteAroundTheFileSystem(t *testing.T) {
 // A rehearsal runs before the Owner is asked, so no program may start in one. runProgram is
 // what refuses it.
 func TestOnlyRunProgramStartsAProgram(t *testing.T) {
+	t.Parallel()
 	p := parseStore(t)
 	for _, name := range slices.Sorted(maps.Keys(p.funcs)) {
 		if name == "runProgram" {

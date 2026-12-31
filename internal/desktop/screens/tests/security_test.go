@@ -736,9 +736,7 @@ func TestWorkspaceTextIsEscaped(t *testing.T) {
 	testenv.SkipOnWindows(t, "Windows allows no file name holding a quote or angle bracket")
 	t.Parallel()
 	root := filepath.Join(t.TempDir(), `<img src=x onerror=alert(1)>"'&`)
-	if err := testenv.PrepareSQLiteFixture(root, fixture); err != nil {
-		t.Fatal(err)
-	}
+	testenv.PrepareImportedFixture(t, root, fixture)
 	r := startIn(t, root)
 	cookie := r.signIn()
 	page := body(t, r.send(http.MethodGet, "/settings", func(q *http.Request) { q.AddCookie(cookie) }))
@@ -842,7 +840,8 @@ var cachedBuild = sync.OnceValues(func() (string, error) {
 	}
 	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
 	binary := filepath.Join(dir, testenv.Exe("rolecall"))
-	if out, err := exec.Command("go", "build", "-o", binary, "../../../../cmd/rolecall").CombinedOutput(); err != nil {
+	args := append(append([]string{"build"}, testenv.BuildTagArgs()...), "-o", binary, "../../../../cmd/rolecall")
+	if out, err := exec.Command("go", args...).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build: %s %w", out, err)
 	}
 	return binary, nil

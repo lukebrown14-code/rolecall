@@ -341,33 +341,59 @@ async function openExternal(raw) {
   }
 }
 
-// One native message at a time, even if a page attempts several new windows.
-const linkMessages = new WeakSet();
+const maxPageLinkLength = 8000;
+const maxHostLength = 253; // the longest name DNS allows
 
-async function explainLink(window, raw) {
-  const result = await openExternal(raw);
-  if (!result.error || window.isDestroyed() || linkMessages.has(window)) return;
-  linkMessages.add(window);
-  try {
-    const url = URL.parse(raw);
-    if (url) url.username = url.password = "";
-    const address = (url?.href ?? raw).replace(/[\p{Cc}\p{Cf}]/gu, "");
-    const detail = address.length > 200 ? address.slice(0, 200) + "…" : address;
+// The host is broken after its dots, so that no line shows the end of one part as a name of its own.
+function hostLines(host) {
+  const shown = host.length > maxHostLength ? "…" + host.slice(-maxHostLength) : host;
+  return `Host: ${shown}`.match(/.{1,79}(?:\.|$)|.{1,80}/gu).join("\n");
+}
+
+async function showPageLink(window, raw, confirm, refuse, signal) {
+  const url = externalURL(raw);
+  const addressURL = URL.parse(raw);
+  const tooLong = raw.length > maxPageLinkLength || addressURL?.hostname.length > maxHostLength;
+  if (addressURL) addressURL.username = addressURL.password = "";
+  const address = (addressURL?.href ?? raw).replace(/[\p{Cc}\p{Cf}]/gu, "");
+  const wrap = (text) => text.match(/.{1,80}/gu)?.join("\n") ?? "";
+  const detail = [
+    addressURL?.host && hostLines(addressURL.host),
+    wrap(`Address: ${address.slice(0, 471)}`),
+    address.length > 471 && "(Address shortened)",
+  ].filter(Boolean).join("\n");
+  if (confirm && url && !tooLong) {
     const { response } = await dialog.showMessageBox(window, {
-      type: "info",
+      type: "question",
       title: "Rolecall",
-      message: externalURL(raw) ? result.error : "Rolecall opens only secure https links without sign-in details.",
+      message: "Open this link?",
       detail,
-      buttons: ["Close", "Copy address"],
+      buttons: ["Cancel", "Open link"],
       defaultId: 0,
       cancelId: 0,
+      signal,
     });
-    if (response === 1) clipboard.writeText(address);
-  } catch {
-    // The window may close while the message is opening.
-  } finally {
-    linkMessages.delete(window);
+    if (response !== 1) {
+      refuse();
+      return;
+    }
+    if (signal.aborted || window.isDestroyed()) return;
   }
+
+  const result = tooLong ? { error: "This link is too long to open." } : await openExternal(raw);
+  if (!result.error || signal.aborted || window.isDestroyed()) return;
+  if (confirm && (!url || tooLong)) refuse();
+  const { response } = await dialog.showMessageBox(window, {
+    type: "info",
+    title: "Rolecall",
+    message: tooLong || url ? result.error : "Rolecall opens only secure https links without sign-in details.",
+    detail,
+    buttons: ["Close", "Copy address"],
+    defaultId: 0,
+    cancelId: 0,
+    signal,
+  });
+  if (!signal.aborted && response === 1) clipboard.writeText(address);
 }
 
 async function pickFolder(window, { title, initial }) {
@@ -383,7 +409,7 @@ async function pickFolder(window, { title, initial }) {
   return { error: "Rolecall could not choose a local folder." };
 }
 
-function openWindow(origin, hold, sessionEnded) {
+function openWindow(origin, hold, sessionEnded, linkSignal) {
   const window = new BrowserWindow({
     title: "Rolecall",
     backgroundColor: windowBackground(),
@@ -403,7 +429,43 @@ function openWindow(origin, hold, sessionEnded) {
       spellcheck: false,
     },
   });
-  const { session } = window.webContents;
+  const contents = window.webContents;
+  const { session } = contents;
+  contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
+
+  // Only input delivered by Electron can authorize an external navigation.
+  let inputExpires = 0;
+  let refusals = 0;
+  let linkPending = false;
+  const recordInput = () => {
+    inputExpires = performance.now() + 1000;
+    refusals = 0;
+  };
+  contents.on("before-input-event", (_event, input) => {
+    if (input.type === "keyDown" && input.key === "Enter" && !input.isAutoRepeat) recordInput();
+  });
+  contents.on("before-mouse-event", (_event, input) => {
+    if (input.type === "mouseUp" && ["left", "middle"].includes(input.button)) recordInput();
+  });
+  contents.on("input-event", (_event, input) => {
+    if (input.type === "gestureTap") recordInput();
+  });
+  contents.on("did-navigate", () => { inputExpires = 0; });
+  const openFromPage = async (url) => {
+    if (linkPending || linkSignal.aborted) return;
+    const confirm = performance.now() >= inputExpires;
+    inputExpires = 0;
+    if (confirm && refusals >= 2) return;
+    linkPending = true;
+    try {
+      await showPageLink(window, url, confirm, () => { refusals++; }, linkSignal);
+    } catch {
+      // The window may close while the message is opening.
+    } finally {
+      linkPending = false;
+    }
+  };
+
   // Copy buttons write plain text. Pages need no other device or system access.
   session.setPermissionCheckHandler((_contents, permission) => permission === "clipboard-sanitized-write");
   session.setPermissionRequestHandler((_contents, permission, reply) => reply(permission === "clipboard-sanitized-write"));
@@ -411,12 +473,12 @@ function openWindow(origin, hold, sessionEnded) {
   const navigate = (event) => {
     if (event.isMainFrame && localAddress(event.url, origin)) return;
     event.preventDefault();
-    if (event.isMainFrame) void explainLink(window, event.url);
+    if (event.isMainFrame) void openFromPage(event.url);
   };
-  window.webContents.on("will-frame-navigate", navigate);
-  window.webContents.on("will-redirect", navigate);
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    void explainLink(window, url);
+  contents.on("will-frame-navigate", navigate);
+  contents.on("will-redirect", navigate);
+  contents.setWindowOpenHandler(({ url }) => {
+    void openFromPage(url);
     return { action: "deny" };
   });
   session.on("will-download", (event) => event.preventDefault());
@@ -797,10 +859,33 @@ function startDesktop() {
           return;
         }
         expected = "request";
-        window = openWindow(signIn.origin, hold, finish);
+        const linkMessages = new AbortController();
+        window = openWindow(signIn.origin, hold, finish, linkMessages.signal);
         saves = guardSaves(window, signIn.origin);
-        Object.assign(window, saves);
+        Object.assign(window, saves, {
+          giveUp() {
+            linkMessages.abort();
+            return saves.giveUp();
+          },
+        });
         window.once("show", closeNotice);
+        let recovering = false;
+        let recovery;
+        // Another blank navigation cancels a recovery that is still loading, so each starts one.
+        const recoverNavigation = () => {
+          recovering = true;
+          clearImmediate(recovery);
+          recovery = setImmediate(() => load(signIn.origin + signIn.pathname));
+        };
+        window.webContents.on("did-navigate", (_event, url) => {
+          if (localAddress(url, signIn.origin)) recovering = false;
+          else recoverNavigation();
+        });
+        window.webContents.on("did-fail-load", (_event, code, _description, url, isMainFrame) => {
+          if (!isMainFrame || code === -3 || !url) return;
+          if (!localAddress(url, signIn.origin)) recoverNavigation();
+          else if (recovering && !stopping) stopped();
+        });
         window.webContents.on("render-process-gone", () => {
           queuedReload = undefined;
           cancelPick?.();

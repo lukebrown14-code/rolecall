@@ -64,8 +64,10 @@ type updateCard struct {
 }
 
 type cornerPopUp struct {
-	Title, Message, Label, ActionLabel, ActionHref, ReturnFocus string
+	Title, Message, Label, ActionLabel, ActionHref, ReturnFocus, Receipt string
 }
+
+const whatsNewPendingTTL = 5 * time.Second
 
 func (a *app) updateCardRoutes(r router, t *template.Template) {
 	r.get("/updates/card", func(w http.ResponseWriter, req *http.Request) {
@@ -84,6 +86,10 @@ func (a *app) updateCardRoutes(r router, t *template.Template) {
 			return
 		}
 		receipt := a.updateNoticeReceipt(found)
+		if configfile.UpdateNoticeClaimed(a.machine.Path, receipt) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		popup := cornerPopUp{
 			Title: "Rolecall " + found.DisplayVersion() + " is ready", Message: "See what changes in the new version.",
 			ActionLabel: "See what changes", ReturnFocus: "update-trigger",
@@ -92,12 +98,125 @@ func (a *app) updateCardRoutes(r router, t *template.Template) {
 			popup.Label = "Security update"
 			popup.Message = "This update fixes a security problem. Please update soon."
 		}
-		if !configfile.ClaimUpdateNotice(a.machine.Path, receipt) {
+		popup.Receipt = receipt
+		draw(w, t, "update-pop-up", popup)
+	})
+	r.post("/updates/after-open", func(w http.ResponseWriter, req *http.Request) {
+		if a.server == nil || a.server.updates == nil || a.machine == nil || a.machine.Path == "" {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		current := a.server.updates.version
+		if !stableReleaseVersion(current) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		a.whatsNewMu.Lock()
+		defer a.whatsNewMu.Unlock()
+		now := a.clock()
+		if a.whatsNewPending == current {
+			if now.Sub(a.whatsNewPendingAt) < whatsNewPendingTTL {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			a.whatsNewPending = ""
+		}
+		show := false
+		_, err := configfile.Edit(a.machine.Path, func(held map[string]any) (map[string]any, error) {
+			previous, _ := held["last_opened_version"].(string)
+			if stableReleaseVersion(previous) {
+				show = shouldShowWhatsNew(previous, current)
+				return nil, nil
+			}
+			first := a.workspace.FirstOpenBackup()
+			if first.Backup != "" && !first.Seen && !first.Gone && shouldShowWhatsNew("v0.11.2", current) {
+				show = true
+				return nil, nil
+			}
+			return map[string]any{"last_opened_version": current}, nil
+		})
+		if err != nil || !show {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		a.whatsNewPending = current
+		a.whatsNewPendingAt = now
+		popup := cornerPopUp{
+			Title: "Rolecall was updated", Message: "See Settings → What's new for the release notes.",
+			ActionLabel: "See what's new", ActionHref: a.settingsHref(settingsView{Page: pageWhatsNew}), ReturnFocus: "main",
+			Receipt: "opened-" + strings.TrimPrefix(current, "v"),
+		}
 		draw(w, t, "update-pop-up", popup)
 	})
+	r.post("/updates/notice/claim", func(w http.ResponseWriter, req *http.Request) {
+		if a.machine == nil || a.machine.Path == "" || a.server == nil || a.server.updates == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		receipt := req.FormValue("receipt")
+		if strings.HasPrefix(receipt, "opened-") {
+			current := a.server.updates.version
+			if !stableReleaseVersion(current) || receipt != "opened-"+strings.TrimPrefix(current, "v") {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			a.whatsNewMu.Lock()
+			defer a.whatsNewMu.Unlock()
+			if a.whatsNewPending != current {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			show := false
+			_, err := configfile.Edit(a.machine.Path, func(held map[string]any) (map[string]any, error) {
+				previous, _ := held["last_opened_version"].(string)
+				if stableReleaseVersion(previous) {
+					show = shouldShowWhatsNew(previous, current)
+				} else {
+					first := a.workspace.FirstOpenBackup()
+					show = first.Backup != "" && !first.Seen && !first.Gone && shouldShowWhatsNew("v0.11.2", current)
+				}
+				if show {
+					return map[string]any{"last_opened_version": current}, nil
+				}
+				return nil, nil
+			})
+			if err != nil || !show {
+				a.whatsNewPending = ""
+				a.whatsNewPendingAt = time.Time{}
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		} else if receipt != a.updateNoticeReceipt(a.updateView().Available) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if !configfile.ClaimUpdateNotice(a.machine.Path, receipt) {
+			if strings.HasPrefix(receipt, "opened-") {
+				a.whatsNewPending = ""
+				a.whatsNewPendingAt = time.Time{}
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if strings.HasPrefix(receipt, "opened-") {
+			a.whatsNewPending = ""
+			a.whatsNewPendingAt = time.Time{}
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+}
+
+func stableReleaseVersion(version string) bool {
+	parts := releaseVersion.FindStringSubmatch(version)
+	return parts != nil && parts[4] == ""
+}
+
+func shouldShowWhatsNew(previous, current string) bool {
+	if !stableReleaseVersion(previous) || !stableReleaseVersion(current) {
+		return false
+	}
+	newer, err := newerRelease(current, previous)
+	return err == nil && newer
 }
 
 func (a *app) updateNoticeReceipt(found releaseInfo) string {

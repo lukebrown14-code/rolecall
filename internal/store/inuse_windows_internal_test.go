@@ -73,6 +73,7 @@ func contents(t *testing.T, dir string) map[string]string {
 // A file another program does not let go fails the attach with the system's error, and the
 // Slot keeps its old file: never neither.
 func TestAnAttachRefusedByAnOpenFileKeepsTheOldFile(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"Old.pdf", "New.pdf"} {
 		t.Run(name, func(t *testing.T) {
 			s, slot, dir := attachBench(t)
@@ -90,6 +91,7 @@ func TestAnAttachRefusedByAnOpenFileKeepsTheOldFile(t *testing.T) {
 
 // A file held for a moment, as by a scan or antivirus, only delays the attach.
 func TestAnAttachWaitsForAFileOpenForAMoment(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"Old.pdf", "New.pdf"} {
 		t.Run(name, func(t *testing.T) {
 			s, slot, dir := attachBench(t)
@@ -108,6 +110,7 @@ func TestAnAttachWaitsForAFileOpenForAMoment(t *testing.T) {
 // A file removed while something that shares it for removal still has it open keeps its
 // name, refusing every look at it, until that closes.
 func TestAReadWaitsForARemovedFileToGo(t *testing.T) {
+	t.Parallel()
 	s, slot, dir := attachBench(t)
 	path := filepath.Join(dir, "Old.pdf")
 	name, err := windows.UTF16PtrFromString(path)

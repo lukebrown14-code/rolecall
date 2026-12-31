@@ -14,6 +14,7 @@ import (
 // and folder the import writes, and the open to reporting each step.
 
 func TestImportBatchHoldsEveryFileAndFolderTheImportWrites(t *testing.T) {
+	t.Parallel()
 	stage := t.TempDir()
 	if err := os.CopyFS(stage, os.DirFS("../../examples/workspace")); err != nil {
 		t.Fatal(err)
@@ -56,6 +57,7 @@ func TestImportBatchHoldsEveryFileAndFolderTheImportWrites(t *testing.T) {
 }
 
 func TestDurableBatchReportsAFileItCannotSync(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	batch := &durableBatch{}
 	for _, name := range []string{"a", "b", "c"} {
@@ -73,6 +75,7 @@ func TestDurableBatchReportsAFileItCannotSync(t *testing.T) {
 }
 
 func TestOpenWorkspaceReportsTheOneTimeImport(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS("../../examples/workspace")); err != nil {
 		t.Fatal(err)
@@ -114,6 +117,7 @@ func TestOpenWorkspaceReportsTheOneTimeImport(t *testing.T) {
 // An import makes rolecall.sqlite itself, private, and picks up the one a stopped import left
 // without touching what it holds.
 func TestCreateDatabaseFileIsPrivateAndKeepsWhatIsThere(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, databaseName)
 	if err := createDatabaseFile(root); err != nil {

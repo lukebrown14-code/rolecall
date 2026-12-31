@@ -14,6 +14,7 @@ import (
 // Some network disks have no locks, and a Workspace there can still be written. Windows
 // refuses instead: see lock_windows_internal_test.go.
 func TestAFileSystemWithoutLocksIsWrittenUnlocked(t *testing.T) {
+	t.Parallel()
 	s, folder := lockBench(t)
 	s.lock.try = func(*os.File) error { return errNoLocks }
 	if err := s.EnsureNotes(folder); err != nil {
@@ -30,6 +31,7 @@ func TestAFileSystemWithoutLocksIsWrittenUnlocked(t *testing.T) {
 // A pipe put where the Workspace folder was, after the lock file was opened, holds no one
 // up: there is then no line to stand in.
 func TestAPipeInPlaceOfTheFolderDoesNotBlockTheLine(t *testing.T) {
+	t.Parallel()
 	folder := filepath.Join(t.TempDir(), "workspace")
 	if err := os.Mkdir(folder, privateDirMode); err != nil {
 		t.Fatal(err)

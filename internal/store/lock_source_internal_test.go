@@ -34,6 +34,7 @@ var ownLock = map[string]bool{"RecordActivity": true}
 // function, and fails when one reaches the disk with none of the functions that
 // take the lock (lock.go) on the way.
 func TestNoWriteSkipsTheWorkspaceLock(t *testing.T) {
+	t.Parallel()
 	p := parseStore(t)
 	for _, name := range slices.Sorted(maps.Keys(p.funcs)) {
 		if !ast.IsExported(name) || unlocked[name] {
@@ -52,6 +53,7 @@ func TestNoWriteSkipsTheWorkspaceLock(t *testing.T) {
 
 // The check above is only worth having while it can fail.
 func TestTheSourceCheckSeesAWriteWithoutTheLock(t *testing.T) {
+	t.Parallel()
 	p := storeSource{funcs: map[string]storeFunc{}}
 	file, err := parser.ParseFile(token.NewFileSet(), "new.go", `package store
 func (s *Store) Forgot() error { return s.deep() }

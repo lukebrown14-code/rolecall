@@ -1,5 +1,6 @@
 # The same bytes on every system: tests compare files, and Windows would check them out with CRLF.
 * text=auto eol=lf
 
-# A backup made on Linux, restored by tests on every system: its bytes are its seal.
+# Backups that tests restore on every system: their bytes are their seal.
 fixtures/linux-backup/** -text
+fixtures/cross-system/*/** -text

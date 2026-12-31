@@ -50,8 +50,11 @@ type app struct {
 	session *tracker.Session
 	// machine is this computer's settings (config.toml), read afresh so a change in
 	// Settings takes effect without a restart. nil when serve was given none.
-	machine      *Machine
-	machineCache machineConfigCache
+	machine           *Machine
+	machineCache      machineConfigCache
+	whatsNewMu        sync.Mutex
+	whatsNewPending   string
+	whatsNewPendingAt time.Time
 	// external is the process boundary the Editor is opened through (external.go). nil
 	// uses internal/process; a test passes its own and starts no program.
 	external *External

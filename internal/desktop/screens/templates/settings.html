@@ -19,6 +19,23 @@
 {{- with .Error}}{{template "error-state" .}}
 {{- else}}
 {{- with .ConnectAI}}{{template "settings-connect-ai" .}}{{end}}
+{{- if eq .View.Page "whats-new"}}
+<section class="setting" aria-label="Release notes">
+{{if not .ReleaseNotes}}<p class="muted">No Release notes are available for this version.</p>{{end}}
+{{range $index, $note := .ReleaseNotes}}
+<details class="setting"{{if eq $index 0}} open{{end}}>
+<summary class="setting-label">Rolecall {{$note.DisplayVersion}}{{with $note.Date}} · {{.}}{{end}}</summary>
+<div class="settings-release-notes">
+{{if $note.Security}}<p class="update-security">Security update</p>{{end}}
+{{range $note.Lines}}
+{{if eq .Kind "heading"}}<h4>{{.Text}}</h4>{{else if eq .Kind "bullet"}}<p class="update-note-bullet">{{.Text}}</p>{{else}}<p>{{.Text}}</p>{{end}}
+{{end}}
+{{if $note.Shortened}}<p class="muted">These notes were shortened.</p>{{end}}
+</div>
+</details>
+{{end}}
+</section>
+{{end}}
 {{- with .SourceFilters}}
 <form class="source-filters" method="get" action="{{.Action}}">
 <input type="hidden" name="page" value="job-boards">

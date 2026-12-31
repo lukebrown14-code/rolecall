@@ -198,6 +198,31 @@ func TestPatchRefusesToLeaveAFileItCannotRead(t *testing.T) {
 	}
 }
 
+func TestEditWithoutAFileChangePreservesTheFile(t *testing.T) {
+	for name, changes := range map[string]map[string]any{
+		"no keys":  nil,
+		"same key": {"editor": "nano"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := patchFile(t, "editor = \"nano\" # keep\n")
+			before, err := os.Stat(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := config.Edit(p, func(map[string]any) (map[string]any, error) { return changes, nil }); err != nil {
+				t.Fatal(err)
+			}
+			after, err := os.Stat(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !os.SameFile(before, after) || !before.ModTime().Equal(after.ModTime()) || read(t, p) != "editor = \"nano\" # keep\n" {
+				t.Fatal("no-op Edit changed the file identity, modification time, or contents")
+			}
+		})
+	}
+}
+
 // patch works by line, so a line inside a longer string can look like the key.
 func TestEditLeavesALongerStringAlone(t *testing.T) {
 	const note = "note = \"\"\"\neditor = \"vim\"\n\"\"\"\n"

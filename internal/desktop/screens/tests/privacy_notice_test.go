@@ -2,10 +2,12 @@ package screens_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -112,4 +114,24 @@ func TestDownloadedUpdatesArePrivateFromTheStart(t *testing.T) {
 	if err != nil || !strings.Contains(string(page), "The folder that Rolecall downloads updates to could not be made private") {
 		t.Errorf("the Owner was not told: %v", err)
 	}
+}
+
+func TestTheLeftoverWarningStaysAwayAndSettingsNamesEveryFolder(t *testing.T) {
+	root := testenv.ImportedFixture(t, "../../../../fixtures/workspace")
+	for i := range 25 {
+		if err := os.Mkdir(filepath.Join(filepath.Dir(root), fmt.Sprintf(".rolecall-retiring-%d", 100+i)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	testenv.UseKeeper(t, &testenv.Keeper{})
+	owner := signedInMover(t, startIn(t, root), root)
+	const note = "temporary copy from an earlier Rolecall"
+	says(t, owner.get("/today"), "privacy-notice", "lists them all")
+	owner.post("/privacy-notice/dismiss", url.Values{})
+	owner = signedInMover(t, startIn(t, root), root)
+	if strings.Contains(owner.get("/today"), note) {
+		t.Error("the notice is back after a restart")
+	}
+	page := owner.get("/settings?page=backup-and-export")
+	says(t, page, "Who can read your files", ".rolecall-retiring-124")
 }
