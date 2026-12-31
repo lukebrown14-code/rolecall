@@ -236,11 +236,14 @@ func (w *Window) await(ctx context.Context, open func(*C.rolecall_app_state, C.u
 		w.dropPick(id)
 		return pickResult{}, ErrWindowNotRunning
 	case <-ctx.Done():
-		C.rolecall_cancel_pick(cancellable)
+		cancelDialog(cancellable)
 		w.dropPick(id)
 		return pickResult{}, ctx.Err()
 	}
 }
+
+// cancelDialog asks the GTK main loop to close a dialog. It is safe from any thread.
+func cancelDialog(cancellable unsafe.Pointer) { C.rolecall_cancel_pick(cancellable) }
 
 // Reveal shows saved files in the system file manager.
 func (w *Window) Reveal(paths ...string) error { return RevealPaths(paths...) }

@@ -851,9 +851,19 @@ void *rolecall_confirm(rolecall_app_state *state, const char *message, const cha
     return cancellable;
 }
 
+static gboolean cancel_pick_idle(gpointer data) {
+    g_cancellable_cancel(G_CANCELLABLE(data));
+    return G_SOURCE_REMOVE;
+}
+
+/* GTK closes a dialog from the "cancelled" signal, which runs on the thread that cancels,
+ * so the cancel goes to the main loop. Its priority is below the idle that opens the dialog
+ * and the callbacks GTK opens it with, so it also reaches a dialog that is not open yet.
+ * The portal folder picker crashes if it is closed before it has finished opening. */
 void rolecall_cancel_pick(void *cancellable) {
     if (cancellable != NULL) {
-        g_cancellable_cancel(G_CANCELLABLE(cancellable));
+        g_idle_add_full(G_PRIORITY_LOW, cancel_pick_idle,
+                        g_object_ref(G_CANCELLABLE(cancellable)), g_object_unref);
     }
 }
 
