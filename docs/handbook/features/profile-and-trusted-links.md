@@ -27,5 +27,6 @@ Your AI client can also record verified facts from conversation (`capture_eviden
 Store recurring application-form answers—legal name, address, phone formats, work rights, notice period, declarations, consents, and custom questions—in `profile/form-answers.yml` ([SCHEMA.md](../../reference/SCHEMA.md#form-answersyml)).
 
 - Skills read validated answers through `rolecall://profile/form-answers` and ask you whenever a key is blank or absent (`unknown_policy: ask`).
+- For common questions (visa expiry, criminal convictions, travel plans, current pay, privacy policy), your AI client offers one short interview you can stop at any point. For each you save an answer, choose to be asked every time, or skip. Travel plans and current pay are asked again after 30 days. Relatives at the company and declarations that your answers are true are always asked on the form.
 - `form-answers.yml` never enters a Resume, Cover letter, or CV.
-- Updating `consents`, `declarations`, or `diversity` over MCP (`set_form_answer`) requires your explicit instruction for that exact value (`confirmed: true`) and respects the **Form answers** AI guardrail.
+- Updating `consents`, `declarations`, `diversity` or a common question over MCP (`set_form_answer`) requires your explicit instruction for that exact value (`confirmed: true`) and respects the **Form answers** AI guardrail.

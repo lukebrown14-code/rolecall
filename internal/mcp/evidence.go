@@ -101,6 +101,9 @@ func (w *writer) correctFormAnswer(in formAnswerCorrection) (captureResult, erro
 }
 
 func (w *writer) recordFormAnswer(in formAnswerInput, previous *string) (captureResult, error) {
+	if store.CommonFormQuestion(in.Key) {
+		return captureResult{}, &Error{Code: Refused, Reason: "A common question is saved only with set_form_answer, on the Owner's choice."}
+	}
 	c, err := w.conversationCapture(in.evidenceInput)
 	if err != nil {
 		return captureResult{}, err
