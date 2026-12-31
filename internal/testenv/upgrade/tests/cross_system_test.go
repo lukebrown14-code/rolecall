@@ -78,6 +78,7 @@ func restoredAndChecked(t *testing.T, original upgrade.Original, backup string, 
 // A backup made on one system restores on every system to the Workspace it was made from.
 func TestABackupMadeOnAnotherSystemRestoresHere(t *testing.T) {
 	t.Parallel()
+	failIfSkipped(t)
 	for _, name := range []string{"linux-made", "macos-made", "windows-made"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -206,6 +207,7 @@ func TestWindowsRestoreListsEveryRename(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the Windows rules are simulated here; TestABackupMadeHereWithHardNamesRestoresHere has the real ones")
 	}
+	failIfSkipped(t)
 	want := map[string]string{
 		"notes/AUX":     "notes/AUX_",
 		"notes/CON.md":  "notes/CON_.md",
@@ -251,4 +253,39 @@ func TestWindowsRestoreListsEveryRename(t *testing.T) {
 		}
 	}
 	nothing(t, "restored under the new names", upgrade.Unopened(t, original.AfterRestore().Renamed(want), restored))
+}
+
+// A backup that holds a name Windows cannot store loses that file when it is copied to Windows. The
+// restore says so, rather than calling the Owner's backup damaged, and writes nothing. Where it was
+// made, the same backup restores.
+//
+// It does not run in parallel: SimulateWindowsNames changes a value every test reads.
+func TestWindowsRefusalNamesTheFileItCannotStore(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux can make the backup")
+	}
+	failIfSkipped(t)
+	root := collected()[fullDatabase](t)
+	if err := os.MkdirAll(filepath.Join(root, "notes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "notes", "q?.md"), []byte("fictional\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	original := upgrade.Read(t, root)
+	done, err := opened(t, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := t.TempDir()
+	undo := store.SimulateWindowsNames()
+	_, err = store.RestoreBackupReport(done.Backup, filepath.Join(parent, "restored"))
+	undo()
+	if err == nil || !strings.Contains(err.Error(), `"notes/q?.md"`) || !strings.Contains(err.Error(), "computer that made it") || strings.Contains(err.Error(), "damaged") {
+		t.Errorf("refusal = %v", err)
+	}
+	if left, err := os.ReadDir(parent); err != nil || len(left) != 0 {
+		t.Errorf("the refused restore left %v (%v)", left, err)
+	}
+	restoredAndChecked(t, original, done.Backup, nil)
 }

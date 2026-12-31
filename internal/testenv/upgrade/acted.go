@@ -133,33 +133,10 @@ func editedAndUndone(root string) (found []string) {
 	}
 	for _, a := range apps {
 		rel, _ := filepathRel(s.Root(), a.Folder)
-		before, err := s.ReadEditFiles(a.Folder, true)
-		if err != nil {
-			found = append(found, fmt.Sprintf("edit of %s: %v", rel, err))
-			continue
-		}
-		edit := store.ApplicationEdit{Fields: map[string]string{"location": "Edited and undone, " + rel}}
-		if _, err := s.EditApplication(a.Folder, edit, "round trip"); err != nil {
-			found = append(found, fmt.Sprintf("edit of %s: %v", rel, err))
-			continue
-		}
-		after, err := s.ReadEditFiles(a.Folder, true)
-		if err != nil {
-			found = append(found, fmt.Sprintf("edit of %s: %v", rel, err))
-			continue
-		}
-		if after.Same(before) {
-			found = append(found, fmt.Sprintf("edit of %s changed nothing, so the round trip shows nothing", rel))
-			continue
-		}
-		if err := s.PutEditBack(a.Folder, before, after); err != nil {
-			found = append(found, fmt.Sprintf("undo of the edit of %s: %v", rel, err))
-			continue
-		}
-		if now, err := s.ReadEditFiles(a.Folder, true); err != nil {
-			found = append(found, fmt.Sprintf("undo of the edit of %s: %v", rel, err))
-		} else if !now.Same(before) {
-			found = append(found, fmt.Sprintf("undo of the edit of %s did not put back the files it changed", rel))
+		for _, ad := range []bool{false, true} {
+			if err := editAndUndo(s, a.Folder, rel, ad); err != nil {
+				found = append(found, fmt.Sprintf("an edit of %s and its Undo, new job ad %v: %v", rel, ad, err))
+			}
 		}
 	}
 	if err := s.Close(); err != nil {
@@ -177,6 +154,44 @@ func editedAndUndone(root string) (found []string) {
 		found = append(found, fmt.Sprintf("after an edit and its Undo, V1 shows %s as %s, was %s", name, shortened(b, a), shortened(a, b)))
 	}
 	return found
+}
+
+// editAndUndo makes one edit of the Application in folder and takes it back. As the Desktop
+// does, it reads jd.md only when the edit replaces the ad: Undo has a way of its own for each.
+func editAndUndo(s *store.Store, folder, rel string, ad bool) error {
+	before, err := s.ReadEditFiles(folder, ad)
+	if err != nil {
+		return err
+	}
+	edit := store.ApplicationEdit{Fields: map[string]string{"location": "Edited and undone, " + rel}}
+	if _, err := s.EditApplication(folder, edit, "round trip"); err != nil {
+		return err
+	}
+	if ad {
+		if err := s.ReplaceJD(folder, "A fictional job ad, edited and undone.", "full"); err != nil {
+			return err
+		}
+	}
+	after, err := s.ReadEditFiles(folder, ad)
+	if err != nil {
+		return err
+	}
+	sameMeta := store.EditFiles{Meta: after.Meta}.Same(store.EditFiles{Meta: before.Meta})
+	sameAd := store.EditFiles{JD: after.JD, HasJD: true}.Same(store.EditFiles{JD: before.JD, HasJD: true})
+	if sameMeta || ad && sameAd {
+		return errors.New("the edit changed nothing, so the round trip shows nothing")
+	}
+	if err := s.PutEditBack(folder, before, after); err != nil {
+		return err
+	}
+	now, err := s.ReadEditFiles(folder, ad)
+	if err != nil {
+		return err
+	}
+	if !now.Same(before) {
+		return errors.New("the files are not as they were")
+	}
+	return nil
 }
 
 func restore(s *store.Store, item deleted) error {
