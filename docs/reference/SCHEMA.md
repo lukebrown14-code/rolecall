@@ -152,7 +152,7 @@ first 61 characters hold no `-`, the cut keeps the first 60. When nothing is lef
 | `attached/<document>/<file>` | — | desktop app | a file the Owner attached to send ([Attached files](#attached-files)). `<document>` is `resume` or `cover-letter`, and each holds at most one file, under its own name. A current valid PDF counts toward Ready |
 | `.previous/<file>` | — | MCP server | `resume.md`, `jd.md`, `fit.md` or another file as it was before an MCP client last replaced it: one copy of each, private (`0700`, the file `0600`). A server's rewrite of its own text keeps the older copy. Not a Document: never read, listed or frozen into `sent/`. The Owner may copy a file back, or delete the folder |
 | `.submission-<attempt>/` | — | `browser_submission` | Private staging for the selected Resume and optional Cover letter PDFs. SQLite pins their digests and tracks the attempt. Keep this folder until reconciliation. Confirmation adds the manifest and renames the folder to `sent/` without copying unrelated drafts or attachments. When the Owner submitted the form themselves (`owner_submitted`), only the PDFs the employer received are copied to `sent/`, and this folder is removed once the Application is Applied. Until then an empty `owner-submitted/` folder in it stops the form being submitted again. |
-| `sent/` | — | every manual move to Applied: the Desktop app and the MCP server | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, `out/*.pdf` and `attached/`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it and warns |
+| `sent/` | — | every manual move to Applied: the Desktop app and the MCP server | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, the newest built PDF per Document, any other unclassified `out/*.pdf` files and `attached/`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it and warns |
 | `sent.tmp-*/` | — | as `sent/` | `sent/` while it is being copied. Only a crash leaves one; never read, safe to delete |
 | `sent.undone-<YYYY-MM-DD>/` | — | desktop app (undo of → Applied) | a `sent/` renamed aside when the move that made it is undone, so the next real Applied freezes a fresh `sent/`. `-2`, `-3`… when taken. Not read |
 
@@ -228,9 +228,20 @@ The progress count tracks Markdown written and PDF current for each needed Docum
 `jd.md` and `gaps.md` are inputs and never counted. An unclear requirement is shown for
 review and the letter is still checked for readiness while it is unresolved.
 
-PDF names come from `build_documents`: `<Owner name> Resume <label>.pdf` and
-`<Owner name> <label> Cover Letter.pdf`. To classify a file, readers match `Resume` /
-`Cover Letter` in the name.
+`build_documents` names Application PDFs `resume-<company>.pdf` and
+`cover-letter-<company>.pdf`. When another Application past Lead is to the same company,
+the role title follows the company. The label uses lower-case letters, combining marks
+and numbers. Each run of spaces, punctuation or other characters becomes a single
+hyphen, with leading and trailing hyphens removed. This removes characters such as
+`< > : " | ? *` and control characters. The build refuses a label containing a slash,
+backslash or NUL. If the label is empty after trimming, it uses `application`.
+
+Earlier builds keep their names in `out/` and remain available for download and
+submission. A manual move to Applied freezes only the newest build of each Document.
+Readers identify the Document from the `resume-` or `cover-letter-` prefix or the
+legacy `Resume` and `Cover Letter` markers. `browser_submission` stages each PDF
+under its own name when it is safe for upload and identifies the Document.
+Otherwise it uses `Resume.pdf` or `Cover Letter.pdf`.
 
 ## `meta.yml`
 
