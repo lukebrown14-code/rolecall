@@ -658,6 +658,24 @@ writer adds to it in the transaction that changes a setting. It is not a setting
 read, revision or write includes it. Tracks, `trusted_links` and `ai_guardrails` are never in it. Backups
 carry it; the portable export leaves it out. An older Rolecall keeps it but adds nothing.
 
+`source_confirmations` and `source_reads` are two preferences behind the Source labels on
+Settings → Job boards. Neither is a setting: no settings read, revision, history, write or
+restore includes them. A value that cannot be read counts as none. Backups carry both in
+`rolecall.sqlite`; the portable export leaves them out, and an older Rolecall ignores them.
+
+- `source_confirmations` holds the Owner's Confirmations: an object of Source name (lower case)
+  → `on` (local day), `address` (a digest of the Source's `type`, `url` and `search_url`) and
+  `settings_version` (the newest `settings_history` version at the time). Only the Desktop app
+  writes it, and the store refuses a client's write. A Confirmation shows as **Check again** once
+  it is over 30 days old, when the digest differs from the Source's, or when `settings_history`
+  shows that the Source had another address since, even if it is back. Removing a Source and
+  adding it with the same address keeps it. A confirmed Source changed to `api` also shows as
+  **Check again**, until every one of its boards has been read in full since the change.
+- `source_reads` holds how each board of an `api` Source was last read: Platform → target → `at`,
+  `problem` (absent for none), `succeeded_at` and `found` (Jobs found). Only `run_sweep` writes
+  it. A read that failed, or left out jobs or their ad text, changes `at` and `problem` and keeps the last full
+  read's date and count.
+
 `trusted_links` is the preference listing the Profile links the Owner trusts, each as a build
 keys it: the address with its host in lower case, without the scheme's usual port, and with
 every character outside ASCII percent-encoded (ADR-0022). Until the Owner first chooses
@@ -758,10 +776,31 @@ The MCP server's `record_manual_search` saves one run's manual outcomes as a JSO
 `results`. Each result has
 `source` (the Source name), `query`, optional `location`, and `status` (`searched`,
 `blocked` or `skipped`). A searched result requires a non-negative integer `count`.
-A blocked or skipped result requires a `note` and leaves `count` empty. The tool
-limits `query` and `location` to 300 characters, `note` to 2,000, a run to 500 results
+A blocked or skipped result requires a `note` and leaves `count` empty. Each result can also
+hold:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `results_url` | string | the search's results page, for the Owner to compare. `""` when not given |
+| `site_total` | int or null | the total the site showed, if it showed one |
+| `jobs` | list or null | the roles `count` counts: `title`, and `company` and `url` when known |
+| `source_address` | string | a digest of the Source's type, address and search link at the time |
+
+`count` is how many roles passed the Owner's rules, with or without `jobs`. A record without
+`source_address`, as every earlier one is, may count every role the site showed, so Rolecall
+shows its `count` as jobs reported, not Jobs found, unless it is 0.
+
+The Owner can confirm a Source only from its last `searched` result, which needs the Source's
+present `source_address` and a `results_url` on the Source's own site: the host of its `url` or
+`search_url`, or a subdomain of it, ignoring case and a leading `www.`. A Source with neither
+address cannot be confirmed. Seek and LinkedIn have known addresses when they come from the
+defaults or the catalogue.
+
+The tool limits `query`, `location` and each job's `title` and `company` to 300 characters,
+`note` and each link to 2,000, a search to 100 jobs, a run to 500 results
 and the file to 1 MiB, saves each text on one line without control or hidden characters, and
-writes through no symlink. The next report
+writes through no symlink. A link must be `http` or `https` with no user name; links are checked
+again when the file is read. The next report
 shows the latest successful search date, taking the later of recorded runs and the
 configured baseline.
 The catalogue's `additional_sources` and `manual_search_sources` (below) still work when
@@ -896,8 +935,9 @@ Each role:
 
 Written, and overwritten, on each Sweep, by the MCP server's `run_sweep`. It is a report for the Owner and
 the `find-jobs` skill and is not an Application: no reader parses it
-as data. It holds a summary line with the scan time, source health (a FAILED source names
-its access problem: `403`, `login wall` or `cloudflare`), what each Search rule filtered out,
+as data. It holds a summary line with the scan time, source health with each board's Jobs found
+(a FAILED source names its access problem: `403`, `login wall` or `cloudflare`; one
+read in part says how many jobs are missing, or that ad text is), the label of each Source, what each Search rule filtered out,
 role coverage, a `## To assess` list (one `### <title> — <company>` block per candidate), a
 `## Blocked` list, and a `## Not reachable by the Sweep` note.
 

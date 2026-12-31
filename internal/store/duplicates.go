@@ -179,6 +179,9 @@ type Duplicate struct {
 // only invalid rows or explicit overrides needs no scan.
 func (s *Store) DuplicateCheck() *DuplicateCheck { return &DuplicateCheck{store: s} }
 
+// RepeatCheck compares only what RememberCandidate adds, and nothing saved.
+func RepeatCheck() *DuplicateCheck { return &DuplicateCheck{saved: []savedAd{}} }
+
 func (c *DuplicateCheck) load() error {
 	apps, err := c.store.Scan()
 	if err != nil {

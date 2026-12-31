@@ -214,6 +214,8 @@ func (a *app) routes() http.Handler {
 	r.post(sourceCapPath, a.saveSourceCap(settingsT))
 	r.post(sourceRemovePath, a.removeSource(settingsT))
 	r.post(sourceCheckPath, a.checkSource(settingsT))
+	r.get(sourceComparePath, a.sourceCompareHandler(settingsT))
+	r.post(sourceConfirmPath, a.confirmSource(settingsT))
 	r.get(trackNewPath, a.trackNewHandler(settingsT))
 	r.post("/settings/track/add", a.addTrack(settingsT))
 	r.post(trackStatePath, a.setTrackState(settingsT))

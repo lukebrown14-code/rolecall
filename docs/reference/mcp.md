@@ -308,9 +308,9 @@ parse.
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
-| `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
+| `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search, each one's `label` and when it was last searched | without `sources` in `workspace.json`, the default boards and hand searches |
 | `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `ad_ref`, `warnings` | open-world and not read-only; saves no Application, only the short-lived copy `ad_ref` names. Refuses, as `invalid` with kind `too_long`, a `url` over 2,000 characters or with a query string over 1,024, before any request. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
-| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | roles to assess with favourable signals come first, then those in `search_area.preferred_place`, then by title; sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
+| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health, `jobs_found` and `incomplete` | roles to assess with favourable signals come first, then those in `search_area.preferred_place`, then by title; sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
 | `lookup_discovery` | capture fields directly | decision, optional id, reason or previous_skip | read before rating. Checks saved duplicates first. Reassess stale skips before applying current title exclusions. Assess only `assess` results unless the Owner requests another look. Manual capture remains available |
 | `list_skipped_ads` | `track` | `ads` | Skipped ads for one Track, newest first. Older entries have only the Track, ad key and reason |
@@ -318,7 +318,7 @@ parse.
 | `capture_lead` | track, `url?`, title, company (both optional with `ad_ref`), `ad_ref?` or `jd_markdown`, `jd_completeness?`, `cover_letter_requirement?`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `jd_completeness` of an `ad_ref` ad, `warnings` | creates the folder and its first `Lead` entry. Makes no web request. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap, or whose title matches an excluded word. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again, `previous` | `destructiveHint`; replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
 | `check_listings` | `ids?` (without them, every Lead with an http or https `url`) | counts `live`, `gone`, `closed`, `unchecked`, and `listings`: id, title, company, `state`, `reason` when unchecked | writes only `listing` and `listing_checked`, on a Lead; idempotent and open-world. Dismisses nothing. See below |
-| `record_manual_search` | `results`: a list of `source`, `query`, `location?`, `status` (`searched` · `blocked` · `skipped`), `count?`, `note?` | `path`, `date`, `recorded` | adds one file under `jobs/manual-sweeps/`, so the next report shows when each Source was last searched. See below |
+| `record_manual_search` | `results`: a list of `source`, `query`, `location?`, `status` (`searched` · `blocked` · `skipped`), `count?`, `note?`, `results_url?`, `site_total?`, `jobs?` (`title`, `company?`, `url?`) | `path`, `date`, `recorded` | adds one file under `jobs/manual-sweeps/`, so the next report shows when each Source was last searched. See below |
 | `check_rules` | `include_drafts?` | `would_dismiss`, `drafts` and `borderline` Applications, with reasons | dry run only; `include_drafts` lists Drafts in `would_dismiss` |
 | `apply_rules` | `ids` (from a `check_rules` result), `include_drafts?` | dismissed ids and a result per id | `destructiveHint`; appends `Dismissed` with `filter_reason`; a Draft only with `include_drafts`, and neither when its `status_log` shows it was ever sent; runs the rules again first |
 
@@ -395,11 +395,33 @@ cancelled or runs out of time. The ads checked longest ago go first.
 **Recording hand searches.** `record_manual_search` saves one run's results in a
 file SCHEMA.md describes. `source` names an enabled Source
 that is searched by hand, ignoring case; `query` is required; a `searched` result needs a
-`count` of 0 or more, and a `blocked` or `skipped` one a `note` and no `count`. `query` and
-`location` take at most 300 characters, `note` 2,000, a call 500 results and the file 1 MiB.
+`count` of 0 or more, and a `blocked` or `skipped` one a `note` and no `count`. `query`,
+`location` and a job's `title` and `company` take at most 300 characters, `note` and a link
+2,000, a search 100 `jobs`, a call 500 results and the file 1 MiB. `count` is how many roles
+passed the Owner's rules, `jobs` lists them, and `site_total` is the total the site showed.
+`count` can be higher than the number of `jobs`, never lower. Links must be `http` or `https`.
+Calls without the three new fields still work. The Owner can confirm the Source only from a
+search whose `results_url` is on the Source's own site: the host of its `url` or `search_url`,
+or a subdomain of it.
 One bad result refuses them all, as `invalid`, naming its place in the list. Texts are saved on
 one line, without control or hidden characters. The file is new each time and private, and
 nothing is written when `jobs/` or `jobs/manual-sweeps/` is a symlink.
+
+**Source labels.** `list_sources` and the Sweep report give each Source a `label`:
+`Checked by Rolecall`, `Unconfirmed`, `Confirmed by you` or `Check again` (GLOSSARY.md). A Source
+searched by hand has `last_searched`, `last_successful_search`, `jobs_found`, `site_total` and
+`problem`; an `api` Source has the same for each target under `boards`. An absent date means
+never searched, and an absent `jobs_found` means not recorded: neither is 0 jobs. A search
+recorded by an older Rolecall has `jobs_reported` instead, which may count roles that did not
+pass the rules. A board read only in part keeps its last full read's date and count. The label is
+read-only. Only the Owner confirms a Source, in the Desktop app: no tool sets, changes or copies
+a confirmation in any Guardrail mode, and none brings one back. A client that changes a Source's
+address, search link or type moves it to `Check again`, and changing it back does not undo that.
+
+**No silent zeros.** `run_sweep` fails a board whose reply is not the shape its Platform gives,
+rather than reporting 0 jobs. A board read only in part has `incomplete: true` and a `note` saying
+how many jobs are missing, such as those past the 1,000 cap or beyond the first page of a
+Michael Page category. So has a board whose ad text was cut short by the time limit.
 
 **Automatic discovery.** Read the Track’s `get_search_preferences` revision. For free-text
 hard criteria pass that revision as `preferences_revision`, `required` as met, unmet or

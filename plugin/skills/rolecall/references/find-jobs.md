@@ -50,11 +50,17 @@ Writes `jobs/sweep-candidates.md`. It has already dropped any role whose URL bel
 existing Application, whatever its Status — Dismissed included — so everything listed is new.
 Its **Source health** table is part of the result: a **FAILED** source means those roles are
 missing from this Sweep, not absent from the market. Say so rather than reporting a quiet run.
+The same goes for a source that says how many jobs are **missing**.
 A **kept with an unrecognised location** count means the Search area could not place those
 roles: check where each is before saving it. A failure names its access problem (`403`, `login wall`, `cloudflare`) when the tool can
 tell. **Filtered by Search rules** counts what each rule removed.
 
 ## 3. Search in the Harness
+
+**Search the longest-neglected boards first.** Order the hand-search Sources by
+`last_successful_search` from `list_sources`: those without one (never searched
+successfully) first, then the oldest date. If time runs out, the most recently searched
+boards are the ones left.
 
 Search employer career pages and enabled job boards using the Harness's available web
 search and browser tools. Use the Source's search links or scope a query to its domain.
@@ -79,15 +85,25 @@ results separately from families not searched or blocked by access.
 Use the location-specific links in the report when supplied. For Sources marked
 `hand_search` by `list_sources`, call `record_manual_search` once for the run, with
 one result per query. Use the Source name from the report. Report additional searches
-of API Sources in the hand-back. For example:
+of API Sources in the hand-back. Record for each search:
+
+- `results_url`: the address of the results page you read, filters included. The Owner opens
+  it to compare. They can confirm the Source only from a link on the Source's own site.
+- `jobs`: the `title`, `company` and `url` of each role that passed the Owner's rules, up to
+  100. Send `[]` when none did.
+- `count`: how many roles passed the rules.
+- `site_total`: the total the site showed, only if it showed one. Never work it out.
 
 ```json
-{"results": [{"source":"Seek","query":"Business Analyst","location":"Melbourne","status":"searched","count":0}]}
+{"results": [{"source":"Seek","query":"Business Analyst","location":"Melbourne","status":"searched","count":1,"site_total":42,"results_url":"https://jobs.example.test/search?q=business+analyst&where=melbourne","jobs":[{"title":"Business Analyst","company":"Fictional Labs","url":"https://jobs.example.test/ad/1"}]}]}
 ```
 
+A Source stays **Unconfirmed** until the Owner compares a search with the site under
+Settings → Job boards → **Check this source**. No tool can confirm one. Suggest the check when
+a Source you relied on is `Unconfirmed` or `Check again`, and never say you confirmed it.
+
 Use `blocked` or `skipped` with a reason in `note` and omit `count` for queries you
-couldn't complete. A completed query that showed no roles has `count: 0`. Report the
-number of qualifying roles separately.
+couldn't complete. A completed query with no qualifying roles has `count: 0`.
 
 When direct browsing is blocked, try web search for an employer-hosted copy. A snippet
 can surface a candidate but cannot verify that it is open. If a tool is unavailable,

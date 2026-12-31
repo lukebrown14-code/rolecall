@@ -111,6 +111,18 @@ _Avoid_: search, scan
 The places a role must be in, and whether remote roles count, for a Sweep to keep it. Not the Owner's own location, which is part of their Contact.
 _Avoid_: location (alone), region
 
+**Source label**:
+How far a Source's search results can be trusted, shown on every Source. **Checked by Rolecall**: an api Source whose boards the last Sweep read in full. **Unconfirmed**: any other Source the Owner has not confirmed, an api one that was never read in full, or whose last read failed or fell short, included. **Confirmed by you**: a Confirmation in force. **Check again**: a Confirmation over 30 days old, or whose Source has changed since, until Rolecall has read a new api one in full.
+_Avoid_: verified, trusted (for a Source)
+
+**Confirmation**:
+The Owner's word, given on Settings → Job boards, that a recorded search by hand matched what the site showed. Only the Owner gives or takes one back; no Guardrail lets a client do it.
+_Avoid_: approval, verification
+
+**Jobs found**:
+How many roles passed the Owner's rules at a Source's last successful search, saved already or not. Never the total the site showed.
+_Avoid_: results (for this)
+
 ### Applying
 
 **Application**:

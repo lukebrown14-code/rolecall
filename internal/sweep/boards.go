@@ -49,9 +49,6 @@ const BoardMaxBytes = 10_000_000
 
 const platformMichaelPage = "michaelpage"
 
-// capped is at most MaxPostings of what a board listed.
-func capped[T any](items []T) []T { return items[:min(len(items), MaxPostings)] }
-
 // The Sweep's own User-Agent (unlike the shared guard's UserAgent).
 const SweepUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
 
@@ -65,6 +62,9 @@ type Candidate struct {
 	Posted   string
 	Content  string
 	Source   string
+	// registered is the name of the registry Source whose board this came from, or "" with no
+	// registry. It is what a Source's own Search rules go by.
+	registered string
 	// TypeHint is Michael Page's ad-term hint; empty for every other platform.
 	TypeHint string
 }
@@ -285,25 +285,67 @@ func boardJSON(get Getter, source, url string) (any, error) {
 	return ParseJSON(raw, source)
 }
 
-// postings are the JSON objects among a board's first items, up to the cap.
-func postings(items []any) []map[string]any {
+// unexpected is a reply that is not the shape a Platform gives, so an empty board and a
+// changed API never look the same.
+func unexpected(source string) error {
+	return NewSourceError(source+": unexpected response", "")
+}
+
+// postings are the postings among a board's items, up to the cap: the objects with a title
+// under titleKey. The error is an IncompleteError when that leaves any out, and a
+// SourceError when items holds something and none of it is a posting.
+func postings(source, titleKey string, items []any) ([]map[string]any, error) {
 	var out []map[string]any
-	for _, item := range capped(items) {
-		if posting, ok := item.(map[string]any); ok {
-			out = append(out, posting)
+	unreadable := 0
+	for _, item := range items {
+		posting, _ := item.(map[string]any)
+		if strings.TrimSpace(text(posting[titleKey])) == "" {
+			unreadable++
+			continue
 		}
+		out = append(out, posting)
 	}
-	return out
+	if len(items) > 0 && len(out) == 0 {
+		return nil, unexpected(source)
+	}
+	over := max(0, len(out)-MaxPostings)
+	if over+unreadable == 0 {
+		return out, nil
+	}
+	reason := capReason
+	if over == 0 {
+		reason = unreadableReason(unreadable)
+	}
+	return out[:len(out)-over], &IncompleteError{Missing: over + unreadable, Reason: reason}
+}
+
+var capReason = fmt.Sprintf("reached the %d-posting cap", MaxPostings)
+
+func unreadableReason(n int) string { return fmt.Sprintf("%d in a form Rolecall cannot read", n) }
+
+// failed reports an error that is not only an IncompleteError.
+func failed(err error) bool {
+	_, err = incomplete(err)
+	return err != nil
 }
 
 // FromGreenhouse reads one board's public jobs API, ad text included.
 func FromGreenhouse(slug string, get Getter) ([]Candidate, error) {
-	data, err := boardJSON(get, "greenhouse:"+slug, fmt.Sprintf("https://boards-api.greenhouse.io/v1/boards/%s/jobs?content=true", slug))
+	source := "greenhouse:" + slug
+	data, err := boardJSON(get, source, fmt.Sprintf("https://boards-api.greenhouse.io/v1/boards/%s/jobs?content=true", slug))
 	if err != nil {
 		return nil, err
 	}
+	items, ok := listField(data, "jobs")
+	if !ok {
+		return nil, unexpected(source)
+	}
+	jobs, err := postings(source, "title", items)
+	if failed(err) {
+		return nil, err
+	}
 	var out []Candidate
-	for _, j := range postings(listField(data, "jobs")) {
+	for _, j := range jobs {
 		out = append(out, Candidate{
 			Title:    text(j["title"]),
 			Company:  cmp.Or(text(j["company_name"]), DisplayName(slug)),
@@ -312,20 +354,29 @@ func FromGreenhouse(slug string, get Getter) ([]Candidate, error) {
 			Closes:   text(j["application_deadline"]),
 			Posted:   PostedDate(firstTruthy(j["first_published"], j["updated_at"])),
 			Content:  StripHTML(text(j["content"])),
-			Source:   "greenhouse:" + slug,
+			Source:   source,
 		})
 	}
-	return out, nil
+	return out, err
 }
 
 // FromAshby reads one board's posting API; the ad text prefers the HTML.
 func FromAshby(slug string, get Getter) ([]Candidate, error) {
-	data, err := boardJSON(get, "ashby:"+slug, fmt.Sprintf("https://api.ashbyhq.com/posting-api/job-board/%s?includeCompensation=true", slug))
+	source := "ashby:" + slug
+	data, err := boardJSON(get, source, fmt.Sprintf("https://api.ashbyhq.com/posting-api/job-board/%s?includeCompensation=true", slug))
 	if err != nil {
 		return nil, err
 	}
+	items, ok := listField(data, "jobs")
+	if !ok {
+		return nil, unexpected(source)
+	}
+	jobs, err := postings(source, "title", items)
+	if failed(err) {
+		return nil, err
+	}
 	var out []Candidate
-	for _, j := range postings(listField(data, "jobs")) {
+	for _, j := range jobs {
 		content := StripHTML(text(j["descriptionHtml"]))
 		if content == "" {
 			content = text(j["descriptionPlain"])
@@ -337,10 +388,10 @@ func FromAshby(slug string, get Getter) ([]Candidate, error) {
 			URL:      text(j["jobUrl"]),
 			Posted:   PostedDate(j["publishedAt"]),
 			Content:  content,
-			Source:   "ashby:" + slug,
+			Source:   source,
 		})
 	}
-	return out, nil
+	return out, err
 }
 
 // FromLever reads one board's postings; an error object is a dead source, not an empty one.
@@ -358,10 +409,14 @@ func FromLever(slug string, get Getter) ([]Candidate, error) {
 	}
 	items, ok := data.([]any)
 	if !ok {
-		return nil, NewSourceError(fmt.Sprintf("lever:%s: unexpected response", slug), "")
+		return nil, unexpected("lever:" + slug)
+	}
+	jobs, err := postings("lever:"+slug, "text", items)
+	if failed(err) {
+		return nil, err
 	}
 	var out []Candidate
-	for _, j := range postings(items) {
+	for _, j := range jobs {
 		out = append(out, Candidate{
 			Title:    text(j["text"]),
 			Company:  DisplayName(slug),
@@ -372,18 +427,26 @@ func FromLever(slug string, get Getter) ([]Candidate, error) {
 			Source:   "lever:" + slug,
 		})
 	}
-	return out, nil
+	return out, err
 }
 
-// FromSmartRecruiters reads one board's postings; wantsContent decides which postings
-// earn a second fetch for their ad body.
+// smartRecruitersPage is the most postings the API gives at once.
+const smartRecruitersPage = 100
+
+// maxBoardTotal bounds the total a board claims to hold.
+const maxBoardTotal = 1_000_000
+
+// FromSmartRecruiters reads every page of one board's postings; wantsContent decides which
+// postings earn a second fetch for their ad body. A page that cannot be read leaves an
+// IncompleteError with what the others held.
 func FromSmartRecruiters(slug string, get Getter, quiet Quiet, wantsContent func(string) bool) ([]Candidate, error) {
-	data, err := boardJSON(get, "smartrecruiters:"+slug, fmt.Sprintf("https://api.smartrecruiters.com/v1/companies/%s/postings?limit=100", slug))
-	if err != nil {
+	source := "smartrecruiters:" + slug
+	jobs, err := smartRecruitersPostings(slug, source, get)
+	if failed(err) {
 		return nil, err
 	}
 	var out []Candidate
-	for _, j := range postings(listField(data, "content")) {
+	for _, j := range jobs {
 		loc, _ := j["location"].(map[string]any)
 		title := text(j["name"])
 		content := ""
@@ -398,10 +461,87 @@ func FromSmartRecruiters(slug string, get Getter, quiet Quiet, wantsContent func
 			URL:     fmt.Sprintf("https://jobs.smartrecruiters.com/%s/%s", slug, idText(j["id"])),
 			Posted:  PostedDate(j["releasedDate"]),
 			Content: content,
-			Source:  "smartrecruiters:" + slug,
+			Source:  source,
 		})
 	}
-	return out, nil
+	return out, err
+}
+
+// smartRecruitersPostings is every posting of a board, one page after another until the total
+// the board gives is reached. Jobs move between pages while they are read, so one seen
+// already is not counted again.
+func smartRecruitersPostings(slug, source string, get Getter) ([]map[string]any, error) {
+	var out []map[string]any
+	seen := map[string]bool{}
+	total, unreadable, reason := -1, 0, ""
+	for offset, more := 0, true; more; {
+		url := fmt.Sprintf("https://api.smartrecruiters.com/v1/companies/%s/postings?limit=%d", slug, smartRecruitersPage)
+		if offset > 0 {
+			url += fmt.Sprintf("&offset=%d", offset)
+		}
+		page, items, found, err := smartRecruitersRead(get, source, url)
+		if err != nil {
+			if offset == 0 {
+				return nil, err
+			}
+			reason = err.Error()
+			break
+		}
+		if found >= 0 {
+			total = found
+		}
+		if offset == 0 && items == 0 && total > 0 {
+			return nil, unexpected(source)
+		}
+		unreadable += items - len(page)
+		fresh := false
+		for _, j := range page {
+			if id := idText(j["id"]); id == "" || !seen[id] {
+				seen[id], fresh = true, true
+				out = append(out, j)
+			}
+		}
+		offset += items
+		more = fresh && len(out) < MaxPostings && (offset < total || total < 0 && items == smartRecruitersPage)
+	}
+	kept := out[:min(len(out), MaxPostings)]
+	missing := len(out) - len(kept) + unreadable
+	if total >= 0 {
+		missing = max(0, total-len(kept))
+	}
+	switch {
+	case reason != "":
+	case missing == 0:
+		return kept, nil
+	case len(kept) == MaxPostings:
+		reason = capReason
+	case unreadable > 0:
+		reason = unreadableReason(unreadable)
+	default:
+		reason = "the board did not give every page"
+	}
+	return kept, &IncompleteError{Missing: missing, Reason: reason}
+}
+
+// smartRecruitersRead is one page: its postings, how many items it held, and the total the
+// board gives, or -1.
+func smartRecruitersRead(get Getter, source, url string) (page []map[string]any, items, total int, err error) {
+	data, err := boardJSON(get, source, url)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	content, ok := listField(data, "content")
+	if !ok {
+		return nil, 0, 0, unexpected(source)
+	}
+	if page, err = postings(source, "name", content); failed(err) {
+		return nil, 0, 0, err
+	}
+	total = -1
+	if n, ok := nested(data, "totalFound").(float64); ok && n >= 0 {
+		total = int(min(n, maxBoardTotal))
+	}
+	return page, len(content), total, nil
 }
 
 // srContent is the ad text of one SmartRecruiters posting, joined in section order;
@@ -450,7 +590,10 @@ func sectionTexts(raw json.RawMessage) []string {
 
 var (
 	michaelPagePathRe = regexp.MustCompile(`job-detail/[a-z0-9-]+/ref/[a-z0-9-]+`)
-	contractTypeRe    = regexp.MustCompile(`(?i)\b(contract|temporary|permanent|fixed term)\b`)
+	// michaelPageTotalRe is the number of jobs a category page says it lists. Only a page with
+	// one of 0 is known to be empty.
+	michaelPageTotalRe = regexp.MustCompile(`no-of-jobs[^>]*>\s*(?:<span[^>]*>)?\s*([0-9][0-9,]*)`)
+	contractTypeRe     = regexp.MustCompile(`(?i)\b(contract|temporary|permanent|fixed term)\b`)
 )
 
 // FromMichaelPage scrapes a category page for links, then fetches each ad (capped,
@@ -460,7 +603,19 @@ func FromMichaelPage(ctx context.Context, pageURL string, get Getter, quiet Quie
 	if err != nil {
 		return nil, err
 	}
-	paths := capped(michaelPagePaths(page))
+	paths := michaelPagePaths(page)
+	total := -1
+	if m := michaelPageTotalRe.FindStringSubmatch(page); m != nil {
+		total, _ = strconv.Atoi(strings.ReplaceAll(m[1], ",", ""))
+	}
+	if len(paths) == 0 && total != 0 {
+		return nil, unexpected(platformMichaelPage)
+	}
+	var short error
+	if listed := max(total, len(paths)); listed > min(len(paths), MaxPostings) {
+		paths = paths[:min(len(paths), MaxPostings)]
+		short = &IncompleteError{Missing: listed - len(paths), Reason: "only the first page of the category is read"}
+	}
 	city := DisplayName(lastPathSegment(pageURL))
 	var out []Candidate
 	for i, p := range paths {
@@ -484,7 +639,7 @@ func FromMichaelPage(ctx context.Context, pageURL string, get Getter, quiet Quie
 			TypeHint: typeHint,
 		})
 	}
-	return out, nil
+	return out, short
 }
 
 // pause waits delay, and reports false when ctx is done first.
@@ -555,14 +710,10 @@ func Platforms(ctx context.Context, boardGet, get Getter, quiet Quiet, wantsCont
 
 // ---------------------------------------------------------------- JSON helpers
 
-// listField is obj[key] when obj is a JSON object and the value is a list; otherwise nil.
-func listField(data any, key string) []any {
-	obj, ok := data.(map[string]any)
-	if !ok {
-		return nil
-	}
-	items, _ := obj[key].([]any)
-	return items
+// listField is obj[key], and whether obj is a JSON object and the value a list.
+func listField(data any, key string) ([]any, bool) {
+	items, ok := nested(data, key).([]any)
+	return items, ok
 }
 
 // nested is obj[key] when obj is a JSON object.

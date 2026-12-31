@@ -50,7 +50,7 @@ func (f Fetcher) CheckSource(ctx context.Context, s *store.Store, name string) (
 }
 
 // checkAPI collects every board of an api Source, summing the postings it read. A board
-// that fails is named in the note; the check still works when another board answers.
+// that fails, or leaves jobs out, is named in the note; the check still works when another board answers.
 func (f Fetcher) checkAPI(ctx context.Context, src ListedSource) (SourceCheck, error) {
 	get := func(url string) (string, error) { return f.Get(ctx, url, boardTimeout) }
 	boardGet := func(url string) (string, error) { return f.GetBoard(ctx, url, boardTimeout) }
@@ -64,6 +64,10 @@ func (f Fetcher) checkAPI(ctx context.Context, src ListedSource) (SourceCheck, e
 	var failures []string
 	for _, target := range src.Targets {
 		got, err := platforms[i].Collect(target)
+		short, err := incomplete(err)
+		if short != nil {
+			failures = append(failures, target+": "+short.Error())
+		}
 		if err != nil {
 			check.Access = accessError
 			var source *SourceError
