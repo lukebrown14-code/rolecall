@@ -54,7 +54,7 @@ func InitializeStarterWorkspace(root string) error {
 	if err := makeWorkspaceDirs(root, nil); err != nil {
 		return err
 	}
-	stage, err := os.MkdirTemp(root, ".rolecall-import-")
+	stage, _, err := private.MkdirTemp(root, ".rolecall-import-") // opening tells the Owner of a failure
 	if err != nil {
 		return err
 	}

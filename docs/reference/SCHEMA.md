@@ -66,13 +66,19 @@ Linux and macOS are not affected.
   that others can read, but for what is in hidden folders, and `rolecall doctor --fix` makes those
   private too.
 - **An older Workspace** is made private once the backup before its first open is saved, and before
-  the import or upgrade writes anything.
+  an upgrade or the imported database is written there. A folder whose records cannot be imported
+  keeps the access it has.
+- **What a crash of an earlier release left** at the Workspace's root is made private too: a folder
+  named `.rolecall-import-`, `.rolecall-versions-` or `.rolecall-db-` and a number, and a file named
+  `.meta-` and a number. Such a folder with anything in it that Rolecall does not put there is left as
+  it is, and Rolecall names it to the Owner. A `.config-` file with a number beside `config.toml` is
+  made private as well.
 - **Backups, restored copies, new Workspaces and temporary copies** are made with a list of their own,
   with the Administrators group on it, so nobody else can open them even while they are empty. So are
-  a new `config.toml` and the update files beside it, the file `rolecall export --out` writes, and what Rolecall puts in the
+  a new `config.toml`, the update files and reminder receipts beside it, the file `rolecall export --out` writes, and what Rolecall puts in the
   temporary folder.
-- **The settings folder** is treated like the Workspace folder, and only `config.toml` in it is looked
-  at. If it is a link, the folder it leads to is left as it is.
+- **The settings folder** is treated like the Workspace folder, and only the files
+  named here are looked at. If it is a link, the folder it leads to is left as it is.
 - **A new list is written only once Windows has worked out that it gives the Owner full control.**
   Each file changes in one step.
 

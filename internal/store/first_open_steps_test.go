@@ -719,21 +719,35 @@ func TestABackupChangedAtAnyStepIsNotTheOneNamed(t *testing.T) {
 	}
 }
 
-// Records that appear after the look for them are not imported without a backup.
+// Records that are gone at the look for them and appear after it, as a sync program can do, are not
+// imported without a backup.
 func TestAnImportNeverStartsWithoutABackup(t *testing.T) {
 	t.Cleanup(removeSmallWorkspaces)
 	root := opening(t, "import", "fresh")
 	away := filepath.Join(besides(t), "away")
-	if err := os.Rename(root, away); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(root, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	changeAt(t, root, "looked for records to import", func(string) { copyTree(t, away, root) })
+	copyTree(t, root, away)
+	looks := 0
+	hook(filepath.Dir(root), store.OpeningHooks{Step: func(_, step string) error {
+		switch {
+		case step == "start" && looks == 0:
+			for _, name := range []string{"workspace.json", "profile", "cv", "jobs"} {
+				if err := os.RemoveAll(filepath.Join(root, name)); err != nil {
+					return err
+				}
+			}
+		case step == "looked for records to import":
+			if looks++; looks == 1 {
+				copyTree(t, away, root)
+			}
+		}
+		return nil
+	}})
 	told, err := openOnce(root)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if looks != 2 {
+		t.Errorf("looked %d times, want a second look that finds them", looks)
 	}
 	requireOpened(t, root, true)
 	requireHeld(t, root, told, "profile/projects.md", oneApplication+"/meta.yml")

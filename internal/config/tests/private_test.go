@@ -27,13 +27,14 @@ func TestSettingsArePrivateBeforeTheyHoldAnything(t *testing.T) {
 		t.Errorf("folders %q, files %q: want the folder first", k.Folders, k.Insides)
 	}
 	own := filepath.Join(filepath.Dir(path), "notes.md")
-	if err := os.WriteFile(own, nil, 0o600); err != nil {
+	left := filepath.Join(filepath.Dir(path), ".config-123") // by a save that a crash stopped
+	if err := errors.Join(os.WriteFile(own, nil, 0o600), os.WriteFile(left, nil, 0o600)); err != nil {
 		t.Fatal(err)
 	}
 	if err := config.KeepPrivate(path); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(k.Insides, path) || slices.Contains(k.Insides, own) {
+	if !slices.Contains(k.Insides, path) || !slices.Contains(k.Insides, left) || slices.Contains(k.Insides, own) {
 		t.Errorf("files %q, want config.toml and nothing of the Owner's", k.Insides)
 	}
 }

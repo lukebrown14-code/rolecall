@@ -256,8 +256,12 @@ func (s *Server) reserveUpdateCheck() bool {
 		return false
 	}
 	// Save the attempt before the request, so failures are subject to the same limit.
-	// Who can read the settings was looked at, and noted, as Rolecall started.
-	_, err = configfile.Patch(m.Path, lastCheckKey, now.UTC().Format(time.RFC3339Nano))
+	exposed, err := configfile.Patch(m.Path, lastCheckKey, now.UTC().Format(time.RFC3339Nano))
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.app != nil {
+		s.app.workspace.NoteSettingsPrivacy(exposed)
+	}
 	return err == nil
 }
 

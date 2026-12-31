@@ -66,6 +66,9 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress), writing fu
 	if err != nil {
 		return nil, err
 	}
+	if err := s.refuseOtherFolder(); err != nil {
+		return nil, err
+	}
 	if report == nil {
 		report = func(ImportProgress) {}
 	}
@@ -124,9 +127,6 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 	if _, err := os.Lstat(filepath.Join(s.root, databaseName)); errors.Is(err, os.ErrNotExist) {
 		if first, err = s.copyBeforeImport(); err != nil {
 			return nil, backupError(err)
-		}
-		if first != nil { // without a backup there is nothing to import, and this may be no Workspace
-			s.keepPrivate()
 		}
 		imported256, err = s.cutover(report, first, made)
 		report(ImportProgress{Step: ImportDone})
@@ -524,6 +524,9 @@ func (s *Store) cutover(report func(ImportProgress), saved *savedBackup, made *m
 	if err = saved.importsSame(files); err != nil {
 		return "", err
 	}
+	// Not before: a folder whose records cannot be imported may be no Workspace, and stays as others
+	// use it. What was made in it so far is private by itself.
+	s.keepPrivate()
 	if err = s.publishImportedVersions(original); err != nil {
 		return "", err
 	}
@@ -694,7 +697,7 @@ func (s *Store) prepareOriginal(original string, report func(ImportProgress), sa
 		}
 	}
 	if !legacy {
-		return "", errors.New("no rolecall.sqlite or legacy Workspace records found. Restore a complete Workspace or create a new Workspace in the Desktop app")
+		return "", errNoRecords
 	}
 	if err = saved.importsSame(files); err != nil {
 		return "", err
@@ -723,6 +726,22 @@ func (s *Store) prepareOriginal(original string, report func(ImportProgress), sa
 		return "", appeared(originalDir, err)
 	}
 	return digest, s.fs().SyncDir(s.root)
+}
+
+var errNoRecords = errors.New("no rolecall.sqlite or legacy Workspace records found. Restore a complete Workspace or create a new Workspace in the Desktop app")
+
+// refuseOtherFolder is errNoRecords for a folder with nothing of a Workspace to open, so that not even
+// a lock file is made there. What it cannot look at it leaves to opening, which says why.
+func (s *Store) refuseOtherFolder() error {
+	for _, name := range []string{databaseName, originalDir} {
+		if _, err := os.Lstat(filepath.Join(s.root, name)); !errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+	}
+	if records, err := s.hasLegacyRecords(); err != nil || records {
+		return nil
+	}
+	return fmt.Errorf(migrationStopped, errNoRecords)
 }
 
 func legacyRecord(rel string) bool {

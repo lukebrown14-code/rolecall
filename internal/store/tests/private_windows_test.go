@@ -27,7 +27,12 @@ func TestWindowsAnotherAccountCanReadNothing(t *testing.T) {
 	moved := filepath.Join(upgraded, "jobs", "moved.pdf")
 	outside := filepath.Join(base, "moved.pdf")
 	control := filepath.Join(base, "control.txt")
-	for _, path := range []string{outside, control} {
+	// An earlier release's import that a crash stopped.
+	left := filepath.Join(upgraded, ".rolecall-import-123456", "rolecall.sqlite")
+	if err := os.Mkdir(filepath.Dir(left), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{outside, control, left} {
 		if err := os.WriteFile(path, []byte("fictional"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -35,7 +40,7 @@ func TestWindowsAnotherAccountCanReadNothing(t *testing.T) {
 	if err := os.Rename(outside, moved); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{control, moved, filepath.Join(upgraded, "rolecall.sqlite")} {
+	for _, path := range []string{control, moved, left, filepath.Join(upgraded, "rolecall.sqlite")} {
 		if err := asOther(path); err != nil {
 			t.Fatalf("the test proves nothing: the second account cannot read %s to begin with: %v", path, err)
 		}

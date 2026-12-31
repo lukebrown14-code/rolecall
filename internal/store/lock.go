@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 // The Workspace lock: one writer at a time, whichever program it is in. The Desktop app
@@ -324,17 +326,24 @@ func (l *workspaceLock) acquire(ctx context.Context) (*os.File, error) {
 // open opens the lock file, which it makes private if there is none. A link there is
 // refused, wherever it leads, so nothing is made or locked outside the Workspace.
 func (l *workspaceLock) open() (*os.File, error) {
-	if info, err := os.Lstat(l.path); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+	info, missing := os.Lstat(l.path)
+	if missing == nil && info.Mode()&fs.ModeSymlink != 0 {
 		return nil, l.failure(ErrLinked)
 	}
 	if l.looked != nil {
 		l.looked()
 	}
+	if errors.Is(missing, fs.ErrNotExist) {
+		// It is empty, so why others may read it is no news. Another program may make it first.
+		if f, _, err := private.CreateFile(l.path); err == nil {
+			_ = f.Close()
+		}
+	}
 	f, err := os.OpenFile(l.path, os.O_RDWR|os.O_CREATE|openOwn, privateFileMode)
 	if err != nil {
 		return nil, err
 	}
-	info, err := f.Stat()
+	info, err = f.Stat()
 	if err == nil && !info.Mode().IsRegular() {
 		err = l.failure(errors.New("is not a regular file"))
 	}

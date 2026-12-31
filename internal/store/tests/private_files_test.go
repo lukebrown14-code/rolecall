@@ -255,17 +255,75 @@ func TestTheWorkspaceIsPrivateAfterTheBackupAndBeforeTheUpgrade(t *testing.T) {
 	}
 }
 
-// A folder picked by mistake is not a Workspace, and stays as others use it.
-func TestAFolderThatIsNoWorkspaceIsLeftAsItIs(t *testing.T) {
-	k := testenv.UseKeeper(t, &testenv.Keeper{})
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "holiday.jpg"), nil, 0o600); err != nil {
+// What a crash of an earlier release left was made as open as the folder around it.
+func TestWhatAnEarlierReleaseLeftIsMadePrivate(t *testing.T) {
+	root, err := filepath.EvalSymlinks(restartDatabase(t))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.OpenWorkspace(root); err == nil {
-		t.Fatal("it opened")
+	ours := []string{".rolecall-import-123456/rolecall.sqlite", ".rolecall-import-123456/jobs/SWE/role/meta.yml",
+		".rolecall-versions-7/.versions/1/abc", ".rolecall-db-42/rolecall.sqlite-journal", ".meta-99"}
+	unsure := []string{".rolecall-import-55/holiday.jpg", ".rolecall-import-55/rolecall.sqlite", ".rolecall-import-66"}
+	theirs := []string{".rolecall-import-notes/rolecall.sqlite", ".meta-99.txt"}
+	for _, name := range slices.Concat(ours, unsure, theirs) {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte("fictional"), 0o600)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if made := slices.Concat(k.Folders, k.Insides); len(made) != 0 {
-		t.Errorf("changed %q", made)
+	k := testenv.UseKeeper(t, &testenv.Keeper{})
+	notes := openNoted(t, root).PrivacyNotes()
+	for _, name := range append(ours, ".rolecall-import-123456") {
+		if !slices.Contains(k.Insides, filepath.Join(root, filepath.FromSlash(name))) {
+			t.Errorf("%s was left as it was", name)
+		}
+	}
+	for _, name := range slices.Concat(unsure, theirs, []string{".rolecall-import-55"}) {
+		if slices.Contains(k.Insides, filepath.Join(root, filepath.FromSlash(name))) {
+			t.Errorf("%s was changed", name)
+		}
+	}
+	oneNote(t, notes, ".rolecall-import-55, .rolecall-import-66")
+}
+
+// A folder picked by mistake is not a Workspace, and stays as others use it.
+func TestAFolderThatIsNoWorkspaceIsLeftAsItIs(t *testing.T) {
+	for name, settings := range map[string]string{"no records": "", "broken": "{", "another program's": `{"tracks": "none of ours"}`, "of another shape": `["a"]`} {
+		t.Run(name, func(t *testing.T) {
+			k := testenv.UseKeeper(t, &testenv.Keeper{})
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "holiday.jpg"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if settings != "" {
+				if err := os.WriteFile(filepath.Join(root, "workspace.json"), []byte(settings), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := store.OpenWorkspace(root); err == nil {
+				t.Fatal("it opened")
+			}
+			if changed := slices.Concat(k.Folders, k.Insides); len(changed) != 0 {
+				t.Errorf("changed %q", changed)
+			}
+			if _, err := os.Lstat(filepath.Join(root, ".rolecall-lock")); settings == "" && !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("a lock file was left: %v", err)
+			}
+		})
+	}
+}
+
+func TestANewLockFileIsPrivateFromTheStart(t *testing.T) {
+	root := restartDatabase(t)
+	if err := os.Remove(filepath.Join(root, ".rolecall-lock")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	k := testenv.UseKeeper(t, &testenv.Keeper{})
+	openNoted(t, root)
+	if !slices.ContainsFunc(k.NewFiles, func(path string) bool { return filepath.Base(path) == ".rolecall-lock" }) {
+		t.Errorf("made private = %q", k.NewFiles)
 	}
 }
