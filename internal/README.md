@@ -19,6 +19,7 @@ exercise the whole flow.
 | Follow-ups and deadlines | [Scheduling](schedule/) | [Today](tracker/today.go) and [Stats](reporting/report.go) |
 | Workspace creation, migration or backup | [Setup](store/workspace_init.go), [migration](store/cutover.go) and [backup](store/backup.go) | [Recovery screen](desktop/screens/recovery.go) |
 | Live refresh | [Filesystem watcher](watch/watch.go) | [Server events](desktop/screens/live_refresh.go) and [browser updates](desktop/screens/static/live-refresh.js) |
+| Browser submissions and form records | [Submission](store/submission.go) and [form record](store/form_record.go) | [MCP form record tools](mcp/form_record_tools.go) and the [submit guide](../plugin/skills/rolecall/references/submit.md) |
 | AI tools | [MCP tool registration](mcp/tools.go) | [Plugin workflows](../plugin/skills/rolecall/) and [tool reference](../docs/reference/mcp.md) |
 
 ## Naming and tests

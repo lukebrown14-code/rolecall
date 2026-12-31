@@ -356,21 +356,14 @@ func validateSubmissionFiles(db *sql.DB, files map[string][sha256.Size]byte) err
 		}
 		dir := filepath.Join(folder, submissionPrefix+attempt)
 		sent := filepath.Join(folder, sentDir)
-		if state == SubmissionPrepared && manifest != nil {
-			// An interrupted owner_submitted: sent/ may not be published yet, and the staged
-			// copies are still in dir.
-			_, published := files[sent+string(filepath.Separator)]
-			path := filepath.Join(sent, sentManifest)
-			if got := files[path]; published && !bytes.Equal(got[:], manifest) {
-				return fmt.Errorf("missing or damaged browser submission file: %s", path)
-			}
-			manifest = nil
-		}
-		if _, published := files[sent+string(filepath.Separator)]; published && manifest != nil {
-			dir = sent
-		}
-		if path := filepath.Join(dir, sentManifest); manifest != nil && !holdsDigest(files, path, manifest) {
+		// An interrupted attempt may have published sent/, a copy of the staged files still in
+		// dir. When confirming, an earlier Rolecall renamed dir to sent/ instead.
+		_, published := files[sent+string(filepath.Separator)]
+		if path := filepath.Join(sent, sentManifest); published && manifest != nil && !holdsDigest(files, path, manifest) {
 			return fmt.Errorf("missing or damaged browser submission file: %s", path)
+		}
+		if _, staged := files[dir+string(filepath.Separator)]; !staged && published && manifest != nil && state == SubmissionVerify {
+			dir = sent
 		}
 		for document, want := range map[string][]byte{AttachedResume: resume, AttachedCoverLetter: letter} {
 			if want != nil && !holdsUpload(files, filepath.Join(dir, outDir), document, want) {

@@ -18,7 +18,7 @@ Under **More › Settings › AI guardrails**, configure six Workspace categorie
 - **Ask each time** *(default)* prompts you via MCP elicitation showing exact cleared and changed values before writing. Because some clients can auto-accept prompts, **Block** is stronger than **Ask each time**.
 - **Block** refuses guarded calls immediately (`blocked:`).
 - **Allow** writes without prompting after you accept the Desktop risk dialog; restoring a backup always resets `Allow` back to `Ask each time`.
-- **Everyday work**—capturing Leads, updating `jd.md`, assessing Fit, writing drafts, running Sweeps, and building PDFs—runs without a guardrail prompt (`browser_submission` enforces its own mandatory approval in every mode).
+- **Everyday work**—capturing Leads, updating `jd.md`, assessing Fit, writing drafts, running Sweeps, building PDFs, and recording what was entered in an employer's form—runs without a guardrail prompt (`browser_submission` enforces its own mandatory approval in every mode).
 
 Every MCP replacement saves previous drafts in `.previous/` and SQLite Document/Profile history, while deleted Tracks, target roles, and CVs stay recoverable in `deleted_items` (`restore_deleted_item`).
 

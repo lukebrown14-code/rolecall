@@ -225,7 +225,7 @@ func (s *Store) SentCopy(folder string) (*Sent, error) {
 	}
 	documentOf := map[string]string{resumeFile: AttachedResume, coverLetterFile: AttachedCoverLetter}
 	for _, name := range top {
-		if slices.Contains(sentFiles, name) {
+		if name == formRecordFile || slices.Contains(sentFiles, name) {
 			sent.Files = append(sent.Files, SentFile{Path: path.Join(sentDir, name), Name: name, Document: documentOf[name]})
 		}
 	}

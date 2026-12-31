@@ -90,8 +90,8 @@ func (s *Store) move(folder, status string, at time.Time, applicationID string) 
 // RecordSent freezes a copy of what was sent into the Application's sent/ folder:
 // whichever of resume.md, cover-letter.md, jd.md, fit.md, gaps.md, answers.md and
 // the newest built PDF of each Document, other unclassified PDFs and the files the Owner
-// attached. Only regular files are copied, with a manifest.yml
-// listing them all. An existing sent/ is never touched, so repeat calls are no-ops.
+// attached. Only regular files are copied. The form record, when there is one, is written
+// beside them as text, and manifest.yml lists them all. An existing sent/ is never touched, so repeat calls are no-ops.
 func (s *Store) RecordSent(folder string) error {
 	return s.exclusively(func(s *Store) error {
 		made, err := s.recordSent(folder, time.Now(), "")
@@ -164,6 +164,11 @@ func (s *Store) fillSent(folder, dir string) ([]sentCopy, error) {
 			return nil, err
 		}
 	}
+	form, err := s.addSentForm(folder, dir)
+	if err != nil {
+		return nil, err
+	}
+	copies = append(copies, form...)
 	entries, err := os.ReadDir(filepath.Join(folder, outDir))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err

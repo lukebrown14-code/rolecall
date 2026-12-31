@@ -11,6 +11,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -440,7 +441,7 @@ func TestAttachedPDFSource(t *testing.T) {
 				}
 			}
 			checkStale()
-			if _, err = s.BrowserSubmission(folder, store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); err == nil {
+			if _, err = s.BrowserSubmission(folder, store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: testenv.ReviewedForm(t, s, folder)}); err == nil {
 				t.Fatal("approved stale packet")
 			}
 			if _, err = s.BrowserSubmission(folder, store.SubmissionRequest{Action: "cancel", Attempt: packet.Attempt}); err != nil {

@@ -17,6 +17,9 @@ const FormAlwaysAsk = "always_ask"
 // consentsSection holds the consents to accept or decline.
 const consentsSection = "consents"
 
+// declarationTrue is the declaration that every answer on a form is true.
+const declarationTrue = "declarations.answers_true"
+
 // answeredSection dates the answers that go out of date.
 const answeredSection = "answered"
 
@@ -45,7 +48,7 @@ var commonQuestions = []commonQuestion{
 	{key: "questions.current_pay", question: "What is your current pay?", dated: true},
 	{key: "consents.privacy_statement", question: "Do you agree to an employer's privacy policy (accept or decline)?"},
 	{key: "questions.relatives_at_company", question: "Do you have relatives at the company?", onForm: true},
-	{key: "declarations.answers_true", question: "Do you declare that your answers are true?", onForm: true},
+	{key: declarationTrue, question: "Do you declare that your answers are true?", onForm: true},
 }
 
 // sensitiveFormSections hold answers only the Owner's explicit instruction may change.
