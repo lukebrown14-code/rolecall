@@ -287,7 +287,7 @@ func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 	}
 	folder, err := w.store.Capture(keys, in.JDMarkdown, now)
 	if err != nil {
-		return out, about(filepath.Join(w.store.Root(), "jobs", keys[keyTrack]), err)
+		return out, about(filepath.Join(w.store.Root(), "jobs", store.TrackFolder(keys[keyTrack])), err)
 	}
 	out.ID = applicationID(w.store.Root(), folder)
 	if len(overridden) > 0 {
@@ -346,7 +346,7 @@ func writableTrack(root, track string) *Error {
 			return e
 		}
 	}
-	return ownPath(root, filepath.Join(jobs, track), fs.ModeDir)
+	return ownPath(root, filepath.Join(jobs, store.TrackFolder(track)), fs.ModeDir)
 }
 
 type updateApplicationInput struct {

@@ -1031,3 +1031,13 @@ func TestBuildCVFailures(t *testing.T) {
 		})
 	}
 }
+
+// Where the disk ignores case, "general" would build General.md, which is another name.
+func TestBuildCVNeedsItsOwnSpelling(t *testing.T) {
+	w := newWorkspace(t)
+	w.write("cv/General.md", "The Owner's own.\n")
+	_, err := w.cv(t.Context(), "general", nil)
+	if err == nil || !strings.Contains(err.Error(), "cv/General.md") {
+		t.Errorf("err = %v, want it to name cv/General.md", err)
+	}
+}

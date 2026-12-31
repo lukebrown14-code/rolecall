@@ -394,6 +394,10 @@ func openWorkspaceFolder(rawPath string, report func(store.ImportProgress), writ
 	if err != nil {
 		return nil, err
 	}
+	// Before anything looks for a Workspace there.
+	if err := store.RefuseWSL(abs); err != nil {
+		return nil, err
+	}
 	info, err := os.Stat(abs)
 	if fromConfig && errors.Is(err, os.ErrNotExist) && trimmed != rawPath {
 		abs = filepath.Clean(trimmed)
