@@ -46,7 +46,6 @@ func newNamedWorkspace(t *testing.T, name, company string) string {
 func startSwitchEnv(t *testing.T, root string, host screens.Host) *switchEnv {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
 	cfgPath := config.Path(home)
 	if err := config.Ensure(cfgPath); err != nil {
 		t.Fatal(err)
@@ -96,6 +95,7 @@ func (e *switchEnv) postSwitch(target string) (*http.Response, string) {
 }
 
 func TestSettingsSwitchWorkspaceVisibleOnlyWithHost(t *testing.T) {
+	t.Parallel()
 	wsA := newNamedWorkspace(t, "ws-a", "Alpha Corp")
 
 	// Browser mode (no host): the Workspace folder stays read-only, Switch Workspace… is hidden,
@@ -140,11 +140,11 @@ func TestSettingsSwitchWorkspaceVisibleOnlyWithHost(t *testing.T) {
 }
 
 func TestSettingsSwitchWorkspaceValidWritesConfigRebindsAndReleasesWatcherAndLock(t *testing.T) {
+	t.Parallel()
 	wsA := newNamedWorkspace(t, "ws-a", "Alpha Corp")
 	wsB := newNamedWorkspace(t, "ws-b", "Beta Labs")
 
 	home := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
 	cfgPath := config.Path(home)
 	if err := config.Ensure(cfgPath); err != nil {
 		t.Fatal(err)
@@ -303,6 +303,7 @@ func TestSettingsSwitchWorkspaceValidWritesConfigRebindsAndReleasesWatcherAndLoc
 }
 
 func TestSettingsSwitchWorkspaceRefusesInvalidFoldersAndPickerError(t *testing.T) {
+	t.Parallel()
 	wsA := newNamedWorkspace(t, "ws-a", "Alpha Corp")
 	notWS := t.TempDir()
 	if err := os.WriteFile(filepath.Join(notWS, "readme.txt"), []byte("hello"), 0o600); err != nil {
@@ -360,6 +361,7 @@ func TestSettingsSwitchWorkspaceRefusesInvalidFoldersAndPickerError(t *testing.T
 }
 
 func TestSettingsSwitchWorkspaceCancelledChangesNothing(t *testing.T) {
+	t.Parallel()
 	wsA := newNamedWorkspace(t, "ws-a", "Alpha Corp")
 	h := &fakeHost{picks: []folderPick{{ok: false}}}
 	env := startSwitchEnv(t, wsA, h)
@@ -398,6 +400,7 @@ func (m *mutatingHost) PickFolder(ctx context.Context, title, initial string) (s
 }
 
 func TestSettingsSwitchWorkspaceBrokenConfigNeverOverwritten(t *testing.T) {
+	t.Parallel()
 	wsA := newNamedWorkspace(t, "ws-a", "Alpha Corp")
 	wsB := newNamedWorkspace(t, "ws-b", "Beta Labs")
 	const brokenTOML = "workspace = \"keep-me\"\neditor = [\n"
@@ -449,6 +452,7 @@ func TestSettingsSwitchWorkspaceBrokenConfigNeverOverwritten(t *testing.T) {
 }
 
 func TestGitWorkspaceNeedsConfirmation(t *testing.T) {
+	t.Parallel()
 	current := newNamedWorkspace(t, "current", "Alpha")
 	target := newNamedWorkspace(t, "target", "Beta")
 	if err := os.WriteFile(filepath.Join(filepath.Dir(target), ".git"), []byte("gitdir: elsewhere"), 0600); err != nil {

@@ -11,6 +11,7 @@ import (
 // Another writer's change lands after the request has read the settings and while it waits
 // to write: Undo must bring back what was there, theirs included.
 func TestUndoKeepsAChangeMadeWhileTheRequestWaited(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		first, theirs func(*store.Store) error
 		path          string

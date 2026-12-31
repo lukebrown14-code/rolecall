@@ -18,6 +18,7 @@ import (
 )
 
 func TestReminderSettings(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	says(t, s.get("/settings?page=reminders"), "Interviews", "Assessments", "Deadlines", "Follow-ups", "Off")
 	for _, kind := range []string{"interview", "assessment", "deadline", "follow_up"} {
@@ -108,6 +109,7 @@ func TestReminderChanges(t *testing.T) {
 }
 
 func TestWorkspaceSwitchDoesNotWaitForReminderCommand(t *testing.T) {
+	t.Parallel()
 	firstRoot := restartWorkspace(t)
 	importWorkspace(t, firstRoot)
 	first := openProduction(t, firstRoot)
@@ -168,6 +170,7 @@ func TestWorkspaceSwitchDoesNotWaitForReminderCommand(t *testing.T) {
 }
 
 func TestCancelledReminderCheckLeavesUnsentRemindersUnclaimed(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	importWorkspace(t, root)
 	workspace := openProduction(t, root)

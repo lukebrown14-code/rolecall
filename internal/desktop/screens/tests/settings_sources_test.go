@@ -233,6 +233,7 @@ func TestSettingsSourceFilters(t *testing.T) {
 }
 
 func TestSettingsSourcePreservesLegacyKind(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{`"recruiter"`, `{"a":1}`} {
 		t.Run(kind, func(t *testing.T) {
 			s := settingsStart(t)

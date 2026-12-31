@@ -50,7 +50,6 @@ func startDownloadsWith(t *testing.T, root string, host screens.Host) *downloadE
 func startDownloadsAt(t *testing.T, root, downloadsLine string, more []screens.Option) *downloadEnv {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
 	cfgPath := config.Path(home)
 	if err := config.Ensure(cfgPath); err != nil {
 		t.Fatal(err)
@@ -98,6 +97,7 @@ func (e *downloadEnv) postStatus(target string, values url.Values) (*http.Respon
 }
 
 func TestSettingsDownloadsRowWithAndWithoutHost(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t)
 
 	// Without a host (browser mode): Downloads row is hidden and pick endpoint returns 404.
@@ -178,6 +178,7 @@ func TestSettingsDownloadsRowWithAndWithoutHost(t *testing.T) {
 }
 
 func TestDownloadEveryFileKindAndReveal(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", `title: Platform Engineer
 company: Fern Systems
 track: SWE
@@ -267,6 +268,7 @@ status_log:
 }
 
 func TestDownloadUnsetUsesDefaultDownloadsFolder(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{
 		"out/Sam Resume.pdf": "%PDF-default",
 	}})
@@ -288,6 +290,7 @@ func TestDownloadUnsetUsesDefaultDownloadsFolder(t *testing.T) {
 }
 
 func TestDownloadNameClashSkipAndReplace(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{
 		"out/Sam Resume.pdf": "%PDF-new-version",
 	}})
@@ -368,6 +371,7 @@ func TestDownloadNameClashSkipAndReplace(t *testing.T) {
 }
 
 func TestDownloadMissingAndUnwritableFolder(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{
 		"out/Sam Resume.pdf": "%PDF-data",
 	}})
@@ -440,6 +444,7 @@ func TestDownloadMissingAndUnwritableFolder(t *testing.T) {
 }
 
 func TestDownloadAndRevealRejectForgedInputsAndPreserveBrowserMode(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{
 		"out/Sam Resume.pdf": "%PDF-safe",
 		"notes.md":           "private",
@@ -509,6 +514,7 @@ func hiddenInputValue(t *testing.T, markup, name string) string {
 }
 
 func TestDownloadAllPDFsActionVisibility(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t,
 		record{"SWE/with-pdfs", draftMeta, map[string]string{
 			"out/Sam Cover Letter.pdf": "%PDF-letter",
@@ -569,6 +575,7 @@ status_log:
 }
 
 func TestDownloadAllPDFsNoClashesAndReveal(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{
 		"out/Sam Cover Letter.pdf": "%PDF-letter-bytes",
 		"out/Sam Resume.pdf":       "%PDF-resume-bytes",
@@ -616,6 +623,7 @@ func TestDownloadAllPDFsNoClashesAndReveal(t *testing.T) {
 }
 
 func TestDownloadAllPDFsClashSkipAndReplace(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{
 		"out/A-Letter.pdf":    "%PDF-new-A",
 		"out/B-Portfolio.pdf": "%PDF-new-B",
@@ -704,6 +712,7 @@ func TestDownloadAllPDFsClashSkipAndReplace(t *testing.T) {
 }
 
 func TestDownloadAllPDFsClashReplaceAllIsBatchOnly(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{
 		"out/A.pdf": "%PDF-v2-A",
 		"out/B.pdf": "%PDF-v2-B",
@@ -761,6 +770,7 @@ func TestDownloadAllPDFsClashReplaceAllIsBatchOnly(t *testing.T) {
 }
 
 func TestDownloadAllPDFsClashStopKeepsEarlierCopies(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{
 		"out/A.pdf": "%PDF-A",
 		"out/B.pdf": "%PDF-B",
@@ -819,6 +829,7 @@ func TestDownloadAllPDFsClashStopKeepsEarlierCopies(t *testing.T) {
 }
 
 func TestDownloadAllPDFsErrorsAndForgedTokens(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{
 		"out/A.pdf": "%PDF-A",
 		"out/B.pdf": "%PDF-B",
@@ -931,6 +942,7 @@ func TestDownloadAllPDFsErrorsAndForgedTokens(t *testing.T) {
 }
 
 func TestNativeSQLiteDownloads(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	ws := openProduction(t, root)
 	folder := filepath.Join(root, "jobs", restartID)
