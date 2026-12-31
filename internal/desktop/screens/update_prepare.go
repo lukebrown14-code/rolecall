@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/releasesig"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -28,10 +29,6 @@ const (
 	updateHTTP             = "http"
 	updateHTTPS            = "https"
 )
-
-// The Owner fills these slots with the raw public keys. Empty slots trust no signatures.
-// Ship both public keys before switching the release signer when rotating a key.
-var updatePublicKeys = [2]ed25519.PublicKey{}
 
 var (
 	errUpdateKey          = errors.New("This copy of Rolecall has no release signing key. It cannot verify or install updates.")
@@ -85,16 +82,12 @@ func (a *app) prepareUpdate(request context.Context) (err error) {
 		}
 	}()
 
-	keys := updatePublicKeys[:]
+	keys := releasesig.PublicKeys[:]
 	installer := s.cfg.updateInstaller
 	if installer != nil && len(installer.Keys) > 0 {
 		keys = installer.Keys
 	}
-	hasKey := false
-	for _, key := range keys {
-		hasKey = hasKey || len(key) == ed25519.PublicKeySize
-	}
-	if !hasKey {
+	if !releasesig.HasKey(keys) {
 		return errUpdateKey
 	}
 	if installer == nil || installer.Install == nil || installer.File == "" {
@@ -307,13 +300,10 @@ func signedUpdateSum(ctx context.Context, client *updateDownloads, release relea
 	if err != nil {
 		return sum, err
 	}
-	message := append([]byte("Rolecall release "+release.Tag+"\n"), sums...)
-	for _, key := range keys {
-		if len(key) == ed25519.PublicKeySize && ed25519.Verify(key, message, sig) {
-			return checksumFor(string(sums), name)
-		}
+	if !releasesig.Verify(keys, release.Tag, sums, sig) {
+		return sum, errUpdateProof
 	}
-	return sum, errUpdateProof
+	return checksumFor(string(sums), name)
 }
 
 func checksumFor(manifest, name string) ([sha256.Size]byte, error) {

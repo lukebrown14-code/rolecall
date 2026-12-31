@@ -205,3 +205,34 @@ def test_release_stops_before_building_when_notes_are_missing():
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text()
     tag_job = workflow.split("\n  tag:\n", 1)[1].split("\n  ci:\n", 1)[0]
     assert 'scripts/check-release-notes.sh "$TAG"' in tag_job
+
+
+def release_jobs():
+    """The text of each job of release.yml, without its comments, by name."""
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text()
+    lines = [line for line in workflow.split("\njobs:\n", 1)[1].splitlines() if not line.lstrip().startswith("#")]
+    parts = re.split(r"(?m)^  ([\w-]+):$", "\n".join(lines))
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
+def test_only_the_approved_signing_job_reads_the_release_key():
+    jobs = release_jobs()
+    assert [name for name, job in jobs.items() if "secrets.ROLECALL_UPDATE_SIGNING_KEY" in job] == ["sign-update"]
+    signing = jobs["sign-update"]
+    assert "    environment: release\n" in signing
+    assert "if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')" in signing
+    assert "write" not in signing
+    assert signing.index("go build") < signing.index("secrets.ROLECALL_UPDATE_SIGNING_KEY")
+    # It sees the checksums, never a package.
+    assert re.findall(r"download-artifact@.*\n\s+with:\n\s+(.+)", signing) == ["name: update-checksums"]
+    assert "environment:" not in jobs["sign-update-dry-run"] and "secrets." not in jobs["sign-update-dry-run"]
+    for name in ("sign-update", "sign-update-dry-run", "release"):
+        assert jobs[name].count("setup-go@") == jobs[name].count("cache: false") == 1
+
+
+def test_nothing_is_published_before_the_app_would_trust_it():
+    publishing = release_jobs()["release"]
+    assert "needs: [release-inputs, sign-update]" in publishing
+    check = publishing.index('rolecall-update-signer verify "$TAG" dist/checksums.txt dist/checksums.txt.sig')
+    assert check < publishing.index("sha256sum --check --strict checksums.txt") < publishing.index("cosign-installer@")
+    assert check < publishing.index("attest-build-provenance@") < publishing.index("gh release create")

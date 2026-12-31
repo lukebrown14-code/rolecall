@@ -158,26 +158,17 @@ jobs:
             dist/*.tar.gz
           if-no-files-found: error
 
-  release:
-    if: github.event_name == 'push'
+  # Every file of the release and its checksums, made once and without any right to publish.
+  release-inputs:
     needs: [tag, ci, build-linux, build-macos]
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-      id-token: write # the identity cosign and the attestation sign with
-      attestations: write
     steps:
-      # For the Release notes. It comes first, because a checkout empties the folder.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: release-*
           merge-multiple: true
           path: dist
       # Exact versions so a newer tool release cannot silently change what ships.
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        with:
-          cosign-release: v3.1.4
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           syft-version: v1.57.0
@@ -206,7 +197,7 @@ jobs:
           files=()
           for f in *; do
             case "$f" in
-              checksums.txt|checksums.txt.sigstore.json) continue ;;
+              checksums.txt|checksums.txt.sig|checksums.txt.sigstore.json) continue ;;
             esac
             [ -f "$f" ] && files+=("$f")
           done
@@ -215,6 +206,111 @@ jobs:
             exit 1
           fi
           sha256sum "${files[@]}" > checksums.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: update-checksums
+          path: dist/checksums.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: prepared-release
+          path: dist/
+          if-no-files-found: error
+
+  # The signature the app checks before it installs an update. Only this job can read the
+  # release signing key, and the `release` environment holds it until the Owner approves. The
+  # job sees the checksums alone, never a package.
+  sign-update:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: release-inputs
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: false # a poisoned cache could defeat the signature
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: update-checksums
+          path: dist
+      # Built before the key is in reach.
+      - name: Build the update signer
+        run: go build -o "$RUNNER_TEMP/rolecall-update-signer" ./cmd/rolecall-update-signer
+      - name: Sign checksums.txt for the app
+        env:
+          ROLECALL_UPDATE_SIGNING_KEY: ${{ secrets.ROLECALL_UPDATE_SIGNING_KEY }}
+        run: |
+          "$RUNNER_TEMP/rolecall-update-signer" sign "$TAG" dist/checksums.txt dist/checksums.txt.sig
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: update-signature
+          path: dist/checksums.txt.sig
+          if-no-files-found: error
+
+  # A dry run signs the same checksums with a throwaway key. It never gets the release key.
+  sign-update-dry-run:
+    if: github.event_name == 'workflow_dispatch'
+    needs: release-inputs
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: false # a poisoned cache could defeat the signature
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: update-checksums
+          path: dist
+      - name: Sign and check with a throwaway key
+        run: SIGNER_TEST_CHECKSUMS="$PWD/dist/checksums.txt" go test -count=1 -v ./cmd/rolecall-update-signer
+
+  release:
+    if: github.event_name == 'push'
+    needs: [release-inputs, sign-update]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write # the identity cosign and the attestation sign with
+      attestations: write
+    steps:
+      # For the Release notes. It comes first, because a checkout empties the folder.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: false # a poisoned cache could defeat the signature
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: prepared-release
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: update-signature
+          path: dist
+      # Stop before anything is published if the app would refuse this release.
+      - name: Check the release as the app does
+        run: |
+          set -euo pipefail
+          go run ./cmd/rolecall-update-signer verify "$TAG" dist/checksums.txt dist/checksums.txt.sig
+          cd dist
+          sha256sum --check --strict checksums.txt
+      # Exact versions so a newer tool release cannot silently change what ships.
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.4
       - name: Sign checksums.txt with keyless cosign
         run: |
           cosign sign-blob --yes \
