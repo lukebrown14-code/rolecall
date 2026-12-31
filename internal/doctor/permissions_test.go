@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/private"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
@@ -239,5 +240,28 @@ func TestDoctorOnWindowsAsksTheAccessLists(t *testing.T) {
 	k.Err = private.ErrNoPermissions
 	if warnings, err = Check(root, nil); err != nil || len(warnings) != 1 || !strings.Contains(warnings[0], "FAT") {
 		t.Errorf("on a disk without permissions: %q, %v", warnings, err)
+	}
+}
+
+// .rolecall-fetched/ is hidden, and holds ads and their addresses.
+func TestFetchedAdsAreCheckedAndFixed(t *testing.T) {
+	testenv.NeedsPrivateFiles(t)
+	root := t.TempDir()
+	dir := filepath.Join(root, store.FetchedAdsDir)
+	file := filepath.Join(dir, "ad")
+	if err := os.Chmod(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(file, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if fixed, err := Fix(root); err != nil || fixed != 1 {
+		t.Errorf("Fix = %d, %v, want the fetched ad", fixed, err)
 	}
 }

@@ -43,6 +43,7 @@ var guardedTools = map[string]Guardrail{
 	"set_track_paused": GuardrailTracks, "delete_track": GuardrailTracks, "save_target_role": GuardrailTracks,
 	"delete_target_role": GuardrailTracks, "save_track_positioning": GuardrailTracks, "apply_track_suggestion": GuardrailTracks,
 	"save_search_preferences": GuardrailSettings, "update_settings": GuardrailSettings, "restore_setting": GuardrailSettings,
+	"edit_source":         GuardrailSettings,
 	"set_template_preset": GuardrailSettings,
 }
 

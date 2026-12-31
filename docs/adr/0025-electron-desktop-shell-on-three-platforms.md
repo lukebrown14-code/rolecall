@@ -93,7 +93,7 @@ The measurements and sources are in
 - **Rolecall ships Chromium and Node, so it must ship their security fixes.** Electron supports its
   latest three major versions and releases a new one every 8 weeks.
 - The build gains Node and npm packages, which need pinning and checking like Go modules.
-- macOS 13 becomes the minimum. `docs/install.md` promises 12 today.
+- macOS 13 becomes the minimum. `docs/handbook/setup/install.md` promises 12 today.
 - Linux users no longer install GTK 4 or WebKitGTK 6.0 for the Desktop app, but Electron's sandbox
   needs setting up in each Linux package.
 - GLOSSARY.md, the spec and the user guides keep describing the current shell until the cutover.

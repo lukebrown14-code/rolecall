@@ -107,7 +107,7 @@ func TestEvidenceOwnerHistory(t *testing.T) {
 		t.Fatal("incorrect Document input", err)
 	}
 	gates := documents.Gates{Profile: documents.Profile{Evidence: data}}
-	if len(gates.FactErrors("Built 14 homes.", false)) != 0 || len(gates.FactErrors("Cut costs by 89%.", false)) == 0 {
+	if len(gates.FactErrors("Built 14 homes.", false, "")) != 0 || len(gates.FactErrors("Cut costs by 89%.", false, "")) == 0 {
 		t.Fatal("Document gate did not isolate professional evidence")
 	}
 }
@@ -136,6 +136,7 @@ func TestProfileDocumentHistory(t *testing.T) {
 }
 
 func TestProfileHistoryPreviewIsBoundedAndEscaped(t *testing.T) {
+	t.Parallel()
 	d, _ := evidenceWorkspace(t, "")
 	const tail = "End of the full revision"
 	source := "### Selected facts\n\n**Built bridges**\n\n<img src=x onerror=alert(1)>\n\n[Unsafe](javascript:alert(1))\n\n" +

@@ -130,6 +130,7 @@ var askings = map[string]asking{
 
 	"save_search_preferences": {"Change search preferences", searchPreferencesAsked, []string{"track"}},
 	"update_settings":         {"Change Workspace settings", settingsAsked, []string{"values"}},
+	"edit_source":             {"Change one Source", sourceAsked, []string{"name", "action", "fields", "add_targets", "remove_targets"}},
 	"restore_setting":         {"Put back an earlier value of a setting", settingVersionAsked, []string{argVersion}},
 	"set_template_preset":     {"Change the Template", templateAsked, nil},
 }
@@ -792,7 +793,7 @@ func deletedItemAsked(w *writer, c call) (subject, error) {
 	for _, item := range items {
 		if item.ID == c.number("deleted_item") {
 			kind := map[string]string{store.DeletedTrack: "Track", store.DeletedRole: "role family", store.DeletedCV: "CV",
-				store.DeletedCVFile: "file attached to the general CV"}[item.Kind]
+				store.DeletedCVFile: "file attached to the general CV", store.DeletedSource: "Source"}[item.Kind]
 			lines := []string{"deleted: " + quoted(item.DeletedAt)}
 			if c.text("current") != "" {
 				lines = append(lines, "replaces: the one there now, which is kept as a deleted item")
@@ -935,6 +936,23 @@ func settingsAsked(w *writer, c call) (subject, error) {
 	}
 	lines, err := w.settingLines(c, change)
 	return subject{item: "Workspace settings", changes: lines}, err
+}
+
+func sourceAsked(w *writer, c call) (subject, error) {
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return subject{}, err
+	}
+	var in editSourceInput
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return subject{}, err
+	}
+	change, err := sourceChange(in)
+	if err != nil {
+		return subject{}, err
+	}
+	lines, err := w.settingLines(c, change)
+	return subject{item: "the Source " + quoted(in.Name), changes: lines}, err
 }
 
 // settingLines are what change, made by the call c, changes in each setting. The store works

@@ -46,3 +46,8 @@ def test_windows_and_macos_use_unsynced_test_fs():
 def test_shards_include_mcp():
     for name in ("go", "windows", "macos"):
         assert "group: [screens, mcp, store, other]" in job_block(name)
+
+
+def test_docs_only_pull_requests_gate_app_jobs():
+    for name in ("go", "coverage", "nogui", "build-tools", "windows", "macos"):
+        assert "needs.changes.outputs.app == 'true'" in job_condition(name)

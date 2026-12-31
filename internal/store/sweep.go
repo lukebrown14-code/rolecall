@@ -285,10 +285,11 @@ func unknownWarning(keys []string, holders map[string][]string) []string {
 		strings.Join(found, "; "), strings.Join(registryFields, ", "))}
 }
 
-// Judge is the Search rules a posting not yet saved breaks today: only its Source and the
-// day it was posted are known, so only the posting age can rule it out.
-func (r SearchRules) Judge(source, posted string, now time.Time) RuleVerdict {
-	return RuleVerdict{Findings: r.findings(Application{Source: source, Posted: posted}, "", nil, Today(now))}
+// Judge is the Search rules a posting not yet saved breaks today: its Source, the day it
+// was posted and its title. A title an exclude_titles pattern rules out is refused, as a
+// posting at or past its age limit is.
+func (r SearchRules) Judge(source, posted, title string, now time.Time) RuleVerdict {
+	return RuleVerdict{Findings: r.findings(Application{Source: source, Posted: posted, Title: title}, "", nil, Today(now))}
 }
 
 // ApplicantCap is the max_applicants of the Source source names, matched ignoring case.

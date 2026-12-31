@@ -342,20 +342,26 @@ func (s *Store) checkSubmissionSources(a Application, resume, letter []byte) err
 	if a.Documents != DocsReady || a.ResumeOnly != (letter == nil) {
 		return ErrSubmission
 	}
-	matches := func(want []byte, doc, built string, stale, valid bool, attached *Attached) bool {
-		same := func(file string) bool {
-			if s.unlinked(file) != nil {
-				return false
-			}
-			data, err := readRegular(file)
-			return err == nil && bytes.Equal(sumDocument(data), want)
-		}
-		return built != "" && !stale && same(filepath.Join(a.Folder, outDir, built)) ||
-			valid && attached != nil && same(filepath.Join(a.Folder, attachedDir, doc, attached.Name))
-	}
-	if !matches(resume, AttachedResume, a.currentResumePDF, a.ResumeOutOfDate, a.resumeAttachmentCurrent(), a.AttachedResume) ||
-		letter != nil && !matches(letter, AttachedCoverLetter, a.currentLetterPDF, a.CoverLetterOutOfDate, a.coverLetterAttachmentCurrent(), a.AttachedCoverLetter) {
+	if !s.currentSource(a, AttachedResume, resume) || letter != nil && !s.currentSource(a, AttachedCoverLetter, letter) {
 		return ErrSubmission
 	}
 	return nil
+}
+
+// currentSource reports that the bytes digested as want are still a Document's current
+// build or attached file. a has been read from its folder.
+func (s *Store) currentSource(a Application, document string, want []byte) bool {
+	built, stale, valid, attached := a.currentResumePDF, a.ResumeOutOfDate, a.resumeAttachmentCurrent(), a.AttachedResume
+	if document == AttachedCoverLetter {
+		built, stale, valid, attached = a.currentLetterPDF, a.CoverLetterOutOfDate, a.coverLetterAttachmentCurrent(), a.AttachedCoverLetter
+	}
+	same := func(file string) bool {
+		if s.unlinked(file) != nil {
+			return false
+		}
+		data, err := readRegular(file)
+		return err == nil && bytes.Equal(sumDocument(data), want)
+	}
+	return built != "" && !stale && same(filepath.Join(a.Folder, outDir, built)) ||
+		valid && attached != nil && same(filepath.Join(a.Folder, attachedDir, document, attached.Name))
 }

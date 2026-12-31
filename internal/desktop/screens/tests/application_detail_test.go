@@ -529,6 +529,7 @@ func TestReadingTabSaysWhenItsFileIsGone(t *testing.T) {
 }
 
 func TestNotesDistinguishesEmptyFromUnreadable(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
 	s := startLists(t, root)
 	const route = "/drafts?tab=notes"

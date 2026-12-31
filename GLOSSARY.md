@@ -114,7 +114,7 @@ recruiter or aggregator does. Sources without an Owner choice or Platform
 default show as Not set in Settings → Job boards.
 
 **Search rule**:
-A Workspace setting that rules a role out without judgement: a posting-age limit, an applicant cap per Source, a contract-length preference. Applied by the Sweep, by the Lead writer and by a rules check over saved Applications. Writing style is not a Search rule.
+A Workspace setting that rules a role out without judgement: a posting-age limit, an applicant cap per Source, a contract-length preference, or a title pattern to exclude. Applied by the Sweep, by the Lead writer and by a rules check over saved Applications. Writing style is not a Search rule.
 _Avoid_: filter (for the setting), preference
 
 **Sweep**:
@@ -124,6 +124,18 @@ _Avoid_: search, scan
 **Search area**:
 The places a role must be in, and whether remote roles count, for a Sweep to keep it. Not the Owner's own location, which is part of their Contact.
 _Avoid_: location (alone), region
+
+**Source label**:
+How far a Source's search results can be trusted, shown on every Source. **Checked by Rolecall**: an api Source whose boards the last Sweep read in full. **Unconfirmed**: any other Source the Owner has not confirmed, an api one that was never read in full, or whose last read failed or fell short, included. **Confirmed by you**: a Confirmation in force. **Check again**: a Confirmation over 30 days old, or whose Source has changed since, until Rolecall has read a new api one in full.
+_Avoid_: verified, trusted (for a Source)
+
+**Confirmation**:
+The Owner's word, given on Settings → Job boards, that a recorded search by hand matched what the site showed. Only the Owner gives or takes one back; no Guardrail lets a client do it.
+_Avoid_: approval, verification
+
+**Jobs found**:
+How many roles passed the Owner's rules at a Source's last successful search, saved already or not. Never the total the site showed.
+_Avoid_: results (for this)
 
 ### Applying
 
@@ -145,6 +157,9 @@ The Status of an Application the Owner has committed to but not yet sent.
 **Rejected**:
 The Status of a sent Application the employer turned down.
 _Avoid_: dismissed (for this)
+
+**Skipped ads**:
+Ads the AI client skipped or excluded before saving an Application. Each Track lists them with reasons. The Owner can save an identified ad as a Lead that Search rules leave alone.
 
 **Dismissed**:
 The Status of an unsent Application the Owner chose not to pursue. Kept and restorable, and skipped by future Sweeps.
@@ -240,7 +255,7 @@ The step that turns an Application's documents into PDFs, run by `build_document
 _Avoid_: compile, render
 
 **Ready**:
-The Resume has a current built or attached PDF. The Cover letter also needs one unless its requirement is omitted (ADR-0004 and proposed ADR-0017). The list says "✓ ready"; until then it counts the Document steps done, "○ 2/4 ready".
+The Resume has a current built or attached PDF. The Cover letter also needs one unless its requirement is omitted (ADR-0004 and ADR-0017). The list says "✓ ready"; until then it counts the Document steps done, "○ 2/4 ready".
 _Avoid_: Stage (retired: Prepared, Assessed, Written, Ready as one pipeline)
 
 **Resume only**:

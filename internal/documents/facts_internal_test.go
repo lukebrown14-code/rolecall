@@ -93,7 +93,7 @@ func TestTheFactGateReadsALongRunOnce(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			done := make(chan []string, 1)
-			go func() { done <- gates.FactErrors(tc.text, tc.letter) }()
+			go func() { done <- gates.FactErrors(tc.text, tc.letter, "") }()
 			select {
 			case errs := <-done:
 				if !strings.Contains(strings.Join(errs, "\n"), tc.want) {
@@ -110,7 +110,7 @@ func TestTheFactGateReadsALongRunOnce(t *testing.T) {
 func TestANumberInALongRunIsChecked(t *testing.T) {
 	t.Parallel()
 	text := strings.Repeat("a/", 40_000) + "98765/" + strings.Repeat("b/", 40_000)
-	errs := Gates{}.FactErrors(text, false)
+	errs := Gates{}.FactErrors(text, false, "")
 	if len(errs) != 1 || !strings.Contains(errs[0], "number '98765'") {
 		t.Errorf("errors = %d, want the one number", len(errs))
 	}

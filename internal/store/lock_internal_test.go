@@ -27,11 +27,7 @@ import (
 
 var lockDay = time.Date(2026, 10, 3, 9, 0, 0, 0, time.UTC)
 
-// legacyBench is a Workspace not imported yet, on which every writer below would have
-// something to change.
-func legacyBench(t *testing.T) (root string) {
-	t.Helper()
-	root = t.TempDir()
+func writeLegacyBench(root string) error {
 	for name, text := range map[string]string{
 		"workspace.json":            `{"tracks":["SWE","Data"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["exampleco"]}]}`,
 		"jobs/SWE/acme/meta.yml":    "schema: 1\ntitle: Engineer\ncompany: Acme\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: 2026-09-01T09:00:00Z}\n",
@@ -46,11 +42,22 @@ func legacyBench(t *testing.T) (root string) {
 	} {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), privateDirMode); err != nil {
-			t.Fatal(err)
+			return err
 		}
 		if err := os.WriteFile(path, []byte(text), privateFileMode); err != nil {
-			t.Fatal(err)
+			return err
 		}
+	}
+	return nil
+}
+
+// legacyBench is a Workspace not imported yet, on which every writer below would have
+// something to change.
+func legacyBench(t *testing.T) (root string) {
+	t.Helper()
+	root = t.TempDir()
+	if err := writeLegacyBench(root); err != nil {
+		t.Fatal(err)
 	}
 	return root
 }
@@ -175,6 +182,12 @@ var writers = map[string]func(s *Store, folder string) error{
 	"RecordClientConnection": func(s *Store, _ string) error {
 		return s.RecordClientConnection(context.Background(), "test")
 	},
+	"DiscoverySkip": func(s *Store, _ string) error {
+		return only(s.DiscoverySkip(SkippedAd{Track: "SWE", Company: "Birch", Title: "Tester", Reason: "Minimum Fit is Medium"}, "# Tester"))
+	},
+	"SaveSkippedAd": func(s *Store, _ string) error {
+		return s.SaveSkippedAd("SWE", skipKey("", "Birch", "Tester", "# Tester"), lockDay)
+	},
 	"Create": func(s *Store, _ string) error {
 		return only(s.Create(CreateFields{Title: "Tester", Company: "Birch", Track: "SWE"}, lockDay))
 	},
@@ -211,6 +224,7 @@ var writers = map[string]func(s *Store, folder string) error{
 		return err
 	},
 	"WriteDocument": func(s *Store, f string) error { return s.WriteDocument(f, "resume.md", []byte("New.\n")) },
+	"SaveFetchedAd": func(s *Store, _ string) error { return only(s.SaveFetchedAd([]byte("{}"))) },
 	"ReplaceJD":     func(s *Store, f string) error { return s.ReplaceJD(f, "# New\n", "full") },
 	"ReplaceFit":    func(s *Store, f string) error { return s.ReplaceFit(f, []byte("Fits.\n"), "Good") },
 	"EnsureNotes":   func(s *Store, f string) error { return s.EnsureNotes(f) },
@@ -393,6 +407,10 @@ func prepare(t *testing.T, s *Store, name, folder string) {
 	switch name {
 	case "DismissPrivacyNotes":
 		s.NotePrivacy("a note about the disk", true)
+	case "SaveSkippedAd":
+		if err := writers["DiscoverySkip"](s, folder); err != nil {
+			t.Fatal(err)
+		}
 	case "DeleteTargetRole":
 		if err := s.SaveTargetRole(TargetRole{ID: "sre", Track: "SWE", Category: "Operations", Priority: "primary",
 			Titles: []string{"SRE"}, SearchTerms: []string{"SRE"}, Evidence: "On call", Gaps: "None"}); err != nil {

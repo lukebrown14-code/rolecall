@@ -51,12 +51,17 @@ var Compared = map[string]Table{
 	"role_catalogue":        table("id", "id metadata"),
 	"search_preferences":    table("track_id category", "track_id category value revision"),
 	"setting_items":         table("preference position", "preference position name value"),
-	"skipped_ads":           table("track_id ad_key", "track_id ad_key reason"),
+	"skipped_ads":           table("track_id ad_key", "track_id ad_key reason "+strings.Join(skipDetails, " ")),
 	"status_history":        table("application_id seq", "application_id seq status at approx"),
 	"target_roles":          table("id", "id track_id position attributes legacy_id"),
 	"track_positioning":     table("track_id", "track_id emphasis tone restrictions revision"),
 	"tracks":                table("id", "id name position revision"),
 }
+
+// skipDetailsVersion is the schema version that gave skipped_ads its details, skipDetails.
+const skipDetailsVersion = 4
+
+var skipDetails = strings.Fields("title company url skipped_on preferences_revision")
 
 // LeftOut is every table, or "table.column", that is not compared, and why.
 var LeftOut = map[string]string{
@@ -70,8 +75,9 @@ func table(key, columns string) Table {
 // Intended is every change an upgrade makes on purpose, and why. The comparison allows these
 // and nothing else.
 var Intended = []struct{ Change, Why string }{
-	{"schema version 2 becomes 3", "the upgrade ladder (ADR-0018); v0.11 already has 3"},
+	{"schema version 2 or 3 becomes 4", "the upgrade ladder (ADR-0018); v0.12 already has 4"},
 	{"the empty table deleted_items is added to a version 2 database", "version 3 keeps what an MCP client deletes (ADR-0023)"},
+	{"skipped_ads gains title, company, url, skipped_on and preferences_revision, each empty", "version 4 keeps what a Skipped ad was; an older release kept only its digest and the reason"},
 	{"the database's application_id is set", "it records that this version has opened the Workspace (ADR-0025)"},
 	{"one first_open_backup preference is added, numbered by the application_id", "it tells the Owner where the backup before the upgrade is"},
 	{"rolecall.sqlite, .rolecall-original/ and .versions/ are added to a Workspace from before the database", "the import makes the database and keeps a copy of the records it read; no file of the Owner's is changed"},
@@ -205,8 +211,7 @@ func rowDifferences(original Original, root string) []string {
 		return []string{"records: " + err.Error()}
 	}
 	var found []string
-	upgraded := original.version < version
-	if ladder := original.version == 2 && version == 3; version != original.version && !ladder {
+	if ladder := (original.version == 2 || original.version == 3) && version == 4; version != original.version && !ladder {
 		found = append(found, fmt.Sprintf("records: schema version %d, was %d", version, original.version))
 	}
 	for _, name := range slices.Sorted(maps.Keys(original.rows)) {
@@ -216,7 +221,7 @@ func rowDifferences(original Original, root string) []string {
 	}
 	for _, name := range slices.Sorted(maps.Keys(now)) {
 		was, existed := original.rows[name]
-		if ladder := name == "deleted_items" && upgraded && len(now[name]) == 0; !existed && !ladder {
+		if ladder := name == "deleted_items" && original.version == 2 && len(now[name]) == 0; !existed && !ladder {
 			found = append(found, "table "+name+": added")
 		}
 		for _, id := range slices.Sorted(maps.Keys(was)) {
@@ -226,6 +231,10 @@ func rowDifferences(original Original, root string) []string {
 				continue
 			}
 			for _, column := range slices.Sorted(maps.Keys(merged(was[id], got))) {
+				_, had := was[id][column]
+				if added := name == "skipped_ads" && original.version < skipDetailsVersion && slices.Contains(skipDetails, column); added && !had && got[column] == typed("") {
+					continue
+				}
 				if got[column] != was[id][column] {
 					found = append(found, fmt.Sprintf("table %s [%s] %s: %s, was %s", name, id, column, shortened(got[column], was[id][column]), shortened(was[id][column], got[column])))
 				}

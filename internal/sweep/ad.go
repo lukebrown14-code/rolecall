@@ -23,6 +23,7 @@ const (
 	blurbLength = 600
 	// completenessSummary marks a listing's own copy, which may be a cut-down one.
 	completenessSummary = "summary"
+	completenessFull    = "full"
 
 	// The failure kinds only reading one ad has.
 	KindLoginWall   = "login_wall"
@@ -44,6 +45,9 @@ type Ad struct {
 
 	// URL is the address Text was read from, after any redirects.
 	URL string
+	// Addresses are all those the fetches went through, redirects included: a Lead may be
+	// saved under any of them.
+	Addresses []string
 	// ListingURL is the aggregator listing that was asked for, when URL is the employer's
 	// own posting it links to.
 	ListingURL string
@@ -53,6 +57,46 @@ type Ad struct {
 	// Completeness is "summary" for a listing's copy, "blurb" for very short text, and ""
 	// when it cannot be judged.
 	Completeness string
+	// SignIn reports that the page read asks the visitor to sign in, so Text is not the ad.
+	SignIn bool
+	// Cut reports that the page was over the size limit, so Text may stop short.
+	Cut bool
+	// Whole reports that the page's own JobPosting data shows Text holds the whole ad
+	// (wholeAd). False means only that it cannot be told.
+	Whole bool
+}
+
+// SavedCompleteness is the jd_completeness to record when Text is saved as it is:
+// "full" only when the page shows it is whole, and "" when that cannot be told.
+func (a Ad) SavedCompleteness() string {
+	switch {
+	case a.Completeness != "":
+		return a.Completeness
+	case a.Cut:
+		return completenessSummary
+	case a.Whole:
+		return completenessFull
+	}
+	return ""
+}
+
+// teaserRe matches the marks of text that carries on somewhere else, wherever they are.
+var teaserRe = regexp.MustCompile(`(?im)(?:…|\.\.\.)[ \t]*$|\[(?:…|\.\.\.)\]|` +
+	`\b(?:continue reading|(?:read|show|see|view) (?:more|(?:the )?full (?:job )?(?:description|ad)|the rest)|(?:sign|log) ?in to (?:read|see|view|continue))\b`)
+
+// wholeAd reports that the JobPosting data of page holds a description long enough to be
+// an ad, that text holds all of it, that neither it nor what the page shows trails off and that the page offers no
+// sign-in. A page without that data may give only part of its ad, which nothing here could
+// tell, and one with a sign-in may be a preview.
+func wholeAd(page, text, description string) bool {
+	if utf8.RuneCountInString(description) < blurbLength || signInTitle(page) || passwordRe.MatchString(page) ||
+		teaserRe.MatchString(text) || teaserRe.MatchString(description) ||
+		// A longer description can be the text while the page shows only a teaser of it.
+		teaserRe.MatchString(pageText(page, skippedElementsLenient)) {
+		return false
+	}
+	squash := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	return strings.Contains(squash(text), squash(description))
 }
 
 // ClosesUnclear reports that the ad speaks of a close date that Closes does not give as
@@ -90,23 +134,32 @@ func (f Fetcher) FetchAd(ctx context.Context, s *store.Store, link string) (Ad, 
 	if err != nil {
 		return Ad{}, err
 	}
-	text, facts := readAdPage(first.body, IsATS(link))
-	ad := Ad{URL: first.url}
+	text, facts := readAdPage(first.body, IsATS(first.url))
+	ad := Ad{URL: first.url, Addresses: first.hops}
+	// used is the page text was read from, and asked the address it was asked for.
+	used, asked := first, link
 	followedOriginal := false
+	// What the text is depends on the address that gave it, not the one asked for: a short
+	// link can lead to a listing.
 	switch {
 	case IsAggregator(link) && !IsAggregator(first.url):
 		// The listing link itself answered with a redirect to the employer's page, which is
 		// what was read: the listing is where the Owner found it, not a cut-down copy.
 		ad.ListingURL = link
-		text, facts = readAdPage(first.body, IsATS(first.url))
-	case IsAggregator(link):
-		original := OriginalLink(first.body, link)
+	case IsAggregator(first.url):
+		listing := first.url
+		if IsAggregator(link) {
+			listing = link
+		}
+		original := OriginalLink(first.body, first.url)
 		if original != "" {
 			if second, err := f.fetchAdPage(ctx, original); err == nil {
-				originalText, originalFacts := readAdPage(second.body, IsATS(original))
-				if utf8.RuneCountInString(originalText) >= minAdText {
+				originalText, originalFacts := readAdPage(second.body, IsATS(second.url))
+				if utf8.RuneCountInString(originalText) >= minAdText && !IsAggregator(second.url) {
 					text, facts, followedOriginal = originalText, originalFacts, true
-					ad.URL, ad.ListingURL = second.url, link
+					used, asked = second, original
+					ad.Addresses = append(ad.Addresses, second.hops...)
+					ad.URL, ad.ListingURL = second.url, listing
 				}
 			}
 		}
@@ -131,6 +184,11 @@ func (f Fetcher) FetchAd(ctx context.Context, s *store.Store, link string) (Ad, 
 		ad.Completeness = store.JDBlurb
 	}
 	ad.Text = text
+	// A page titled as a sign-in is one, whatever preview it carries.
+	ad.SignIn = isLoginAddress(asked, used.url) || isLoginPage(used.body) || signInTitle(used.body)
+	ad.Cut = used.cut
+	// JSON-LD alone: facts.description is empty for a page without a JobPosting.
+	ad.Whole = wholeAd(used.body, text, facts.description)
 	ad.Title, ad.Company = line(facts.role, MaxField), line(facts.company, MaxField)
 	ad.Pay, ad.Closes = line(facts.salary, MaxField), line(facts.closes, MaxField)
 	ad.Posted, ad.Employment = line(facts.posted, MaxField), line(facts.employment, MaxField)
