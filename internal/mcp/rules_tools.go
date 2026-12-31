@@ -136,7 +136,7 @@ func applyRules(w *writer) Tool {
 					return out, e
 				}
 				if e != nil {
-					result.Code, result.Message = e.Code, e.Error()
+					result.Code, result.Message = e.Code, e.shownFrom(s.Root()).Error()
 				} else {
 					result.Dismissed, result.Reason, result.Note = true, finding.Reason, finding.Note
 					out.Dismissed = append(out.Dismissed, id)
