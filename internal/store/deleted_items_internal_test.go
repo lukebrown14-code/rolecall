@@ -115,6 +115,7 @@ func databaseContents(t *testing.T, root string) map[string]string {
 // The step that adds deleted_items changes nothing that was there, and runs only once a
 // backup of the database as it was has been saved.
 func TestAddingDeletedItemsChangesNothingElse(t *testing.T) {
+	t.Parallel()
 	root := populated(t)
 	execAll(t, root, version2...)
 	rows, files := databaseContents(t, root), ownerFiles(t, root)
@@ -177,6 +178,7 @@ func TestAddingDeletedItemsChangesNothingElse(t *testing.T) {
 // DeleteTrack keeps the rows of these tables. One that refers to tracks and is not here
 // would be deleted with a Track and not restored.
 func TestEveryTableOfATrackIsKept(t *testing.T) {
+	t.Parallel()
 	root := currentDatabase(t)
 	db, err := workspaceDB(root)
 	if err != nil {
@@ -212,6 +214,7 @@ func (keepsFiles) Remove(string) error { return os.ErrPermission }
 // A CV is kept before it is removed. A removal that fails leaves the file, and the copy
 // does no harm.
 func TestAFailedCVRemovalLosesNothing(t *testing.T) {
+	t.Parallel()
 	root := populated(t)
 	s, err := OpenWorkspace(root)
 	if err != nil {
@@ -239,6 +242,7 @@ func TestAFailedCVRemovalLosesNothing(t *testing.T) {
 
 // Without a copy nothing is removed.
 func TestNothingIsRemovedWithoutACopy(t *testing.T) {
+	t.Parallel()
 	root := populated(t)
 	s, err := OpenWorkspace(root)
 	if err != nil {
@@ -274,6 +278,7 @@ func TestNothingIsRemovedWithoutACopy(t *testing.T) {
 
 // A CV whose built files cannot go back is not restored by halves.
 func TestACVIsNotRestoredWithoutItsBuiltFiles(t *testing.T) {
+	t.Parallel()
 	root := populated(t)
 	s, err := OpenWorkspace(root)
 	if err != nil {

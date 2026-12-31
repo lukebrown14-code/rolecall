@@ -320,6 +320,7 @@ func (b *moveBench) failOn(name, path string) {
 }
 
 func TestMoveTargets(t *testing.T) {
+	t.Parallel()
 	log := func(statuses ...string) (out []store.StatusEntry) {
 		for _, s := range statuses {
 			out = append(out, store.StatusEntry{Status: s})
@@ -354,6 +355,7 @@ func TestMoveTargets(t *testing.T) {
 }
 
 func TestBulkTargets(t *testing.T) {
+	t.Parallel()
 	draft := store.Application{Status: store.StatusDraft}
 	want, _ := tracker.MoveTargets(draft)
 	if got := tracker.BulkTargets([]store.Application{draft, draft}); !slices.Equal(got, want) {
@@ -367,6 +369,7 @@ func TestBulkTargets(t *testing.T) {
 // Without Force a move to Applied is refused until the Documents are Ready, and writes
 // nothing; with it, or once they are, it goes through. Other moves never ask.
 func TestMoveToAppliedWantsReadyDocumentsOrForce(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	for _, tc := range []struct {
 		name, extra, missing string
@@ -402,6 +405,7 @@ func TestMoveToAppliedWantsReadyDocumentsOrForce(t *testing.T) {
 // Applied freezes sent/, with the employer's reference when given; undoing it sets that
 // sent/ aside, so the next Applied freezes a fresh one.
 func TestAppliedFreezesSentAndUndoSetsItAside(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	a := b.add("role", store.StatusDraft, "", ready...)
 	r, err := b.Move(a, store.StatusApplied, tracker.MoveOptions{ApplicationID: "ACME-4821"})
@@ -435,6 +439,7 @@ func TestAppliedFreezesSentAndUndoSetsItAside(t *testing.T) {
 // A sent/ from before the move is kept by the move and by its undo; and an application ID
 // no new sent/ would hold refuses the move.
 func TestAnEarlierSentIsNeverTouched(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	a := b.add("role", store.StatusRejected, "", append([]string{"sent/resume.md"}, ready...)...)
 	before := b.tree()
@@ -451,6 +456,7 @@ func TestAnEarlierSentIsNeverTouched(t *testing.T) {
 
 // A sent/ that cannot be made moves nothing.
 func TestAFailedFreezeMovesNothing(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	a := b.add("role", store.StatusDraft, "", ready...)
 	before := b.tree()
@@ -461,6 +467,7 @@ func TestAFailedFreezeMovesNothing(t *testing.T) {
 }
 
 func TestDismissTakesOnlyUnsentStages(t *testing.T) {
+	t.Parallel()
 	for _, status := range store.Statuses {
 		b := newMoveBench(t)
 		a := b.add("role", status, "")
@@ -482,6 +489,7 @@ func TestDismissTakesOnlyUnsentStages(t *testing.T) {
 // A move to where the Application already is writes nothing and leaves nothing to undo; a
 // malformed file is refused as the store refuses it.
 func TestMovesThatWriteNothing(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	a := b.add("role", store.StatusLead, "")
 	malformed := b.add("malformed", store.StatusLead, "")
@@ -505,6 +513,7 @@ func TestMovesThatWriteNothing(t *testing.T) {
 // A close reason is recorded for each Application a move closed, stopping at a failure;
 // undoing the move takes it away.
 func TestCloseReasonFollowsTheMove(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	one, two := b.add("one", store.StatusApplied, ""), b.add("two", store.StatusApplied, "")
 	apps := []store.Application{one, two}
@@ -533,6 +542,7 @@ func TestCloseReasonFollowsTheMove(t *testing.T) {
 // What leaving a Status removes, the undo puts back: a reopen's close reason, and the
 // Search rule a restore overruled.
 func TestUndoPutsBackWhatTheMoveRemoved(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	b.move(b.add("ended", store.StatusWithdrawn, "close_reason: salary\n"), store.StatusInterviewing)
 	if a := b.read("ended"); a.CloseReason != "" {
@@ -555,6 +565,7 @@ func TestUndoPutsBackWhatTheMoveRemoved(t *testing.T) {
 }
 
 func TestRecordFollowUp(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	// Late on the 1st in UTC is the 2nd for this Owner, and the Owner's day is what counts.
 	b.now = time.Date(2026, time.October, 1, 22, 0, 0, 0, time.UTC).In(time.FixedZone("AEST", 10*60*60))
@@ -592,6 +603,7 @@ func TestRecordFollowUp(t *testing.T) {
 // Undo takes the newest first, and one whose file another writer moved on is dropped
 // without a write, so the next undo reaches the one before it.
 func TestUndoAfterTheFileChangedOnDisk(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	one, two := b.add("one", store.StatusLead, ""), b.add("two", store.StatusLead, "")
 	b.move(one, store.StatusDraft)
@@ -621,6 +633,7 @@ func TestUndoAfterTheFileChangedOnDisk(t *testing.T) {
 
 // An undo that cannot write keeps its entry, so it can be tried again.
 func TestUndoThatFails(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	b.move(b.add("role", store.StatusDraft, "", ready...), store.StatusApplied)
 	b.failOn("role", "meta.yml")
@@ -633,6 +646,7 @@ func TestUndoThatFails(t *testing.T) {
 // An undo works either side of the 15-minute window. Up to it the move and its undo cancel
 // out, so the Application reads as never moved; past it they are two changes.
 func TestUndoEitherSideOfTheWindow(t *testing.T) {
+	t.Parallel()
 	if reporting.UndoWindow != 15*time.Minute {
 		t.Fatalf("UndoWindow is %v; SCHEMA.md says 15 minutes", reporting.UndoWindow)
 	}
@@ -661,6 +675,7 @@ func TestUndoEitherSideOfTheWindow(t *testing.T) {
 }
 
 func TestPlanBulk(t *testing.T) {
+	t.Parallel()
 	a := func(status, docs string) store.Application {
 		return store.Application{Status: status, Documents: docs}
 	}
@@ -684,6 +699,7 @@ func TestPlanBulk(t *testing.T) {
 
 // A bulk move applies the plan itself, so a caller cannot skip its rules, and is one undo.
 func TestMoveBulkKeepsTheRulesAndIsOneUndo(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	apps := []store.Application{b.add("lead", store.StatusLead, ""), b.add("sent", store.StatusApplied, ""), b.add("draft", store.StatusDraft, "", ready...)}
 	before := b.tree()
@@ -711,6 +727,7 @@ func TestMoveBulkKeepsTheRulesAndIsOneUndo(t *testing.T) {
 // A bulk move stops at the first failure. What moved stays moved, as one undo, and one
 // another writer already moved is reached but is not part of it.
 func TestMoveBulkStopsAtTheFirstFailure(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	var apps []store.Application
 	for _, name := range []string{"a", "b", "c", "d", "e"} {
@@ -738,6 +755,7 @@ func TestMoveBulkStopsAtTheFirstFailure(t *testing.T) {
 // Undoing a bulk move passes over one that changed since. It stops at a failure, and what
 // is left can be undone one at a time.
 func TestUndoOfABulkMoveInPart(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	var apps []store.Application
 	for _, name := range []string{"a", "b", "c", "d"} {
@@ -769,6 +787,7 @@ func TestUndoOfABulkMoveInPart(t *testing.T) {
 // Many requests at once, as the Desktop app makes them: every move is written once, and the
 // undos, as concurrent, put every Application back where it was. Run it with -race.
 func TestSessionIsSafeForConcurrentUse(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	const each = 8
 	var leads, sent []store.Application

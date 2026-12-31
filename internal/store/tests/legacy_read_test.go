@@ -40,6 +40,7 @@ func legacySettings(t *testing.T, text string) *store.Store {
 }
 
 func TestLegacySettingsReportANewerSchema(t *testing.T) {
+	t.Parallel()
 	got, err := legacySettings(t, `{"schema":2,"tracks":["SWE"]}`).Settings()
 	if err != nil {
 		t.Fatal(err)
@@ -50,6 +51,7 @@ func TestLegacySettingsReportANewerSchema(t *testing.T) {
 }
 
 func TestLegacySettingsReportInvalidJSONWithoutFailing(t *testing.T) {
+	t.Parallel()
 	got, err := legacySettings(t, `{"tracks":`).Settings()
 	if err != nil {
 		t.Fatal(err)
@@ -60,6 +62,7 @@ func TestLegacySettingsReportInvalidJSONWithoutFailing(t *testing.T) {
 }
 
 func TestLegacySettingsNameTheBrokenLineAndAreNotRewritten(t *testing.T) {
+	t.Parallel()
 	bad := "{\n  \"tracks\": [\"SWE\",],\n  \"schema\": 1\n}\n"
 	s := legacySettings(t, bad)
 	ws, rev, err := s.SettingsRevision()
@@ -84,6 +87,7 @@ func TestLegacySettingsNameTheBrokenLineAndAreNotRewritten(t *testing.T) {
 }
 
 func TestLegacyTracksErrorNamesThePathWithoutValues(t *testing.T) {
+	t.Parallel()
 	const sentinel = "PRIVATE_WORKSPACE_SENTINEL"
 	s := legacySettings(t, `{"tracks":["`+sentinel+`"],}`)
 	_, err := s.Tracks()
@@ -93,6 +97,7 @@ func TestLegacyTracksErrorNamesThePathWithoutValues(t *testing.T) {
 }
 
 func TestLegacyTracksRejectBlankDuplicateAndUntrimmedNames(t *testing.T) {
+	t.Parallel()
 	for list, want := range map[string]string{
 		`["SWE","SWE"]`:    "Track SWE is listed twice",
 		`["SWE","swe"]`:    "Track swe is listed twice",
@@ -112,6 +117,7 @@ func TestLegacyTracksRejectBlankDuplicateAndUntrimmedNames(t *testing.T) {
 }
 
 func TestLegacyRuleCheckReportsAWorkspaceFileThatIsNotJSON(t *testing.T) {
+	t.Parallel()
 	_, err := legacySettings(t, "{").CheckRules(sweepBlockers, checkDay)
 	var parse *store.ParseError
 	if !errors.As(err, &parse) {
@@ -120,6 +126,7 @@ func TestLegacyRuleCheckReportsAWorkspaceFileThatIsNotJSON(t *testing.T) {
 }
 
 func TestLegacyScanMarksAnUnreadableFolderMalformed(t *testing.T) {
+	t.Parallel()
 	before, err := legacyStore(t, nil).Scan()
 	if err != nil {
 		t.Fatal(err)
@@ -146,6 +153,7 @@ func TestLegacyScanMarksAnUnreadableFolderMalformed(t *testing.T) {
 }
 
 func TestLegacyFormAnswersNameTheBrokenLine(t *testing.T) {
+	t.Parallel()
 	s := legacyStore(t, func(root string) {
 		writeText(t, filepath.Join(root, "profile", "form-answers.yml"), "identity:\n  title: Mx\n  title: Dr\n")
 	})
@@ -164,6 +172,7 @@ func TestLegacyFormAnswersNameTheBrokenLine(t *testing.T) {
 
 // A Profile file that links outside the Workspace is never read.
 func TestLegacyProfileReadsRefuseALinkOutside(t *testing.T) {
+	t.Parallel()
 	outside := filepath.Join(t.TempDir(), "outside.md")
 	writeText(t, outside, "PRIVATE_OUTSIDE_SENTINEL")
 	s := legacyStore(t, func(root string) {

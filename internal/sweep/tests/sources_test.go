@@ -15,6 +15,7 @@ import (
 )
 
 func TestListSourcesPlansTheEnabledAPISources(t *testing.T) {
+	t.Parallel()
 	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[
 		{"name":"greenhouse","type":"api","platform":"greenhouse","targets":["acme"]},
 		{"name":"Old board","type":"api","platform":"lever","targets":["gone"],"enabled":false},
@@ -35,6 +36,7 @@ func TestListSourcesPlansTheEnabledAPISources(t *testing.T) {
 }
 
 func TestListSourcesExtendsDefaultsFromTheCatalogue(t *testing.T) {
+	t.Parallel()
 	s, _ := catalogueWorkspace(t, `{"tracks":["SWE"]}`, `{"version":1,"roles":[
 		{"id":"backend","category":"Engineering","track":"SWE","priority":"primary",
 		 "titles":["Software Engineer"],"search_terms":["software engineer"],
@@ -61,6 +63,7 @@ func TestListSourcesExtendsDefaultsFromTheCatalogue(t *testing.T) {
 }
 
 func TestListSourcesHonoursTheLegacyObjectForm(t *testing.T) {
+	t.Parallel()
 	s, _ := openWorkspace(t, `{"sources":{"lever":["made-up-co"]}}`)
 	listing, err := sweep.ListSources(s)
 	if err != nil {
@@ -73,6 +76,7 @@ func TestListSourcesHonoursTheLegacyObjectForm(t *testing.T) {
 }
 
 func TestListSourcesTreatsANullRegistryFieldAsUnset(t *testing.T) {
+	t.Parallel()
 	for _, key := range []string{"last_swept", "search_url", "access", "enabled", "rules", "url"} {
 		s, _ := openWorkspace(t, `{"sources":[{"name":"jora","type":"manual","`+key+`":null}]}`)
 		listing, err := sweep.ListSources(s)
@@ -87,6 +91,7 @@ func TestListSourcesTreatsANullRegistryFieldAsUnset(t *testing.T) {
 }
 
 func TestListSourcesNamesAnUnknownField(t *testing.T) {
+	t.Parallel()
 	s, _ := openWorkspace(t, `{"sources":[{"name":"Jobs","type":"browser","acess":"403"}]}`)
 	listing, err := sweep.ListSources(s)
 	if err != nil {
@@ -98,6 +103,7 @@ func TestListSourcesNamesAnUnknownField(t *testing.T) {
 }
 
 func TestListSourcesRefusesABadRegistryEntry(t *testing.T) {
+	t.Parallel()
 	for name, sources := range map[string]string{
 		"type":     `[{"name":"x","type":"rss"}]`,
 		"platform": `[{"name":"x","type":"api","platform":"nope","targets":[]}]`,
@@ -118,6 +124,7 @@ func TestListSourcesRefusesABadRegistryEntry(t *testing.T) {
 
 // The Workspaces the repository ships read with no unknown Source field.
 func TestShippedWorkspacesHaveNoUnknownSourceFields(t *testing.T) {
+	t.Parallel()
 	for _, dir := range []string{"../../../fixtures/workspace", "../../../examples/workspace"} {
 		// A copy, since opening a Workspace imports it in place.
 		root := t.TempDir()

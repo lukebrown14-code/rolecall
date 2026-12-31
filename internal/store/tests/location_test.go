@@ -12,6 +12,7 @@ import (
 // location and work_arrangement are optional meta.yml keys (SCHEMA.md): an Application
 // without them reads as it always did.
 func TestLocationAndWorkArrangementAreRead(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	folder := writeLead(t, s, "placed", leadHead+"location: \"Melbourne, VIC\"   # head office\nwork_arrangement: hybrid\n")
 	a := rescan(t, s, folder)
@@ -36,6 +37,7 @@ func TestLocationAndWorkArrangementAreRead(t *testing.T) {
 // A bad value makes the record malformed, and the error names the folder and the key, never
 // the value.
 func TestABadWorkArrangementIsMalformedAndNamesThePathAndKey(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	for i, v := range []string{"onsite", "Remote", "office", "yes"} {
 		folder := writeLead(t, s, fmt.Sprintf("bad-%d", i), leadHead)
@@ -62,6 +64,7 @@ func TestABadWorkArrangementIsMalformedAndNamesThePathAndKey(t *testing.T) {
 
 // Add stores the two keys when given, and none when blank.
 func TestCreateWritesLocationAndWorkArrangementOnlyWhenGiven(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	day := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	folder, err := s.Create(store.CreateFields{Title: "Engineer", Company: "Acme", Track: "SWE", Location: "Sydney, NSW", WorkArrangement: store.WorkOnSite}, day)
@@ -88,6 +91,7 @@ func TestCreateWritesLocationAndWorkArrangementOnlyWhenGiven(t *testing.T) {
 }
 
 func TestCaptureSavesLocationAndWorkArrangement(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	folder, err := s.Capture(map[string]string{"title": "Engineer", "company": "Acme", "track": "SWE",
 		"location": "Perth, WA", "work_arrangement": "remote"}, "The ad.\n", time.Now())
@@ -105,6 +109,7 @@ func TestCaptureSavesLocationAndWorkArrangement(t *testing.T) {
 // A patch of the two keys stores them; a patch of other keys leaves them unset; a refused
 // patch changes nothing.
 func TestPatchingLocation(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	const log = "status_log:\n  - {status: Lead, at: 2026-10-02T00:00:00Z}\n"
 	folder := writeLead(t, s, "patched", leadHead+"location: Melbourne\n"+log)

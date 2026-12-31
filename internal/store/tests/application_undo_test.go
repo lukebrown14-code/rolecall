@@ -121,6 +121,7 @@ func edited(t *testing.T, s *store.Store, folder string, jd bool, write func() e
 }
 
 func TestPutEditBackRestoresEveryByte(t *testing.T) {
+	t.Parallel()
 	s, folder := editBench(t)
 	orig := metaText(t, s, folder)
 	others := otherFiles(t, folder)
@@ -143,6 +144,7 @@ func TestPutEditBackRestoresEveryByte(t *testing.T) {
 }
 
 func TestPutEditBackOfAReplacedAd(t *testing.T) {
+	t.Parallel()
 	s, folder := editBench(t)
 	orig := metaText(t, s, folder)
 	others := otherFiles(t, folder)
@@ -166,6 +168,7 @@ func TestPutEditBackOfAReplacedAd(t *testing.T) {
 
 // An ad added where there was none is taken away again.
 func TestPutEditBackRemovesAnAddedAd(t *testing.T) {
+	t.Parallel()
 	s, folder := editBench(t)
 	if err := os.Remove(filepath.Join(folder, "jd.md")); err != nil {
 		t.Fatal(err)
@@ -180,6 +183,7 @@ func TestPutEditBackRemovesAnAddedAd(t *testing.T) {
 }
 
 func TestPutEditBackRefusesAFileChangedSince(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		change func(t *testing.T, s *store.Store, folder string)
 		want   string
@@ -232,6 +236,7 @@ func TestPutEditBackRefusesAFileChangedSince(t *testing.T) {
 
 // An undo stopped after the record stopped describing the ad is finished by the next try.
 func TestPutEditBackFinishesAnUndoStoppedPartWay(t *testing.T) {
+	t.Parallel()
 	s, folder := editBench(t)
 	orig := metaText(t, s, folder)
 	before, after := edited(t, s, folder, true, func() error { return s.ReplaceJD(folder, "New ad.", "full") })
@@ -249,6 +254,7 @@ func TestPutEditBackFinishesAnUndoStoppedPartWay(t *testing.T) {
 // Another program writing the record while the undo runs either goes after it, and is kept,
 // or before it, and the undo is refused: its write is never lost.
 func TestPutEditBackBesideASecondStore(t *testing.T) {
+	t.Parallel()
 	for range 20 {
 		s, folder := editBench(t)
 		orig := metaText(t, s, folder)

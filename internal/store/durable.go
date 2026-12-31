@@ -54,6 +54,9 @@ func syncFile(path string) error {
 	if err != nil {
 		return err
 	}
+	if unsyncedTestFS {
+		return f.Close()
+	}
 	return errors.Join(f.Sync(), f.Close())
 }
 

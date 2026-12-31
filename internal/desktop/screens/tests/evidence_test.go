@@ -136,6 +136,7 @@ func TestProfileDocumentHistory(t *testing.T) {
 }
 
 func TestProfileHistoryPreviewIsBoundedAndEscaped(t *testing.T) {
+	t.Parallel()
 	d, _ := evidenceWorkspace(t, "")
 	const tail = "End of the full revision"
 	source := "### Selected facts\n\n**Built bridges**\n\n<img src=x onerror=alert(1)>\n\n[Unsafe](javascript:alert(1))\n\n" +

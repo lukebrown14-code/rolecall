@@ -63,6 +63,7 @@ func refusesLostDatabase(t *testing.T, root string) {
 }
 
 func TestRestoredWorkspaceRefusesToReimportAfterLosingItsDatabase(t *testing.T) {
+	t.Parallel()
 	restored := migratedRestore(t)
 	// Inspect only: a writer open would mark the folder itself.
 	s, err := store.Open(restored)
@@ -82,6 +83,7 @@ func TestRestoredWorkspaceRefusesToReimportAfterLosingItsDatabase(t *testing.T) 
 // A restore made before backups carried the recovery directory has a database but no
 // marker. Its first writer open must mark it, so a later database loss is refused too.
 func TestOlderRestoreIsMarkedOnOpen(t *testing.T) {
+	t.Parallel()
 	restored := migratedRestore(t)
 	if err := os.RemoveAll(filepath.Join(restored, ".rolecall-original")); err != nil {
 		t.Fatal(err)

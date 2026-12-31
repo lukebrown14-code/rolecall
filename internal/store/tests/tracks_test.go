@@ -10,6 +10,7 @@ import (
 )
 
 func TestSetTracksKeepsTheOtherSettings(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{"sources":[{"name":"a","type":"manual"}],"tracks":["SWE"],"blockers":["x"]}`)
 	if err := s.SetTracks([]string{"Platform", "SWE"}); err != nil {
 		t.Fatal(err)
@@ -24,6 +25,7 @@ func TestSetTracksKeepsTheOtherSettings(t *testing.T) {
 }
 
 func TestSetTracksAddsTheKeyWhenMissing(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{"sources":[]}`)
 	if err := s.SetTracks([]string{"SWE"}); err != nil {
 		t.Fatal(err)
@@ -34,6 +36,7 @@ func TestSetTracksAddsTheKeyWhenMissing(t *testing.T) {
 }
 
 func TestSetTracksEmptyLeavesNoTracks(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{"tracks":["SWE"]}`)
 	if err := s.SetTracks(nil); err != nil {
 		t.Fatal(err)
@@ -47,6 +50,7 @@ func TestSetTracksEmptyLeavesNoTracks(t *testing.T) {
 // Settings applies, so the filter never shows a blank or doubled Track; the error says
 // which one and why.
 func TestImportRejectsBlankDuplicateAndUntrimmedTrackNames(t *testing.T) {
+	t.Parallel()
 	for list, want := range map[string]string{
 		`["SWE","SWE"]`:    "Track SWE is listed twice",
 		`["SWE","swe"]`:    "Track swe is listed twice",
@@ -73,6 +77,7 @@ func TestImportRejectsBlankDuplicateAndUntrimmedTrackNames(t *testing.T) {
 // SetTracks refuses any list the import would reject, so the app never stores a list it
 // then refuses to load.
 func TestSetTracksRefusesAListTracksWouldReject(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	before, _ := s.Tracks()
 	for _, tracks := range [][]string{{" SWE "}, {"SWE", "swe"}, {"a/b"}, {"x\x1b]0;y"}, {""}} {
@@ -87,6 +92,7 @@ func TestSetTracksRefusesAListTracksWouldReject(t *testing.T) {
 
 // AddTrack appends to the list, creating the first Track of an empty one.
 func TestAddTrack(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{"tracks": []}`)
 	for _, name := range []string{" Data ", "Data", "SWE"} {
 		if err := s.AddTrack(name); err != nil {
@@ -101,6 +107,7 @@ func TestAddTrack(t *testing.T) {
 // A new Track may not take the name of a folder jobs/ uses for something else: doctor and
 // the folder check skip those, so its Applications would never be checked.
 func TestANewTrackMayNotTakeAReservedFolderName(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{"tracks": ["SWE"]}`)
 	for _, name := range []string{"_archive", "_Archive", "manual-sweeps", "Manual-Sweeps", ".git", "."} {
 		if err := s.AddTrack(name); err == nil {
@@ -115,6 +122,7 @@ func TestANewTrackMayNotTakeAReservedFolderName(t *testing.T) {
 // A Workspace that already lists such a Track still opens and takes Leads on it, and
 // renaming it is the way out.
 func TestATrackWithAReservedNameCanBeRenamedAway(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{"tracks": ["manual-sweeps", ".hidden", "SWE"]}`)
 	if err := s.SetTracks([]string{"SWE", "manual-sweeps", ".hidden"}); err != nil {
 		t.Fatalf("reordering: %v", err)
