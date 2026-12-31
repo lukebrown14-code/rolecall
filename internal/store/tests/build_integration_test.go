@@ -87,7 +87,7 @@ func TestBuildProducesReadyApplication(t *testing.T) {
 	if drafts != 1 {
 		t.Fatalf("Draft entries = %d, want 1 (log: %+v)", drafts, built.StatusLog)
 	}
-	if !strings.Contains(strings.Join(built.PDFs, "|"), "Alex Quinn Resume Acme Developer.pdf") {
+	if !strings.Contains(strings.Join(built.PDFs, "|"), "Alex Quinn - Resume - Acme.pdf") {
 		t.Fatalf("resume PDF missing: %v", built.PDFs)
 	}
 }

@@ -178,8 +178,9 @@ The code repo holds no Owner data at all.
    a `#skill-chips(...)` call built from the Markdown keywords. For the letter, the first
    paragraph (the `Company — Role (Ref)` line) is lifted into `{{SUBJECT}}` and printed
    beside the date; a letter that opens on `Dear …` keeps its body whole.
-4. `typst compile` produces the PDF, named `<Owner name> Resume <Company> <Role>.pdf` and
-   `<Owner name> <Company> <Role> Cover Letter.pdf`.
+4. `typst compile` produces the PDF, named `<Owner name> - Resume - <Company>.pdf` and
+   `<Owner name> - Cover Letter - <Company>.pdf`, with the role after the company when another
+   Application past Lead is to the same company.
 5. The ATS check reads the PDF back with `pdftotext` (and `pdffonts`) and fails the build on
    any problem: the Owner's Contact missing, a role's dates off the role's line, Key Skills
    out of order, a non-standard or unreadable `##` heading, merged-letter characters, a word split at a

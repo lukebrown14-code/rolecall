@@ -92,8 +92,8 @@ Alex Quinn
 `
 
 const (
-	resumeFile = "Alex Quinn Resume Acme Developer.pdf"
-	letterFile = "Alex Quinn Acme Developer Cover Letter.pdf"
+	resumeFile = "Alex Quinn - Resume - Acme.pdf"
+	letterFile = "Alex Quinn - Cover Letter - Acme.pdf"
 )
 
 // workspace is a Workspace with one Lead whose Documents pass every gate.
@@ -541,8 +541,13 @@ func TestBuildFailuresPublishNothing(t *testing.T) {
 		{"the PDF text fails the ATS check", func(w *workspace) {
 			w.tools.PDFText("Alex Quinn\nalex.quinn@example.test\nProfessional Summary\n")
 		}, documents.GateFailed, []string{"fails the ATS check"}},
-		{"a title that is not a file name", func(w *workspace) { w.meta("DevOps/Platform", "Acme", store.StatusLead, "") },
-			documents.GateFailed, []string{"the PDF name 'Alex Quinn Resume Acme DevOps/Platform.pdf' is not a file name"}},
+		{"a title that is not a file name", func(w *workspace) {
+			// A second Application to the company puts the title in the name.
+			w.meta("Tester", "Acme", store.StatusApplied, "")
+			w.write("jobs/SWE/other/meta.yml", w.read("jobs/SWE/acme-developer/meta.yml"))
+			w.write("jobs/SWE/other/jd.md", "Another ad.\n")
+			w.meta("DevOps/Platform", "Acme", store.StatusLead, "")
+		}, documents.GateFailed, []string{"the PDF name 'Alex Quinn - Resume - Acme DevOps/Platform.pdf' is not a file name"}},
 		{"a company that climbs out", func(w *workspace) {
 			w.meta("Developer", "../../x", store.StatusLead, "resume_only: true\n")
 			w.doc("cover-letter.md", "")
@@ -1014,6 +1019,37 @@ func TestBuildCVFailures(t *testing.T) {
 			wantFailure(t, err, tc.kind, tc.want)
 			if got := w.pdfs("cv/out"); len(got) != 0 {
 				t.Errorf("cv/out = %q", got)
+			}
+		})
+	}
+}
+
+// The company names the PDFs. The role is added only when another Application past Lead is
+// to the same company.
+func TestPDFNamesAddTheRoleForASecondApplicationToACompany(t *testing.T) {
+	for _, c := range []struct {
+		name, company, title string
+		status               string
+		want                 []string
+	}{
+		{"another Lead", "ACME", "Developer", store.StatusLead, []string{letterFile, resumeFile}},
+		{"another company", "Fern", "Developer", store.StatusApplied, []string{letterFile, resumeFile}},
+		{"same company", "acme", "Developer", store.StatusApplied, []string{
+			"Alex Quinn - Cover Letter - Acme Developer.pdf", "Alex Quinn - Resume - Acme Developer.pdf"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorkspace(t)
+			w.meta(c.title, "Acme", store.StatusLead, "")
+			own := w.read("jobs/SWE/acme-developer/meta.yml")
+			w.meta("Tester", c.company, c.status, "")
+			w.write("jobs/SWE/other/meta.yml", w.read("jobs/SWE/acme-developer/meta.yml"))
+			w.write("jobs/SWE/other/jd.md", "Another ad.\n")
+			w.write("jobs/SWE/acme-developer/meta.yml", own)
+			if _, err := w.application(t.Context(), documents.Options{SkipURLCheck: true}); err != nil {
+				t.Fatal(err)
+			}
+			if got := w.pdfs("jobs/SWE/acme-developer/out"); !slices.Equal(got, c.want) {
+				t.Errorf("PDFs = %q, want %q", got, c.want)
 			}
 		})
 	}

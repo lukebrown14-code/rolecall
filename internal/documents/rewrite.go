@@ -161,10 +161,15 @@ func liftSubject(typst string) (subject, body string) {
 }
 
 // The PDF names, which readers classify by "Resume" and "Cover Letter" (SCHEMA.md).
+// An employer receives these, so the Owner's name comes first.
 
-func resumePDF(owner, label string) string { return owner + " Resume " + label + ".pdf" }
+func resumePDF(owner, label string) string { return applicationPDF(owner, "Resume", label) }
 
-func letterPDF(owner, label string) string { return owner + " " + label + " Cover Letter.pdf" }
+func letterPDF(owner, label string) string { return applicationPDF(owner, "Cover Letter", label) }
+
+func applicationPDF(owner, document, label string) string {
+	return owner + " - " + document + " - " + label + ".pdf"
+}
 
 // generalCV is the CV whose PDF carries no name of its own.
 const generalCV = "general"
@@ -173,5 +178,5 @@ func cvPDF(owner, stem string) string {
 	if lower(stem) == generalCV {
 		return owner + " Resume.pdf"
 	}
-	return resumePDF(owner, titlecase(stem))
+	return owner + " Resume " + titlecase(stem) + ".pdf"
 }

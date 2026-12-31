@@ -121,7 +121,7 @@ type built struct {
 func TestBuildDocuments(t *testing.T) {
 	session, root, _ := buildSession(t)
 	got := decode[built](t, callTool(t, session, "build_documents", map[string]any{"id": "SWE/acme"}))
-	want := "jobs/SWE/acme/out/Alex Quinn Resume Acme Developer.pdf"
+	want := "jobs/SWE/acme/out/Alex Quinn - Resume - Acme.pdf"
 	if got.ID != "SWE/acme" || !slices.Equal(got.PDFs, []string{want}) || !got.MovedToDraft {
 		t.Errorf("build_documents = %+v", got)
 	}

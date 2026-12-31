@@ -207,8 +207,11 @@ The progress count tracks Markdown written and PDF current for each needed Docum
 `jd.md` and `gaps.md` are inputs and never counted. An unclear requirement is shown for
 review and the letter is still checked for readiness while it is unresolved.
 
-PDF names come from `build_documents`: `<Owner name> Resume <label>.pdf` and
-`<Owner name> <label> Cover Letter.pdf`. To classify a file, readers match `Resume` /
+PDF names come from `build_documents`: `<Owner name> - Resume - <Company>.pdf` and
+`<Owner name> - Cover Letter - <Company>.pdf`. When another Application past Lead is to the
+same company, the role title follows the company. `browser_submission` stages each PDF under
+its own name, or as `Resume.pdf` / `Cover Letter.pdf` when that name does not say which it is.
+A PDF built under an earlier name keeps it until the next build. To classify a file, readers match `Resume` /
 `Cover Letter` in the name.
 
 ## `meta.yml`
