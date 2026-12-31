@@ -1,8 +1,9 @@
 package config
 
 import (
-	"os"
 	"path/filepath"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 // ClaimUpdateNotice records a single delivery in the machine's Settings directory.
@@ -12,10 +13,11 @@ func ClaimUpdateNotice(settings, receipt string) bool {
 		return false
 	}
 	dir := filepath.Join(filepath.Dir(settings), "update-notices")
-	if err := os.MkdirAll(dir, dirMode); err != nil {
+	if makeDir(filepath.Dir(settings)) != nil || makeDir(dir) != nil {
 		return false
 	}
-	file, err := os.OpenFile(filepath.Join(dir, receipt), os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
+	// Why others may read it is left out: it is empty, and its name is that of a public release.
+	file, _, err := private.CreateFile(filepath.Join(dir, receipt))
 	if err != nil {
 		return false
 	}

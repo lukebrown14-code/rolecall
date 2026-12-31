@@ -179,7 +179,7 @@ func valueTail(rest string) string {
 // its place, so a crash leaves either the old file or the new one. A link is followed and
 // kept, and so is the file's mode. exposed is Saved's.
 func write(path, text string) (exposed, err error) {
-	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
+	if err := makeDir(filepath.Dir(path)); err != nil {
 		return nil, err
 	}
 	before := KeepPrivate(path)

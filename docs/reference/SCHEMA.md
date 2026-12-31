@@ -69,7 +69,7 @@ Linux and macOS are not affected.
   the import or upgrade writes anything.
 - **Backups, restored copies, new Workspaces and temporary copies** are made with a list of their own,
   with the Administrators group on it, so nobody else can open them even while they are empty. So are
-  a new `config.toml`, the file `rolecall export --out` writes, and what Rolecall puts in the
+  a new `config.toml` and the update files beside it, the file `rolecall export --out` writes, and what Rolecall puts in the
   temporary folder.
 - **The settings folder** is treated like the Workspace folder, and only `config.toml` in it is looked
   at. If it is a link, the folder it leads to is left as it is.

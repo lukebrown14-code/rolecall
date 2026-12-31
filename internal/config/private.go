@@ -9,6 +9,18 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
+// makeDir makes the folder dir, private from the start, unless it is there. Why others may read it is
+// for KeepPrivate to say.
+func makeDir(dir string) error {
+	if err := os.MkdirAll(filepath.Dir(dir), dirMode); err != nil {
+		return err
+	}
+	if _, err := private.Mkdir(dir); !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	return os.MkdirAll(dir, dirMode) // an error unless it is a folder
+}
+
 // KeepPrivate makes config.toml at path, and the folder of Rolecall's own that it is in, readable by
 // the Owner's Windows account alone. It changes nothing else in the folder. A file or folder that is
 // a link leads to the Owner's own: then only the file is made private, where it is. Elsewhere the

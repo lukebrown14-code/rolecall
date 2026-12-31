@@ -126,3 +126,23 @@ func TestSettingsThatWereOpenForAMomentAreSaid(t *testing.T) {
 		t.Errorf("saved %q, %v", text, err)
 	}
 }
+
+// The update files beside config.toml are made as it is, also when they come first.
+func TestUpdateFilesArePrivateFromTheStart(t *testing.T) {
+	k := testenv.UseKeeper(t, &testenv.Keeper{})
+	settings := config.Path(t.TempDir())
+	dir := filepath.Dir(settings)
+	if !config.ClaimUpdateNotice(settings, "v1.0.0") || config.ClaimUpdateNotice(settings, "v1.0.0") {
+		t.Error("the receipt was not made once")
+	}
+	if err := config.SaveUpdateOffer(settings, []byte("[]")); err != nil {
+		t.Fatal(err)
+	}
+	notices := filepath.Join(dir, "update-notices")
+	if want := []string{dir, notices}; !slices.Equal(k.NewFolders, want) {
+		t.Errorf("folders made private = %q, want %q", k.NewFolders, want)
+	}
+	if len(k.NewFiles) != 2 || k.NewFiles[0] != filepath.Join(notices, "v1.0.0") || filepath.Dir(k.NewFiles[1]) != dir {
+		t.Errorf("files made private = %q, want the receipt and the offer's temporary file", k.NewFiles)
+	}
+}

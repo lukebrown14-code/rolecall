@@ -93,7 +93,7 @@ func Path(home string) string {
 
 // Ensure creates an empty config file (and its directory) at path if it is missing.
 func Ensure(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
+	if err := makeDir(filepath.Dir(path)); err != nil {
 		return err
 	}
 	_ = KeepPrivate(path) // the file is empty; Patch, and the next start, say if this failed

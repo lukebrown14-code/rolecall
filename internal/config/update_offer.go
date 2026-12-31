@@ -18,5 +18,7 @@ func ReadUpdateOffer(settings string, limit int64) ([]byte, error) {
 
 // SaveUpdateOffer replaces the cached response atomically.
 func SaveUpdateOffer(settings string, data []byte) error {
-	return write(filepath.Join(filepath.Dir(settings), "update-offer.json"), string(data))
+	// Why others may read it is left out: it is public release data.
+	_, err := write(filepath.Join(filepath.Dir(settings), "update-offer.json"), string(data))
+	return err
 }
