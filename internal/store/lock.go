@@ -267,7 +267,9 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 	if ctx.Err() != nil {
 		return nil, l.failure(ctx.Err())
 	}
-	ctx, cancel := context.WithTimeoutCause(ctx, l.wait, ErrLocked)
+	callers, limited := ctx.Deadline()
+	own := time.Now().Add(l.wait)
+	ctx, cancel := context.WithDeadlineCause(ctx, own, ErrLocked)
 	defer cancel()
 	select {
 	case l.turn <- struct{}{}:
@@ -307,8 +309,16 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 	}
 	// Opening and asking for the lock can take long, and the caller may have cancelled, or the
 	// time limit passed, meanwhile.
-	if ctx.Err() != nil {
-		err := l.failure(context.Cause(ctx))
+	reason := context.Cause(ctx)
+	// On a computer that stalled, the clock can pass a limit before ctx is told. The caller's
+	// own limit is not a wait in vain, which would refuse the next write too.
+	if now := time.Now(); reason == nil && limited && callers.Before(own) && !now.Before(callers) {
+		reason = context.DeadlineExceeded
+	} else if reason == nil && !now.Before(own) {
+		reason = ErrLocked
+	}
+	if reason != nil {
+		err := l.failure(reason)
 		l.failed(err)
 		release()
 		return nil, err

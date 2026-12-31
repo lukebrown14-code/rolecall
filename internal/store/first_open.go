@@ -259,7 +259,7 @@ func (s *Store) backupBeforeOpening(watch *databaseWatch) (first *savedBackup, e
 	if err != nil {
 		return nil, nil, err
 	}
-	exposed, err = s.backup(dest)
+	exposed, err = s.backup(dest, nil)
 	return nil, exposed, err
 }
 
