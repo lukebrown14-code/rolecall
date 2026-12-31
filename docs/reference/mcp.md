@@ -275,7 +275,7 @@ calls.
 |---|---|---|
 | `list_applications` | `status?`, `track?`, `fit?`, `query?` (title/company text), `follow_up_due?` | id, title, company, track, Status, Fit, closes, Ready steps, malformed flag, `follow_up` |
 | `get_application` | `id` | all `meta.yml` keys, `status_log`, Document state and progress, including `pdf_ready` for each current built or attached PDF and separate out-of-date flags, which Inputs exist, `follow_up` |
-| `get_document_preparation` | `id` | Application revision, saved ad, primary Track positioning, Cover letter requirement, current length and Key Skills limits, remaining readiness steps |
+| `get_document_preparation` | `id` | Application revision, saved ad, primary Track positioning, Cover letter requirement, current length and Key Skills limits, remaining readiness steps, and a `warnings` line when the saved ad is not the full one |
 | `read_application_file` | `id`, `file`: `jd` · `gaps` · `fit` · `resume` · `cover-letter` · `follow-up` · `prep` · `answers` · `notes` | the file's text, and for `notes` its `revision` for `edit_notes` |
 | `read_cv` | `name`, as `write_cv` takes it | `name`, `path`, `revision` and the `text` of `cv/<name>.md`, at most 1 MiB. Read it before replacing or deleting it |
 | `find_duplicates` | `url?`, `title?`, `company?` | Applications that are likely duplicates (SCHEMA.md rule) |
@@ -635,7 +635,7 @@ Keep private advice in Private context and preferences in Settings.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | `warning?`, `previous` | `destructiveHint`; atomic write; Resume and Cover letter become Written. Warns when it leaves a PDF out of date. The same text again is not written |
-| `build_documents` | `id`, `skip_url_check?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | runs the Template build; a Lead or Shortlisted Application with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
+| `build_documents` | `id`, `skip_url_check?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results, and a `warnings` line when the saved ad is not the full one | runs the Template build; a Lead or Shortlisted Application with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
 | `write_cv` | `name`, `markdown`, `replace?` | `name`, `path`, `replaced`, `previous` | `destructiveHint`; atomic write of `cv/<name>.md`, private. Refuses a CV already there unless `replace`, which a client passes only for a CV the Owner asked to have changed, after reading it with `read_cv`. Touches no other CV |
 | `build_cv` | `name`, `headline?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | builds `cv/<name>.md`, no Status. `headline` holds only the Owner's own words, as no gate checks it. Checks no links, though it is marked open-world with `build_documents`. Refuses a `cv/out/` or `cv/out/<name>/` that is a symlink |
 | `get_template_settings` | none | `preset`, `resume_page_target`, `revision` | read-only |
@@ -655,7 +655,15 @@ intact.
 
 **Preparing and revising Documents.** Read `get_document_preparation` and
 `rolecall://profile` before writing. Apply the primary Track's positioning and restrictions to
-the verified Profile facts. Save unsupported requirements in `gaps.md`. Use the returned revision
+the verified Profile facts. Both `get_document_preparation` and `build_documents` warn in
+`warnings` when `jd.md` holds only a summary or blurb of the ad, or when its completeness is
+unknown: a summary can leave out requirements such as work rights or a fixed term. The warning
+tells the client to fetch the full ad with `fetch_ad`, check the text it returns and its warnings,
+and save it over `jd.md` with `update_jd` — setting `jd_completeness: full` only when `fetch_ad`
+reports the whole ad, and keeping `summary` or `blurb` otherwise. It is a warning only, and never
+blocks a build: the Owner may still build when the full ad is no longer available. For an
+Application in the read-only archive, the warning says the ad cannot be replaced, since the
+archive refuses writes. Save unsupported requirements in `gaps.md`. Use the returned revision
 as `expected_revision` for Application edits. Confirm an explicitly unclear Cover letter requirement
 before writing or building the Cover letter. The Resume can proceed. Omitted letters are skipped even if a draft still exists. Read current drafts before
 replacing them with `write_document`. Previous drafts and generated PDFs are retained in Desktop
