@@ -331,7 +331,7 @@ func (s *Store) backup(dest string) (made savedCopy, err error) {
 			return fmt.Errorf("the backup did not read back: %w", err)
 		}
 		return nil
-	}, s.confirmDatabase)
+	}, func(bool) error { return s.confirmDatabase() })
 	return made, err
 }
 
@@ -516,7 +516,11 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 	if leadsInsideWSL(dest) {
 		return report, fmt.Errorf("%w Choose a new folder on a Windows disk for the restored Workspace.", ErrInsideWSL)
 	}
-	if asideName.MatchString(filepath.Base(filepath.Clean(source))) {
+	name := filepath.Base(filepath.Clean(source))
+	if real, err := resolve(source); err == nil {
+		name = filepath.Base(real)
+	}
+	if unfinishedName.MatchString(name) {
 		return report, errBackupAside
 	}
 	var listExposed error // why others may read RenamedList, which is beside the Workspace
@@ -673,10 +677,10 @@ type publishedCopy struct {
 
 // publishCopy makes a new folder at dest from what copyFiles puts in the empty one it is given. A
 // disk that fails to confirm it is an error. So is one from still, which runs just before the
-// folder gets its name and again after, unless it is nil. A backup has no seal that a restore accepts
+// folder gets its name and again after, with named, unless it is nil. A backup has no seal that a restore accepts
 // until that last look is over, so one that a stopped program left is refused. Once the folder has
 // its name it is never deleted: after an error it is put aside.
-func publishCopy(protected []string, dest string, copyFiles func(string) error, still func() error) (made publishedCopy, err error) {
+func publishCopy(protected []string, dest string, copyFiles func(string) error, still func(named bool) error) (made publishedCopy, err error) {
 	if !filepath.IsAbs(dest) {
 		return made, errors.New("choose an absolute path for a new folder")
 	}
@@ -703,7 +707,7 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error, 
 			return made, errors.New("choose a folder outside the Workspace and backup")
 		}
 	}
-	stage, exposed, err := private.MkdirTemp(parent, ".rolecall-copy-")
+	stage, exposed, err := private.MkdirTemp(parent, stagePrefix)
 	made.exposed = exposed
 	if err != nil {
 		return made, err
@@ -737,9 +741,9 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error, 
 		return made, err
 	}
 	if still == nil {
-		still = func() error { return nil }
+		still = func(bool) error { return nil }
 	}
-	if err = errors.Join(reachable(stage, dest), still()); err != nil {
+	if err = errors.Join(reachable(stage, dest), still(false)); err != nil {
 		return made, err
 	}
 	if err = publishNew(stage, dest); err != nil {
@@ -751,7 +755,7 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error, 
 		err = atStep(dest, stepPublished)
 	}
 	if err == nil {
-		err = still()
+		err = still(true)
 	}
 	if err == nil && unsealed != "" {
 		if err = os.Rename(filepath.Join(dest, unsealed), filepath.Join(dest, backupSeal)); err == nil {
@@ -778,9 +782,12 @@ func holdSeal(stage string) (name string, err error) {
 // asidePrefix begins the name of a copy that failed once it had its name. No name of a backup does.
 const asidePrefix = "do-not-use-"
 
-// asideName is a name that putAside gives. A restore refuses it: the program may have been stopped
-// before it wrote asideSeal.
-var asideName = regexp.MustCompile("^" + asidePrefix + "[A-Z2-7]{26}-")
+// stagePrefix begins the name of a copy that is being made.
+const stagePrefix = ".rolecall-copy-"
+
+// unfinishedName is a name that putAside gives, or publishCopy before a copy is whole. A restore refuses
+// it: the program may have been stopped before it wrote asideSeal.
+var unfinishedName = regexp.MustCompile("^(" + asidePrefix + "[A-Z2-7]{26}-|" + regexp.QuoteMeta(stagePrefix) + "[0-9]+$)")
 
 // asideSeal takes the place of a failed backup's seal, or of one that is not checked yet, so that a
 // restore refuses it under any name.

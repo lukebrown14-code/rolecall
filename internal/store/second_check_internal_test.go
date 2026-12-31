@@ -103,6 +103,47 @@ func TestAnOlderDatabaseDuringAMoveIsNoticed(t *testing.T) {
 	}
 }
 
+// FAT keeps times to two seconds, so an older copy can have the size and time of what it takes the place of.
+func TestAnOlderDatabaseWithTheSameTimeIsNoticedDuringAnUndo(t *testing.T) {
+	s, folder := lockBench(t)
+	if _, err := s.AppendStatus(folder, StatusDraft, checkedAt); err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.Move(folder, StatusApplied, checkedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(s.root, databaseName)
+	older := readDatabase(t, s.root)
+	peer := openCopy(t, s.root)
+	for i := range 2 {
+		if err := addToProfile(peer, fmt.Sprint("Line ", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chtimes(path, checkedAt, checkedAt); err != nil {
+		t.Fatal(err)
+	}
+	replaced := false
+	s.files = brokenDisk{says: func(step, at string) error {
+		if step != "renamed" || replaced {
+			return nil
+		}
+		replaced = true
+		if now := readDatabase(t, s.root); len(now) != len(older) {
+			t.Fatalf("the sizes differ, %d and %d, so this shows nothing", len(older), len(now))
+		}
+		overwrite(t, s.root, older)
+		return os.Chtimes(path, checkedAt, checkedAt)
+	}}
+	_, err = s.UndoMove(folder, StatusDraft, checkedAt, s.SentAfter(folder, r))
+	s.files = nil
+	if !replaced || !errors.Is(err, ErrReplacedMeanwhile) {
+		t.Errorf("replaced %v, err = %v", replaced, err)
+	}
+	savesNothing(t, s, s.root)
+}
+
 // A copy from another computer with as many changes as there were here, while a transaction is open.
 func TestAnotherDatabaseBeforeACommitIsNotMixedWithThisOne(t *testing.T) {
 	root := databaseCopy(t)
@@ -296,6 +337,109 @@ func TestSavesWhoseLastFlushFailsAreMadeAndSaySo(t *testing.T) {
 	}
 }
 
+// A record that a power cut may undo is no copy of a file: nothing goes for it.
+func TestNoFileGoesForARecordThatIsNotConfirmed(t *testing.T) {
+	for name, c := range guardedChanges() {
+		t.Run(name, func(t *testing.T) {
+			prepared := copyRestartImported(t)
+			s, err := OpenWorkspace(prepared)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(c.prepare(t, s, filepath.Join(s.root, fernFolder)), s.Close()); err != nil {
+				t.Fatal(err)
+			}
+			try := func(what string, fails func(commit int) bool) (reached bool) {
+				root := t.TempDir()
+				if err := os.CopyFS(root, os.DirFS(prepared)); err != nil {
+					t.Fatal(err)
+				}
+				s, disk := openWatched(t, root)
+				defer disk.close(s)
+				disk.unsure, disk.loses = func() bool { return s.opened.notFlushed() != nil }, c.loses
+				mend := lastFlushFails(t, func(commit int) bool {
+					reached = reached || fails(commit)
+					return fails(commit)
+				})
+				defer mend()
+				before := ownersFiles(t, root)
+				err := c.change(t, s, filepath.Join(root, fernFolder))
+				for _, violation := range disk.violations {
+					t.Errorf("%s: %s", what, violation)
+				}
+				for _, text := range c.loses {
+					if !disk.keeps(text) {
+						t.Errorf("%s: %q is gone", what, text)
+					}
+				}
+				if err != nil && !Made(err) && !maps.Equal(ownersFiles(t, root), before) {
+					t.Errorf("%s: files changed, and the error is %v", what, err)
+				}
+				return reached
+			}
+			try("every flush fails", every)
+			for at := 1; try(fmt.Sprint("the flush of commit ", at, " fails"), func(commit int) bool { return commit == at }); at++ {
+			}
+		})
+	}
+}
+
+// Until the disk confirms that an attempt is about to be sent, or has ended, a power cut brings it back
+// as it was: the form must not be sent then, and the copies made for it must stay.
+func TestASubmissionWaitsForItsRecord(t *testing.T) {
+	bench := func(t *testing.T) (s *Store, folder, dir string, packet Submission, revision int64) {
+		s, folder = submissionBench(t)
+		packet = preparePacket(t, s, folder)
+		return s, folder, filepath.Join(folder, submissionPrefix+packet.Attempt), packet, reviewedForm(t, s, folder)
+	}
+	t.Run("approve", func(t *testing.T) {
+		s, folder, _, packet, revision := bench(t)
+		lastFlushFails(t, every)
+		out, err := s.BrowserSubmission(folder, approval(packet.Attempt, revision))
+		if !errors.Is(err, ErrNotDurable) || Made(err) || out.State == "submit_once" {
+			t.Errorf("%+v, %v", out, err)
+		}
+	})
+	t.Run("cancel", func(t *testing.T) {
+		s, folder, dir, packet, _ := bench(t)
+		lastFlushFails(t, every)
+		out, err := s.BrowserSubmission(folder, SubmissionRequest{Action: submissionCancel, Attempt: packet.Attempt})
+		if !Made(err) || out.State != submissionIdle || !isNamed(t, folder, filepath.Base(dir)) {
+			t.Errorf("%+v, %v, its copies are there: %v", out, err, isNamed(t, folder, filepath.Base(dir)))
+		}
+	})
+	sent := func(packet Submission) SubmissionRequest {
+		return SubmissionRequest{Action: ownerSubmitted, Attempt: packet.Attempt, Confirmed: true, Sent: []string{AttachedResume}}
+	}
+	t.Run("owner_submitted, its pin", func(t *testing.T) {
+		s, folder, _, packet, _ := bench(t)
+		mend := lastFlushFails(t, every)
+		if _, err := s.BrowserSubmission(folder, sent(packet)); !errors.Is(err, ErrNotDurable) || Made(err) || isNamed(t, folder, sentDir) {
+			t.Errorf("%v, sent/ %v", err, isNamed(t, folder, sentDir))
+		}
+		mend()
+		if _, err := s.BrowserSubmission(folder, sent(packet)); err != nil {
+			t.Errorf("again: %v", err)
+		}
+		wantSent(t, s, folder, AttachedResume)
+	})
+	t.Run("owner_submitted, asked again", func(t *testing.T) {
+		s, folder, dir, packet, _ := bench(t)
+		stage := filepath.Base(dir)
+		mend := lastFlushFails(t, func(int) bool { return statusOf(t, s, folder) == StatusApplied })
+		if _, err := s.BrowserSubmission(folder, sent(packet)); !Made(err) {
+			t.Fatalf("err = %v", err)
+		}
+		mend()
+		if !isNamed(t, folder, stage) {
+			t.Error("the copies went before Applied was confirmed")
+		}
+		if out, err := s.BrowserSubmission(folder, sent(packet)); err != nil || out.State != submissionApplied || !isNamed(t, folder, stage) {
+			t.Errorf("asked again: %+v, %v, its copies are there: %v", out, err, isNamed(t, folder, stage))
+		}
+	})
+}
+
 // A commit that SQLite undid is an error as before.
 func TestACommitThatWasNotMadeIsNotCalledMade(t *testing.T) {
 	s, folder := lockBench(t)
@@ -414,6 +558,139 @@ func TestABackupWhoseSealIsNotConfirmedIsPutAside(t *testing.T) {
 	}
 	if err := RestoreBackup(good, filepath.Join(t.TempDir(), "restored")); !errors.Is(err, errBackupAside) {
 		t.Errorf("restore = %v", err)
+	}
+}
+
+// An update backup is compared once more with the Workspace once it has its name. Until then no restore
+// takes it.
+func TestAnUpdateBackupThatFailsItsLastChecksIsPutAside(t *testing.T) {
+	for how, disturb := range map[string]func(t *testing.T, root, dest string){
+		"a newer database": func(t *testing.T, root, _ string) { overwrite(t, root, elsewhere(t, root, "Theirs")) },
+		"a file edited": func(t *testing.T, root, _ string) {
+			if err := os.WriteFile(filepath.Join(root, "jobs/Platform/brinehollow-water-plant-reliability-analyst-2026-12-30/resume.md"), []byte("# Edited\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"the backup edited": func(t *testing.T, _, dest string) {
+			if err := os.WriteFile(filepath.Join(dest, "jobs/Platform/brinehollow-water-plant-reliability-analyst-2026-12-30/resume.md"), []byte("# Edited\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			root := databaseCopy(t)
+			s := openCopy(t, root)
+			beside := besideWorkspace(t, root)
+			HookOpening(beside, OpeningHooks{Step: func(dest, at string) error {
+				if at == stepPublished {
+					disturb(t, root, dest)
+				}
+				return nil
+			}})
+			_, err := s.BackupForUpdate(t.Context())
+			HookOpening(beside, OpeningHooks{})
+			aside := namesBeside(t, beside, asidePrefix)
+			if err == nil || len(aside) != 1 || !strings.Contains(err.Error(), aside[0]) || len(namesBeside(t, beside, "")) != 2 {
+				t.Fatalf("err = %v, beside the Workspace: %q", err, namesBeside(t, beside, ""))
+			}
+			renamed := filepath.Join(beside, "renamed")
+			if err := os.Rename(filepath.Join(beside, aside[0]), renamed); err != nil {
+				t.Fatal(err)
+			}
+			if err := RestoreBackup(renamed, filepath.Join(t.TempDir(), "restored")); !errors.Is(err, errBackupAside) {
+				t.Errorf("restore = %v", err)
+			}
+		})
+	}
+}
+
+// A program that stopped while it copied left the folder it copied to, which can hold a valid seal.
+func TestAStoppedStagingFolderIsNotRestored(t *testing.T) {
+	root := databaseCopy(t)
+	s := openCopy(t, root)
+	beside := besideWorkspace(t, root)
+	stopped := ""
+	HookOpening(beside, OpeningHooks{Step: func(_, at string) error {
+		if at != stepPublishing {
+			return nil
+		}
+		stage := namesBeside(t, beside, stagePrefix)
+		if len(stage) != 1 {
+			t.Fatalf("staging folders: %q", stage)
+		}
+		stopped = filepath.Join(t.TempDir(), stage[0])
+		return os.CopyFS(stopped, os.DirFS(filepath.Join(beside, stage[0])))
+	}})
+	good := filepath.Join(beside, "backup")
+	if err := s.Backup(good); err != nil {
+		t.Fatal(err)
+	}
+	// As it was before its seal was held back.
+	seal, err := os.ReadFile(filepath.Join(good, backupSeal))
+	if err := errors.Join(err, os.WriteFile(filepath.Join(stopped, backupSeal), seal, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(stopped, backupSeal+".*")); len(left) != 1 || os.Remove(left[0]) != nil {
+		t.Fatalf("the seal that was held back: %q", left)
+	}
+	if err := RestoreBackup(stopped, filepath.Join(t.TempDir(), "restored")); !errors.Is(err, errBackupAside) {
+		t.Errorf("restore = %v", err)
+	}
+	// An Owner's own name is no reason to refuse a whole backup.
+	mine := filepath.Join(beside, stagePrefix+"of-mine")
+	if err := os.Rename(stopped, mine); err != nil {
+		t.Fatal(err)
+	}
+	if err := RestoreBackup(mine, filepath.Join(t.TempDir(), "restored")); err != nil {
+		t.Errorf("a whole backup: %v", err)
+	}
+}
+
+// What the Owner puts in an update backup, under a name that it does not hold, is theirs to keep.
+func TestAnUpdateBackupWithAFileOfTheOwnersIsNotRetired(t *testing.T) {
+	root := databaseCopy(t)
+	for _, name := range []string{"film.mov", "Ideas?/note.md", "plain.txt"} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte(name), 0o600)); err != nil {
+			t.Skipf("this disk cannot store %s either: %v", name, err)
+		}
+	}
+	s := openCopy(t, root)
+	save := func() UpdateBackup {
+		t.Helper()
+		asExFAT(t)
+		made, err := s.BackupForUpdate(t.Context())
+		storing = nil
+		if err != nil {
+			t.Fatal(err)
+		}
+		return made
+	}
+	write := func(path string) error { return os.WriteFile(path, []byte("Mine\n"), 0o600) }
+	filled := map[string]func(dir string) error{
+		"as it was":      func(string) error { return nil },
+		"the file":       func(dir string) error { return write(filepath.Join(dir, "film.mov")) },
+		"the folder":     func(dir string) error { return os.Mkdir(filepath.Join(dir, "Ideas?"), 0o700) },
+		"another's link": func(dir string) error { return os.Symlink("plain.txt", filepath.Join(dir, "film.mov")) },
+		// What a disk that takes two names for one shows under the name that is not held.
+		"what is held": func(dir string) error {
+			return os.Link(filepath.Join(dir, "plain.txt"), filepath.Join(dir, "film.mov"))
+		},
+	}
+	for name, fill := range filled {
+		t.Run(name, func(t *testing.T) {
+			first := save()
+			if err := fill(first.path); err != nil {
+				t.Skip(err)
+			}
+			for range keptUpdateBackups {
+				save()
+			}
+			_, err := os.Lstat(first.path)
+			if gone := name == "as it was" || name == "what is held"; gone != errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the first of %d backups: %v", keptUpdateBackups+1, err)
+			}
+		})
 	}
 }
 
@@ -654,5 +931,50 @@ func TestAMoveToAppliedFirstSettlesWhatAStoppedProgramLeft(t *testing.T) {
 				t.Errorf("the Owner is told %q", notes)
 			}
 		})
+	}
+}
+
+// A transaction that only reads looks too. A save by another program waits for it then, so the look must
+// not wait for that save.
+func TestALookDoesNotWaitForASaveThatWaits(t *testing.T) {
+	s, _ := lockBench(t)
+	if err := addToProfile(s, "Mine"); err != nil {
+		t.Fatal(err)
+	}
+	other, third := otherProgram(t, s), otherProgram(t, s)
+	other.SetMaxOpenConns(1)
+	third.SetMaxOpenConns(1)
+	if _, err := third.Exec("PRAGMA busy_timeout=0"); err != nil {
+		t.Fatal(err)
+	}
+	saved := make(chan error, 1)
+	var ends time.Time
+	err := s.inTx(func(s *Store) error {
+		var n int
+		if err := s.tx.QueryRow("SELECT count(*) FROM applications").Scan(&n); err != nil {
+			return err
+		}
+		go func() {
+			_, err := other.Exec("UPDATE applications SET revision=revision+1")
+			saved <- err
+		}()
+		// Nobody can begin to read once the save waits.
+		for deadline := time.Now().Add(4 * time.Second); third.QueryRow("SELECT count(*) FROM applications").Scan(&n) == nil; {
+			if time.Now().After(deadline) {
+				return errors.New("the other save does not wait")
+			}
+			time.Sleep(time.Millisecond)
+		}
+		ends = time.Now()
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(ends); took > 2*time.Second {
+		t.Errorf("the transaction took %v to end", took)
+	}
+	if err := <-saved; err != nil {
+		t.Errorf("the other program could not save: %v", err)
 	}
 }

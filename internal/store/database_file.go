@@ -352,7 +352,7 @@ func (s *Store) still(info os.FileInfo, was databaseState) (bool, error) {
 
 // readAfresh is stateOf from a new connection. No other connection keeps what it had read.
 func (s *Store) readAfresh(info os.FileInfo, was databaseState) (now databaseState, follows bool, err error) {
-	now, follows, err = readAfresh(s.opened.path, info, was, "")
+	now, follows, err = readAfresh(s.opened.path, info, was, "&_pragma=query_only(1)")
 	const defaultIdle = 2 // database/sql's own
 	s.db.SetMaxIdleConns(0)
 	s.db.SetMaxIdleConns(defaultIdle)
@@ -361,7 +361,7 @@ func (s *Store) readAfresh(info os.FileInfo, was databaseState) (now databaseSta
 
 // readAfresh is stateOf the database at path from a new connection with options.
 func readAfresh(path string, info os.FileInfo, was databaseState, options string) (now databaseState, follows bool, err error) {
-	db, err := openWorkspaceDB(filepath.Dir(path), "&_pragma=query_only(1)"+options)
+	db, err := openWorkspaceDB(filepath.Dir(path), options)
 	if err != nil {
 		return now, false, err
 	}

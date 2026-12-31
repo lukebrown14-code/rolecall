@@ -942,7 +942,7 @@ Every subsequent change requires that attempt. `cancel` discards a prepared revi
 `approve` requires `approved: true` and `form_revision`, the revision of the
 [form record](#form-records) the Owner reviewed. It is refused unless that is the current
 revision and the record is `ready_for_approval`. It durably marks the attempt `verify` before
-returning `submit_once`. While unresolved, `get_application.submission_state` shows
+returning `submit_once`. If the disk does not confirm the mark, the call fails: do not submit the form. While unresolved, `get_application.submission_state` shows
 `verify` and conflicting Status moves are refused. Only `confirm` or `not_received`
 with `confirmed: true` resolve it. Confirmation saves just the staged PDFs the form record lists and the optional
 receipt, with the form record as text, in the sent packet and records Applied. If that is

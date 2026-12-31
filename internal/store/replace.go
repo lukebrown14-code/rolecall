@@ -68,11 +68,19 @@ func (s *Store) confirm(path string, first ...string) error {
 // confirmRecords makes what was just committed to the database last. SQLite flushes the database
 // itself, but not that its journal is gone, and a journal that comes back undoes the change.
 func (s *Store) confirmRecords() error {
-	path := filepath.Join(s.root, databaseName)
-	if err := s.opened.notFlushed(); err != nil {
-		return &os.PathError{Op: opWrite, Path: path, Err: ErrNotDurable}
+	if err := s.recordsFlushed(); err != nil {
+		return err
 	}
-	return s.confirm(path)
+	return s.confirm(filepath.Join(s.root, databaseName))
+}
+
+// recordsFlushed is ErrNotDurable when the last commit was made and not confirmed. Then nothing that
+// it keeps a copy of may go. It leaves the Workspace folder to be confirmed.
+func (s *Store) recordsFlushed() error {
+	if s.opened.notFlushed() == nil {
+		return nil
+	}
+	return &os.PathError{Op: opWrite, Path: filepath.Join(s.root, databaseName), Err: ErrNotDurable}
 }
 
 // stagedFile is a whole, flushed temporary file beside the path it is to have.

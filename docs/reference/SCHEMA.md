@@ -44,8 +44,8 @@ revision: an older or a diverged copy was written over it. A file that is no dat
 this version is refused too. A lock or a failing disk is not taken for a replacement before a write.
 
 What that look saw is what the write compares its first commit with, so a copy as old as this Rolecall's last
-save is noticed after another Rolecall has saved. Just before a transaction is committed, a file with another size or time is
-looked at once more: SQLite would write its pages into a copy that came meanwhile.
+save is noticed after another Rolecall has saved. Just before a transaction is committed, a file with another size, time or
+change counter is looked at once more: SQLite would write its pages into a copy that came meanwhile.
 
 Each commit notes at once what it left. It must follow from the commit before it in the same write, and the
 look after the write compares with the last one. If what is there then cannot be read as a database of this version, the save is
@@ -53,13 +53,15 @@ reported as one that may be missing. After a lock, a full disk or one that fails
 
 A commit can be made while the disk does not confirm its last step, which empties SQLite's journal. A power cut
 could then bring the journal back and undo it. The change is **done, with a warning**, and the rest of the
-write goes on. Until a later commit is confirmed, no file is deleted or replaced on the strength of what the database records.
+write goes on. Until a later commit is confirmed, no file is deleted or replaced on the strength of what the database records:
+that step stops, and a submission is not approved.
 
 The database is looked at just before a backup gets its name and once more after. Until that second look the
 backup's `rolecall-backup.sha256` says that it may be out of date, and only then does the real one take its place. So restore
-refuses a backup that a stopped Rolecall left unchecked. Once it has its name Rolecall does not
-delete it. If the second look or the disk fails, the folder becomes `do-not-use-<random>-<its name>`, its
-`rolecall-backup.sha256` says that it may be out of date, and the error names it. No restore takes it, nor any folder with such a name. If the
+refuses a backup that a stopped Rolecall left unchecked. The backup before an update ends its own checks of its files before
+that too. Once a backup has its name Rolecall does not delete it. If the second look or the disk fails, the folder becomes `do-not-use-<random>-<its name>`, its
+`rolecall-backup.sha256` says that it may be out of date, and the error names it. No restore takes it, nor any folder with such a name,
+nor a `.rolecall-copy-<number>` folder, which is a backup that was never finished. If the
 folder cannot be renamed it stays, marked in the same way. The Owner deletes it. On a disk that gives a file a new number at each look, only
 the content counts.
 

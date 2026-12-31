@@ -114,7 +114,10 @@ func workspaceDBAddress(root, options string) (string, error) {
 		return "", errors.New("expected regular rolecall.sqlite")
 	}
 	// EXTRA syncs the directory after SQLite removes a rollback journal.
-	query := "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=busy_timeout(5000)"
+	query := "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)"
+	if !strings.Contains(options, "busy_timeout") { // of two, the driver may take either
+		query += "&_pragma=busy_timeout(5000)"
+	}
 	query += options + "&_pragma=synchronous(EXTRA)"
 	if runtime.GOOS == "darwin" {
 		query += "&_pragma=fullfsync(ON)"

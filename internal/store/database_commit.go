@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"os"
+	"path/filepath"
 
 	"modernc.org/sqlite"
 )
@@ -66,11 +67,58 @@ type noticedConn struct {
 	o *openedDatabase
 	// wrote is set by SQLite as it commits a write.
 	wrote bool
+	// looker is another connection to the file, or nil before it was needed. This one goes on with the
+	// first page that it has while a transaction is open.
+	looker driver.Conn
+}
+
+func (c *noticedConn) Close() error {
+	return errors.Join(c.closeLooker(), c.sqliteConn.Close())
+}
+
+func (c *noticedConn) closeLooker() error {
+	if c.looker == nil {
+		return nil
+	}
+	defer func() { c.looker = nil }()
+	return c.looker.Close()
+}
+
+// look is an option of a connection that only looks. It does not wait: another program's save may wait for
+// this transaction, and one too large for SQLite's memory has itself locked the file.
+const look = "&_pragma=query_only(1)&_pragma=busy_timeout(0)"
+
+// counter is the change counter that the file has now.
+func (c *noticedConn) counter() (counter int64, err error) {
+	if c.looker == nil {
+		address, err := workspaceDBAddress(filepath.Dir(c.o.path), look)
+		if err != nil {
+			return 0, err
+		}
+		connector, err := sqlite.NewConnector(address)
+		if err != nil {
+			return 0, err
+		}
+		if c.looker, err = connector.Connect(context.Background()); err != nil {
+			c.looker = nil
+			return 0, err
+		}
+	}
+	values, err := firstRow(c.looker.(sqliteConn), countQuery)
+	if err != nil {
+		return 0, errors.Join(err, c.closeLooker())
+	}
+	header, _ := values[0].(string)
+	counter, _, err = readCount(header)
+	return counter, err
 }
 
 func (c *noticedConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	c.wrote = false
 	result, err := c.sqliteConn.ExecContext(ctx, query, args)
+	if c.wrote {
+		err = commitTx(execTx{err}, func() bool { return true })
+	}
 	if done := c.done(err); err == nil || done != nil {
 		return result, done
 	}
@@ -79,7 +127,7 @@ func (c *noticedConn) ExecContext(ctx context.Context, query string, args []driv
 
 // lastResult is the result of a statement that gave an error and none, though its change was made.
 func (c *noticedConn) lastResult() (driver.Result, error) {
-	row, err := c.row("SELECT last_insert_rowid(),changes()")
+	row, err := firstRow(c, "SELECT last_insert_rowid(),changes()")
 	if err != nil {
 		return nil, err
 	}
@@ -88,6 +136,12 @@ func (c *noticedConn) lastResult() (driver.Result, error) {
 	r.rows, _ = row[1].(int64)
 	return r, nil
 }
+
+// execTx is the transaction of a statement outside any other, which SQLite ended with err.
+type execTx struct{ err error }
+
+func (t execTx) Commit() error   { return t.err }
+func (t execTx) Rollback() error { return nil }
 
 type madeResult struct{ id, rows int64 }
 
@@ -119,7 +173,7 @@ func SetCommitForTest(commit func(tx driver.Tx, wrote func() bool) error) (resto
 }
 
 func (t noticedTx) Commit() error {
-	if err := t.c.o.replacedInTransaction(); err != nil {
+	if err := t.c.replacedInTransaction(); err != nil {
 		return errors.Join(err, t.Rollback())
 	}
 	t.c.wrote = false
@@ -148,7 +202,7 @@ func (c *noticedConn) done(err error) error {
 }
 
 func (c *noticedConn) marks() (m databaseMarks, err error) {
-	values, err := c.row(marksQuery)
+	values, err := firstRow(c, marksQuery)
 	if err != nil {
 		return m, err
 	}
@@ -159,8 +213,7 @@ func (c *noticedConn) marks() (m databaseMarks, err error) {
 	return readMarks(columns)
 }
 
-// row is the first row of query.
-func (c *noticedConn) row(query string) ([]driver.Value, error) {
+func firstRow(c driver.QueryerContext, query string) ([]driver.Value, error) {
 	rows, err := c.QueryContext(context.Background(), query, nil)
 	if err != nil {
 		return nil, err
@@ -200,17 +253,24 @@ func (o *openedDatabase) compareWith(seen databaseState) {
 
 // replacedInTransaction is ErrReplacedMeanwhile when another copy was written over the database since
 // the last commit, or since the write began. Nothing of the open transaction is in the file yet.
-func (o *openedDatabase) replacedInTransaction() error {
+func (c *noticedConn) replacedInTransaction() error {
+	o := c.o
 	was := o.made()
 	if !was.comparing || !was.left.known() {
 		return nil
 	}
 	info, err := os.Lstat(o.path)
-	if err != nil || was.left.stats(info) {
+	if err != nil {
 		return nil // the look that ends the write says what is wrong
 	}
-	// Not waited for: a transaction too large for SQLite's memory locks the file to write to it.
-	now, follows, err := readAfresh(o.path, info, was.left, "&_pragma=busy_timeout(0)")
+	if was.left.stats(info) {
+		// An older copy can have the same size and time, which FAT keeps to two seconds, but not its count.
+		counter, err := c.counter()
+		if err == nil && counter == was.left.counter || err != nil && !notOurs(err) {
+			return nil
+		}
+	}
+	now, follows, err := readAfresh(o.path, info, was.left, look)
 	if err != nil && !notOurs(err) {
 		return nil
 	}

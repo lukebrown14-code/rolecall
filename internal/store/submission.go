@@ -226,7 +226,13 @@ func (s *Store) approveSubmission(folder string, r applicationRecordRow, cur pen
 		return cur.Submission, err
 	}
 	_, err := s.db.Exec("UPDATE browser_submissions SET state='verify' WHERE application_id=?", r.id)
-	return Submission{State: "submit_once", Attempt: cur.Attempt}, err
+	if err == nil {
+		err = s.confirmRecords() // or a power cut could let the form be sent twice
+	}
+	if err != nil {
+		return cur.Submission, err
+	}
+	return Submission{State: "submit_once", Attempt: cur.Attempt}, nil
 }
 
 // discardSubmission ends the attempt without a send: its row and its copies go.
@@ -237,7 +243,11 @@ func (s *Store) discardSubmission(dir string, id int64, cur pendingSubmission) (
 	if _, err := s.db.Exec("DELETE FROM browser_submissions WHERE application_id=?", id); err != nil {
 		return cur.Submission, err
 	}
-	if err := s.fs().RemoveAll(dir); err != nil {
+	err := s.confirmRecords() // or a power cut brings back an attempt that needs them
+	if err == nil {
+		err = s.fs().RemoveAll(dir)
+	}
+	if err != nil {
 		return Submission{State: submissionIdle}, &UnfinishedError{Cause: err, Detail: "the attempt has ended, but the copies made for it could not all be deleted. They are in " + filepath.Base(dir)}
 	}
 	return Submission{State: submissionIdle}, nil
@@ -679,6 +689,9 @@ func (s *Store) publishAttempt(folder, dir string, in SubmissionRequest, attempt
 	if _, err := s.db.Exec("UPDATE browser_submissions SET manifest=? WHERE application_id=?", sumDocument(manifest), id); err != nil {
 		return err
 	}
+	if err := s.confirmRecords(); err != nil {
+		return err
+	}
 	if err := s.fs().Rename(staging, filepath.Join(folder, sentDir)); err != nil {
 		return err
 	}
@@ -711,6 +724,9 @@ func (s *Store) blockApproval(dir string, cur pendingSubmission, id int64) error
 	}
 	// No manifest has this digest: it only fills the pin until there is one.
 	_, pinned := s.db.Exec("UPDATE browser_submissions SET manifest=? WHERE application_id=?", sumDocument([]byte(cur.Attempt)), id)
+	if pinned == nil {
+		pinned = s.confirmRecords()
+	}
 	return errors.Join(marked, pinned)
 }
 
@@ -840,7 +856,7 @@ func (s *Store) repeatOwnerSubmitted(folder string, in SubmissionRequest) (Submi
 		}
 	}
 	// An interruption just after Applied leaves the staged copies.
-	_ = s.fs().RemoveAll(filepath.Join(folder, submissionPrefix+in.Attempt))
+	s.dropStaged(filepath.Join(folder, submissionPrefix+in.Attempt))
 	return Submission{State: submissionApplied}, nil
 }
 

@@ -120,15 +120,21 @@ func cannotStore(stage, target string, err error) string {
 	case at.Op != opOpen && at.Op != opMkdir:
 	case errors.Is(err, os.ErrExist):
 		return sameName // the backup's folder was empty
-	case errors.Is(err, syscall.EINVAL), errors.Is(err, syscall.EILSEQ), runtime.GOOS == windowsOS && errors.Is(err, errInvalidName):
-		return noSuchName
 	case errors.Is(err, syscall.ENAMETOOLONG):
 		// The name, and not the path.
 		if _, err := os.Lstat(filepath.Join(stage, filepath.Base(target))); errors.Is(err, syscall.ENAMETOOLONG) {
 			return noSuchName
 		}
+	case badName(err):
+		return noSuchName
 	}
 	return ""
+}
+
+// badName reports that a disk said err of a name that it cannot store.
+func badName(err error) bool {
+	return errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.EILSEQ) || errors.Is(err, syscall.ENAMETOOLONG) ||
+		runtime.GOOS == windowsOS && errors.Is(err, errInvalidName)
 }
 
 // errInvalidName is what Windows says of a name that a disk cannot store.
@@ -650,9 +656,16 @@ type savedBackup struct {
 	publishedCopy
 }
 
-// stillThere is errChanged when the backup is not where it was saved, as it was checked.
-func (b *savedBackup) stillThere() error {
-	if now, err := b.list.stamps(b.path); err != nil || !maps.Equal(now, b.stamps) {
+// stillThere is errChanged when the backup is not where it was saved, as it was checked, but for the
+// files called but.
+func (b *savedBackup) stillThere(but ...string) error {
+	now, err := b.list.stamps(b.path)
+	for _, name := range but {
+		if err == nil {
+			now[name] = b.stamps[name]
+		}
+	}
+	if err != nil || !maps.Equal(now, b.stamps) {
 		return fmt.Errorf("the backup at %s %w", DisplayText(b.path), errChanged)
 	}
 	return nil
@@ -766,9 +779,15 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading, reuse bool,
 	if forUpdate {
 		reserved = []string{updateBackupMarker}
 	}
-	var still func() error // opening has a watch, and tries again
+	var still func(named bool) error // opening has a watch, and tries again
 	if forUpdate {
-		still = s.refuseIfReplaced
+		still = func(named bool) error {
+			if err := s.refuseIfReplaced(); err != nil || !named {
+				return err
+			}
+			// Its seal is not in place yet.
+			return errors.Join(saved.stillHolds(root, nil), saved.stillThere(backupSeal), watch.unchanged())
+		}
 	}
 	made, err := publishCopy([]string{root}, dest, func(stage string) error {
 		w, err := newWholeCopy(root, reserved...)
@@ -878,6 +897,9 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading, reuse bool,
 	}
 	if err := atStep(root, stepSaved); err != nil {
 		return nil, err
+	}
+	if forUpdate {
+		return saved, nil
 	}
 	return saved, errors.Join(saved.stillHolds(root, nil), saved.stillThere(), watch.unchanged())
 }

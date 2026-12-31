@@ -37,6 +37,10 @@ type watchedDisk struct {
 	noFlush bool
 	// noSwap is a disk that cannot swap two files.
 	noSwap bool
+	// unsure, when it is set, reports that a power cut may undo the last commit. Then none of loses may go
+	// from a hold unless the records had it before, or it is in .previous/.
+	unsure func() bool
+	loses  []string
 
 	step       int
 	failed     []string
@@ -144,6 +148,10 @@ func (w *watchedDisk) Remove(path string) error {
 		return err
 	}
 	w.goes(path, "")
+	if data, err := os.ReadFile(path); err == nil && w.unsure != nil && w.unsure() && inHold(path) && slices.Contains(w.loses, string(data)) &&
+		!inRecords(w.records, data) && !w.keptIn(keptBeside, string(data)) {
+		w.violations = append(w.violations, "only a record that is not confirmed keeps "+filepath.Base(path)+" when it went")
+	}
 	return os.Remove(path)
 }
 
@@ -178,7 +186,7 @@ func (w *watchedDisk) SyncDir(path string) error {
 	if err := w.next("flush", path); err != nil {
 		return err
 	}
-	if path == w.root {
+	if path == w.root && (w.unsure == nil || !w.unsure()) {
 		w.records = recordsOf(w.t, w.db)
 	}
 	if w.noFlush {
@@ -481,6 +489,13 @@ func restoreVersionHolding(name, text string) func(*testing.T, *Store, string) e
 
 func slotForCV(*testing.T, string) Slot { return CVSlot() }
 
+// changeAttached is another program's save of the résumé attached as name.
+func changeAttached(name, text string) func(*testing.T, *Store, string) error {
+	return func(_ *testing.T, _ *Store, folder string) error {
+		return os.WriteFile(filepath.Join(folder, attachedDir, AttachedResume, name), []byte(text), privateFileMode)
+	}
+}
+
 func guardedChanges() map[string]guardedChange {
 	return map[string]guardedChange{
 		"attach over another name": {
@@ -522,6 +537,21 @@ func guardedChanges() map[string]guardedChange {
 				return err
 			},
 			loses: []string{"old file"},
+		},
+		"remove an attached file another program changed": {
+			prepare: inOrder(attachTo(slotForResume, "Old.txt", "old file"), changeAttached("Old.txt", "their file")),
+			change: func(t *testing.T, s *Store, folder string) error {
+				slot := slotForResume(t, folder)
+				_, err := s.RemoveAttached(slot, heldIn(t, s, slot))
+				return err
+			},
+			loses: []string{"their file"},
+		},
+		"attach over a file another program changed": {
+			prepare: inOrder(attachTo(slotForResume, "Old.txt", "old file"), changeAttached("Old.txt", "their file")),
+			change:  attachTo(slotForResume, "New.txt", "new file"),
+			loses:   []string{"their file"},
+			now:     "new file",
 		},
 		"attach a general CV over another name": {
 			prepare: attachTo(slotForCV, "Old.pdf", "old CV file"),
