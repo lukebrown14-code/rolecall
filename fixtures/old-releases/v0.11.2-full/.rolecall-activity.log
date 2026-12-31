@@ -1,0 +1,2 @@
+{"at":"2026-12-30T21:14:19.096567256Z","event":"guardrail","source":"settings","guardrail":"Profile","mode":"block","outcome":"ok"}
+{"at":"2026-12-30T21:14:19.096675722Z","event":"guardrail","source":"settings","guardrail":"Tracks","mode":"allow","outcome":"ok"}

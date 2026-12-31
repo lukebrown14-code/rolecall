@@ -20,6 +20,7 @@ exercise the whole flow.
 | Job search and ad collection | [Sweep](sweep/run.go) | [Sources](sweep/sources.go) and [search settings](desktop/screens/settings_search.go) |
 | Follow-ups and deadlines | [Scheduling](schedule/) | [Today](tracker/today.go) and [Stats](reporting/report.go) |
 | Workspace creation, migration or backup | [Setup](store/workspace_init.go), [migration](store/cutover.go) and [backup](store/backup.go) | [Recovery screen](desktop/screens/recovery.go) |
+| Proof that an upgrade loses nothing | [Comparison](testenv/upgrade/compare.go) | [Old Workspaces](../fixtures/old-releases/README.md) |
 | Live refresh | [Filesystem watcher](watch/watch.go) | [Server events](desktop/screens/live_refresh.go) and [browser updates](desktop/screens/static/live-refresh.js) |
 | AI tools | [MCP tool registration](mcp/tools.go) | [Plugin workflows](../plugin/skills/rolecall/) and [tool reference](../docs/reference/mcp.md) |
 

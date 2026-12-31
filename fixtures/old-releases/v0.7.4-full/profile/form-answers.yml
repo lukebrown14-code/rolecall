@@ -1,0 +1,19 @@
+schema: 1
+identity: {title: Mx, legal_first: Alex, legal_middle: Jordan, legal_last: Quinn, preferred_name: Al, pronouns: they/them}
+address:
+  street: Unit 1 Example Quay
+  city: Brisbane
+  state: QLD
+  postcode: "4000"
+  country: Australia
+phone:
+  display: "+61 400 000 000"
+  compact: "+61400000000"
+links: {website: "https://alex.example.test"}
+work_rights: {visa: "Citizen of Exampleland", needs_sponsorship: false, notice: "Four weeks"}
+declarations: {default: "No"}
+consents: {privacy_statement: accept, marketing_opt_ins: decline}
+diversity: {disability: "Prefer not to say"}
+questions: {drivers_licence: "Yes"}
+flexible_work: "Happy with hybrid"
+unknown_policy: ask
