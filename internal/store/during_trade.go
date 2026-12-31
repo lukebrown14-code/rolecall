@@ -51,13 +51,17 @@ func listBetweenTrades[T any](folder, name string, list func(string) (T, error),
 		if !slices.ContainsFunc(now, isHold) {
 			return listed, nil
 		}
-		// A trade can end between the listing and this look, so two listings have to agree.
+		// A trade can end between the listing and this look, so two listings have to agree. One from while
+		// a trade was under way does not count: the file may be missing from both.
 		busy := trading(folder, now, name)
 		now = slices.DeleteFunc(now, isHold)
 		if !busy && last != nil && slices.Equal(now, last) || time.Now().After(end) {
 			return listed, nil
 		}
-		last = append([]string{}, now...)
+		last = nil
+		if !busy {
+			last = append([]string{}, now...)
+		}
 	}
 }
 
