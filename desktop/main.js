@@ -341,6 +341,9 @@ async function openExternal(raw) {
   }
 }
 
+// One native question at a time, so a click meant for one cannot answer another.
+let questionOpen = false;
+
 const maxPageLinkLength = 8000;
 const maxHostLength = 253; // the longest name DNS allows
 
@@ -436,7 +439,6 @@ function openWindow(origin, hold, sessionEnded, linkSignal) {
   // Only input delivered by Electron can authorize an external navigation.
   let inputExpires = 0;
   let refusals = 0;
-  let linkPending = false;
   const recordInput = () => {
     inputExpires = performance.now() + 1000;
     refusals = 0;
@@ -452,17 +454,17 @@ function openWindow(origin, hold, sessionEnded, linkSignal) {
   });
   contents.on("did-navigate", () => { inputExpires = 0; });
   const openFromPage = async (url) => {
-    if (linkPending || linkSignal.aborted) return;
+    if (questionOpen || linkSignal.aborted) return;
     const confirm = performance.now() >= inputExpires;
     inputExpires = 0;
     if (confirm && refusals >= 2) return;
-    linkPending = true;
+    questionOpen = true;
     try {
       await showPageLink(window, url, confirm, () => { refusals++; }, linkSignal);
     } catch {
       // The window may close while the message is opening.
     } finally {
-      linkPending = false;
+      questionOpen = false;
     }
   };
 
@@ -531,7 +533,6 @@ function startDesktop() {
   let saves;
   let queuedReload;
   let cancelPick;
-  let pickerOpen = false;
   let notice; // says that Rolecall is starting or closing, while it has no window
   let reopen; // the arguments to open again with, asked for while this one was closing
   let childErrors = "";
@@ -754,11 +755,11 @@ function startDesktop() {
   }
 
   async function ownerDialog(message, open) {
-    if (pickerOpen) return { error: "Rolecall already has a folder picker open." };
-    pickerOpen = true;
+    if (questionOpen) return { error: "Rolecall already has a folder picker open." };
+    questionOpen = true;
     const id = Number(message.request_id);
     saves.setPicking(id, true);
-    const dialogResult = open().finally(() => { pickerOpen = false; });
+    const dialogResult = open().finally(() => { questionOpen = false; });
     const lostWindow = new Promise((resolve) => {
       cancelPick = () => resolve({ error: "The Rolecall window closed during the dialog." });
     });

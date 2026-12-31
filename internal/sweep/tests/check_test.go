@@ -37,6 +37,24 @@ func TestCheckSourceCountsAReadableAPI(t *testing.T) {
 	}
 }
 
+// A browser Source's page just over the ad guard still checks as working: the check only
+// proves access, so a page read up to the 2 MB cap is enough, not an error.
+func TestCheckSourceWorksForABrowserPageOverTheAdLimit(t *testing.T) {
+	t.Parallel()
+	body := "<html>" + strings.Repeat("x", 3_000_000) + "</html>"
+	web := serve(func(r *http.Request) (*http.Response, error) {
+		return ok(r, body), nil
+	})
+	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"b","type":"browser","url":"https://careers.example.test/"}]}`)
+	check, err := web.CheckSource(t.Context(), s, "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !check.OK || check.Access != "works" {
+		t.Fatalf("check = %+v, want it to work", check)
+	}
+}
+
 // A name the registry does not hold is an error, not an empty check.
 func TestCheckSourceNeedsAListedName(t *testing.T) {
 	t.Parallel()

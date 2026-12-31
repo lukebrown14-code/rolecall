@@ -255,6 +255,10 @@ func Load(home, dir string) (Config, error) {
 	c.EditorSource = editorSource(c.Editor)
 	c.Workspace = ExpandHome(home, c.Workspace)
 	c.Downloads = ExpandHome(home, c.Downloads)
+	// A relative folder is under home, not wherever this program was started.
+	if c.Downloads != "" && !filepath.IsAbs(c.Downloads) {
+		c.Downloads = filepath.Join(home, c.Downloads)
+	}
 	c.PluginSource = set(c.Plugin != "")
 	// plugin is configured, taken from the environment, or found beside the
 	// installed executable in a supported release layout.

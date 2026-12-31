@@ -70,6 +70,8 @@ var writeAround = []string{
 	"VersionCopy", "appendLine", "appendFeedback",
 	// These date or sync a file that the FileSystem made just before.
 	"publishKept", "stamp", "syncFile",
+	// Opens read-only: it changes nothing.
+	"FetchedAd",
 }
 
 func TestOnlyTheseWriteAroundTheFileSystem(t *testing.T) {

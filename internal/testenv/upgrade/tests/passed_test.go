@@ -153,7 +153,29 @@ func TestComparisonNamesWhatOnceWentUnnoticed(t *testing.T) {
 			[]string{"the submission of jobs/Reliability/coolibah", "cannot go on"},
 		},
 		"the reason an ad was skipped emptied": {
-			fullDatabase, sql("UPDATE skipped_ads SET reason=''"), []string{"V1 does not show skip/Reliability/", `was "too junior"`},
+			fullDatabase, sql("UPDATE skipped_ads SET reason=''"), []string{"V1 does not show skip/Reliability/", "too junior"},
+		},
+		"the title of a skipped ad emptied": {
+			fullLast, sql("UPDATE skipped_ads SET title=''"),
+			[]string{"V1 shows skip/Reliability/", "V1 shows skip listed/Reliability/", "Junior Fitter", "table skipped_ads ["},
+		},
+		"a title given to an ad skipped before titles were kept": {
+			fullDatabase, sql("UPDATE skipped_ads SET title='invented'"),
+			[]string{"V1 shows skip/Reliability/", "invented", "table skipped_ads ["},
+		},
+		"a Source's confirmation removed": {
+			fullLast, sql("DELETE FROM preferences WHERE name='source_confirmations'"), []string{"V1 does not show source confirmed/example jobs"},
+		},
+		"what a Sweep read of a board removed": {
+			fullLast, sql("DELETE FROM preferences WHERE name='source_reads'"), []string{"V1 does not show board read/greenhouse/examplemills"},
+		},
+		"a deleted Source that comes back changed": {
+			fullLast, sql("UPDATE deleted_items SET snapshot=CAST(replace(snapshot,'pumps','valves') AS BLOB) WHERE kind='source'"),
+			[]string{`restoring the deleted source "Old Board"`},
+		},
+		"a deleted Track that forgets its skipped ad": {
+			fullLast, sql("UPDATE deleted_items SET snapshot=CAST(json_remove(CAST(snapshot AS TEXT),'$.skips') AS BLOB) WHERE kind='track'"),
+			[]string{`restoring the deleted track "Scratch"`},
 		},
 		"a version dated in the near future": {
 			fullFiles,

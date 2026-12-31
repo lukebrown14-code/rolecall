@@ -16,8 +16,8 @@ const notAvailableTitle = "Facts that are NOT available"
 // extraForbidden are terms the NOT-available bullets imply but do not spell out.
 var extraForbidden = []string{"certification", "incident response", "threat detection", "security operations"}
 
-func (g Gates) checkFacts(name, text string, letter bool, extra []string) (string, error) {
-	errs := append(extra, g.factErrors(text, letter)...)
+func (g Gates) checkFacts(name, text string, letter bool, company string, extra []string) (string, error) {
+	errs := append(extra, g.factErrors(text, letter, company)...)
 	if len(errs) > 0 {
 		return "", errors.New("\n  " + name + " fails the fact gate:\n    - " +
 			strings.Join(errs, "\n    - ") +
@@ -28,14 +28,17 @@ func (g Gates) checkFacts(name, text string, letter bool, extra []string) (strin
 
 // FactErrors is every reason a Resume's or Cover letter's text breaks the fact rules,
 // without the other gates, as a drift check reads a Document; none means it is clean.
-func (g Gates) FactErrors(text string, letter bool) []string {
-	return g.factErrors(universalNewlines(text), letter)
+// company is the employer of a letter, whose name's own digits are not claims; resumes
+// pass "".
+func (g Gates) FactErrors(text string, letter bool, company string) []string {
+	return g.factErrors(universalNewlines(text), letter, company)
 }
 
-// factErrors is every reason the text breaks the fact rules.
-func (g Gates) factErrors(text string, letter bool) []string {
+// factErrors is every reason the text breaks the fact rules. company is the employer
+// a letter is to: its own digits ("4-Sight") are part of the name, not a claim.
+func (g Gates) factErrors(text string, letter bool, company string) []string {
 	profile := universalNewlines(g.Profile.Master)
-	errs := numberErrors(text, profile+"\n"+universalNewlines(g.Profile.Projects)+"\n"+universalNewlines(g.Profile.Evidence), letter)
+	errs := numberErrors(text, profile+"\n"+universalNewlines(g.Profile.Projects)+"\n"+universalNewlines(g.Profile.Evidence), letter, company)
 	for _, term := range notAvailableTerms(profile) {
 		haystack, starts := findTerm(text, term)
 		disclaimedTo := 0 // the end of the last sentence judged, so each is read once
@@ -69,18 +72,27 @@ func (g Gates) factErrors(text string, letter bool) []string {
 
 var numberPattern = regexp.MustCompile(`\p{Nd}[\p{Nd},]*(?:\.\p{Nd}+)?\+?%?`)
 
-func numberErrors(text, facts string, letter bool) []string {
+// numberErrors is the numbers the text claims and the register has not. The employer's
+// own digits ("4-Sight") are the name, not a claim, but only where the name is written.
+func numberErrors(text, facts string, letter bool, company string) []string {
 	if letter {
 		text = dropSubjectLine(text)
 	}
 	allowed, cores := map[string]bool{}, map[string]bool{}
-	for _, t := range numericTokens(facts) {
+	for _, t := range numericTokens(dropAddresses(facts), nil) {
 		allowed[t] = true
 		cores[strings.TrimRight(t, "%+")] = true
 	}
+	// Addresses go first, while the text has its case. Folding then changes no digit.
+	text = foldName(dropAddresses(text))
+	// A name with no letter in it cannot be told from a figure, so it exempts nothing.
+	var exempt [][2]int
+	if strings.IndexFunc(employerStem(company), unicode.IsLetter) >= 0 {
+		exempt = employerMentions(text, company)
+	}
 	var errs []string
 	seen := map[string]bool{}
-	for _, t := range numericTokens(text) {
+	for _, t := range numericTokens(text, exempt) {
 		if seen[t] {
 			continue
 		}
@@ -115,11 +127,16 @@ func dropSubjectLine(text string) string {
 	return strings.Join(lines, "\n")
 }
 
-// numericTokens is the numbers in text, those inside links and addresses aside.
-func numericTokens(text string) []string {
-	tokens := numberPattern.FindAllString(dropAddresses(text), -1)
-	for i, t := range tokens {
-		tokens[i] = strings.TrimRight(t, ",.")
+// numericTokens is the numbers in text, which has had its links and addresses dropped,
+// leaving out those wholly inside one of the exempt spans.
+func numericTokens(text string, exempt [][2]int) []string {
+	var tokens []string
+	for _, at := range numberPattern.FindAllStringIndex(text, -1) {
+		t := strings.TrimRight(text[at[0]:at[1]], ",.")
+		end := at[0] + len(t)
+		if !slices.ContainsFunc(exempt, func(span [2]int) bool { return span[0] <= at[0] && end <= span[1] }) {
+			tokens = append(tokens, t)
+		}
 	}
 	return tokens
 }

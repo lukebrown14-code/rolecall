@@ -66,6 +66,7 @@ type deletedItemsOutput struct {
 type restoreDeletedInput struct {
 	DeletedItem int64  `json:"deleted_item" jsonschema:"an id from list_deleted_items"`
 	Current     string `json:"current,omitempty" jsonschema:"for a cv, the revision read_cv gives now; for a cv_file, the version read_general_cv_file gives now; empty when there is none"`
+	Confirmed   bool   `json:"confirmed,omitempty" jsonschema:"for a source, true only when the Owner explicitly asks to add it back"`
 }
 
 func deletedTools(w *writer) []Tool {
@@ -83,12 +84,12 @@ func deletedTools(w *writer) []Tool {
 			Destructive, (*writer).attachCVFile),
 		writeTool(w, "remove_general_cv_file", "Remove the file attached to the general CV. restore_deleted_item brings it back."+ownerAsked,
 			Destructive, (*writer).removeCVFile),
-		NewTool("list_deleted_items", "List the Tracks, role families, CVs and general CV files that were deleted or replaced through these tools, newest first.", ReadOnly,
+		NewTool("list_deleted_items", "List the Tracks, role families, CVs, general CV files and Sources that were deleted or replaced through these tools, newest first.", ReadOnly,
 			func(context.Context, struct{}) (deletedItemsOutput, error) {
 				items, err := w.store.DeletedItems()
 				return deletedItemsOutput{Items: items}, err
 			}),
-		writeTool(w, "restore_deleted_item", "Put back one item from list_deleted_items. A Track or role family is refused while its name or ID is taken. "+
+		writeTool(w, "restore_deleted_item", "Put back one item from list_deleted_items. A Track, role family or Source is refused while its name or ID is taken. A Source needs confirmed: true. "+
 			"A CV or CV file replaces what is there now, which is kept as a new item."+ownerAsked,
 			Destructive, (*writer).restoreDeletedItem),
 	}
@@ -255,6 +256,11 @@ func (w *writer) restoreDeletedItem(in restoreDeletedInput) (store.DeletedItem, 
 		}
 	case store.DeletedCVFile:
 		path, err = generalCVFolder(w.store)
+	case store.DeletedSource:
+		// Putting a Source back adds one, which needs the same word as any other addition.
+		if !in.Confirmed {
+			err = settingsError(store.ErrSourceUnconfirmed)
+		}
 	}
 	if err != nil {
 		return item, err

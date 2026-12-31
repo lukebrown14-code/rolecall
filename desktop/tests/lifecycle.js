@@ -897,6 +897,20 @@ async function closingWithTheEditorQuestionOpenEndsItsWait() {
   await assertEnded(run);
 }
 
+// Two native questions at once could put Approve under a click meant for the other one.
+async function aLinkQuestionWaitsForTheEditorQuestion() {
+  newWorkspace();
+  writeFileSync(path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml"), "workspace = \n");
+  const run = await startWorking({ ROLECALL_TEST_PENDING_EDITOR: "1", ROLECALL_TEST_RECOVERY: "1", VISUAL: "true" });
+  await run.do("recoveryEdit");
+  await run.line("EDITOR-DIALOG");
+  await run.do("askAboutLink");
+  await delay(500);
+  assert.equal(run.all("EDITOR-DIALOG").length, 1, "A link question opened over the Editor question");
+  await run.do("close");
+  await assertEnded(run);
+}
+
 async function closingWithThePickerOpenEndsItsWait() {
   newWorkspace();
   writeFileSync(path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml"), "workspace = \n");
@@ -1324,7 +1338,7 @@ async function main() {
   checkProfile(); // Immediately after the smoke test closed normally.
   const only = process.env.ROLECALL_TEST_ONLY; // for working on one case
   for (const test of [nativeActionsRefuseBadMessagesAndFollowHTTPS, recoveringTheWorkspaceReloadsTheWindow,
-    closingWithTheEditorQuestionOpenEndsItsWait, closingWithThePickerOpenEndsItsWait, pickerDoesNotHideAnotherSaveFromClose,
+    closingWithTheEditorQuestionOpenEndsItsWait, aLinkQuestionWaitsForTheEditorQuestion, closingWithThePickerOpenEndsItsWait, pickerDoesNotHideAnotherSaveFromClose,
     theChosenFolderIsASaveAgain, aFinishedLateWriteStillGetsReloadReview, theRolecallCommandOpensTheApp,
     theFirstRunCreatesAWorkspace, aMissingWorkspaceIsReplaced, openingTwiceShowsTheFirstWindow,
     openingAgainWhileStartingSaysSo, closingTheStartingNoticeEndsRolecall,

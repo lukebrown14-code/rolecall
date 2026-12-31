@@ -67,6 +67,7 @@ func statsInt(t *testing.T, s string) int {
 // Stats draws internal/reporting's and internal/schedule's figures, for All Tracks and for
 // each Track, so the page and the core can never count differently.
 func TestStatsNumbersAreTheReports(t *testing.T) {
+	t.Parallel()
 	r := startStats(t)
 	s, err := store.OpenWorkspace(r.root)
 	if err != nil {
@@ -390,6 +391,7 @@ func statsCheckUnreadable(t *testing.T, page string, want reporting.StatsReport)
 // The Track filter lives in the URL, By Track is hidden on one Track, and the report
 // re-fetches itself when an Application changes.
 func TestStatsTrackFilterAndLiveRefresh(t *testing.T) {
+	t.Parallel()
 	r := startStats(t)
 	all := r.page("/stats")
 	if !strings.Contains(all, `<h2>By Track</h2>`) {
@@ -440,6 +442,7 @@ func TestStatsTrackFilterAndLiveRefresh(t *testing.T) {
 // The sections are laid out as the approved design: the funnel and the Response rate, the
 // weekly chart and By Track, then Now across the row, then Closure and Insights.
 func TestStatsLayoutOrder(t *testing.T) {
+	t.Parallel()
 	r := startStats(t)
 	page := r.page("/stats")
 	order := []string{"<h2>Progress by Status</h2>", "<h2>Response rate</h2>", "<h2>Applied per week</h2>", "<h2>By Track</h2>", "<h2>Now</h2>", "<h2>Closure</h2>", "<h2>Insights</h2>"}
@@ -537,6 +540,7 @@ func TestStatsEmptyDenominatorIsADash(t *testing.T) {
 
 // The page asks for no script or style of its own, and every address is built with path.
 func TestStatsHasNoInlineScriptOrStyle(t *testing.T) {
+	t.Parallel()
 	r := startStats(t)
 	cookie := r.signIn()
 	res := r.send(http.MethodGet, "/stats", func(q *http.Request) { q.AddCookie(cookie) })

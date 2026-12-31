@@ -215,19 +215,29 @@ with a missing or unsupported database needs a complete backup restored to a new
 
 ## Plugin workflows
 
-The Plugin exposes the Rolecall skill, which routes requests to these workflows.
+The Plugin exposes the Rolecall skill (`plugin/skills/rolecall/SKILL.md`), which routes requests to focused guides under `plugin/skills/rolecall/references/`.
 
-| Workflow | Writes |
+| Guide | Purpose and MCP writes |
 |---|---|
-| `capture-job` | a Lead record and its `jd.md` via `capture_lead` |
-| `create-profile` | creates or updates the Owner's Profile from a resume or guided questions, then gets Owner approval |
-| `find-jobs` | runs the Sweep (`run_sweep`), triages, creates a Lead folder per role worth a look (as `capture-job`; when the ad text cannot be read, `jd.md` is a short stub with the URL and the triage reason, never invented text) |
-| `assess-fit` | saves structured Fit and its reasoning via `set_role_assessment` |
-| `prepare-documents` | `resume.md`, `gaps.md` and `cover-letter.md` when required or requested. Records the Cover letter requirement and builds with `build_documents` |
-| `draft-follow-up` | `follow-up.md` (a message for the Owner to send; the Desktop app never sends it). It says when the Owner last followed up and reminds them to record the follow-up once sent; recording it is the Owner's action, so the skill never writes `followed_up` |
-| `import-applications` | Applications from a CSV export via `import_applications` (approximate Status history, `notes.md` from the notes column). The Owner confirms the mapping after a preview |
-| `interview-prep` | `prep.md` (likely questions, a STAR story from the Profile per gap, questions to ask; nothing the Profile cannot evidence) |
-| `answer-questions` | `answers.md` (answers to pasted application-form questions from `jd.md` and the Profile) |
+| `import-applications` | imports Applications from a CSV/TSV export via `import_applications` after an Owner-approved preview |
+| `create-profile` | creates or updates the Profile via `profile_onboarding` (or Profile tools after Owner review) |
+| `capture-conversation` | records explicit or confirmed facts and reusable answers via `capture_evidence`, `correct_evidence`, `capture_form_answer` and `correct_form_answer` |
+| `edit-profile` | edits or restores Profile sections/files and retires facts (`replace_profile_section`, `replace_profile_file`, `retire_evidence`, `restore_profile_version`) |
+| `remove` | removes or restores form answers, Documents, attached files, CVs, Tracks and target roles (`delete_*`, `remove_*`, `restore_*`) |
+| `settings` | updates or restores Workspace settings and search preferences (`update_settings`, `edit_source`, `restore_setting`, `save_search_preferences`) |
+| `capture-job` | fetches and saves a manual Lead and its `jd.md` via `fetch_ad` and `capture_lead` |
+| `edit-application` | corrects or restores Application fields, Interest, `notes.md` and Status (`edit_application`, `set_interest`, `edit_notes`, `restore_application_version`, `move_application`) |
+| `find-jobs` | checks saved listings and rules, runs `run_sweep` and Harness searches, deduplicates via `lookup_discovery` and saves qualifying Leads via `discover_lead` (incomplete or inaccessible ads are reported for review, never invented) |
+| `lookup` | read-only lookup of saved Applications, deadlines and overdue follow-ups (`list_applications`, `get_application`) |
+| `track-positioning` | manages Tracks, target role families and Track positioning (`create_track`, `save_target_role`, `save_track_positioning`, `apply_track_suggestion`) |
+| `career-advice` | read-only career direction, transferable-skill and Resume gap advice grounded in `rolecall://profile` |
+| `assess-fit` | saves structured Fit and predicted Interest via `set_role_assessment` (or legacy `set_fit`) |
+| `prepare-documents` | writes `resume.md`, `gaps.md` and `cover-letter.md` (or `cv/<name>.md`), adjusts Template presets and builds PDFs via `build_documents` / `build_cv` |
+| `answer-questions` | drafts `answers.md` from `jd.md`, Profile and `form-answers.yml`, and records stated salary expectations |
+| `submit` | coordinates an Owner-approved browser submission attempt via `browser_submission` (`prepare` → `approve` → `confirm` / `not_received`) |
+| `interview-prep` | saves private per-event interview or assessment practice via `save_interview_preparation` (preserving any legacy `prep.md` intact) |
+| `draft-follow-up` | writes `follow-up.md` for the Owner to send (never sets `followed_up`, which records the Owner's own action) |
+| `help` / `app` | read-only help on Rolecall screens, CLI commands and setup |
 
 Workflow-driven Status changes require the Owner’s explicit request, except Status changes that are part of a tool’s documented behavior. Never touch
 `notes.md`, `sent/`, or the profile fact table without Owner approval.
