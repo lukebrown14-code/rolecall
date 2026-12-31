@@ -283,7 +283,8 @@ func desktopCommand(dir string) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	go runReminders(runCtx, server)
+	stopReminders := startReminders(runCtx, server, runReminders)
+	defer stopReminders()
 	serveErr := make(chan error, 1)
 	go func() {
 		serveErr <- server.Serve(runCtx)
@@ -312,7 +313,8 @@ func browserCommand(dir string, noOpen bool, stdin io.Reader, stdout, stderr io.
 	}
 	ctx, stop := untilStopped()
 	defer stop()
-	go runReminders(ctx, server)
+	stopReminders := startReminders(ctx, server, runReminders)
+	defer stopReminders()
 	if _, err := fmt.Fprintf(stdout, "Rolecall is at %s\nThe link signs in once. Press Enter for a new one, or Ctrl+C to stop.\n",
 		server.URL()); err != nil {
 		server.Close()
