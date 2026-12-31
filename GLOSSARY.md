@@ -100,7 +100,7 @@ One place the Owner looks for roles, as an entry in the Source registry: an api 
 _Avoid_: board (alone), feed
 
 **Search rule**:
-A Workspace setting that rules a role out without judgement: a posting-age limit, an applicant cap per Source, a contract-length preference. Applied by the Sweep, by the Lead writer and by a rules check over saved Applications. Writing style is not a Search rule.
+A Workspace setting that rules a role out without judgement: a posting-age limit, an applicant cap per Source, a contract-length preference, or a title pattern to exclude. Applied by the Sweep, by the Lead writer and by a rules check over saved Applications. Writing style is not a Search rule.
 _Avoid_: filter (for the setting), preference
 
 **Sweep**:

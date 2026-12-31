@@ -94,7 +94,7 @@ func writeTools(w *writer) []Tool {
 		writeTool(w, "capture_lead", "Save a job ad as a new Lead: its record, folder and jd.md. For a web ad, call fetch_ad and send its ad_ref in place of jd_markdown and jd_completeness: "+
 			"the text it read is saved whole, with url, title, company, posted and closes where you leave them out, and what you give wins. It makes no web request. "+
 			"Otherwise send the pasted text as jd_markdown. Refused, saying why, when a saved Application is likely the same role, "+
-			"or when the ad is past the Search rules' age limit or applicant cap. allow_duplicate and ignore_search_rules override those, "+
+			"or when the ad is past the Search rules' age limit or applicant cap, or its title matches an excluded word. allow_duplicate and ignore_search_rules override those, "+
 			"only when the Owner asked for this ad to be saved anyway, and no Search rule dismisses it afterwards. Pass on any warnings to the Owner. "+
 			textLimits+" jd_markdown takes at most "+markdownLimit+".",
 			Additive, (*writer).captureLead),
@@ -218,7 +218,7 @@ type captureLeadInput struct {
 	Currency               string   `json:"currency,omitempty" jsonschema:"ISO 4217 code, such as AUD"`
 	// The two overrides are options of the call, not meta.yml keys.
 	AllowDuplicate    bool `json:"allow_duplicate,omitempty" jsonschema:"save the ad although a saved Application is likely the same role or came from the same listing; set only when the Owner asked for this ad to be saved anyway"`
-	IgnoreSearchRules bool `json:"ignore_search_rules,omitempty" jsonschema:"save the ad although it is past the Search rules' age limit or applicant cap; set only when the Owner asked for this ad to be saved anyway"`
+	IgnoreSearchRules bool `json:"ignore_search_rules,omitempty" jsonschema:"save the ad although it is past the Search rules' age limit or applicant cap, or its title matches an excluded word; set only when the Owner asked for this ad to be saved anyway"`
 
 	AdRef string `json:"ad_ref,omitempty" jsonschema:"capture_lead only: the reference fetch_ad returned, to save the text it read"`
 	// from is the kept ad AdRef named, once useKeptAd has filled the fields from it.
@@ -363,7 +363,7 @@ func (w *writer) ruleFindings(keys map[string]string, jd string, now time.Time) 
 	for _, f := range findings {
 		finding := f.Reason + ": " + f.Note
 		switch {
-		case f.Certain && (f.Reason == store.FilterExpired || f.Reason == store.FilterApplicantCap):
+		case f.Certain && (f.Reason == store.FilterExpired || f.Reason == store.FilterApplicantCap || f.Reason == store.FilterTitle):
 			broken = append(broken, finding)
 		case f.Certain:
 			warnings = append(warnings, "check this before spending time on it, "+finding)

@@ -209,6 +209,26 @@ func equalFiles(a, b map[string]string) bool {
 	return true
 }
 
+func TestTitleDismissalStoresAReasonV0112CanRead(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"],"search_rules":{"exclude_titles":["Engineer"]}}`)
+	putApplication(t, root, "harness-lead", "added_by: agent\n", "Lead")
+	session := rulesSession(t, root)
+	const id = "SWE/harness-lead"
+	got := decode[applyRulesOut](t, callTool(t, session, "apply_rules", map[string]any{"ids": []string{id}}))
+	if !slices.Equal(got.Dismissed, []string{id}) || len(got.Results) != 1 || got.Results[0].Reason != "title" {
+		t.Fatalf("apply_rules = %+v", got)
+	}
+	// v0.11.2 accepts blocker and reads the explanation from the existing filter_note field.
+	meta := recordText(t, root, id)
+	for _, want := range []string{`filter_reason: "blocker"`, `filter_note: "title contains Engineer"`, "status: Dismissed"} {
+		if !strings.Contains(meta, want) {
+			t.Errorf("stored record is missing %s:\n%s", want, meta)
+		}
+	}
+}
+
 func TestApplyRulesReportsEveryID(t *testing.T) {
 	t.Parallel()
 	root := ruleWorkspace(t)

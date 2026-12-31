@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 func TestSettingsPlacesAndRemote(t *testing.T) {
@@ -71,6 +73,50 @@ func TestSettingsRuleWritesAndRefusals(t *testing.T) {
 		t.Errorf("sponsorship shows %q, want No", got)
 	}
 	says(t, rule("nonsense", "1"), "no such setting")
+}
+
+// exclude_titles is typed as a list of words and cleared with empty text.
+func TestSettingsExcludeTitles(t *testing.T) {
+	t.Parallel()
+	s := settingsStart(t)
+	const id = "rule-" + store.RuleExcludeTitles
+	rule := func(value string) string {
+		return s.post("/settings/rule", url.Values{"key": {id}, "value": {value}})
+	}
+	says(t, rule("Lead, Staff"), "Saved · Skip titles with these words: Lead, Staff")
+	if ws := s.file(); !strings.Contains(ws, `"exclude_titles"`) || !strings.Contains(ws, `"Lead"`) || !strings.Contains(ws, `"Staff"`) {
+		t.Errorf("the saved rule is not in the settings: %s", ws)
+	}
+	for _, invalid := range []string{",", "Lead\nEngineer"} {
+		before := s.file()
+		if got := rule(invalid); !strings.Contains(got, `class="error-text" role="alert"`) || s.file() != before {
+			t.Errorf("invalid title input %q was not refused with the old list intact", invalid)
+		}
+	}
+	says(t, rule(""), "Saved · Skip titles with these words: no limit")
+	if ws := s.file(); strings.Contains(ws, `"exclude_titles"`) {
+		t.Errorf("the cleared rule is still set: %s", ws)
+	}
+	// The Listing limits page offers the rule.
+	if row := settingRow(t, s.get("/settings?page=listing-limits"), id); !strings.Contains(row, "Skip titles with these words") {
+		t.Errorf("the Listing limits page lacks the title rule: %s", row)
+	}
+}
+
+func TestListingLimitPlaceholders(t *testing.T) {
+	t.Parallel()
+	s := settingsStart(t)
+	for _, key := range []string{store.RuleMaxPostingAge, store.RuleMaxContract} {
+		s.post("/settings/rule", url.Values{"key": {"rule-" + key}, "value": {""}})
+	}
+	page := s.get("/settings?page=listing-limits")
+	const placeholder = `placeholder="Lead, Staff, Principal"`
+	says(t, settingRow(t, page, "rule-"+store.RuleExcludeTitles), placeholder)
+	for _, key := range []string{store.RuleMaxPostingAge, store.RuleExpiryWarning, store.RuleMaxContract} {
+		if row := settingRow(t, page, "rule-"+key); strings.Contains(row, placeholder) {
+			t.Errorf("numeric rule %s has the title placeholder", key)
+		}
+	}
 }
 
 // Each vague age is kept, skipped or forgotten by itself.
