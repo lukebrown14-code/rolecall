@@ -430,13 +430,41 @@ func restoreTrack(tx *sql.Tx, t trackSnapshot) error {
 			return err
 		}
 	}
-	for _, v := range t.Skips {
-		if _, err := tx.Exec("INSERT INTO skipped_ads(track_id,"+skipColumns+") VALUES(?,?,?,?,?,?,?,?)", id, v.AdKey, v.Reason, v.Title, v.Company, v.URL, v.Date, v.PreferencesRevision); err != nil {
-			return err
-		}
+	if err := restoreSkips(tx, id, t.Skips); err != nil {
+		return err
 	}
 	for _, r := range t.Roles {
 		if err := restoreRole(tx, r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Both Undo and Restore can bring back a Track after another Track saved
+// one of its ads. Compare posting keys, falling back to company and title
+// only when neither side has a posting URL. Skips retain no ad text.
+func restoreSkips(tx *sql.Tx, id int64, skips []SkippedAd) error {
+	if len(skips) == 0 {
+		return nil
+	}
+	saved := map[string]bool{}
+	err := queried(tx, func(rows *sql.Rows) error {
+		var address, company, title string
+		if err := rows.Scan(&address, &company, &title); err != nil {
+			return err
+		}
+		saved[skipKey(address, company, title, "")] = true
+		return nil
+	}, "SELECT coalesce(url,''),company,title FROM applications")
+	if err != nil {
+		return err
+	}
+	for _, v := range skips {
+		if saved[v.AdKey] || (v.Title != "" && saved[skipKey(v.URL, v.Company, v.Title, "")]) {
+			continue
+		}
+		if _, err := tx.Exec("INSERT INTO skipped_ads(track_id,"+skipColumns+") VALUES(?,?,?,?,?,?,?,?)", id, v.AdKey, v.Reason, v.Title, v.Company, v.URL, v.Date, v.PreferencesRevision); err != nil {
 			return err
 		}
 	}

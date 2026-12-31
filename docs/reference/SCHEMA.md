@@ -49,8 +49,11 @@ stay blank until the client records the ad again. Rolecall keeps no ad text
 and creates no Application or folder for a skip.
 
 Backups include these rows. The portable export lists them in `skipped-ads.json`.
-Deleting and restoring a Track takes its Skipped ads with it. Saving a matching
-Lead removes the row. **Save as Lead** on the Track page sets `filter_overruled`
+Deleting and restoring a Track takes its Skipped ads with it. Saving a Lead
+removes the matching skip from every Track. Undo and Restore leave out ads
+already saved on another Track. When neither record has a posting URL, they
+compare the company and title because the skip has no ad text.
+**Save as Lead** on the Track page sets `filter_overruled`
 so Search rules leave that Lead alone.
 
 ## Legacy import and field names

@@ -392,7 +392,7 @@ No ad text is kept. A `review` or `duplicate` creates no entry.
 `lookup_discovery` returns `assess` with `previous_skip` after a one-off threshold,
 when the revision is unknown or when preferences (including inherited values)
 or Search rules change. The Owner can open Settings → Tracks, choose a Track
-and use **Save as Lead** once the job details are known. This removes the skip
+and use **Save as Lead** once the job details are known. This clears the skip from every Track
 and protects the Lead from Search rules.
 
 **Saving a refused ad.** Use overrides only when the Owner asks to save the ad anyway.

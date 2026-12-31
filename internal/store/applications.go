@@ -699,12 +699,11 @@ func (s *Store) createApplication(folder string, row *applicationColumnsRow, a *
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	app, err := s.insertRow(tx, folder, row)
-	if err != nil {
+	if _, err = s.insertRow(tx, folder, row); err != nil {
 		return err
 	}
 	if skippedKey != "" {
-		if _, err = tx.Exec("DELETE FROM skipped_ads WHERE track_id=(SELECT id FROM tracks WHERE name=?) AND ad_key=?", app.Track, skippedKey); err != nil {
+		if _, err = tx.Exec("DELETE FROM skipped_ads WHERE ad_key=?", skippedKey); err != nil {
 			return err
 		}
 	}

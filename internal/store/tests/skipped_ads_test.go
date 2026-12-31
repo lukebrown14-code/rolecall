@@ -86,3 +86,59 @@ func TestSkippedAdsSurviveTrackRemovalBackupAndExport(t *testing.T) {
 		t.Fatalf("export = %+v, %v", got, err)
 	}
 }
+
+func TestSavingSkippedAdClearsEveryTrack(t *testing.T) {
+	t.Parallel()
+	for _, address := range []string{"https://example.test/data", ""} {
+		t.Run("url="+address, func(t *testing.T) {
+			s := settingsStore(t, `{"tracks":["Data","SWE","Design","Research"]}`)
+			for _, track := range []string{"Data", "SWE", "Design", "Research"} {
+				ad := store.SkippedAd{Track: track, Title: "Analyst", Company: "Cloud Ferry", URL: address, Reason: "Minimum Fit is Medium"}
+				if _, err := s.DiscoverySkip(ad, "A private ad"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			list := func(track string) []store.SkippedAd {
+				t.Helper()
+				ads, err := s.SkippedAds(track)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return ads
+			}
+			key := list("Data")[0].AdKey
+			const other = "https://example.test/different-opening"
+			for _, track := range []string{"Data", "SWE", "Design", "Research"} {
+				if _, err := s.DiscoverySkip(store.SkippedAd{Track: track, Company: "Cloud Ferry", Title: "Analyst", URL: other, Reason: "Different opening"}, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rev, err := s.TrackRevision("Design")
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, err := s.DeleteTrack("Design", rev)
+			if err != nil {
+				t.Fatal(err)
+			}
+			undo, err := s.Undoable(func(s *store.Store) error { return s.SetTracks([]string{"Data", "SWE"}) }, "changed", "Research")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = s.SaveSkippedAd("Data", key, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if err = undo(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = s.RestoreDeleted(id, ""); err != nil {
+				t.Fatal(err)
+			}
+			for _, track := range []string{"Data", "SWE", "Design", "Research"} {
+				if ads := list(track); len(ads) != 1 || ads[0].URL != other {
+					t.Errorf("%s unexpected skips: %+v", track, ads)
+				}
+			}
+		})
+	}
+}
