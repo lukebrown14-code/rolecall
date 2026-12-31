@@ -1,0 +1,6 @@
+schema: 1
+at: 2026-11-07T01:30:00Z
+files:
+  - {path: "resume.md", bytes: 27}
+  - {path: "jd.md", bytes: 0}
+  - {path: "out/Alex Quinn Resume Site Engineer.pdf", bytes: 43}

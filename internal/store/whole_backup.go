@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -1011,6 +1012,28 @@ func checkWhole(source, stage string, seal, data []byte, to map[string]string) (
 	return list, unmade, errors.Join(checkDatabase(db, true), db.Close())
 }
 
+// lostToWindows is the first entry the backup at source is missing because Windows cannot hold the
+// name it is stored under, or "", and the list without such entries. A backup that misses only
+// those is whole where it was made.
+func (l backupList) lostToWindows(source string) (first string, kept backupList) {
+	kept = l
+	if !windowsNames {
+		return "", kept
+	}
+	kept.entries = maps.Clone(l.entries)
+	for _, name := range slices.Sorted(maps.Keys(l.entries)) {
+		stored := l.entries[name].stored
+		if stored == "" || !slices.ContainsFunc(strings.Split(stored, "/"), func(part string) bool { return !windowsHolds(part) }) {
+			continue
+		}
+		if _, err := os.Lstat(storedPath(source, stored)); errors.Is(err, os.ErrNotExist) {
+			first = cmp.Or(first, name)
+			delete(kept.entries, name)
+		}
+	}
+	return first, kept
+}
+
 // restoreWhole copies the whole backup at source to stage. It reports what the backup never
 // held, and what is in it that the list does not name.
 func restoreWhole(source, stage string, seal, data []byte, folds bool, report *RestoreReport) (restorePlan, error) {
@@ -1032,6 +1055,14 @@ func restoreWhole(source, stage string, seal, data []byte, folds bool, report *R
 	if err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return plan, collided(err, stage, plan.names, func(name string) string { return plan.to[name] })
+		}
+		if name, kept := list.lostToWindows(source); name != "" && errors.Is(err, os.ErrNotExist) {
+			// Only what Windows could not keep is excused, so the rest is checked too.
+			if _, err := kept.checkCopy(source, "", nil); err != nil {
+				return plan, fmt.Errorf("backup is damaged or incomplete: %w. It is also missing %q, a name Windows cannot store", err, name)
+			}
+			return plan, fmt.Errorf("Windows cannot store the name %q, so this copy of the backup is missing it. "+
+				"Restore the original backup on the computer that made it. Nothing was restored here", name)
 		}
 		return plan, fmt.Errorf("backup is damaged or incomplete: %w", err)
 	}

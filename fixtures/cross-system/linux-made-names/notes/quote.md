@@ -1,0 +1,1 @@
+fictional notes/quote.md
