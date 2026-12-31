@@ -12,16 +12,17 @@ import (
 // gitignoreFile is the Workspace's own .gitignore.
 const gitignoreFile = ".gitignore"
 
-// ignoredLines are what the Workspace's git repository leaves out: the lock is an empty
-// file that exists only for flock, and .previous/ holds one kept copy of text a write
-// replaced (SCHEMA.md). Neither is source, and the copies can hold an old Profile.
-var ignoredLines = []string{lockFile, previousDir + "/"}
+// ignoredLines are the Workspace locks, the update backup identity, and .previous/,
+// which can hold earlier versions of private Workspace text (SCHEMA.md).
+var ignoredLines = []string{lockFile, updateUseFile, updateWorkspaceID, previousDir + "/"}
 
 // ignoreSpellings is every line of a .gitignore that already ignores one of ignoredLines,
 // whatever it is written as. The lock sits in the Workspace's top folder only; .previous/
 // sits beside each file it keeps a copy of, so it has to match at any depth.
 var ignoreSpellings = map[string][]string{
 	lockFile:          {lockFile, "/" + lockFile, "**/" + lockFile},
+	updateUseFile:     {updateUseFile, "/" + updateUseFile, "**/" + updateUseFile},
+	updateWorkspaceID: {updateWorkspaceID, "/" + updateWorkspaceID, "**/" + updateWorkspaceID},
 	previousDir + "/": {previousDir, previousDir + "/", "**/" + previousDir, "**/" + previousDir + "/"},
 }
 

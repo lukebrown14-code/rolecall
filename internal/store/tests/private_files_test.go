@@ -35,6 +35,11 @@ func oneNote(t *testing.T, notes []string, want string) {
 
 func TestOpeningMakesOnlyRolecallsFilesPrivate(t *testing.T) {
 	root := restartDatabase(t)
+	for _, name := range []string{".rolecall-update-use", ".rolecall-update-id"} {
+		if err := os.WriteFile(filepath.Join(root, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, name := range []string{"holiday.jpg", "Rolecall talk.pptx", ".meta-family", ".rolecall-talk/slides.md", ".git/config", ".previous/old.md"} {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -56,7 +61,7 @@ func TestOpeningMakesOnlyRolecallsFilesPrivate(t *testing.T) {
 	if !slices.Contains(k.Folders, real) {
 		t.Errorf("the Workspace folder is not among %q", k.Folders)
 	}
-	for _, name := range []string{"rolecall.sqlite", "jobs", "jobs/SWE", ".rolecall-original", ".previous/old.md"} {
+	for _, name := range []string{"rolecall.sqlite", "jobs", "jobs/SWE", ".rolecall-update-use", ".rolecall-update-id", ".rolecall-original", ".previous/old.md"} {
 		if !slices.Contains(k.Insides, filepath.Join(real, filepath.FromSlash(name))) {
 			t.Errorf("%s was left as it was", name)
 		}
@@ -310,7 +315,7 @@ func TestALinkAmongWhatWasLeftIsNotFollowed(t *testing.T) {
 		}
 	}
 	k := testenv.UseKeeper(t, &testenv.Keeper{Tight: true})
-	oneNote(t, openNoted(t, root).PrivacyNotes(), ": .rolecall-import-7, .rolecall-import-8.")
+	oneNote(t, openNoted(t, root).PrivacyNotes(), ": .rolecall-copy-9, .rolecall-import-7, .rolecall-import-8.")
 	if len(k.Looked) != 0 {
 		t.Errorf("looked where a link leads: %q", k.Looked)
 	}
@@ -405,4 +410,45 @@ func TestANewLockFileIsPrivateFromTheStart(t *testing.T) {
 	if !slices.ContainsFunc(k.NewFiles, func(path string) bool { return filepath.Base(path) == ".rolecall-lock" }) {
 		t.Errorf("made private = %q", k.NewFiles)
 	}
+}
+
+// A crash while an old update backup was removed leaves it in a folder beside the Workspace. Nobody
+// has looked at what is in it, so it is named even when the folder itself is private.
+func TestARetiringBackupLeftBesideTheWorkspaceIsNamed(t *testing.T) {
+	root := restartDatabase(t)
+	left := filepath.Join(filepath.Dir(root), ".rolecall-retiring-6")
+	if err := os.MkdirAll(filepath.Join(left, "001-backup-update-1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	k := testenv.UseKeeper(t, &testenv.Keeper{Tight: true})
+	oneNote(t, openNoted(t, root).PrivacyNotes(), ": .rolecall-retiring-6.")
+	if slices.ContainsFunc(slices.Concat(k.Folders, k.Insides), func(path string) bool { return strings.Contains(path, "-retiring-") }) {
+		t.Error("it was changed")
+	}
+}
+
+func TestUpdateBackupsArePrivateFromTheStart(t *testing.T) {
+	s := openNoted(t, restartDatabase(t))
+	k := testenv.UseKeeper(t, &testenv.Keeper{})
+	made := func(name string) bool {
+		return slices.ContainsFunc(k.NewFolders, func(path string) bool { return strings.HasPrefix(filepath.Base(path), name) })
+	}
+	for range 4 { // one more than are kept
+		if _, err := s.BackupForUpdate(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{".rolecall-copy-", ".rolecall-retiring-"} {
+		if !made(name) {
+			t.Errorf("%s… is not among %q", name, k.NewFolders)
+		}
+	}
+	if notes := s.PrivacyNotes(); len(notes) != 0 {
+		t.Errorf("notes = %q", notes)
+	}
+	k.NewErr = private.ErrRules
+	if _, err := s.BackupForUpdate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	oneNote(t, s.PrivacyNotes(), "The backup Rolecall saved beside this Workspace could not be made private")
 }

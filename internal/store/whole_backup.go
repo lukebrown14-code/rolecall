@@ -146,7 +146,7 @@ type wholeCopy struct {
 	aliases map[string]string
 }
 
-func newWholeCopy(root string) (*wholeCopy, error) {
+func newWholeCopy(root string, extraReserved ...string) (*wholeCopy, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, err
@@ -156,10 +156,11 @@ func newWholeCopy(root string) (*wholeCopy, error) {
 	for _, entry := range entries {
 		taken[strings.ToLower(entry.Name())] = true
 	}
+	reserved := append([]string{backupListName, backupSeal}, extraReserved...)
 	for _, entry := range entries {
 		name := entry.Name()
 		// Compared ignoring case, as some disks do.
-		if !strings.EqualFold(name, backupListName) && !strings.EqualFold(name, backupSeal) {
+		if !slices.ContainsFunc(reserved, func(r string) bool { return strings.EqualFold(name, r) }) {
 			continue
 		}
 		alias := name + ".yours"
@@ -492,13 +493,22 @@ func (s *Store) backupWhole(version int, upgrading bool, watch *databaseWatch) (
 	if err != nil {
 		return nil, err
 	}
+	return s.saveWholeBackup(dest, version, upgrading, watch, "")
+}
+
+func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch *databaseWatch, updateID string) (*savedBackup, error) {
 	root, err := resolve(s.root)
 	if err != nil {
 		return nil, err
 	}
 	saved := &savedBackup{path: dest}
+	forUpdate := updateID != ""
+	var reserved []string
+	if forUpdate {
+		reserved = []string{updateBackupMarker}
+	}
 	exposed, err := publishCopy([]string{root}, dest, func(stage string) error {
-		w, err := newWholeCopy(root)
+		w, err := newWholeCopy(root, reserved...)
 		if err != nil {
 			return err
 		}
@@ -512,6 +522,9 @@ func (s *Store) backupWhole(version int, upgrading bool, watch *databaseWatch) (
 				return err
 			}
 			if sum == "" {
+				if forUpdate {
+					return errors.New("the Workspace database could not be copied for the update backup")
+				}
 				// The files themselves, but for the index SQLite makes again.
 				sqlite = []string{databaseName + "-shm"}
 			} else {
@@ -527,13 +540,15 @@ func (s *Store) backupWhole(version int, upgrading bool, watch *databaseWatch) (
 		if err := atStep(w.root, stepDatabase); err != nil {
 			return err
 		}
-		earlier, err := w.earlier(dest, version, database)
-		if err != nil {
-			return err
-		}
-		if earlier != nil {
-			saved = earlier
-			return errKept
+		if !forUpdate {
+			earlier, err := w.earlier(dest, version, database)
+			if err != nil {
+				return err
+			}
+			if earlier != nil {
+				saved = earlier
+				return errKept
+			}
 		}
 		if saved.list.entries, err = w.copyTo(stage, keep); err != nil {
 			return err
@@ -550,8 +565,18 @@ func (s *Store) backupWhole(version int, upgrading bool, watch *databaseWatch) (
 		if err := sealWhole(stage, saved.list); err != nil {
 			return err
 		}
-		if err := writeNew(filepath.Join(stage, backupListName), saved.list.bytes()); err != nil {
+		list := saved.list.bytes()
+		if err := writeNew(filepath.Join(stage, backupListName), list); err != nil {
 			return err
+		}
+		if forUpdate {
+			seal, err := readRegular(filepath.Join(stage, backupSeal))
+			if err != nil {
+				return err
+			}
+			if err := writeNew(filepath.Join(stage, updateBackupMarker), updateBackupMark(updateID, dest, list, seal, false)); err != nil {
+				return err
+			}
 		}
 		if err := atStep(w.root, stepListed); err != nil {
 			return err
@@ -582,11 +607,11 @@ var databaseFiles = []string{databaseName, databaseName + "-wal", databaseName +
 // skipping leaves out files, and a lock with nothing in it, at the folder's root.
 func skipping(files []string) func(string, fs.DirEntry) bool {
 	return func(name string, entry fs.DirEntry) bool {
-		if name == lockFile {
+		if name == lockFile || name == updateUseFile {
 			info, err := entry.Info()
 			return err == nil && info.Mode().IsRegular() && info.Size() == 0
 		}
-		return entry.Type().IsRegular() && slices.Contains(files, name)
+		return entry.Type().IsRegular() && (name == updateWorkspaceID || slices.Contains(files, name))
 	}
 }
 

@@ -40,7 +40,8 @@ func WithUpdates(version, endpoint string) Option {
 // UpdateInstaller is how this kind of install takes an update (ADR-0026).
 type UpdateInstaller struct {
 	// Keys are the public halves of the keys this project may sign a release with. One
-	// signature from any of them is enough, so that a new key can replace an old one.
+	// signature from any of them is enough. Tests supply their own keys; installed copies
+	// use the built-in keys when this list is empty.
 	Keys []ed25519.PublicKey
 	// File is the name of the release file this install takes.
 	File string
@@ -67,8 +68,7 @@ type UpdateInstaller struct {
 	Install func(ctx context.Context, update io.Reader) error
 }
 
-// WithUpdateInstaller lets the Owner install an update from inside the app. Nothing uses it
-// yet: #554 adds the update, and #555 and #556 the installer for each system.
+// WithUpdateInstaller supplies the package and the handoff for this kind of install.
 func WithUpdateInstaller(i UpdateInstaller) Option {
 	return func(c *config) { c.updateInstaller = &i }
 }
@@ -77,12 +77,14 @@ type updateChecks struct {
 	version, endpoint string
 	mu                sync.RWMutex
 	available         releaseInfo
+	preparing         sync.Mutex
 	settings          string
 }
 
 type releaseInfo struct {
 	Tag      string
 	Security bool
+	Assets   []releaseAsset
 	Notes    []releaseNote
 	Limited  bool
 }
@@ -153,11 +155,12 @@ func (u *updateChecks) fetch(ctx context.Context) ([]byte, error) {
 
 func (u *updateChecks) parseReleases(data []byte) (releaseInfo, error) {
 	type publishedRelease struct {
-		Tag        string    `json:"tag_name"`
-		Body       string    `json:"body"`
-		Published  time.Time `json:"published_at"`
-		Draft      bool      `json:"draft"`
-		Prerelease bool      `json:"prerelease"`
+		Tag        string         `json:"tag_name"`
+		Body       string         `json:"body"`
+		Published  time.Time      `json:"published_at"`
+		Draft      bool           `json:"draft"`
+		Prerelease bool           `json:"prerelease"`
+		Assets     []releaseAsset `json:"assets"`
 	}
 	var published []publishedRelease
 	// An explicit endpoint can also serve GitHub's single-release response.
@@ -191,6 +194,10 @@ func (u *updateChecks) parseReleases(data []byte) (releaseInfo, error) {
 		}
 		oldestNewer = oldestNewer && newer
 		if newer {
+			newest, _ := newerRelease(release.Tag, found.Tag)
+			if found.Tag == "" || newest {
+				found.Tag, found.Assets = release.Tag, release.Assets
+			}
 			security := securityRelease(release.Body)
 			found.Security = found.Security || security
 			found.Notes = append(found.Notes, makeReleaseNote(release.Tag, release.Body, release.Published, security))
@@ -205,9 +212,6 @@ func (u *updateChecks) parseReleases(data []byte) (releaseInfo, error) {
 		}
 		return 0
 	})
-	if len(found.Notes) > 0 {
-		found.Tag = found.Notes[0].Tag
-	}
 	found.Limited = oldestNewer
 	return found, nil
 }
@@ -316,6 +320,16 @@ func (a *app) updateRoutes(r router, t *template.Template) {
 	if a.server == nil || a.server.updates == nil {
 		return
 	}
+	r.post("/updates/install", func(w http.ResponseWriter, req *http.Request) {
+		// A slow connection may take longer than the normal page deadline.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(prepareTimeout + time.Minute))
+		err := a.prepareUpdate(req.Context())
+		answer := updateInstallAnswer{Message: "The update was checked and handed to the installer."}
+		if err != nil {
+			answer = updateInstallAnswer{Message: err.Error(), Retry: a.server.cfg.updateInstaller != nil}
+		}
+		draw(w, t, "update-install-answer", answer)
+	})
 	r.get("/updates/notice", func(w http.ResponseWriter, _ *http.Request) {
 		draw(w, t, "update-refresh", a.updateView())
 	})

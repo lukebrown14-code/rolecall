@@ -603,10 +603,10 @@ func TestCLIDoctorFixIgnoresTheLockAndKeptCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if out := run("doctor", "--fix"); !strings.Contains(out, "FIXED: Added .rolecall-lock and .previous/ to the Workspace .gitignore.") {
+	if out := run("doctor", "--fix"); !strings.Contains(out, "FIXED: Added .rolecall-lock and .rolecall-update-use and .rolecall-update-id and .previous/ to the Workspace .gitignore.") {
 		t.Errorf("doctor --fix output:\n%s", out)
 	}
-	if got, _ := os.ReadFile(path); string(got) != "*.swp\n.rolecall-lock\n.previous/\n" {
+	if got, _ := os.ReadFile(path); string(got) != "*.swp\n.rolecall-lock\n.rolecall-update-use\n.rolecall-update-id\n.previous/\n" {
 		t.Errorf(".gitignore = %q, want the Owner's line kept and two added", got)
 	}
 	if out := run("doctor", "--fix"); strings.Contains(out, ".gitignore") {

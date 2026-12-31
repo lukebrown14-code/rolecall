@@ -59,8 +59,10 @@ func (accessLists) File(path string) error {
 
 func (accessLists) NewFile(path string) (f *os.File, exposed, err error) {
 	const share = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE
+	// Without the second, Windows makes a file where a link at path leads, if none is there.
+	const how = windows.FILE_ATTRIBUTE_NORMAL | windows.FILE_FLAG_OPEN_REPARSE_POINT
 	exposed, err = makeNew("open", path, "", func(name *uint16, list *windows.SecurityAttributes) error {
-		h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, share, list, windows.CREATE_NEW, windows.FILE_ATTRIBUTE_NORMAL, 0)
+		h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, share, list, windows.CREATE_NEW, how, 0)
 		if err == nil {
 			f = os.NewFile(uintptr(h), path)
 		}
@@ -70,6 +72,10 @@ func (accessLists) NewFile(path string) (f *os.File, exposed, err error) {
 }
 
 func (accessLists) NewFolder(path string) (exposed, err error) {
+	// CreateDirectory takes no such flag, so a link that is there is looked for first.
+	if _, err := os.Lstat(path); err == nil {
+		return nil, &os.PathError{Op: "mkdir", Path: path, Err: os.ErrExist}
+	}
 	return makeNew("mkdir", path, passedOnText, windows.CreateDirectory)
 }
 

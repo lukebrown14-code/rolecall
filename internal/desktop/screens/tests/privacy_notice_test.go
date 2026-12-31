@@ -2,6 +2,7 @@ package screens_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -75,5 +76,40 @@ func TestReminderReceiptsArePrivateFromTheStart(t *testing.T) {
 	dir := filepath.Join(filepath.Dir(path), "reminders")
 	if sent != 1 || !slices.Contains(k.NewFolders, dir) || len(k.NewFiles) != 1 || filepath.Dir(k.NewFiles[0]) != dir {
 		t.Errorf("sent %d, made private %q and %q", sent, k.NewFolders, k.NewFiles)
+	}
+}
+
+func TestDownloadedUpdatesArePrivateFromTheStart(t *testing.T) {
+	u := newUpdating(t)
+	app := u.open()
+	app.checkFinds()
+	k := testenv.UseKeeper(t, &testenv.Keeper{})
+	app.updates()
+	made := func(paths []string, name string) bool {
+		return slices.ContainsFunc(paths, func(path string) bool { return strings.HasPrefix(filepath.Base(path), name) })
+	}
+	if !made(k.NewFolders, "update-downloads-v1") {
+		t.Errorf("folders made private = %q", k.NewFolders)
+	}
+	for _, name := range []string{".rolecall-update-use", "active-download.tmp", "rolecall-update-"} {
+		if !made(k.NewFiles, name) {
+			t.Errorf("%s is not among %q", name, k.NewFiles)
+		}
+	}
+	// The folder is there by now, and may have been made by an earlier release.
+	k.Err = private.ErrRules
+	app = u.open()
+	app.checkFinds()
+	if told, err := app.click(); err != nil {
+		t.Fatal(told, err)
+	}
+	if !made(k.Folders, "update-downloads-v1") {
+		t.Errorf("folders looked at = %q", k.Folders)
+	}
+	res := app.get("/today")
+	defer func() { _ = res.Body.Close() }()
+	page, err := io.ReadAll(res.Body)
+	if err != nil || !strings.Contains(string(page), "The folder that Rolecall downloads updates to could not be made private") {
+		t.Errorf("the Owner was not told: %v", err)
 	}
 }

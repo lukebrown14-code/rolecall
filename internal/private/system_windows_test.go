@@ -291,6 +291,26 @@ func TestWindowsNewIsPrivateFromTheStart(t *testing.T) {
 	_ = shared.Close()
 }
 
+// A link that leads to nothing counts as something that is there. Nothing is made where it leads.
+func TestWindowsNothingNewIsMadeThroughALink(t *testing.T) {
+	dir, outside := openFolder(t), t.TempDir()
+	for name, create := range map[string]func(string) error{
+		"file":   func(path string) error { _, _, err := CreateFile(path); return err },
+		"folder": func(path string) error { _, err := Mkdir(path); return err },
+	} {
+		path, target := filepath.Join(dir, name), filepath.Join(outside, name)
+		if err := os.Symlink(target, path); err != nil {
+			t.Skip("this account may make no symbolic links:", err)
+		}
+		if err := create(path); !errors.Is(err, os.ErrExist) {
+			t.Errorf("%s: err = %v, want that it exists", name, err)
+		}
+		if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("a %s was made through the link: %v", name, err)
+		}
+	}
+}
+
 // A denial can be only for what is made in the folder, which itself stays usable.
 func TestWindowsAFolderThatDeniesWhatIsMadeInItIsNotRight(t *testing.T) {
 	me, dir := myself(t), t.TempDir()
@@ -299,8 +319,9 @@ func TestWindowsAFolderThatDeniesWhatIsMadeInItIsNotRight(t *testing.T) {
 		t.Fatalf("the test needs a folder the Owner can use: %v", err)
 	}
 	child := makeFile(t, filepath.Join(dir, "rolecall.sqlite-journal"))
-	if _, err := os.ReadFile(child); !errors.Is(err, os.ErrPermission) {
-		t.Fatalf("the test needs a denial that a new file gets: %v", err)
+	if err := use(child); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("the test needs a denial that a new file gets: %v; its list is %s, and the folder's %s",
+			err, listAt(t, child).sd.String(), listAt(t, dir).sd.String())
 	}
 	unchanged(t, dir, ErrRules, func() error { _, err := Windows.Folder(dir); return err })
 	unchanged(t, dir, ErrRules, insideErr(dir))
@@ -339,9 +360,7 @@ func TestWindowsLeavesAListWithADenial(t *testing.T) {
 	path := makeFile(t, filepath.Join(dir, "resume.md"))
 	setAccess(t, path, "D:AI(A;;FA;;;"+me+")(D;ID;FA;;;"+me+")(A;ID;FR;;;WD)")
 	unchanged(t, path, ErrRules, insideErr(path))
-	if _, err := os.ReadFile(path); err != nil {
-		t.Error(err)
-	}
+	requireUsable(t, path)
 	setAccess(t, dir, "D:P(D;OICI;SD;;;BG)(A;OICI;FA;;;"+me+")(A;OICI;FR;;;WD)")
 	unchanged(t, dir, ErrRules, func() error { _, err := Windows.Folder(dir); return err })
 }
@@ -418,14 +437,22 @@ func TestWindowsFileThatIsOpenIsMadePrivate(t *testing.T) {
 	requireUsable(t, path)
 }
 
-func requireUsable(t *testing.T, path string) {
-	t.Helper()
+// use opens the file at path as SQLite would. To open it only to read proves nothing: Go then asks as a
+// backup program does, and Windows lets one past every access list if it has the backup privilege. An
+// administrator's program that Git Bash started has it, as the tests on CI are.
+func use(path string) error {
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
-		t.Errorf("the Owner is locked out: %v", err)
-		return
+		return err
 	}
-	_ = f.Close()
+	return f.Close()
+}
+
+func requireUsable(t *testing.T, path string) {
+	t.Helper()
+	if err := use(path); err != nil {
+		t.Errorf("the Owner is locked out: %v", err)
+	}
 }
 
 // Each change is one call to Windows, so what is on disk when Rolecall stops there is what a kill

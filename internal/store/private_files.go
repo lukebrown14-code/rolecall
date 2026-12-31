@@ -171,7 +171,7 @@ func (s *Store) keepPrivate() {
 			left = append(left, entry)
 		}
 	}
-	unsure := openCopies(filepath.Dir(root))
+	unsure := leftBeside(filepath.Dir(root))
 	for _, entry := range left {
 		if asRolecallMakes(root, entry) {
 			keep(entry.Name())
@@ -192,12 +192,13 @@ func (s *Store) keepPrivate() {
 	}
 }
 
-// stageNames, tempNames and copyNames are what Rolecall calls its temporary folders and files. A crash
+// stageNames, tempNames and besideNames are what Rolecall calls its temporary folders and files. A crash
 // of an earlier release may have left one as open as the folder it is in.
 var (
 	stageNames = regexp.MustCompile(`^\.rolecall-(import|versions|db)-[0-9]+$`)
 	tempNames  = regexp.MustCompile(`^\.meta-[0-9]+$`)
-	copyNames  = regexp.MustCompile(`^\.rolecall-copy-[0-9]+$`) // beside the Workspace
+	// besideNames are of what is beside the Workspace.
+	besideNames = regexp.MustCompile(`^\.rolecall-(copy|retiring)-[0-9]+$`)
 )
 
 // stageParts are the files and folders that Rolecall puts in each kind of temporary folder.
@@ -235,20 +236,27 @@ func asRolecallMakes(root string, entry fs.DirEntry) bool {
 	}) == nil
 }
 
-// openCopies names the unfinished backups and restored copies in dir that others may read. Rolecall
-// changes none, as one may be of another Workspace.
-func openCopies(dir string) []string {
+// leftBeside names what a crash left in dir, beside the Workspace, that others may read. Rolecall
+// changes none of it, as it may be of another Workspace. An unfinished copy that nobody else can read
+// is not named: a backup may be in progress. A retiring folder always is, as it holds a whole backup
+// that Rolecall has not looked at.
+func leftBeside(dir string) []string {
 	entries, _ := os.ReadDir(dir) // which the Owner may not be allowed to list
-	var open []string
+	var left []string
 	for _, entry := range entries {
-		if copyNames.MatchString(entry.Name()) && entry.Type() == fs.ModeDir {
+		kind := besideNames.FindStringSubmatch(entry.Name())
+		if kind == nil {
+			continue
+		}
+		if kind[1] == "copy" && entry.Type() == fs.ModeDir { // a link is not followed
 			loose, err := private.Windows.Loose(filepath.Join(dir, entry.Name()))
-			if loose || err != nil && !errors.Is(err, fs.ErrNotExist) {
-				open = append(open, entry.Name())
+			if !loose && (err == nil || errors.Is(err, fs.ErrNotExist)) {
+				continue
 			}
 		}
+		left = append(left, entry.Name())
 	}
-	return open
+	return left
 }
 
 // rolecallKeeps reports a file or folder at the Workspace's root that is Rolecall's, by its exact
@@ -256,7 +264,7 @@ func openCopies(dir string) []string {
 func rolecallKeeps(name string) bool {
 	name = strings.ToLower(name)
 	return workspacePart(name) || slices.Contains(databaseFiles, name) ||
-		slices.Contains([]string{previousDir, lockFile, lastClientFile, privacySeenFile}, name)
+		slices.Contains([]string{previousDir, lockFile, lastClientFile, privacySeenFile, updateUseFile, updateWorkspaceID}, name)
 }
 
 // privateStage makes a temporary folder in dir that is private before anything is in it. Of a disk

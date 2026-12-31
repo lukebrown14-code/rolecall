@@ -72,12 +72,13 @@ Linux and macOS are not affected.
   named `.rolecall-import-`, `.rolecall-versions-` or `.rolecall-db-` and a number, and a file named
   `.meta-` and a number. One with a link in it, or with anything of a name or type that Rolecall does
   not put in that kind of folder, is left as it is, and so is anything else with such a name. Rolecall
-  names it to the Owner. It also names a `.rolecall-copy-` folder beside the Workspace that others can
-  read, and does not change it, as it may be of another Workspace. A `.config-` file with a number
+  names it to the Owner. Beside the Workspace, it names a `.rolecall-copy-` folder that others can
+  read and any `.rolecall-retiring-` folder, which holds an old update backup. It changes neither, as
+  they may be of another Workspace. A `.config-` file with a number
   beside `config.toml` is made private as well. What is in use is made private first.
 - **Backups, restored copies, new Workspaces and temporary copies** are made with a list of their own,
   with the Administrators group on it, so nobody else can open them even while they are empty. So are
-  a new `config.toml`, the update files and reminder receipts beside it, the file `rolecall export --out` writes, and what Rolecall puts in the
+  a new `config.toml`, the update files and reminder receipts beside it, the folder for downloaded updates and its files, the file `rolecall export --out` writes, and what Rolecall puts in the
   temporary folder.
 - **The settings folder** is treated like the Workspace folder, and only the files
   named here are looked at. If it is a link, the folder it leads to is left as it is.
@@ -121,6 +122,8 @@ defined in `GLOSSARY.md`.
 <workspace>/
 ├─ workspace.json              # tracks, gates, Search rules, Source registry
 ├─ .rolecall-lock              # empty; held by the program that is writing (see below)
+├─ .rolecall-update-use        # update handoff lock shared by AI clients
+├─ .rolecall-update-id         # random identity for this Workspace’s automatic update backups
 ├─ templates/                  # optional document Template overrides (see below)
 │  ├─ brand.typ
 │  ├─ resume.typ
@@ -1021,6 +1024,18 @@ Workspace, but the backup does not have it:
 - a file changed while it is compared, after it was read, or before the mark is committed. The
   database cannot change then: the comparison holds its write lock.
 - a database changed while an upgrade step runs
+
+### Update backup retention
+
+Rolecall saves a whole backup before downloading update files. It tracks this Workspace by a
+random ID in `.rolecall-update-id`. The ID is local metadata and is excluded from backups, so
+a restore can have its own ID without changing the SQLite schema. Rolecall keeps the latest
+three successful handoff backups and up to three unmodified failed-attempt backups. It leaves
+moved or edited backups and backups it cannot tidy for the Owner.
+
+`.rolecall-update-use` coordinates a handoff with AI clients using this Workspace. The update
+holds an exclusive lock while it hands over the package. AI clients hold a shared lock while
+connected. Both update metadata files are ignored by the Workspace’s `.gitignore`.
 
 ### The first backup
 

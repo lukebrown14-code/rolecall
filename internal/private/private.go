@@ -32,7 +32,7 @@ type Keeper interface {
 	File(path string) error
 	// NewFile and NewFolder make a file or folder that is private from its first moment, whatever
 	// the folder it is in allows. path must not exist. exposed is why it is not private, or nil: it
-	// is made all the same, as others allow in the folder.
+	// is made all the same, as others allow in the folder. A link at path is not followed: it exists.
 	NewFile(path string) (f *os.File, exposed, err error)
 	NewFolder(path string) (exposed, err error)
 	// Loose reports a file or folder that others can read, or may be able to.

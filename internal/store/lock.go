@@ -66,17 +66,21 @@ func SimulateDiskWithoutLocks(dir string) (undo func()) {
 }
 
 // tryOrRefuse is tryLock, or the refusal where a test stands a disk without locks.
-func tryOrRefuse(f *os.File) (err error) {
+func tryOrRefuse(f *os.File) error {
+	if err := simulatedLockFailure(f); err != nil {
+		return err
+	}
+	return tryLock(f)
+}
+
+func simulatedLockFailure(f *os.File) (err error) {
 	lockless.Range(func(dir, _ any) bool {
 		if within, relErr := filepath.Rel(dir.(string), f.Name()); relErr == nil && filepath.IsLocal(within) {
 			err = ErrCannotLock
 		}
 		return err == nil
 	})
-	if err != nil {
-		return err
-	}
-	return tryLock(f)
+	return err
 }
 
 // ErrNotImported refuses a write to a Workspace that Open found still in its old files.

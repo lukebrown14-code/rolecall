@@ -29,7 +29,6 @@ import (
 // next try gets the same full checks.
 
 func TestAnUpdateStopsWhenTheWorkspaceCannotBeBackedUp(t *testing.T) {
-	t.Skip("#554 backs up, downloads and checks an update")
 	u := newUpdating(t)
 	app := u.open()
 	app.checkFinds()
@@ -54,7 +53,6 @@ func (u *updating) saysBackupFailed(told string) bool { return testenv.SaysBacku
 // Rolecall keeps the backups of the latest three updates. Every other backup stays, however
 // old it is and whatever it is called.
 func TestOnlyTheLatestThreeUpdateBackupsAreKept(t *testing.T) {
-	t.Skip("#554 backs up, downloads and checks an update")
 	const kept = 3
 	u := newUpdating(t)
 	app := u.open()
@@ -103,7 +101,9 @@ func TestOnlyTheLatestThreeUpdateBackupsAreKept(t *testing.T) {
 		if want := slices.Sorted(slices.Values(automatic)); !slices.Equal(left, want) {
 			t.Fatalf("update backups = %v, want %v", left, want)
 		}
-		for _, backup := range automatic {
+		// app.updates already restored and checked the newest backup above.
+		// Check the older backups again after every round of retention.
+		for _, backup := range automatic[:len(automatic)-1] {
 			testenv.RequireFullBackup(t, u.root, backup, savedIn[backup])
 		}
 		for backup, was := range owned {
@@ -137,7 +137,6 @@ func TestOnlyTheLatestThreeUpdateBackupsAreKept(t *testing.T) {
 
 // A release that this project did not sign as the version it offers is refused each time.
 func TestAnUpdateThatIsNotGenuineIsRefused(t *testing.T) {
-	t.Skip("#554 backs up, downloads and checks an update")
 	forged := contents("made by someone else", updateSize)
 	for name, change := range map[string]func(t *testing.T, u *updating, r *release){
 		"no signature": func(_ *testing.T, _ *updating, r *release) { delete(r.files, signatureFile) },
@@ -203,7 +202,6 @@ func TestAnUpdateThatIsNotGenuineIsRefused(t *testing.T) {
 
 // The app trusts two keys, so that one can replace the other. Neither is only a spare.
 func TestAnUpdateSignedWithEitherTrustedKeyIsInstalled(t *testing.T) {
-	t.Skip("#554 backs up, downloads and checks an update")
 	u := newUpdating(t)
 	for _, key := range []ed25519.PrivateKey{u.key, u.nextKey} {
 		u.set(func() { u.release = publish(key, offeredVersion) })
@@ -221,7 +219,6 @@ const (
 )
 
 func TestALargeUpdateIsNotHeldOnTheGoHeap(t *testing.T) {
-	t.Skip("#554 backs up, downloads and checks an update")
 	u := newUpdating(t)
 	u.genuine = publishSized(u.key, offeredVersion, largeUpdate)
 	u.set(func() { u.release = u.genuine })
@@ -389,7 +386,6 @@ func TestAFailedSwapIsNotTakenForProtection(t *testing.T) {
 // A click when there is no newer, finished version does nothing, even if an earlier check
 // found one.
 func TestAnOlderVersionIsNeverInstalled(t *testing.T) {
-	t.Skip("#554 backs up, downloads and checks an update")
 	for name, listed := range map[string]struct {
 		tag        string
 		unfinished bool
@@ -425,7 +421,6 @@ func TestAnOlderVersionIsNeverInstalled(t *testing.T) {
 // Another program run by the same user changes the update after it was checked. Installing the
 // checked file and installing nothing are both safe.
 func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
-	t.Skip("#554 backs up, downloads and checks an update")
 	genuine := contents(offeredVersion+updateFile, updateSize)
 	// try updates once while the other program is at work.
 	try := func(t *testing.T, u *updating) {
@@ -450,6 +445,7 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 	for name, inPlace := range map[string]bool{"written over": true, "replaced": false} {
 		t.Run(name+" as soon as it is checked", func(t *testing.T) {
 			u := newUpdating(t)
+			u.observeStaging = true
 			u.set(func() { u.onPassed = func() { u.swapWhenChecked(inPlace) } })
 			try(t, u)
 			if got := u.passes(); got != 1 {
@@ -467,6 +463,7 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 		for when, first := range map[string]int64{"before the installer reads it": 0, "while the installer reads it": updateSize / 2} {
 			t.Run(name+" "+when, func(t *testing.T) {
 				u := newUpdating(t)
+				u.observeStaging = true
 				var tried swaps
 				u.set(func() {
 					u.installer = func(to io.Writer, update io.Reader) error {
@@ -493,6 +490,7 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 	t.Run("replaced again and again", func(t *testing.T) {
 		const tries = 12
 		u := newUpdating(t)
+		u.observeStaging = true
 		stop, stopped := make(chan struct{}), make(chan struct{})
 		var tried swaps
 		go func() {
@@ -533,7 +531,6 @@ func requireSwaps(t *testing.T, tried swaps) {
 
 // Whatever ends a download, the version that is open still works and a second try succeeds.
 func TestAFailedDownloadLeavesTheOldVersionWorking(t *testing.T) {
-	t.Skip("#554 backs up, downloads and checks an update")
 	half := func(w http.ResponseWriter, data []byte) {
 		_, _ = w.Write(data[:len(data)/2])
 		_ = http.NewResponseController(w).Flush()
@@ -607,7 +604,7 @@ func TestAFailedDownloadLeavesTheOldVersionWorking(t *testing.T) {
 		}
 		app.close()
 		<-clicked
-		u.requireBackedUpFirst()
+		u.requireBackedUpFirst("")
 		if err := testenv.DataProblem(t, u.root, u.before); err != nil {
 			t.Errorf("a stopped update changed the Workspace: %v", err)
 		}
@@ -656,7 +653,6 @@ func asksToCloseTheAIClient(told string) bool {
 }
 
 func TestAnUpdateWaitsForARunningAIClient(t *testing.T) {
-	t.Skip("#554 backs up, downloads and checks an update")
 	binary := build(t)
 	t.Run("open before the click", func(t *testing.T) {
 		u := newUpdating(t)
@@ -710,7 +706,7 @@ func TestAnUpdateWaitsForARunningAIClient(t *testing.T) {
 		}()
 		<-answered
 		client := <-started
-		u.requireBackedUpFirst()
+		u.requireBackedUpFirst("")
 		if u.installs() != 0 {
 			t.Fatal("the installer started while an AI client was open")
 		}
@@ -732,7 +728,6 @@ func TestAnUpdateWaitsForARunningAIClient(t *testing.T) {
 // Rolecall finds an update by itself, and the Owner looks at every page that mentions it.
 // The stand-ins fail the test if a file is fetched or the installer starts before the click.
 func TestNothingIsDownloadedOrInstalledWithoutAClick(t *testing.T) {
-	t.Skip("#554 backs up, downloads and checks an update")
 	const settle = 300 * time.Millisecond
 	u := newUpdating(t)
 	// #558 shows the pop-up once for each version, but the Update button stays.
