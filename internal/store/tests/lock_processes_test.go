@@ -38,6 +38,9 @@ const (
 	promptly = 5 * time.Second
 	// stillWaiting is how long a write is watched to see that it waits.
 	stillWaiting = 300 * time.Millisecond
+	// startWait only limits how long a test waits for another program that never starts,
+	// which a loaded machine can be slow to do.
+	startWait = 60 * time.Second
 	// lateBy is how far past busyWait a slow runner may take to give up.
 	lateBy      = 2 * time.Second
 	countRounds = 40
@@ -184,7 +187,7 @@ func startUnopened(t *testing.T, root string) *program {
 		<-read
 		_ = p.cmd.Wait()
 	})
-	p.says("starting", busyWait)
+	p.says("starting", startWait)
 	return p
 }
 
@@ -192,7 +195,7 @@ func startUnopened(t *testing.T, root string) *program {
 func startProgram(t *testing.T, root string) *program {
 	t.Helper()
 	p := startUnopened(t, root)
-	p.says("open", busyWait)
+	p.says("open", startWait)
 	return p
 }
 
@@ -669,7 +672,7 @@ func TestAStartingProgramTouchesNothingBeforeItHasTheLock(t *testing.T) {
 			}
 			putRight()
 			release()
-			starting.says("open", busyWait)
+			starting.says("open", startWait)
 			hasTracks(t, openToRead(t, root))
 		})
 	}

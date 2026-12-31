@@ -1,0 +1,143 @@
+//go:build linux
+
+package reveal
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/process"
+	"github.com/lukebrown14-code/rolecall/internal/tracker"
+)
+
+const (
+	// revealDBusTimeout bounds the D-Bus ShowItems call before falling back to opening
+	// the containing folder.
+	revealDBusTimeout = 5 * time.Second
+
+	fileManagerBusName    = "org.freedesktop.FileManager1"
+	fileManagerObjectPath = "/org/freedesktop/FileManager1"
+	fileManagerShowItems  = "org.freedesktop.FileManager1.ShowItems"
+	gdbusProgram          = "gdbus"
+)
+
+// FileURI converts a local filesystem path into a file:// URI suitable for
+// org.freedesktop.FileManager1.ShowItems. Relative paths are resolved against the
+// current working directory.
+func FileURI(p string) (string, error) {
+	trimmed := strings.TrimSpace(p)
+	if trimmed == "" {
+		return "", ErrNoPaths
+	}
+	abs, err := filepath.Abs(trimmed)
+	if err != nil {
+		return "", fmt.Errorf("resolve reveal path: %w", err)
+	}
+	slash := filepath.ToSlash(abs)
+	if !strings.HasPrefix(slash, "/") {
+		slash = "/" + slash
+	}
+	return "file://" + (&url.URL{Path: slash}).EscapedPath(), nil
+}
+
+// RevealFolder returns the containing folder to open when D-Bus ShowItems is unavailable.
+// If p already names an existing directory, p itself is returned; otherwise filepath.Dir(p).
+func RevealFolder(p string) (string, error) {
+	trimmed := strings.TrimSpace(p)
+	if trimmed == "" {
+		return "", ErrNoPaths
+	}
+	abs, err := filepath.Abs(trimmed)
+	if err != nil {
+		return "", fmt.Errorf("resolve reveal folder: %w", err)
+	}
+	if info, statErr := os.Stat(abs); statErr == nil && info.IsDir() {
+		return abs, nil
+	}
+	return filepath.Dir(abs), nil
+}
+
+// ShowItemsArgs formats the gdbus argument vector for org.freedesktop.FileManager1.ShowItems.
+func ShowItemsArgs(uris []string) []string {
+	return []string{
+		"call", "--session",
+		"--dest", fileManagerBusName,
+		"--object-path", fileManagerObjectPath,
+		"--method", fileManagerShowItems,
+		formatGVariantStringArray(uris),
+		"",
+	}
+}
+
+func formatGVariantStringArray(items []string) string {
+	var b strings.Builder
+	b.WriteByte('[')
+	esc := strings.NewReplacer(`\`, `\\`, `'`, `\'`)
+	for i, item := range items {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteByte('\'')
+		b.WriteString(esc.Replace(item))
+		b.WriteByte('\'')
+	}
+	b.WriteByte(']')
+	return b.String()
+}
+
+// RevealPaths highlights one or more local files in the system file manager on Linux.
+// It first attempts the freedesktop D-Bus org.freedesktop.FileManager1.ShowItems call
+// via gdbus (launched through internal/process) and falls back to opening the containing
+// folder (openWithDesktop) when D-Bus or gdbus is unavailable.
+func RevealPaths(paths ...string) error {
+	var uris []string
+	var first string
+	for _, p := range paths {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		uri, err := FileURI(p)
+		if err != nil {
+			return err
+		}
+		if first == "" {
+			first = p
+		}
+		uris = append(uris, uri)
+	}
+	if len(uris) == 0 {
+		return ErrNoPaths
+	}
+
+	if process.OnPath(gdbusProgram) {
+		res := process.Capture(context.Background(), revealDBusTimeout, process.Job{
+			Name: gdbusProgram,
+			Args: ShowItemsArgs(uris),
+		})
+		if res.Err == nil {
+			return nil
+		}
+	}
+
+	folder, err := RevealFolder(first)
+	if err != nil {
+		return err
+	}
+	return openWithDesktop(folder)
+}
+
+// openWithDesktop opens a folder, web address or mailto link in the Owner's own program for
+// it, with the opener tracker.Open picks: on WSL that is Windows' own when no other is
+// installed.
+func openWithDesktop(target string) error {
+	open := tracker.Open(target, false)
+	if !process.OnPath(open.Name) {
+		return fmt.Errorf("cannot open %s: %s is not installed", target, open.Name)
+	}
+	return process.Start(open.Cmd())
+}

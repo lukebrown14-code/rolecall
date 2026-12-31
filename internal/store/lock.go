@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 // The Workspace lock: one writer at a time, whichever program it is in. The Desktop app
@@ -35,6 +37,13 @@ const lockFile = ".rolecall-lock"
 
 // lockWait is how long a write waits for the others before it gives up.
 const lockWait = 10 * time.Second
+
+// placeShare is the part of the wait, one in this many, that a write stands in line at most.
+const placeShare = 2
+
+// yieldFor is how long a program that wrote while others waited stays out of line when it
+// comes back: more than the longest gap between two of their tries, and a try after it.
+const yieldFor = 100 * time.Millisecond
 
 // ErrLocked reports that other writers kept the Workspace lock for lockWait. The
 // os.PathError around it names the lock file.
@@ -64,17 +73,21 @@ func SimulateDiskWithoutLocks(dir string) (undo func()) {
 }
 
 // tryOrRefuse is tryLock, or the refusal where a test stands a disk without locks.
-func tryOrRefuse(f *os.File) (err error) {
+func tryOrRefuse(f *os.File) error {
+	if err := simulatedLockFailure(f); err != nil {
+		return err
+	}
+	return tryLock(f)
+}
+
+func simulatedLockFailure(f *os.File) (err error) {
 	lockless.Range(func(dir, _ any) bool {
 		if within, relErr := filepath.Rel(dir.(string), f.Name()); relErr == nil && filepath.IsLocal(within) {
 			err = ErrCannotLock
 		}
 		return err == nil
 	})
-	if err != nil {
-		return err
-	}
-	return tryLock(f)
+	return err
 }
 
 // ErrNotImported refuses a write to a Workspace that Open found still in its old files.
@@ -102,6 +115,12 @@ type workspaceLock struct {
 	turn chan struct{}
 	// try is tryLock; tests stand in for a file system without locks.
 	try func(*os.File) error
+	// place is openPlace; tests stand in for a program that is slow to look.
+	place func(*os.File) (try func() error, leave func())
+	// waited is set once the write whose turn it is has had to wait for another program, and
+	// yieldUntil is when this Store next asks. Only the writer whose turn it is reads or sets them.
+	waited     bool
+	yieldUntil time.Time
 	// looked, which only tests set, runs in open between the look at the path and the open.
 	looked func()
 
@@ -179,7 +198,7 @@ func (s *Store) Writing() bool {
 }
 
 func newWorkspaceLock(root string) *workspaceLock {
-	return &workspaceLock{path: filepath.Join(root, lockFile), wait: lockWait, turn: make(chan struct{}, 1), try: tryOrRefuse}
+	return &workspaceLock{path: filepath.Join(root, lockFile), wait: lockWait, turn: make(chan struct{}, 1), try: tryOrRefuse, place: openPlace}
 }
 
 // Exclusively runs change while no other writer of the Workspace, in this program or
@@ -259,6 +278,7 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 		<-l.turn
 		return nil, l.failure(ErrLocked)
 	}
+	l.waited = false
 	f, err := l.acquire(ctx)
 	// Some network disks have no locks. Writing goes on there, as it did before there was a
 	// lock: refusing would shut the Owner out of their own Workspace. The turn still keeps this
@@ -273,6 +293,12 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 	}
 	release = func() {
 		if !noLocks {
+			// Looked at while the lock is still had, so whoever is in line is still there.
+			try, leave := l.place(f)
+			if l.waited || errors.Is(try(), errLockHeld) {
+				l.yieldUntil = time.Now().Add(yieldFor)
+			}
+			leave()
 			// Unlocked before it is closed, as a program started this instant may share the file.
 			_ = unlock(f)
 			_ = f.Close()
@@ -324,17 +350,24 @@ func (l *workspaceLock) acquire(ctx context.Context) (*os.File, error) {
 // open opens the lock file, which it makes private if there is none. A link there is
 // refused, wherever it leads, so nothing is made or locked outside the Workspace.
 func (l *workspaceLock) open() (*os.File, error) {
-	if info, err := os.Lstat(l.path); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+	info, missing := os.Lstat(l.path)
+	if missing == nil && info.Mode()&fs.ModeSymlink != 0 {
 		return nil, l.failure(ErrLinked)
 	}
 	if l.looked != nil {
 		l.looked()
 	}
+	if errors.Is(missing, fs.ErrNotExist) {
+		// It is empty, so why others may read it is no news. Another program may make it first.
+		if f, _, err := private.CreateFile(l.path); err == nil {
+			_ = f.Close()
+		}
+	}
 	f, err := os.OpenFile(l.path, os.O_RDWR|os.O_CREATE|openOwn, privateFileMode)
 	if err != nil {
 		return nil, err
 	}
-	info, err := f.Stat()
+	info, err = f.Stat()
 	if err == nil && !info.Mode().IsRegular() {
 		err = l.failure(errors.New("is not a regular file"))
 	}
@@ -347,6 +380,11 @@ func (l *workspaceLock) open() (*os.File, error) {
 
 // await asks for the lock on f until it has it or ctx ends.
 func (l *workspaceLock) await(ctx context.Context, f *os.File) error {
+	leave, err := l.queue(ctx, f)
+	if err != nil {
+		return err
+	}
+	defer leave()
 	for {
 		err := l.try(f)
 		if err == nil || errors.Is(err, errNoLocks) {
@@ -364,11 +402,40 @@ func (l *workspaceLock) await(ctx context.Context, f *os.File) error {
 	}
 }
 
+// queue waits to be first in line: the one program that asks for the lock. leave gives the
+// place up, once the lock is had. Without it a program that writes without a break takes the
+// lock back before a waiting one next looks, time after time, and the waiting one gives up.
+//
+// A program coming back for the lock lets waiting ones go first where it can see them: if,
+// as it gave the lock up, one was in line, or it had had to wait itself, it stays out of
+// line for yieldFor. This is not a strict queue. A program can occasionally be passed, and
+// who next gets the place among several is chance. A write that nothing else wants pays
+// nothing. The place only orders those who wait; the lock alone keeps writers apart. So
+// where no place can be had, or none has come free in half of the wait, the lock is asked
+// for regardless.
+func (l *workspaceLock) queue(ctx context.Context, f *os.File) (leave func(), err error) {
+	if rest := time.Until(l.yieldUntil); rest > 0 {
+		select {
+		case <-time.After(rest):
+		case <-ctx.Done():
+			return nil, l.failure(context.Cause(ctx))
+		}
+	}
+	try, leave := l.place(f)
+	for end := time.Now().Add(l.wait / placeShare); errors.Is(try(), errLockHeld) && time.Now().Before(end); {
+		if err := l.pause(ctx); err != nil {
+			leave()
+			return nil, err
+		}
+	}
+	return leave, nil
+}
+
 // pause is the time between two tries for the lock, or the failure that ctx ended it. The
-// times are short and uneven, so that a program writing without a break does not shut the
-// others out.
+// times are short, and uneven so that two programs do not keep step.
 func (l *workspaceLock) pause(ctx context.Context) error {
 	const shortest, spread = time.Millisecond, 4 * time.Millisecond
+	l.waited = true
 	select {
 	case <-time.After(shortest + rand.N(spread)):
 		return nil

@@ -63,10 +63,11 @@ var (
 
 // release is one release on the stand-in for GitHub, as it is served.
 type release struct {
-	tag         string
-	unfinished  bool
-	files       map[string][]byte
-	unavailable string // a file that is listed, but cannot be fetched
+	tag                        string
+	unfinished                 bool
+	files                      map[string][]byte
+	disconnect, duplicateAsset string
+	unavailable                string // a file that is listed, but cannot be fetched
 }
 
 // contents is a file no other name shares.
@@ -116,18 +117,19 @@ func newKey(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 // updating is an Owner with a Workspace from before V1, a release to update to and an
 // installer that only notes what it was given.
 type updating struct {
-	t          *testing.T
-	root, home string
-	key        ed25519.PrivateKey // signs releases
-	nextKey    ed25519.PrivateKey // trusted too, to replace key one day
-	trusted    []ed25519.PublicKey
-	genuine    *release // the first release
-	github     *httptest.Server
-	ended      chan struct{}
-	now        time.Time
-	limit      int             // the last rule changeSomething saved
-	seeded     map[string]bool // what was in the Workspace folder before Rolecall opened it
-	before     testenv.Before  // the Owner's data at the last click
+	t              *testing.T
+	root, home     string
+	key            ed25519.PrivateKey // signs releases
+	nextKey        ed25519.PrivateKey // trusted too, to replace key one day
+	trusted        []ed25519.PublicKey
+	genuine        *release // the first release
+	github         *httptest.Server
+	ended          chan struct{}
+	now            time.Time
+	limit          int // the last rule changeSomething saved
+	observeStaging bool
+	seeded         map[string]bool // what was in the Workspace folder before Rolecall opened it
+	before         testenv.Before  // the Owner's data at the last click
 
 	mu       sync.Mutex
 	release  *release
@@ -187,6 +189,9 @@ func newUpdating(t *testing.T) *updating {
 	t.Cleanup(func() {
 		close(u.ended)
 		u.github.Close()
+		// Cleanup callbacks and HTTP state can outlive the test. Drop the
+		// fixture's release bytes before the next heap measurement.
+		u.set(func() { u.genuine, u.release = nil, nil })
 	})
 	return u
 }
@@ -220,6 +225,9 @@ func (u *updating) answer(w http.ResponseWriter, r *http.Request) {
 		for _, name := range slices.Sorted(maps.Keys(release.files)) {
 			data := release.files[name]
 			assets = append(assets, asset{name, "uploaded", len(data), fmt.Sprintf("sha256:%x", sha256.Sum256(data)), u.github.URL + "/download/" + name})
+			if name == release.duplicateAsset {
+				assets = append(assets, assets[len(assets)-1])
+			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"tag_name": release.tag, "prerelease": release.unfinished, "body": "Better lists.", "assets": assets})
 		return
@@ -230,6 +238,9 @@ func (u *updating) answer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimPrefix(r.URL.Path, "/stored/")
+	if name == release.disconnect {
+		panic(http.ErrAbortHandler)
+	}
 	data, ok := release.files[name]
 	if !ok || name == release.unavailable {
 		http.NotFound(w, r)
@@ -270,7 +281,7 @@ func (u *updating) beforeDownload(name string) {
 
 // requireBackedUpFirst fails unless the backup was whole before the last click downloaded
 // anything, which it need not have done.
-func (u *updating) requireBackedUpFirst() {
+func (u *updating) requireBackedUpFirst(restored string) {
 	u.t.Helper()
 	u.mu.Lock()
 	copied := u.copied
@@ -278,9 +289,54 @@ func (u *updating) requireBackedUpFirst() {
 	if copied == "" {
 		return
 	}
+	// A successful click checks the real backup with a full restore. If the copy
+	// from before the download has exactly the same files, that restore checks
+	// both images. A difference or an unusual file requires a separate restore.
+	if restored != "" && sameBackupFiles(copied, restored) {
+		return
+	}
 	if err := testenv.RestoreProblem(u.t, copied, u.before); err != nil {
 		u.t.Errorf("the backup was not whole when the download began: %v", err)
 	}
+}
+
+// sameBackupFiles compares all paths, modes and bytes, including SQLite sidecars.
+func sameBackupFiles(a, b string) bool {
+	left, err := os.ReadDir(a)
+	if err != nil {
+		return false
+	}
+	right, err := os.ReadDir(b)
+	if err != nil || len(left) != len(right) {
+		return false
+	}
+	for i, entry := range left {
+		other := right[i]
+		if entry.Name() != other.Name() || entry.Type() != other.Type() {
+			return false
+		}
+		x, y := filepath.Join(a, entry.Name()), filepath.Join(b, entry.Name())
+		xInfo, xErr := entry.Info()
+		yInfo, yErr := other.Info()
+		if xErr != nil || yErr != nil || xInfo.Mode() != yInfo.Mode() {
+			return false
+		}
+		if entry.IsDir() {
+			if !sameBackupFiles(x, y) {
+				return false
+			}
+			continue
+		}
+		if !xInfo.Mode().IsRegular() || xInfo.Size() != yInfo.Size() {
+			return false
+		}
+		xData, xErr := os.ReadFile(x)
+		yData, yErr := os.ReadFile(y)
+		if xErr != nil || yErr != nil || !bytes.Equal(xData, yData) {
+			return false
+		}
+	}
+	return true
 }
 
 // added are the backups made since the last click. The caller holds mu.
@@ -436,7 +492,7 @@ func (app *opened) click() (string, error) {
 	app.t.Helper()
 	app.aboutToClick()
 	told, err := app.submit(installPath, nil)
-	app.u.requireBackedUpFirst()
+	app.u.requireBackedUpFirst("")
 	return told, err
 }
 
@@ -448,7 +504,9 @@ func (app *opened) aboutToClick() {
 	u.before = u.recordOwnerData()
 	existing := testenv.BackupsBeside(app.t, app.root)
 	u.set(func() { u.clicked, u.existing, u.copied, u.passed = true, existing, "", 0 })
-	u.notePresent()
+	if u.observeStaging {
+		u.notePresent()
+	}
 }
 
 // changeSomething saves one change through the app, which must still work, and edits a file.
@@ -506,7 +564,10 @@ func (app *opened) updates() string {
 	app.t.Helper()
 	u := app.u
 	installs := u.installs()
-	told, err := app.click()
+	var restored string
+	defer func() { u.requireBackedUpFirst(restored) }()
+	app.aboutToClick()
+	told, err := app.submit(installPath, nil)
 	if got := u.installs() - installs; got != 1 {
 		app.t.Fatalf("the installer took the update %d times, want 1; err = %v, the app said:\n%s", got, err, told)
 	}
@@ -524,7 +585,8 @@ func (app *opened) updates() string {
 		app.t.Fatalf("backups made for the update = %v, want 1", added)
 	}
 	testenv.RequireFullBackup(app.t, app.root, added[0], u.before)
-	return added[0]
+	restored = added[0]
+	return restored
 }
 
 // heapWatch measures how much of the Go heap an update uses, in two ways that do not depend on

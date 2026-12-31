@@ -26,6 +26,8 @@ const fixtures = "../../../../fixtures"
 const (
 	fullDatabase = "v0.11.2, every place filled"
 	fullFiles    = "before the database, every place filled"
+	// Made from v0.7.4's, with Applications added that kept no Status history.
+	emptyHistories = "before the database, an empty Status history"
 )
 
 // releaseFolders are the Workspaces under fixtures/old-releases that the comparison takes
@@ -42,6 +44,13 @@ var releaseFolders = map[string]string{
 // collected are the Workspaces old releases left, by name. #523 collected the releases'.
 func collected() map[string]func(testing.TB) string {
 	found := testenv.ExistingWorkspaces(fixtures)
+	// v0.7.4 read a record with no Status history as a Lead (#617).
+	found[emptyHistories] = func(t testing.TB) string {
+		t.Helper()
+		root := testenv.EmptyHistoryWorkspace(t, fixtures)
+		fixTimes(t, root)
+		return root
+	}
 	for name, folder := range releaseFolders {
 		found[name] = func(t testing.TB) string {
 			t.Helper()
@@ -183,7 +192,7 @@ func nothing(t *testing.T, what string, differences []string) {
 // a name missing here, or a folder missing, or a test that skips, fails.
 var oldReleases = []string{
 	"v0.7.4", "v0.8.0", "v0.9.0", "v0.10.1", "last release before V1", "without its recovery folder",
-	"before the database", fullDatabase, fullFiles,
+	"before the database", fullDatabase, fullFiles, emptyHistories,
 }
 
 // failIfSkipped makes a skip of t a failure, so that a comparison which does not run cannot

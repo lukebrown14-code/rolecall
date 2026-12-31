@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/lukebrown14-code/rolecall/internal/private"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
@@ -105,6 +106,25 @@ func copyTree(t *testing.T, from, to string) {
 		b, err := os.ReadFile(path)
 		return errors.Join(err, os.WriteFile(target, b, 0o600))
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// keepPrivate makes a copied backup private on Windows, as copyTree's modes do elsewhere.
+func keepPrivate(t *testing.T, backup string) {
+	t.Helper()
+	if private.Windows == nil {
+		return
+	}
+	_, err := private.Windows.Folder(backup)
+	err = errors.Join(err, filepath.WalkDir(backup, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil || path == backup {
+			return err
+		}
+		_, err = private.Windows.Inside(path)
+		return err
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +227,11 @@ func opening(t *testing.T, shape, backup string) (root string) {
 	}
 	dir := besides(t)
 	copyTree(t, from, dir)
-	return filepath.Join(dir, "workspace")
+	root = filepath.Join(dir, "workspace")
+	for _, saved := range testenv.BackupsBeside(t, root) {
+		keepPrivate(t, saved)
+	}
+	return root
 }
 
 func removeSmallWorkspaces() {
@@ -695,21 +719,44 @@ func TestABackupChangedAtAnyStepIsNotTheOneNamed(t *testing.T) {
 	}
 }
 
-// Records that appear after the look for them are not imported without a backup.
+// Records that are gone at the look for them and appear after it, as a sync program can do, are not
+// imported without a backup.
 func TestAnImportNeverStartsWithoutABackup(t *testing.T) {
 	t.Cleanup(removeSmallWorkspaces)
 	root := opening(t, "import", "fresh")
 	away := filepath.Join(besides(t), "away")
-	if err := os.Rename(root, away); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(root, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	changeAt(t, root, "looked for records to import", func(string) { copyTree(t, away, root) })
+	copyTree(t, root, away)
+	looks, saved := 0, false
+	hook(filepath.Dir(root), store.OpeningHooks{Step: func(_, step string) error {
+		switch {
+		case step == "start" && looks == 0:
+			for _, name := range []string{"workspace.json", "profile", "cv", "jobs"} {
+				if err := os.RemoveAll(filepath.Join(root, name)); err != nil {
+					return err
+				}
+			}
+		case step == "looked for records to import":
+			if looks++; looks == 1 {
+				copyTree(t, away, root)
+			}
+		case step == "backup saved":
+			saved = true
+			if started, err := filepath.Glob(filepath.Join(root, ".rolecall-import-*")); err != nil || len(started) != 0 {
+				t.Errorf("the import had started by then: %q, %v", started, err)
+			}
+		case step == "files taken for the import":
+			if n := len(testenv.BackupsBeside(t, root)); !saved || n != 1 {
+				t.Errorf("the import started with %d backups, saved %v", n, saved)
+			}
+		}
+		return nil
+	}})
 	told, err := openOnce(root)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if looks != 2 {
+		t.Errorf("looked %d times, want a second look that finds them", looks)
 	}
 	requireOpened(t, root, true)
 	requireHeld(t, root, told, "profile/projects.md", oneApplication+"/meta.yml")

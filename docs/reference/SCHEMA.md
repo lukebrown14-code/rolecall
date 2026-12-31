@@ -45,6 +45,62 @@ with what was built from it, or the general CV's attached file. Each row has its
 contents, who removed it and when. Rows are never removed. Backups carry them; the portable
 export does not.
 
+`.rolecall-privacy-seen.json` is a JSON list of the notes about the Workspace's disk that the Owner
+has dismissed (see below). It holds no names or paths. Backups made after the first one leave it out.
+
+## Who can read it on Windows
+
+Windows ignores the modes this file names (`0600`, `0700`), so Rolecall sets access lists there.
+Linux and macOS are not affected.
+
+- **Only the Owner's Windows account, the system and the Administrators group may have access.**
+  Windows gives that group access to every user's folders, and an administrator can take any file over,
+  like root on Linux. So Rolecall does not count the group as others: it keeps the access it has, and
+  does not get any it lacks.
+- **The Workspace folder** is left as it is when nobody else has access, as in the Owner's own user
+  folder. Otherwise it gets a list of its own, which takes nothing from the folder it is in. What is
+  made in the folder inherits the list.
+- **Rolecall's own files in it** are checked each time the Workspace opens, because a file moved in
+  keeps the list it had. They are the files and folders this page names, by their exact names. The
+  Owner's other files in the folder, and `.git`, are left as they are. `rolecall doctor` lists any
+  that others can read, but for what is in hidden folders, and `rolecall doctor --fix` makes those
+  private too.
+- **An older Workspace** is made private once the backup before its first open is saved, and before
+  an upgrade or the imported database is written there. A folder whose records cannot be imported
+  keeps the access it has.
+- **What a crash of an earlier release left** at the Workspace's root is made private too: a folder
+  named `.rolecall-import-`, `.rolecall-versions-` or `.rolecall-db-` and a number, and a file named
+  `.meta-` and a number. One with a link in it, or with anything of a name or type that Rolecall does
+  not put in that kind of folder, is left as it is, and so is anything else with such a name. Rolecall
+  names it to the Owner. Beside the Workspace, it names a `.rolecall-copy-` folder that others can
+  read and any `.rolecall-retiring-` folder, which holds an old update backup. It changes neither, as
+  they may be of another Workspace. A `.config-` file with a number
+  beside `config.toml` is made private as well. What is in use is made private first.
+- **Backups, restored copies, new Workspaces and temporary copies** are made with a list of their own,
+  with the Administrators group on it, so nobody else can open them even while they are empty. So are
+  a new `config.toml`, the update files and reminder receipts beside it, the folder for downloaded updates and its files, the file `rolecall export --out` writes, and what Rolecall puts in the
+  temporary folder.
+- **The settings folder** is treated like the Workspace folder, and only the files
+  named here are looked at. If it is a link, the folder it leads to is left as it is.
+- **A new list is written only once Windows has worked out that it gives the Owner full control.**
+  Each file changes in one step.
+
+These are left as they are, and the Workspace still opens:
+
+- a disk without access lists (FAT, exFAT), and a network drive, whose server may know the Owner by
+  another account;
+- a file or folder that another account owns, or may own;
+- a file with more than one name on the disk (a hard link), as another name may be elsewhere;
+- a file that others can read, or any folder, with an entry that denies access, as the outcome of a new list would not be certain.
+
+An account that Windows cannot look up keeps its access while everyone else is shut out. It may be the
+Owner's on another computer.
+
+Rolecall tells the Owner of anything it could not make private, and of everyone it shut out: in a
+notice in the app, under **Settings → Backup and export**, and to an AI client as it connects and in
+`check_workspace`. A dismissed note about the disk does not come back. A failure does, at the next
+start, until it is put right. Who was shut out is said only by the program that did it, until it closes.
+
 ## Legacy import and field names
 
 Below, `workspace.json`, `meta.yml` and structured Profile files describe
@@ -53,6 +109,9 @@ import them once and to check a folder with `rolecall doctor`: until a folder
 is imported, every write to it is refused. File-writing rules for those records
 describe what older versions and tools wrote. New Workspaces omit those files.
 Managed file layout and Owner permissions still apply after migration.
+
+A record the import cannot read stops it, and nothing is changed. The message names the
+file, the line if one is at fault, what is wrong and what to do.
 
 Schema version: 1. A missing `schema` in `workspace.json` or `meta.yml` means 1 for
 pre-schema files. Readers refuse a newer schema and tell the Owner to upgrade Rolecall;
@@ -66,6 +125,8 @@ defined in `GLOSSARY.md`.
 <workspace>/
 ├─ workspace.json              # tracks, gates, Search rules, Source registry
 ├─ .rolecall-lock              # empty; held by the program that is writing (see below)
+├─ .rolecall-update-use        # update handoff lock shared by AI clients
+├─ .rolecall-update-id         # random identity for this Workspace’s automatic update backups
 ├─ templates/                  # optional document Template overrides (see below)
 │  ├─ brand.typ
 │  ├─ resume.typ
@@ -112,6 +173,14 @@ except on Windows, where the write is refused and the Owner is told to copy the 
 this computer ([the guide](../guide.md#this-disk-cannot-lock-files)). Windows locks one byte at offset `0x7fffffff` × 4 GiB,
 far past the end of the file, so the file can still be read and copied. While another program has the
 file open without sharing it, a write waits as it does for the lock.
+
+Waiting programs ask for the lock one at a time, through a second lock that is their place in line:
+`flock` on the Workspace folder, or the byte after the lock's own on Windows. A program coming back
+for the lock lets waiting ones go first where it can see them: after a write during which another was
+in line, or before which it had to wait itself, it stays out of line for 100 ms. This is not a strict
+queue. A program can occasionally be passed, and among several, who gets the place next is chance.
+The place only orders the waiting: a program that has not had it after 5 seconds asks for the lock
+without it.
 
 On Windows, nothing can rename over or remove a file while another program, or a reader that takes
 no lock, has it open. Such a rename, removal or look at an attached file is tried again for up to
@@ -368,7 +437,9 @@ Each entry is a flow map on one line:
 - An exact repeat (same Status and `at`) is never written: a write that replaces the whole
   log (migration) keeps only the last copy, and `rolecall doctor` names any repeat already
   in a file.
-- An empty log (`status_log: []` or no entries) is read as `Lead`.
+- An empty log (`status_log: []`, `status_log:` with no entries, or no `status_log` key) is
+  read as `Lead`. The import keeps it empty, so the database has no Status entry and no date
+  is made up; the first move writes the first entry.
 - **Applied date** = `at` of the first `Applied` entry. It is never stored separately.
 - **Last change** = `at` of the last entry. Follow-up due is measured from it, or from
   `followed_up` when that day is later.
@@ -899,6 +970,38 @@ the Plugin default for the rest, and names the overrides it used.
   there, such as a `style.md` (writing rules belong in `profile/writing-preferences.md`) or
   `fonts/` (fonts load from the Plugin).
 
+## Restore on Windows
+
+A backup saved on Linux may hold names that Windows cannot keep: one with `< > : " | ? * \` or
+a control character, one ending in a dot or a space, a device name, or two that differ only in
+letter case. The backup is never written.
+
+- A path that Rolecall reads, derives or records is never given another name. That covers
+  Documents and their built and attached files, `.previous/` and `sent/`, CVs and
+  `cv/out/<name>/`, the Profile files, templates, `.versions/` snapshots, imported Resumes,
+  manual Sweeps, and every path in the database or a sent `manifest.yml`. Only another file
+  is renamed, with `_` for a character or `-2` for a clash.
+- A name Rolecall looks up is kept free even when nothing has it, so another spelling of it
+  is renamed. On a disk that ignores letter case, each such name finds what had exactly that
+  name in the backup, or nothing. That includes each CV's copy in `cv/.previous/`, and the `.pdf`
+  name of a built file. `internal/store/restore_lookups.go` lists them.
+- If two such paths clash, or one has a name the computer cannot keep, nothing is restored.
+  Restore names the files. The Owner renames one in the original Workspace and saves another
+  backup.
+- The exception is the folder of a Track or an Application under `jobs/`, which is renamed
+  together with every record of it. A Track whose name Windows cannot keep keeps that name;
+  its folder is the safe name with a short hash, for a restored and a new Application alike.
+  `applications.folder`, `application_sent_files.path` and `profile_versions.application`
+  follow the folder.
+- Links inside the folder follow renames. One that no longer leads where it did is named.
+- Every rename is listed in `<restored folder>-renamed-files.txt`.
+
+A disk that takes names differing only in letter case for one, such as a Mac's, follows the
+same rules for those clashes, and renames nothing else. Restore asks the disk. Two forms of
+one accented letter, which a Mac takes for one name, also stop the restore. A Save backup also
+holds `rolecall-backup-names.txt`, one quoted path to a line, so that restore can name a file
+lost in copying. The seal does not cover it and nothing is restored from it.
+
 ## Fixtures
 
 `fixtures/workspace/` holds a fictional workspace that covers: every Status; Ready, Written and
@@ -966,6 +1069,18 @@ Workspace, but the backup does not have it:
 - a file changed while it is compared, after it was read, or before the mark is committed. The
   database cannot change then: the comparison holds its write lock.
 - a database changed while an upgrade step runs
+
+### Update backup retention
+
+Rolecall saves a whole backup before downloading update files. It tracks this Workspace by a
+random ID in `.rolecall-update-id`. The ID is local metadata and is excluded from backups, so
+a restore can have its own ID without changing the SQLite schema. Rolecall keeps the latest
+three successful handoff backups and up to three unmodified failed-attempt backups. It leaves
+moved or edited backups and backups it cannot tidy for the Owner.
+
+`.rolecall-update-use` coordinates a handoff with AI clients using this Workspace. The update
+holds an exclusive lock while it hands over the package. AI clients hold a shared lock while
+connected. Both update metadata files are ignored by the Workspace’s `.gitignore`.
 
 ### The first backup
 

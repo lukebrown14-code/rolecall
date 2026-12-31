@@ -14,6 +14,8 @@ import (
 	"unicode"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 const (
@@ -25,34 +27,44 @@ var patchMu sync.Mutex
 
 // Patch sets one top-level key in the config file at path. Comments, other lines and the
 // key's trailing comment are kept; a missing key is added before the first table, and a
-// missing file is created. value is a string, int or bool.
-func Patch(path, key string, value any) error {
-	_, _, err := Edit(path, func(map[string]any) (map[string]any, error) { return map[string]any{key: value}, nil })
-	return err
+// missing file is created. value is a string, int or bool. exposed is Saved's.
+func Patch(path, key string, value any) (exposed, err error) {
+	saved, err := Edit(path, func(map[string]any) (map[string]any, error) { return map[string]any{key: value}, nil })
+	return saved.Exposed, err
+}
+
+// Saved is what an Edit did.
+type Saved struct {
+	// Was and Left are what the file held before and after.
+	Was, Left map[string]any
+	// Exposed is why others may read the settings, or nil. It is a private.Moment for one that is
+	// over. They are saved all the same.
+	Exposed error
 }
 
 // Edit is Patch for a change that depends on what the file holds. edit is given that and
-// returns the keys to set, nil to take one away. Edit returns what the file held before and
-// after. No other write through this package in this process can come in between; another
-// process or a hand editor writing in that instant can still be overwritten.
-func Edit(path string, edit func(held map[string]any) (map[string]any, error)) (was, left map[string]any, err error) {
+// returns the keys to set, nil to take one away. No other write through this package in this
+// process can come in between; another process or a hand editor writing in that instant can
+// still be overwritten.
+func Edit(path string, edit func(held map[string]any) (map[string]any, error)) (Saved, error) {
+	var was, left map[string]any
 	patchMu.Lock()
 	defer patchMu.Unlock()
 	b, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, nil, err
+		return Saved{}, err
 	}
 	if err := toml.Unmarshal(b, &was); err != nil {
-		return nil, nil, fileError(path, err)
+		return Saved{}, fileError(path, err)
 	}
 	changes, err := edit(was)
 	if err != nil {
-		return nil, nil, err
+		return Saved{}, err
 	}
 	text := string(b)
 	for _, key := range slices.Sorted(maps.Keys(changes)) {
 		if text, err = patch(text, key, changes[key]); err != nil {
-			return nil, nil, err
+			return Saved{}, err
 		}
 	}
 	// patch follows a value on one line only, and can take a line inside a longer string for a
@@ -68,10 +80,11 @@ func Edit(path string, edit func(held map[string]any) (map[string]any, error)) (
 	kept := fmt.Sprintf("%#v", others(was)) == fmt.Sprintf("%#v", others(left))
 	for key, value := range changes {
 		if err != nil || !kept || fmt.Sprint(left[key]) != fmt.Sprint(value) {
-			return nil, nil, fmt.Errorf("%s cannot be changed safely in %s, so nothing was saved; change it there by hand", key, filepath.Base(path))
+			return Saved{}, fmt.Errorf("%s cannot be changed safely in %s, so nothing was saved; change it there by hand", key, filepath.Base(path))
 		}
 	}
-	return was, left, write(path, text)
+	exposed, err := write(path, text)
+	return Saved{Was: was, Left: left, Exposed: exposed}, err
 }
 
 // quoted is v as a TOML string on one line.
@@ -164,38 +177,47 @@ func valueTail(rest string) string {
 
 // write saves the file whole: the text goes to a temporary file beside it, which then takes
 // its place, so a crash leaves either the old file or the new one. A link is followed and
-// kept, and so is the file's mode.
-func write(path, text string) error {
-	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
-		return err
+// kept, and so is the file's mode. exposed is Saved's.
+func write(path, text string) (exposed, err error) {
+	if err := makeDir(filepath.Dir(path)); err != nil {
+		return nil, err
 	}
+	before := KeepPrivate(path)
+	settings := path
 	if target, err := filepath.EvalSymlinks(path); err == nil {
 		path = target
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return nil, err
 	}
 	mode, err := writableMode(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".config-*")
+	// Private from the start, as a link may lead to a folder that others can read.
+	f, during, err := private.CreateTemp(filepath.Dir(path), ".config-*")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = os.Remove(f.Name()) }() // gone already once renamed
 	_, err = f.WriteString(text)
 	if err = errors.Join(err, f.Chmod(mode), f.Sync(), f.Close()); err != nil {
-		return err
+		return nil, err
 	}
 	if err := os.Rename(f.Name(), path); err != nil {
-		return err
+		return nil, err
 	}
 	// Best effort: the file is whole already; this makes the rename itself survive a power cut.
 	if d, err := os.Open(filepath.Dir(path)); err == nil {
 		_ = d.Sync()
 		_ = d.Close()
 	}
-	return nil
+	if after := KeepPrivate(settings); after != nil {
+		return after, nil
+	}
+	if passed := errors.Join(before, during); passed != nil {
+		return private.Moment{Err: passed}, nil
+	}
+	return nil, nil
 }
 
 // writableMode is the mode to save path with: its own, or fileMode for a new file. A file

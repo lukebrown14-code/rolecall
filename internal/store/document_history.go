@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -33,9 +34,17 @@ type DocumentVersion struct {
 	Digest         string `json:"digest"`
 }
 
+// documentFiles are an Application's Markdown Documents.
+var documentFiles = []string{jdFile, fitFile, gapsFile, resumeFile, coverLetterFile, followUpFile, prepFile, answersFile}
+
+// The Documents that only history reads by name.
+const (
+	followUpFile = "follow-up.md"
+	prepFile     = "prep.md"
+)
+
 func managedName(name string) bool {
-	switch name {
-	case jdFile, fitFile, gapsFile, resumeFile, coverLetterFile, "follow-up.md", "prep.md", "answers.md":
+	if slices.Contains(documentFiles, name) {
 		return true
 	}
 	return attachmentDocument(name) != "" || path.Dir(name) == outDir && path.Clean(name) == name && !strings.Contains(name, "\\") && path.Ext(name) == pdfExt
@@ -146,9 +155,7 @@ func (d *managedDocument) snapshot(digest []byte, files FileSystem) (string, err
 	return filepath.Join(dir, fmt.Sprintf("%x", digest)), err
 }
 
-func (d *managedDocument) record(db interface {
-	Exec(string, ...any) (sql.Result, error)
-}, data []byte, actor, reason string, pending bool) (int64, error) {
+func (d *managedDocument) record(db execer, data []byte, actor, reason string, pending bool) (int64, error) {
 	digest := sha256.Sum256(data)
 	file, err := d.snapshot(digest[:], d.s.fs())
 	if err != nil {

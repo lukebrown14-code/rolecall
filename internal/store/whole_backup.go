@@ -146,7 +146,7 @@ type wholeCopy struct {
 	aliases map[string]string
 }
 
-func newWholeCopy(root string) (*wholeCopy, error) {
+func newWholeCopy(root string, extraReserved ...string) (*wholeCopy, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, err
@@ -156,10 +156,11 @@ func newWholeCopy(root string) (*wholeCopy, error) {
 	for _, entry := range entries {
 		taken[strings.ToLower(entry.Name())] = true
 	}
+	reserved := append([]string{backupListName, backupSeal}, extraReserved...)
 	for _, entry := range entries {
 		name := entry.Name()
 		// Compared ignoring case, as some disks do.
-		if !strings.EqualFold(name, backupListName) && !strings.EqualFold(name, backupSeal) {
+		if !slices.ContainsFunc(reserved, func(r string) bool { return strings.EqualFold(name, r) }) {
 			continue
 		}
 		alias := name + ".yours"
@@ -389,6 +390,8 @@ type savedBackup struct {
 	// changeTimes are those of the backup's files before readAgain read them, or nil when the
 	// system does not say.
 	changeTimes map[string]int64
+	// exposed is why others may read it, or nil.
+	exposed error
 }
 
 // stillThere is errChanged when the backup is not where it was saved, as it was checked.
@@ -407,7 +410,7 @@ func (b *savedBackup) readAgain() error {
 	seal, data, err := sealAndList(b.path)
 	var list backupList
 	if err == nil {
-		list, _, err = checkHeld(b.path, "", seal, data)
+		list, _, err = checkHeld(b.path, "", seal, data, nil)
 	}
 	if err != nil || !bytes.Equal(list.bytes(), b.list.bytes()) {
 		return fmt.Errorf("the backup at %s %w", DisplayText(b.path), errChanged)
@@ -490,13 +493,22 @@ func (s *Store) backupWhole(version int, upgrading bool, watch *databaseWatch) (
 	if err != nil {
 		return nil, err
 	}
+	return s.saveWholeBackup(dest, version, upgrading, watch, "")
+}
+
+func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch *databaseWatch, updateID string) (*savedBackup, error) {
 	root, err := resolve(s.root)
 	if err != nil {
 		return nil, err
 	}
 	saved := &savedBackup{path: dest}
-	err = publishCopy([]string{root}, dest, func(stage string) error {
-		w, err := newWholeCopy(root)
+	forUpdate := updateID != ""
+	var reserved []string
+	if forUpdate {
+		reserved = []string{updateBackupMarker}
+	}
+	exposed, err := publishCopy([]string{root}, dest, func(stage string) error {
+		w, err := newWholeCopy(root, reserved...)
 		if err != nil {
 			return err
 		}
@@ -510,6 +522,9 @@ func (s *Store) backupWhole(version int, upgrading bool, watch *databaseWatch) (
 				return err
 			}
 			if sum == "" {
+				if forUpdate {
+					return errors.New("the Workspace database could not be copied for the update backup")
+				}
 				// The files themselves, but for the index SQLite makes again.
 				sqlite = []string{databaseName + "-shm"}
 			} else {
@@ -525,13 +540,15 @@ func (s *Store) backupWhole(version int, upgrading bool, watch *databaseWatch) (
 		if err := atStep(w.root, stepDatabase); err != nil {
 			return err
 		}
-		earlier, err := w.earlier(dest, version, database)
-		if err != nil {
-			return err
-		}
-		if earlier != nil {
-			saved = earlier
-			return errKept
+		if !forUpdate {
+			earlier, err := w.earlier(dest, version, database)
+			if err != nil {
+				return err
+			}
+			if earlier != nil {
+				saved = earlier
+				return errKept
+			}
 		}
 		if saved.list.entries, err = w.copyTo(stage, keep); err != nil {
 			return err
@@ -548,8 +565,18 @@ func (s *Store) backupWhole(version int, upgrading bool, watch *databaseWatch) (
 		if err := sealWhole(stage, saved.list); err != nil {
 			return err
 		}
-		if err := writeNew(filepath.Join(stage, backupListName), saved.list.bytes()); err != nil {
+		list := saved.list.bytes()
+		if err := writeNew(filepath.Join(stage, backupListName), list); err != nil {
 			return err
+		}
+		if forUpdate {
+			seal, err := readRegular(filepath.Join(stage, backupSeal))
+			if err != nil {
+				return err
+			}
+			if err := writeNew(filepath.Join(stage, updateBackupMarker), updateBackupMark(updateID, dest, list, seal, false)); err != nil {
+				return err
+			}
 		}
 		if err := atStep(w.root, stepListed); err != nil {
 			return err
@@ -565,6 +592,9 @@ func (s *Store) backupWhole(version int, upgrading bool, watch *databaseWatch) (
 	if err != nil && !errors.Is(err, errKept) {
 		return nil, appeared(filepath.Base(dest), err)
 	}
+	if err == nil {
+		saved.exposed = exposed
+	}
 	if err := atStep(root, stepSaved); err != nil {
 		return nil, err
 	}
@@ -577,11 +607,11 @@ var databaseFiles = []string{databaseName, databaseName + "-wal", databaseName +
 // skipping leaves out files, and a lock with nothing in it, at the folder's root.
 func skipping(files []string) func(string, fs.DirEntry) bool {
 	return func(name string, entry fs.DirEntry) bool {
-		if name == lockFile {
+		if name == lockFile || name == updateUseFile {
 			info, err := entry.Info()
 			return err == nil && info.Mode().IsRegular() && info.Size() == 0
 		}
-		return entry.Type().IsRegular() && slices.Contains(files, name)
+		return entry.Type().IsRegular() && (name == updateWorkspaceID || slices.Contains(files, name))
 	}
 }
 
@@ -765,10 +795,10 @@ func (w *databaseWatch) unchangedIn(db queryRower) error {
 
 // databaseDigest is the SHA-256 of a copy of what is in the database, which is the same for the
 // same records wherever their file is. The copy is made under dir and removed.
-func databaseDigest(db *sql.DB, dir string) (string, error) {
+func (s *Store) databaseDigest(db *sql.DB, dir string) (string, error) {
 	// Shorter than the name of an import's folder: SQLite opens no path over 512 bytes, and one
 	// that let the import make its database must do for this too.
-	stage, err := os.MkdirTemp(dir, ".rolecall-db-")
+	stage, err := s.privateStage(dir, ".rolecall-db-")
 	if err != nil {
 		return "", err
 	}
@@ -932,7 +962,7 @@ func readWhole(path string) (backupList, error) {
 	if err != nil {
 		return backupList{}, err
 	}
-	list, _, err := checkWhole(path, "", seal, data)
+	list, _, err := checkWhole(path, "", seal, data, nil)
 	return list, err
 }
 
@@ -945,22 +975,22 @@ func sealAndList(path string) (seal, data []byte, err error) {
 }
 
 // checkHeld is checkWhole but for opening the database.
-func checkHeld(source, stage string, seal, data []byte) (list backupList, unmade []NotHeld, err error) {
+func checkHeld(source, stage string, seal, data []byte, to map[string]string) (list backupList, unmade []NotHeld, err error) {
 	if list, err = parseBackupList(data); err != nil {
 		return list, nil, err
 	}
-	if string(seal) != wholeSeal && string(seal) != backupDigest(list.sums()) {
+	if string(seal) != wholeSeal && string(seal) != digestOfNames(list.namedSums()) {
 		return list, nil, fmt.Errorf("%s does not match the backup", backupSeal)
 	}
-	unmade, err = list.checkCopy(source, stage)
+	unmade, err = list.checkCopy(source, stage, to)
 	return list, unmade, err
 }
 
 // checkWhole is everything a restore requires of the whole backup at source, whose seal and
 // list are given. It copies the backup to stage unless that is "", and returns the links that
 // could not be made there. It writes nothing in source.
-func checkWhole(source, stage string, seal, data []byte) (list backupList, unmade []NotHeld, err error) {
-	if list, unmade, err = checkHeld(source, stage, seal, data); err != nil {
+func checkWhole(source, stage string, seal, data []byte, to map[string]string) (list backupList, unmade []NotHeld, err error) {
+	if list, unmade, err = checkHeld(source, stage, seal, data, to); err != nil {
 		return list, nil, err
 	}
 	if _, ok := list.entries[databaseName]; !ok || slices.Contains(list.differs, databaseName) {
@@ -980,12 +1010,29 @@ func checkWhole(source, stage string, seal, data []byte) (list backupList, unmad
 
 // restoreWhole copies the whole backup at source to stage. It reports what the backup never
 // held, and what is in it that the list does not name.
-func restoreWhole(source, stage string, seal, data []byte, report *RestoreReport) error {
-	list, unmade, err := checkWhole(source, stage, seal, data)
+func restoreWhole(source, stage string, seal, data []byte, folds bool, report *RestoreReport) (restorePlan, error) {
+	list, err := parseBackupList(data)
 	if err != nil {
-		return fmt.Errorf("backup is damaged or incomplete: %w", err)
+		return restorePlan{}, fmt.Errorf("backup is damaged or incomplete: %w", err)
+	}
+	// The planning reads what the list names, so no folder on the way may be a link.
+	real := map[string]bool{}
+	for _, name := range slices.Sorted(slices.Values(list.restored())) {
+		if err := inFolders(source, name, list.entries[name], real); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return restorePlan{}, fmt.Errorf("backup is damaged or incomplete: %w", err)
+		}
+	}
+	plan := planRestore(source, list.restored(), folds, func(name string) ([]byte, error) {
+		return readStored(storedPath(source, list.entries[name].stored))
+	})
+	_, unmade, err := checkWhole(source, stage, seal, data, plan.to)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return plan, collided(err, stage, plan.names, func(name string) string { return plan.to[name] })
+		}
+		return plan, fmt.Errorf("backup is damaged or incomplete: %w", err)
 	}
 	report.NotHeld = append(list.notHeld(), unmade...)
 	report.Unlisted, err = list.unlisted(source)
-	return err
+	return plan, err
 }

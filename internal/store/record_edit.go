@@ -100,9 +100,6 @@ func (r *applicationColumnsRow) sameRecord(o *applicationColumnsRow) bool {
 // write applies, and returns the Application it reads as.
 func (r *applicationColumnsRow) written(folder string) (Application, error) {
 	a, err := r.typed(folder)
-	if err == nil && len(a.StatusLog) == 0 {
-		err = fmt.Errorf("missing %w", errBrokenHistory)
-	}
 	if err == nil && r.get(keyFollowedUp) != "" && a.FollowedUp == "" {
 		// A read takes a bad followed_up as unset; a write does not store one.
 		err = errors.New("invalid followed_up date")
@@ -119,9 +116,6 @@ func rowFromText(folder string, text []byte) (*applicationColumnsRow, Applicatio
 	a := readApplication(folder, text)
 	if a.Malformed != nil {
 		return nil, a, a.Malformed
-	}
-	if len(a.StatusLog) == 0 {
-		return nil, a, fmt.Errorf("missing %w", errBrokenHistory)
 	}
 	args, err := applicationValues(a, strings.Split(string(text), "\n"))
 	if err != nil {
@@ -149,7 +143,8 @@ func rowFromText(folder string, text []byte) (*applicationColumnsRow, Applicatio
 // history it had and add to its end, and leave the Status alone while a browser submission
 // is open unless attempt is that submission's. A record another writer changed since it
 // was read is ErrConflict.
-func (s *Store) editRecord(folder, attempt string, edit recordEdit) (bool, error) {
+// with is run in the same transaction, so what it writes stays only if the edit does.
+func (s *Store) editRecord(folder, attempt string, edit recordEdit, with ...func(*sql.Tx) error) (bool, error) {
 	was, err := s.applicationRow(folder)
 	if err != nil {
 		return false, err
@@ -191,6 +186,12 @@ func (s *Store) editRecord(folder, attempt string, edit recordEdit) (bool, error
 	}
 	if a.Status == StatusApplied && was.app.Status != StatusApplied {
 		if err = s.recordApplied(tx, folder, attempt, was.id); err != nil {
+			return false, err
+		}
+	}
+	// Last, as it may change the revision that the update above matched.
+	for _, also := range with {
+		if err = also(tx); err != nil {
 			return false, err
 		}
 	}

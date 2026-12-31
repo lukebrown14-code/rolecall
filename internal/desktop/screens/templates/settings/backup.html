@@ -33,6 +33,14 @@
 </section>
 {{end}}
 
+{{define "settings-privacy"}}
+<section class="setting">
+<h3 class="setting-label">Who can read your files</h3>
+{{range .}}<p class="setting-why">{{.}}</p>
+{{end -}}
+</section>
+{{end}}
+
 {{define "backup-path-field"}}
 <div class="field">
 <label for="{{.ID}}">{{.Label}}</label>

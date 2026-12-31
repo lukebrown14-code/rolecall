@@ -2,8 +2,11 @@ package main_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"os"
@@ -69,29 +72,69 @@ func interrupt(cmd *exec.Cmd) {
 	}
 }
 
-func TestCLIBrowserModeServesDesktop(t *testing.T) {
+// browserLimit is how long a test in browser mode may take. The first open writes a backup and an
+// import, and waits for the disk after each part: a busy Windows runner has needed over 10 seconds.
+const browserLimit = time.Minute
+
+// browserRun is a Rolecall in browser mode, which the end of the test stops.
+type browserRun struct {
+	t       *testing.T
+	ctx     context.Context
+	cmd     *exec.Cmd
+	stdin   io.Writer
+	lines   *bufio.Scanner
+	stderr  bytes.Buffer
+	started time.Time
+}
+
+func startBrowser(t *testing.T, workspace string) *browserRun {
+	t.Helper()
 	binary := buildRolecall(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
+	ctx, cancel := context.WithTimeout(t.Context(), browserLimit)
+	b := &browserRun{t: t, ctx: ctx, cmd: exec.CommandContext(ctx, binary, "--browser", "--no-open", "--dir", workspace)}
+	b.cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
+	b.cmd.Stderr = &b.stderr
+	stdin, inErr := b.cmd.StdinPipe()
+	stdout, outErr := b.cmd.StdoutPipe()
+	if err := errors.Join(inErr, outErr); err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	b.stdin, b.lines, b.started = stdin, bufio.NewScanner(stdout), time.Now()
+	if err := b.cmd.Start(); err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		interrupt(b.cmd)
+		_ = b.cmd.Wait()
+		cancel()
+	})
+	return b
+}
+
+// line is the rest of the next line that starts with prefix. Without one it says why the program
+// printed no more: it ran out of time, or it stopped by itself.
+func (b *browserRun) line(prefix string) string {
+	b.t.Helper()
+	for b.lines.Scan() {
+		if found, ok := strings.CutPrefix(strings.TrimSpace(b.lines.Text()), prefix); ok {
+			return found
+		}
+	}
+	took, why := time.Since(b.started).Round(time.Millisecond), "the program stopped by itself"
+	if b.ctx.Err() != nil {
+		why = "the test's time limit ended the program"
+	}
+	exit := b.cmd.Wait() // which also ends the writing to stderr
+	b.t.Fatalf("no line starting %q after %v: %s (%v, reading: %v); stderr: %s", prefix, took, why, exit, b.lines.Err(), b.stderr.String())
+	return ""
+}
+
+func TestCLIBrowserModeServesDesktop(t *testing.T) {
 	workspace := legacyWorkspace(t)
-	cmd := exec.CommandContext(ctx, binary, "--browser", "--no-open", "--dir", workspace)
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		interrupt(cmd)
-		_ = cmd.Wait()
-	}()
-	line, err := bufio.NewReader(out).ReadString('\n')
-	url, ok := strings.CutPrefix(strings.TrimSpace(line), "Rolecall is at ")
-	if err != nil || !ok {
-		t.Fatalf("browser mode did not print a launch URL: %v", err)
-	}
+	b := startBrowser(t, workspace)
+	url := b.line("Rolecall is at ")
 	if _, err := os.Stat(filepath.Join(workspace, "rolecall.sqlite")); err != nil {
 		t.Fatalf("browser launch did not migrate Workspace: %v", err)
 	}
@@ -99,7 +142,7 @@ func TestCLIBrowserModeServesDesktop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(b.ctx, http.MethodGet, url, nil)
 	if err != nil {
 		t.Fatal("could not create the desktop request")
 	}
@@ -115,40 +158,10 @@ func TestCLIBrowserModeServesDesktop(t *testing.T) {
 
 // The printed link signs in once; Enter in the terminal prints a new one without a restart.
 func TestCLIBrowserLinkWorksOnceAndEnterPrintsANewOne(t *testing.T) {
-	binary := buildRolecall(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, binary, "--browser", "--no-open", "--dir", legacyWorkspace(t))
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		interrupt(cmd)
-		_ = cmd.Wait()
-	}()
-	lines := bufio.NewScanner(stdout)
-	link := func(prefix string) string {
-		t.Helper()
-		for lines.Scan() {
-			if found, ok := strings.CutPrefix(strings.TrimSpace(lines.Text()), prefix); ok {
-				return found
-			}
-		}
-		t.Fatalf("no line starting %q: %v", prefix, lines.Err())
-		return ""
-	}
+	b := startBrowser(t, legacyWorkspace(t))
 	status := func(url string) int {
 		t.Helper()
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		req, err := http.NewRequestWithContext(b.ctx, http.MethodGet, url, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -160,14 +173,14 @@ func TestCLIBrowserLinkWorksOnceAndEnterPrintsANewOne(t *testing.T) {
 		return res.StatusCode
 	}
 
-	printed := link("Rolecall is at ")
+	printed := b.line("Rolecall is at ")
 	if got := []int{status(printed), status(printed)}; got[0] != http.StatusOK || got[1] != http.StatusUnauthorized {
 		t.Errorf("printed link: statuses %v, want 200 then 401", got)
 	}
-	if _, err := stdin.Write([]byte("\n")); err != nil {
+	if _, err := b.stdin.Write([]byte("\n")); err != nil {
 		t.Fatal(err)
 	}
-	fresh := link("New sign-in link: ")
+	fresh := b.line("New sign-in link: ")
 	if fresh == printed || status(fresh) != http.StatusOK {
 		t.Errorf("Enter printed %q; want a new link that signs in", fresh)
 	}
@@ -590,10 +603,10 @@ func TestCLIDoctorFixIgnoresTheLockAndKeptCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if out := run("doctor", "--fix"); !strings.Contains(out, "FIXED: Added .rolecall-lock and .previous/ to the Workspace .gitignore.") {
+	if out := run("doctor", "--fix"); !strings.Contains(out, "FIXED: Added .rolecall-lock and .rolecall-update-use and .rolecall-update-id and .previous/ to the Workspace .gitignore.") {
 		t.Errorf("doctor --fix output:\n%s", out)
 	}
-	if got, _ := os.ReadFile(path); string(got) != "*.swp\n.rolecall-lock\n.previous/\n" {
+	if got, _ := os.ReadFile(path); string(got) != "*.swp\n.rolecall-lock\n.rolecall-update-use\n.rolecall-update-id\n.previous/\n" {
 		t.Errorf(".gitignore = %q, want the Owner's line kept and two added", got)
 	}
 	if out := run("doctor", "--fix"); strings.Contains(out, ".gitignore") {

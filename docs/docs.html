@@ -1271,6 +1271,7 @@ go test ./internal/store/... -run TestName</code></pre>
 <li>Mac builds for Apple Silicon and Intel, with tests on Intel only</li>
 <li>Python tests of the Plugin’s guides and packaging</li>
 </ul>
+<p>Windows and Mac tests are split over three machines each, so they finish sooner. A pull request that changes only guides skips the app tests.</p>
 <p>The jobs are in <code>.github/workflows/go.yml</code>. GitHub does not yet block a merge when they fail, so wait for them.</p>
 </section>
 </article>
@@ -1315,7 +1316,7 @@ go test ./internal/store/... -run TestName</code></pre>
 <text x="475" y="109" fill="var(--ink)" font-size="14" text-anchor="middle">no</text>
 <text x="328" y="177" fill="var(--ink)" font-size="14" text-anchor="start">yes</text>
 </svg>
-<ol class="flow"><li>Someone pushes a version tag.</li><li>The workflow checks its format and that the commit is on <code>main</code>. It also checks that no open issue has the <code>release-blocker</code> label. If either check fails, it stops.</li><li>CI, the Linux builds and the macOS build run at the same time.</li><li>When all succeed, the workflow makes a list of contents (SBOM), SHA-256 checksums, a signature and build provenance.</li><li>It publishes a GitHub Release. A tag with a suffix is marked as a prerelease.</li></ol>
+<ol class="flow"><li>Someone pushes a version tag.</li><li>The workflow checks its format and that the commit is on <code>main</code>. It also checks that no open issue has the <code>release-blocker</code> label. If either check fails, it stops.</li><li>CI, the Linux builds and the macOS build run at the same time.</li><li>When all succeed, the workflow makes a list of contents (SBOM), SHA-256 checksums, a signature and build provenance.</li><li>The workflow waits for the Owner to approve signing the checksums for the app. It then checks that signature as the app does, and stops if it fails.</li><li>It publishes a GitHub Release. A tag with a suffix is marked as a prerelease.</li></ol>
 <figcaption>If CI or any build fails, nothing is published.</figcaption>
 </figure>
 <p><code>scripts/check-release-tag.sh</code> accepts only <code>vMAJOR.MINOR.PATCH</code>, with an optional prerelease suffix, on a commit already in <code>main</code>. The rest is in <code>.github/workflows/release.yml</code>. Run that workflow by hand first: it does everything except publish.</p>

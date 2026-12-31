@@ -72,8 +72,21 @@ func copyIn(held, body []byte) (at int, found bool) {
 	case len(held) < shortestPart:
 		return 0, false
 	}
-	at = bytes.Index(body, held)
-	return at, at >= 0
+	// Search for a short prefix first. Trying the entire file at every offset
+	// is much slower for the large, unrelated files in the Workspace backups.
+	prefix := held[:shortestPart]
+	for start := 0; start <= len(body)-len(held); {
+		at = bytes.Index(body[start:], prefix)
+		if at < 0 {
+			break
+		}
+		at += start
+		if bytes.HasPrefix(body[at:], held) {
+			return at, true
+		}
+		start = at + 1
+	}
+	return 0, false
 }
 
 // notePresent records what is in the folders an update could use, before it begins.
@@ -103,6 +116,10 @@ func (u *updating) eachFile(visit func(path string, info fs.FileInfo)) error {
 		for _, entry := range entries {
 			path := filepath.Join(folder, entry.Name())
 			if entry.IsDir() {
+				// The app is deleting this old backup, and Windows refuses to open what is half gone.
+				if runtime.GOOS == "windows" && strings.HasPrefix(entry.Name(), ".rolecall-retiring-") {
+					continue
+				}
 				look(path)
 				continue
 			}
@@ -304,8 +321,9 @@ func (u *updating) swapWhenChecked(inPlace bool) {
 	if err != nil {
 		u.t.Errorf("look for the update: %v", err)
 	}
-	if !inPlace {
-		// The file that is replaced lives on for a program that has it open.
+	if !inPlace && runtime.GOOS != "windows" {
+		// The file that is replaced lives on for a program that has it open. Windows has no
+		// open file to watch (see watch), and the path soon holds the other program's file.
 		for _, staged := range before {
 			if !staged.locked {
 				u.watch(m, staged.path, staged.held)

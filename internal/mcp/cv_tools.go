@@ -49,6 +49,12 @@ func readCV(s *store.Store) Tool {
 				return out, &Error{Code: Invalid, Reason: reasonCVName}
 			}
 			path := filepath.Join(s.Root(), "cv", name+".md")
+			// Asked of cv/ only once it is known to be in the Workspace.
+			if _, e := resolveWithin(s.Root(), filepath.Dir(path)); e == nil {
+				if err := s.CheckCVSpelling(name); err != nil {
+					return out, spelledOtherwise(path, err)
+				}
+			}
 			resolved, e := resolveWithin(s.Root(), path)
 			if e != nil {
 				return out, e
@@ -105,10 +111,20 @@ func (w *writer) writeCV(in writeCVInput) (writeCVOutput, error) {
 		return out, &Error{Code: Refused, Path: path, Reason: "is already there, so it was not replaced. It may be the Owner's own writing: " +
 			"set replace only when the Owner asked for this CV to be changed, after reading it with read_cv, or use another name"}
 	case errors.As(err, &spelling):
-		return out, &Error{Code: Refused, Path: filepath.Join(dir, spelling.Name+".md"), Reason: "is there in other capitals: use the name " + spelling.Name}
+		return out, spelledOtherwise(path, err)
 	case err != nil:
 		return out, about(path, err)
 	}
 	out.Name, out.Path, out.Replaced = name, "cv/"+name+".md", replaced
 	return out, nil
+}
+
+// spelledOtherwise is the refusal of the CV at path, which cv/ has in other capitals, or
+// what kept cv/ from being looked at.
+func spelledOtherwise(path string, err error) error {
+	var spelling *store.CVSpellingError
+	if !errors.As(err, &spelling) {
+		return about(path, err)
+	}
+	return &Error{Code: Refused, Path: filepath.Join(filepath.Dir(path), spelling.Name+".md"), Reason: "is there in other capitals: use the name " + spelling.Name}
 }

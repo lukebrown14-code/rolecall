@@ -293,11 +293,13 @@ func (a *app) switchWorkspace(t *template.Template) http.HandlerFunc {
 			return
 		}
 		if a.machine != nil && a.machine.Path != "" {
-			if err := configfile.Patch(a.machine.Path, cfgKeyWorkspace, nextWS.Root()); err != nil {
+			exposed, err := configfile.Patch(a.machine.Path, cfgKeyWorkspace, nextWS.Root())
+			if err != nil {
 				_ = nextWS.Close()
 				say(errUpdateConfig + configFileName + ": " + store.DisplayText(err.Error()))
 				return
 			}
+			nextWS.NoteSettingsPrivacy(exposed)
 		}
 		if err := a.server.SwitchWorkspace(nextWS); err != nil {
 			_ = nextWS.Close()

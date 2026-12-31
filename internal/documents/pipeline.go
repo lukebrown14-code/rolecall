@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/lukebrown14-code/rolecall/internal/private"
 	"github.com/lukebrown14-code/rolecall/internal/process"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -124,7 +125,7 @@ const (
 	fontsDir     = "fonts"
 )
 
-var templateNames = []string{brandTemplate, resumeTemplate, letterTemplate}
+var templateNames = store.TemplateNames
 
 // document is one Markdown file to build.
 type document struct {
@@ -574,6 +575,12 @@ func (r *run) cv(ctx context.Context, name string, override *string) error {
 		return &Failure{Kind: Invalid, Message: "rolecall: --cv " + repr(name) + " -- name a CV in cv/, such as --cv general"}
 	}
 	path := filepath.Join(r.root, "cv", stem+".md")
+	var spelling *store.CVSpellingError
+	if err := r.Store.CheckCVSpelling(stem); errors.As(err, &spelling) {
+		return &Failure{Kind: NotFound, Message: "rolecall: no CV at " + path + ". cv/" + spelling.Name + ".md is there in other capitals: use the name " + spelling.Name + "."}
+	} else if err != nil {
+		return err
+	}
 	text, ok, err := r.lookup(path)
 	if err != nil {
 		return err
@@ -716,9 +723,12 @@ func (r *run) compile(ctx context.Context, d document, values []substitution) ([
 		return nil, &Failure{Kind: GateFailed, Message: "\n  " + d.name + " cannot be built: the PDF name " + repr(d.pdfName) +
 			" is not a file name. Take the \"/\" out of the title or company in meta.yml, or the Profile name."}
 	}
-	scratch, err := os.MkdirTemp("", "rolecall-build-*")
+	scratch, exposed, err := private.MkdirTemp("", "rolecall-build-*")
 	if err != nil {
 		return nil, unusable(err)
+	}
+	if exposed != nil {
+		r.note(private.Note("The temporary folder this Build used", exposed))
 	}
 	defer func() { _ = os.RemoveAll(scratch) }()
 

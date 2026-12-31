@@ -37,6 +37,8 @@ type CreateWorkspaceResult struct {
 	Previous string
 	// PreviousExists is true when Previous named another existing Workspace on disk.
 	PreviousExists bool
+	// Exposed is why others may read config.toml, which was written all the same, or nil.
+	Exposed error
 }
 
 // IsWorkspace reports whether root has a SQLite or legacy Workspace marker without opening it.
@@ -73,6 +75,10 @@ func CreateWorkspace(home, target string, opts CreateWorkspaceOptions) (CreateWo
 	if err != nil {
 		return CreateWorkspaceResult{}, err
 	}
+	// Before config.toml could name it.
+	if err := store.RefuseWSL(root); err != nil {
+		return CreateWorkspaceResult{}, err
+	}
 	cfgPath := config.Path(home)
 	res := CreateWorkspaceResult{Root: root, ConfigPath: cfgPath}
 
@@ -104,7 +110,7 @@ func CreateWorkspace(home, target string, opts CreateWorkspaceOptions) (CreateWo
 	if !keep {
 		// One Settings writer: the same config.Patch the Settings screen uses, so the
 		// workspace key lands in the right place and no other setting is disturbed.
-		if err := config.Patch(cfgPath, "workspace", root); err != nil {
+		if res.Exposed, err = config.Patch(cfgPath, "workspace", root); err != nil {
 			return res, err
 		}
 		res.WroteConfig = true

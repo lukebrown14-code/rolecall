@@ -11,10 +11,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 // backupListName is the list in a whole backup of every file and folder the Workspace
@@ -124,7 +125,7 @@ func parseBackupList(data []byte) (backupList, error) {
 // safe refuses a list that would read or write outside the backup and the restored folder.
 func (l backupList) safe() error {
 	for name, e := range l.entries {
-		if name == "." || !filepath.IsLocal(filepath.FromSlash(name)) || !filepath.IsLocal(filepath.FromSlash(e.stored)) {
+		if !localName(name) || !localName(e.stored) {
 			return errBackupList
 		}
 		if parent := path.Dir(name); parent != "." && l.entries[parent].kind != heldFolder {
@@ -168,17 +169,41 @@ func (l backupList) sums() map[string][sha256.Size]byte {
 	return sums
 }
 
+// namedSums is sums keyed by the names with slashes.
+func (l backupList) namedSums() map[string][sha256.Size]byte {
+	sums := map[string][sha256.Size]byte{}
+	for name, e := range l.entries {
+		switch e.kind {
+		case heldFolder:
+			sums[name+"/"] = [sha256.Size]byte{}
+		case heldFile:
+			var sum [sha256.Size]byte
+			if _, err := hex.Decode(sum[:], []byte(e.is)); err == nil {
+				sums[name] = sum
+			}
+		}
+	}
+	return sums
+}
+
 // checkCopy reads every file the list says backup holds, and is an error naming the first that
-// is missing or different. It writes them under dest, by their own names, unless dest is "",
-// and returns the links that could not be made there.
-func (l backupList) checkCopy(backup, dest string) (unmade []NotHeld, err error) {
+// is missing or different. It writes them under dest, at their places in to, unless dest is "",
+// and returns the links that could not be made there, or that lead elsewhere. It reads
+// nothing outside backup.
+func (l backupList) checkCopy(backup, dest string, to map[string]string) (unmade []NotHeld, err error) {
 	batch := &durableBatch{}
+	real := map[string]bool{}
 	// Sorted, a folder comes before what is in it.
 	for _, name := range slices.Sorted(maps.Keys(l.entries)) {
 		e := l.entries[name]
-		stored, target := filepath.Join(backup, filepath.FromSlash(e.stored)), ""
-		if dest != "" {
-			target = filepath.Join(dest, filepath.FromSlash(name))
+		stored, target := storedPath(backup, e.stored), ""
+		if dest != "" && e.kind != notHeld {
+			target = filepath.Join(dest, filepath.FromSlash(to[name]))
+		}
+		if e.kind != notHeld {
+			if err := inFolders(backup, name, e, real); err != nil {
+				return nil, err
+			}
 		}
 		switch e.kind {
 		case heldFolder:
@@ -193,26 +218,112 @@ func (l backupList) checkCopy(backup, dest string) (unmade []NotHeld, err error)
 		case heldFile:
 			sum, err := copyHashed(stored, target, batch)
 			if unread := (unreadable{}); errors.As(err, &unread) {
-				return nil, fmt.Errorf("%s: %w", name, unread.err)
+				return nil, fmt.Errorf("%s: %w%s", name, unread.err, l.caseCause(name))
 			}
 			if err != nil {
 				return nil, err
 			}
 			if sum != e.is {
-				return nil, fmt.Errorf("%s is not as it was saved", name)
+				return nil, fmt.Errorf("%s is not as it was saved%s", name, l.caseCause(name))
 			}
 		case heldLink:
 			if dest == "" {
 				continue
 			}
-			if err := os.Symlink(e.is, target); err != nil {
+			if err := os.Symlink(movedLink(name, e.is, to), target); err != nil {
 				unmade = append(unmade, NotHeld{name, "the link to " + e.is + " could not be made"})
 				continue
 			}
 			batch.dir(filepath.Dir(target))
 		}
 	}
+	if dest != "" && len(renamed(to)) > 0 {
+		unmade = append(unmade, l.strayLinks(dest, to, unmade)...)
+	}
 	return unmade, batch.sync()
+}
+
+// inFolders is an error unless every folder the entry is stored in, and the entry itself when
+// it is one, is a folder of the backup and not a link out of it. real holds those checked.
+func inFolders(backup, name string, e backupEntry, real map[string]bool) error {
+	parts := strings.Split(e.stored, "/")
+	if e.kind != heldFolder {
+		parts = parts[:len(parts)-1]
+	}
+	for i := range parts {
+		folder := strings.Join(parts[:i+1], "/")
+		if real[folder] {
+			continue
+		}
+		info, err := os.Lstat(storedPath(backup, folder))
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%s is not a folder of the backup", folder)
+		}
+		real[folder] = true
+	}
+	return nil
+}
+
+// movedLink is where the link name leads once what is on the way has its place in to. One
+// that leaves the folder is left as it was.
+func movedLink(name, target string, to map[string]string) string {
+	if filepath.IsAbs(target) || path.IsAbs(filepath.ToSlash(target)) {
+		return target
+	}
+	at, parts, changed := path.Dir(name), strings.Split(filepath.ToSlash(target), "/"), false
+	for i, part := range parts {
+		switch part {
+		case "", ".":
+		case "..":
+			if at == "." {
+				return target
+			}
+			at = path.Dir(at)
+		default:
+			at = path.Join(at, part)
+			if moved, ok := to[at]; ok && path.Base(moved) != part {
+				parts[i], changed = path.Base(moved), true
+			}
+		}
+	}
+	if !changed {
+		return target
+	}
+	return filepath.FromSlash(strings.Join(parts, "/"))
+}
+
+// strayLinks are the links made in dest that do not lead to what they led to, such as through
+// another link to a name that changed.
+func (l backupList) strayLinks(dest string, to map[string]string, unmade []NotHeld) (stray []NotHeld) {
+	for _, name := range slices.Sorted(maps.Keys(l.entries)) {
+		if l.entries[name].kind != heldLink || slices.ContainsFunc(unmade, func(n NotHeld) bool { return n.Path == name }) {
+			continue
+		}
+		end := l.follow(name, &reach{passed: map[string]bool{}, ends: map[string]bool{}})
+		if _, held := l.entries[end]; !held || to[end] == "" {
+			continue
+		}
+		is, isErr := os.Stat(filepath.Join(dest, filepath.FromSlash(to[name])))
+		want, wantErr := os.Stat(filepath.Join(dest, filepath.FromSlash(to[end])))
+		if isErr != nil || wantErr != nil || !os.SameFile(is, want) {
+			stray = append(stray, NotHeld{name, "the link no longer leads to " + end})
+		}
+	}
+	return stray
+}
+
+// restored are the names of what a restore writes.
+func (l backupList) restored() []string {
+	var names []string
+	for name, e := range l.entries {
+		if e.kind != notHeld {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // unlisted are the files and folders in backup that the list does not name, such as one put
@@ -223,6 +334,7 @@ func (l backupList) unlisted(backup string) ([]string, error) {
 		listed[e.stored] = true
 	}
 	var found []string
+	backup = verbatim(backup)
 	err := filepath.WalkDir(backup, func(at string, entry fs.DirEntry, walkErr error) error {
 		rel, err := filepath.Rel(backup, at)
 		if err != nil {
@@ -232,7 +344,7 @@ func (l backupList) unlisted(backup string) ([]string, error) {
 		if walkErr != nil && rel == "." {
 			return walkErr
 		}
-		if listed[rel] {
+		if listed[rel] || listed[writtenName(rel)] {
 			return nil
 		}
 		found = append(found, rel)
@@ -294,14 +406,21 @@ func (l backupList) changeTimes(backup string) map[string]int64 {
 	return times
 }
 
-// private reports whether only the Owner can read the backup, as one just saved is. Windows
-// has no such permissions to look at: a folder there takes those of the one it is in.
+// private reports whether only the Owner can read the backup, as one just saved is. A disk that
+// cannot limit that has none better.
 func (l backupList) private(backup string) bool {
-	if runtime.GOOS == "windows" {
-		return true
-	}
 	files, folders := l.paths(backup)
-	for _, path := range slices.Concat(files, folders) {
+	for _, path := range slices.Concat(folders, files) {
+		if private.Windows != nil {
+			loose, err := private.Windows.Loose(path)
+			if private.CannotLimit(err) {
+				return true
+			}
+			if err != nil || loose {
+				return false
+			}
+			continue
+		}
 		if info, err := os.Lstat(path); err != nil || info.Mode().Perm()&othersBits != 0 {
 			return false
 		}
@@ -313,4 +432,15 @@ func (l backupList) private(backup string) bool {
 func (l backupList) sync(backup string) error {
 	files, folders := l.paths(backup)
 	return (&durableBatch{files: files, dirs: append(folders, filepath.Dir(backup))}).sync()
+}
+
+// caseCause says why name may be missing when the list has another that differs from it only
+// in letter case, and is "" when it has none.
+func (l backupList) caseCause(name string) string {
+	for other := range l.entries {
+		if other != name && strings.EqualFold(other, name) {
+			return ". " + lostByCase(name, other)
+		}
+	}
+	return ""
 }

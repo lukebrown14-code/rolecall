@@ -19,10 +19,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
-const (
-	reminderDirMode   = 0o700
-	reminderClaimMode = 0o600
-)
+const reminderClaimMode = 0o600
 
 func alertEnabled(value string) bool {
 	return value != valueOff && slices.ContainsFunc(alertChoices, func(c choice) bool { return c.Value == value })
@@ -76,7 +73,7 @@ func (s *Server) CheckReminders(ctx context.Context, notify func(string) error) 
 			return
 		}
 		link := &check.links[due.link]
-		if err := claimReminder(due.claim); err != nil {
+		if err := configfile.MakeReceipt(due.claim); err != nil {
 			info, statErr := os.Stat(due.claim)
 			link.Unavailable = statErr != nil || info.Size() != 0
 			continue
@@ -165,18 +162,6 @@ func (a *app) publishReminders(links []reminderLink) {
 	if changed {
 		a.hub.broadcast(event{name: remindersEvent, data: refreshData})
 	}
-}
-
-// claimReminder makes the file that marks a reminder as sent, or fails if it is there.
-func claimReminder(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), reminderDirMode); err != nil {
-		return err
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, reminderClaimMode)
-	if err == nil {
-		return file.Close()
-	}
-	return err
 }
 
 func (c *reminderCheck) alert(app store.Application, event int64, label, date, setting string) {

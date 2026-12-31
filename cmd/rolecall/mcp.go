@@ -12,6 +12,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // mcpCommand is `rolecall mcp [--dir PATH]`: an MCP server over stdio (docs/reference/mcp.md), which
@@ -42,9 +43,18 @@ func mcpCommand(args []string, stderr io.Writer) error {
 		return err
 	}
 	defer func() { _ = s.Close() }()
+	lease, err := store.HoldWorkspaceUpdateUse(s.Root(), false)
+	if errors.Is(err, store.ErrUpdateInUse) {
+		return errors.New("Rolecall is handing an update to the installer. Try connecting again after it finishes")
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "Could not check whether Rolecall is updating. The AI client can still connect.")
+	} else {
+		defer func() { _ = lease.Close() }()
+	}
 	// The writing rules come from the Plugin, located as config.Load does; the store
 	// serves every read of the Workspace.
-	server := mcp.NewServer(version, mcp.Tools(s, followUpDays(home, s.Root(), cfg.FollowUpDays), mcp.WithVersion(version)))
+	server := mcp.NewServer(version, mcp.Tools(s, followUpDays(home, s.Root(), cfg.FollowUpDays), mcp.WithVersion(version)), s.NewPrivacyNotes()...)
 	mcp.RecordConnection(server, s)
 	mcp.AddResources(server, mcp.Resources(s, cfg.Plugin))
 	// The build tools also need the Plugin's Templates.

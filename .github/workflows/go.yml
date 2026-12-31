@@ -14,6 +14,28 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  # A pull request that changes only guides skips the app tests; lint and python still run.
+  # SCHEMA.md counts as code, because Go tests read it. Every other event runs everything.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.app.outputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2 # the merge commit and the branch it merges into
+      - id: app
+        run: |
+          app=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            if [ -n "$files" ] && ! grep -vE '^(docs/|design/|[^/]+\.md$)' <<<"$files" &&
+              ! grep -qx 'docs/reference/SCHEMA.md' <<<"$files"; then
+              app=false
+            fi
+          fi
+          echo "app=$app" | tee -a "$GITHUB_OUTPUT"
+
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -38,7 +60,14 @@ jobs:
       - name: Scan dependencies for known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...
 
+  # Every test with the race detector, split over three machines (scripts/ci-packages.sh).
   go:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [screens, store, other]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -49,18 +78,24 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/go-build
-          key: gocache-race-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          key: gocache-race-${{ runner.os }}-${{ matrix.group }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: |
+            gocache-race-${{ runner.os }}-${{ matrix.group }}-
             gocache-race-${{ runner.os }}-
       - name: Install GTK4 and WebKitGTK 6.0 development libraries
         run: sudo apt-get update && sudo apt-get install -y pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
-      # On a slow runner the largest packages come close to Go's 10-minute default.
-      - run: go test -timeout 20m -race ./...
+      # On a slow runner the largest packages go past Go's 10-minute default.
+      - name: Test the ${{ matrix.group }} packages
+        run: |
+          packages=$(scripts/ci-packages.sh ${{ matrix.group }})
+          go test -timeout 30m -race $packages
 
   # Tests pin their own environment (internal/testenv); a developer shell with these
   # set must not change a result. Running in parallel with `go` keeps statement coverage
   # and the skipped-test summary off the critical path; skips do not fail it.
   coverage:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -96,6 +131,8 @@ jobs:
           TZ: Pacific/Kiritimati
 
   electron:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     # Ubuntu 22.04 allows the browser sandbox without the packaging work for 24.04.
     runs-on: ubuntu-22.04
     steps:
@@ -116,6 +153,8 @@ jobs:
 
   # Pure-Go MCP-only builds need no GTK or WebKit packages installed.
   nogui:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -153,8 +192,15 @@ jobs:
           CGO_ENABLED=0 go test -tags nogui -run TestCLINoGUI ./cmd/rolecall/tests
 
   # The build without a window (ADR-0025). Tests of behaviour Windows does not have yet skip,
-  # and say which ticket adds it.
+  # and say which ticket adds it. The tests are split over three machines (scripts/ci-packages.sh),
+  # as on macOS; the other steps run on one of them.
   windows:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [screens, store, other]
     runs-on: windows-latest
     env:
       CGO_ENABLED: "0"
@@ -164,7 +210,9 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet -tags nogui ./...
+        if: matrix.group == 'other'
       - name: Build Windows PDFs with pinned tools
+        if: matrix.group == 'other'
         timeout-minutes: 2
         env:
           ROLECALL_TEST_REAL_WINDOWS_PDF: "1"
@@ -194,12 +242,18 @@ jobs:
           go test -tags nogui -count=1 -v ./internal/documents/tests -run '^(TestWindowsBuildRealPDFs|TestWindowsATSChecksStandaloneHeadingsInTheLayout|TestWindowsCVPreservesThePDFWhenAViewerHasItOpen|TestWindowsKeepsNewCVWhenPreviousPDFIsOpen|TestWindowsReportsResumeSavedWhenCoverLetterIsOpen|TestPDFCheck)$'
       # Every write syncs to disk, which is slow on this runner: the largest packages come
       # close to Go's 10-minute default.
-      - run: go test -timeout 20m -tags nogui ./...
+      - name: Test the ${{ matrix.group }} packages
+        shell: bash
+        run: |
+          packages=$(scripts/ci-packages.sh ${{ matrix.group }} -tags nogui)
+          go test -timeout 30m -tags nogui $packages
 
   # The go job has no typst, pandoc or pdftotext, so the tests that build a real PDF skip
   # there. This job installs pinned copies and runs those tests; any skip fails it, so the
   # PDF toolchain cannot silently go untested again. Versions match docs/archive/phase-1-final-review.md.
   build-tools:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-24.04
     env:
       TYPST_VERSION: "0.15.1"
@@ -257,6 +311,12 @@ jobs:
   # the full Go suite. It cannot run the arm64 build: GitHub often has no Apple Silicon runner
   # free, which stopped releases, so that runner is left out until V1 (#562).
   macos:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [screens, store, other]
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -264,7 +324,9 @@ jobs:
         with:
           go-version-file: go.mod
       - run: scripts/check-go.sh
+        if: matrix.group == 'other'
       - name: Build the native window (arm64 and amd64)
+        if: matrix.group == 'other'
         run: |
           out=$(mktemp -d)
           trap 'rm -rf "$out"' EXIT
@@ -285,12 +347,17 @@ jobs:
               fi
             done
           done
-      - run: go test -timeout 20m ./...
+      - name: Test the ${{ matrix.group }} packages
+        run: |
+          packages=$(scripts/ci-packages.sh ${{ matrix.group }})
+          go test -timeout 20m $packages
       - name: Smoke test the native reminder command
+        if: matrix.group == 'other'
         run: go test ./cmd/rolecall -run '^TestNativeReminderSmoke$' -count=1
         env:
           ROLECALL_SMOKE_REMINDER: "1"
       - name: Build and verify nogui (MCP-only) binary
+        if: matrix.group == 'other'
         run: |
           out=$(mktemp -d)
           trap 'rm -rf "$out"' EXIT

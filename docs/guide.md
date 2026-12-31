@@ -27,6 +27,46 @@ cannot do that, so Rolecall does not open a Workspace there, and changes nothing
 
 Keep working in the copy. The old folder does not get your later changes.
 
+### Move from WSL to Windows
+
+Rolecall for Windows does not open a Workspace inside WSL (a `\\wsl$` or `\\wsl.localhost`
+folder, or a drive or link that leads there), and changes nothing in it. To move:
+
+1. Close your AI client. In WSL, open Rolecall and go to **More › Settings › Backup and
+   export**. Under **Back up**, enter a new folder and use **Save backup**.
+2. Copy the whole backup folder to Windows, to a folder that does not exist yet. From a WSL
+   terminal, put your own two paths in the quotes. This keeps file names and times, and stops
+   if the destination is already there:
+
+   ```sh
+   from="/home/YOU/rolecall-backup"
+   to="/mnt/c/Users/YOUR-NAME/Documents/rolecall-backup-from-wsl"
+   [ ! -e "$to" ] && cp -r --preserve=timestamps "$from" "$to"
+   ```
+
+3. In Rolecall for Windows, go to **More › Settings › Backup and export**. Under **Restore a
+   copy**, choose that folder and a new folder on a Windows disk, and use **Restore a copy**.
+   If the app shows no Settings, use **Create new Workspace** first.
+4. Open the restored folder with **More › Settings › Folders and editor › Switch
+   Workspace…**, then connect your AI client to the Windows app.
+
+The copy in WSL stays as it is, so keep working in only one of the two.
+
+Windows cannot keep some names that Linux can, such as `notes:old.md`, `CON` or a name ending
+in a dot. Restore gives a safe name only to a file Rolecall does not use, and saves the list of
+every rename in a `-renamed-files.txt` file beside the restored folder. A Track keeps its name,
+such as `Go: Backend`, and only its folder is renamed.
+
+Restore never renames a file Rolecall uses, such as a CV, a Document or a sent file. If two of
+them clash, or Windows cannot keep one's name, restore makes nothing and names them. Rename one
+in your WSL Workspace, save another backup and restore that.
+
+A Windows or Mac folder usually cannot hold two names that differ only in letter case, such as
+`a.md` and `A.md`. Rename one of them before you save the backup, or the copy in step 2 keeps
+only one and restore says which file is missing. If Rolecall uses neither file, you can instead
+skip the copy and enter the backup's `\\wsl.localhost\...` folder as the source. Restore only
+reads it, and gives one of the two files another name.
+
 ## The desktop app
 
 | Screen | What it shows |
@@ -186,4 +226,21 @@ private umask, so what the app, the MCP server, the Editor and the build write s
 An AI client that writes files itself, or a script you run, uses your shell's umask;
 `rolecall doctor` lists anything left readable by other users, and `rolecall doctor --fix` makes
 it private.
+
+On Windows, only your Windows account, the system and the computer's administrators can read your
+Workspace, its backups and Rolecall's settings. Windows lets administrators into every user's folders,
+like root on Linux, so Rolecall does not try to keep them out. If you had shared the folder with
+another account, opening it in Rolecall ends that each time, and Rolecall says whom it shut out. To
+share your Applications, give people an exported copy instead. A USB stick formatted as FAT or exFAT
+cannot limit who reads it, and a network drive decides for itself: Rolecall opens a Workspace there
+and tells you. It also leaves alone, and tells you of, a file it cannot be sure is yours alone to
+change.
+
+If you can no longer open a Workspace after moving to a new account or computer, an administrator can
+give it to you. In a terminal run as administrator, with your own folder and account name:
+
+```bat
+takeown /f "D:\rolecall" /r /d y
+icacls "D:\rolecall" /grant "your-name:(OI)(CI)F" /t
+```
 
