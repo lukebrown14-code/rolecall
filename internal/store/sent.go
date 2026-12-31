@@ -89,9 +89,9 @@ func (s *Store) move(folder, status string, at time.Time, applicationID string) 
 
 // RecordSent freezes a copy of what was sent into the Application's sent/ folder:
 // whichever of resume.md, cover-letter.md, jd.md, fit.md, gaps.md, answers.md and
-// out/*.pdf exist as regular files (a symlink is not the harness's file and is left out,
-// as readRegular refuses it), and the files the Owner attached, with a manifest.yml
-// listing them all. An existing sent/ is never touched, so repeat calls are no-ops.
+// the newest built PDF of each Document, other unclassified PDFs and the files the Owner
+// attached. Only regular files are copied. The form record, when there is one, is written
+// beside them as text, and manifest.yml lists them all. An existing sent/ is never touched, so repeat calls are no-ops.
 func (s *Store) RecordSent(folder string) error {
 	return s.exclusively(func(s *Store) error {
 		a, err := s.writableApplication(folder)
@@ -172,17 +172,22 @@ func (s *Store) fillSent(folder, dir string) ([]sentCopy, error) {
 			return nil, err
 		}
 	}
+	form, err := s.addSentForm(folder, dir)
+	if err != nil {
+		return nil, err
+	}
+	copies = append(copies, form...)
 	entries, err := os.ReadDir(filepath.Join(folder, outDir))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	var pdfs []string
-	for _, e := range entries {
-		// The entry's type is the link's own, so a symlinked PDF is not followed.
-		if e.Type().IsRegular() && filepath.Ext(e.Name()) == pdfExt {
-			pdfs = append(pdfs, e.Name())
-		}
+	var builds Application
+	resume, letter, err := builds.readBuiltPDFs(entries)
+	if err != nil {
+		return nil, err
 	}
+	builds.currentResumePDF, builds.currentLetterPDF = resume.name, letter.name
+	pdfs := builds.PDFsToFreeze()
 	if len(pdfs) > 0 {
 		if err := s.fs().Mkdir(filepath.Join(dir, outDir), privateDirMode); err != nil {
 			return nil, err

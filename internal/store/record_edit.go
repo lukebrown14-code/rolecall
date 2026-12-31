@@ -203,7 +203,7 @@ func (s *Store) editRecord(folder, attempt string, edit recordEdit, with ...func
 // sent/ unless it already is, for an Application that has just become Applied.
 func (s *Store) recordApplied(tx *sql.Tx, folder, attempt string, id int64) error {
 	if attempt != "" {
-		res, err := tx.Exec("DELETE FROM browser_submissions WHERE application_id=? AND attempt=? AND state='verify'", id, attempt)
+		res, err := tx.Exec("DELETE FROM browser_submissions WHERE application_id=? AND attempt=? AND manifest IS NOT NULL", id, attempt)
 		if err != nil {
 			return err
 		}

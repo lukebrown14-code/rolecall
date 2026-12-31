@@ -350,16 +350,6 @@ func allowedProfileFile(name string) *Error {
 // it. Its answers are written one at a time with set_form_answer and remove_form_answer.
 const formAnswersName = "form-answers.yml"
 
-// sensitiveFormSections hold the answers only the Owner's explicit instruction for that
-// value may change. A call says it has one with confirmed, which the server cannot check.
-var sensitiveFormSections = []string{"consents", "declarations", "diversity"}
-
-// needsInstruction reports that key is an answer of sensitiveFormSections.
-func needsInstruction(key string) bool {
-	section, _, nested := strings.Cut(key, ".")
-	return nested && slices.Contains(sensitiveFormSections, section)
-}
-
 // deletableDocuments are the Markdown files delete_document takes, by the names of
 // applicationFiles. It also takes a built PDF, as out/<name>.
 var deletableDocuments = agentDocuments

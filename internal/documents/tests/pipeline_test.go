@@ -92,8 +92,8 @@ Alex Quinn
 `
 
 const (
-	resumeFile = "Alex Quinn Resume Acme Developer.pdf"
-	letterFile = "Alex Quinn Acme Developer Cover Letter.pdf"
+	resumeFile = "resume-acme.pdf"
+	letterFile = "cover-letter-acme.pdf"
 )
 
 // workspace is a Workspace with one Lead whose Documents pass every gate.
@@ -355,27 +355,47 @@ func TestBuildPublishesNamedPDFsAndMovesALeadToDraft(t *testing.T) {
 	}
 }
 
-func TestBuildKeepsAHyphenatedCompanyName(t *testing.T) {
-	for _, company := range []string{"4-Sight Australia", "Sight-Corp"} {
-		t.Run(company, func(t *testing.T) {
-			w := newWorkspace(t)
-			w.meta("Developer", company, store.StatusLead, "")
-			w.doc("cover-letter.md", strings.ReplaceAll(pipelineLetter, "Acme", company))
-			result := w.mustBuild()
+func TestRebuildFreezesOnlyCurrentPDFsOnApplied(t *testing.T) {
+	w := newWorkspace(t)
+	for _, name := range []string{"Alex Quinn Resume Acme Developer.pdf", "Alex Quinn Acme Developer Cover Letter.pdf"} {
+		w.write(outDir+"/"+name, "%PDF-1.7\nold\n%%EOF")
+		at := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(filepath.Join(w.folder, "out", name), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.mustBuild()
+	if _, err := w.store.Move(w.folder, store.StatusApplied, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for document, name := range map[string]string{
+		store.AttachedResume: resumeFile, store.AttachedCoverLetter: letterFile,
+	} {
+		copies, err := w.store.PDFs(w.folder, document, store.PDFSent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(copies) != 1 || copies[0].Name != name {
+			t.Errorf("sent %s = %d PDFs, want only %s", document, len(copies), name)
+		}
+	}
+}
 
-			letter := "Alex Quinn " + company + " Developer Cover Letter.pdf"
-			resume := "Alex Quinn Resume " + company + " Developer.pdf"
-			got := slices.Clone(w.pdfs(outDir))
-			want := []string{letter, resume}
-			slices.Sort(got)
-			slices.Sort(want)
+func TestBuildKeepsAHyphenatedCompanyName(t *testing.T) {
+	for _, tc := range []struct{ company, label string }{
+		{"4-Sight Australia", "4-sight-australia"},
+		{"Sight-Corp", "sight-corp"},
+	} {
+		t.Run(tc.company, func(t *testing.T) {
+			w := newWorkspace(t)
+			w.meta("Developer", tc.company, store.StatusLead, "")
+			w.doc("cover-letter.md", strings.ReplaceAll(pipelineLetter, "Acme", tc.company))
+			w.mustBuild()
+
+			got := w.pdfs(outDir)
+			want := []string{"cover-letter-" + tc.label + ".pdf", "resume-" + tc.label + ".pdf"}
 			if !slices.Equal(got, want) {
 				t.Fatalf("out/ = %q, want %q", got, want)
-			}
-			for _, path := range result.PDFs {
-				if !strings.Contains(filepath.Base(path), company) {
-					t.Errorf("PDF name lost the company's hyphen: %s", path)
-				}
 			}
 		})
 	}
@@ -585,7 +605,7 @@ func TestBuildFailuresPublishNothing(t *testing.T) {
 		}, documents.GateFailed, []string{"contact gate: profile/master-profile.md has no Email"}},
 		{"pandoc fails", func(w *workspace) { w.tools.Fail("pandoc", "bad input") },
 			documents.ExternalFailed, []string{"pandoc failed on resume.md:", "bad input"}},
-		{"typst fails on the second Document", func(w *workspace) { w.tools.FailOn("typst", "Cover Letter", "boom") },
+		{"typst fails on the second Document", func(w *workspace) { w.tools.FailOn("typst", "cover-letter-acme.pdf", "boom") },
 			documents.ExternalFailed, []string{"typst failed on cover-letter.md:", "boom"}},
 		{"typst wants a package", func(w *workspace) { w.tools.Fail("typst", "failed to download package") },
 			documents.ExternalFailed, []string{"A build loads no Typst packages."}},
@@ -594,10 +614,19 @@ func TestBuildFailuresPublishNothing(t *testing.T) {
 		{"the PDF text fails the ATS check", func(w *workspace) {
 			w.tools.PDFText("Alex Quinn\nalex.quinn@example.test\nProfessional Summary\n")
 		}, documents.GateFailed, []string{"fails the ATS check"}},
-		{"a title that is not a file name", func(w *workspace) { w.meta("DevOps/Platform", "Acme", store.StatusLead, "") },
-			documents.GateFailed, []string{"the PDF name 'Alex Quinn Resume Acme DevOps/Platform.pdf' is not a file name"}},
+		{"a title that is not a file name", func(w *workspace) {
+			// A second Application to the company puts the title in the name.
+			w.meta("Tester", "Acme", store.StatusApplied, "")
+			w.write("jobs/SWE/other/meta.yml", w.read("jobs/SWE/acme-developer/meta.yml"))
+			w.write("jobs/SWE/other/jd.md", "Another ad.\n")
+			w.meta("DevOps/Platform", "Acme", store.StatusLead, "")
+		}, documents.GateFailed, []string{"the PDF name 'resume-acme-devops/platform.pdf' is not a file name"}},
 		{"a company that climbs out", func(w *workspace) {
 			w.meta("Developer", "../../x", store.StatusLead, "resume_only: true\n")
+			w.doc("cover-letter.md", "")
+		}, documents.GateFailed, []string{"is not a file name"}},
+		{"a company with a Windows path separator", func(w *workspace) {
+			w.meta("Developer", `Acme\Platform`, store.StatusLead, "resume_only: true\n")
 			w.doc("cover-letter.md", "")
 		}, documents.GateFailed, []string{"is not a file name"}},
 		{"no jd.md", func(w *workspace) {
@@ -1082,5 +1111,61 @@ func TestBuildCVNeedsItsOwnSpelling(t *testing.T) {
 	_, err := w.cv(t.Context(), "general", nil)
 	if err == nil || !strings.Contains(err.Error(), "cv/General.md") {
 		t.Errorf("err = %v, want it to name cv/General.md", err)
+	}
+}
+
+// Punctuation, spacing and control characters collapse to single hyphens.
+func TestPDFNamesAreSafeToUpload(t *testing.T) {
+	w := newWorkspace(t)
+	w.meta("Developer", "  <7-Acme> : \" |   Élan ?*\x01 (AU)  ", store.StatusLead, "resume_only: true\n")
+	w.doc("cover-letter.md", "")
+	if _, err := w.application(t.Context(), documents.Options{SkipURLCheck: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := w.pdfs("jobs/SWE/acme-developer/out"), []string{"resume-7-acme-élan-au.pdf"}; !slices.Equal(got, want) {
+		t.Errorf("PDFs = %q, want %q", got, want)
+	}
+}
+
+func TestPDFNamesWithNoCompanyNameCharacters(t *testing.T) {
+	w := newWorkspace(t)
+	w.meta("Developer", "<|?>", store.StatusLead, "resume_only: true\n")
+	w.doc("cover-letter.md", "")
+	if _, err := w.application(t.Context(), documents.Options{SkipURLCheck: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := w.pdfs("jobs/SWE/acme-developer/out"), []string{"resume-application.pdf"}; !slices.Equal(got, want) {
+		t.Errorf("PDFs = %q, want %q", got, want)
+	}
+}
+
+// The company names the PDFs. The role is added only when another Application past Lead is
+// to the same company.
+func TestPDFNamesAddTheRoleForASecondApplicationToACompany(t *testing.T) {
+	for _, c := range []struct {
+		name, company, title string
+		status               string
+		want                 []string
+	}{
+		{"another Lead", "ACME", "Developer", store.StatusLead, []string{letterFile, resumeFile}},
+		{"another company", "Fern", "Developer", store.StatusApplied, []string{letterFile, resumeFile}},
+		{"same company", "acme", "Developer", store.StatusApplied, []string{
+			"cover-letter-acme-developer.pdf", "resume-acme-developer.pdf"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorkspace(t)
+			w.meta(c.title, "Acme", store.StatusLead, "")
+			own := w.read("jobs/SWE/acme-developer/meta.yml")
+			w.meta("Tester", c.company, c.status, "")
+			w.write("jobs/SWE/other/meta.yml", w.read("jobs/SWE/acme-developer/meta.yml"))
+			w.write("jobs/SWE/other/jd.md", "Another ad.\n")
+			w.write("jobs/SWE/acme-developer/meta.yml", own)
+			if _, err := w.application(t.Context(), documents.Options{SkipURLCheck: true}); err != nil {
+				t.Fatal(err)
+			}
+			if got := w.pdfs("jobs/SWE/acme-developer/out"); !slices.Equal(got, c.want) {
+				t.Errorf("PDFs = %q, want %q", got, c.want)
+			}
+		})
 	}
 }

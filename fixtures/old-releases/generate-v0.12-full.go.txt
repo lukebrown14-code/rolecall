@@ -41,6 +41,24 @@ func long() string {
 	return b.String() + "The last line of the long note.\n"
 }
 
+// form is a finished employer's form: an answer that is kept, one that is not, one left blank,
+// and a consent ticked, one not ticked and one whose state is not kept.
+func form(employer string, more ...store.FormQuestion) store.FormContent {
+	return store.FormContent{
+		URL: "https://jobs.example.test/" + employer + "/apply",
+		Questions: append([]store.FormQuestion{
+			{Question: "Notice period", Key: "work_rights.notice", Sensitive: ptr(false), Answer: "Four weeks"},
+			{Question: "Do you have a health condition?", Answer: "None"},
+			{Question: "Website", Sensitive: ptr(false), Blank: "Optional"},
+		}, more...),
+		Consents: []store.FormConsent{
+			{Text: "I agree to the privacy policy", Key: "consents.privacy_statement", Sensitive: ptr(false), Ticked: ptr(true)},
+			{Text: "Send me news", Key: "consents.marketing_opt_ins", Sensitive: ptr(false), Ticked: ptr(false)},
+			{Text: "I consent to a medical check", Ticked: ptr(true)},
+		},
+	}
+}
+
 func main() {
 	root := os.Args[1]
 	check(store.InitializeStarterWorkspace(root))
@@ -63,7 +81,8 @@ func main() {
 	_, _, err := s.SetProfileContact(map[string]string{"Name": "Alex Quinn", "Email": "alex.quinn@example.test", "Location": "Brisbane QLD", "LinkedIn": "linkedin.com/in/alexquinn", "GitHub": "github.com/alex-quinn-example", "Work rights": "Full working rights", "Portfolio": "https://alex.example.test"}, must(s.ReadMasterProfile()).Revision())
 	check(err)
 	for _, sec := range [][2]string{
-		{"Experience", "### Fernleaf Mills — Toowoomba\n\n**Dates:** 2019 – 2024\n**Canonical title:** Maintenance Engineer\n**Approved variants:** Reliability Engineer\n\n- Cut bearing failures on the fictional mill line.\n"},
+		{"Experience", "### Fernleaf Mills — Toowoomba\n\n**Dates:** 2019 – 2024\n**Canonical title:** Maintenance Engineer\n**Approved variants:** Reliability Engineer\n**Work schedule:** Full-time\n\n- Cut bearing failures on the fictional mill line.\n"},
+		{"Experience totals", "### Maintenance\n\n**Years:** 5\n**Roles:** Fernleaf Mills — Toowoomba\n"},
 		{"Education", "### Bachelor of Mechanical Engineering — Example Institute\n\n**Dates:** 2015 – 2018\n"},
 		{"Projects", "- **Oil sampling rig** — A home-built sampling rig.\n"},
 		{"Notes to self", "Prefer site-based roles. Café shifts before 2015 — leave out.\n" + foreign + "\n"},
@@ -94,6 +113,8 @@ func main() {
 		{"links.website", "https://alex.example.test"}, {"work_rights.visa", "Citizen of Exampleland"}, {"work_rights.needs_sponsorship", "false"}, {"work_rights.notice", "Four weeks"},
 		{"declarations.default", "No"}, {"consents.privacy_statement", "accept"}, {"consents.marketing_opt_ins", "decline"},
 		{"diversity.disability", "Prefer not to say"}, {"phone.display", "+61 400 000 000"}, {"phone.compact", "+61400000000"}, {"questions.drivers_licence", "Yes"}, {"flexible_work", "Happy with hybrid"},
+		// Common questions: one saved, one with the day it was answered, and one always asked.
+		{"work_rights.visa_expiry", "No expiry"}, {"questions.travel_plans", "Two weeks away in March"}, {"declarations.criminal_convictions", "always_ask"},
 	} {
 		key, value := answer[0], answer[1]
 		var was string
@@ -262,6 +283,7 @@ func main() {
 	must(s.AppendStatus(ready, "Draft", at(9, 2)))
 	_, err = s.BrowserSubmission(ready, store.SubmissionRequest{Action: "prepare"})
 	check(err)
+	must(s.SaveFormRecord(ready, form("coolibah", store.FormQuestion{Question: "Why this role?", Sensitive: ptr(false), Answer: "I like railways.\n" + foreign}), []string{"resume", "cover-letter"}, 0))
 
 	// A browser submission approved for its one click, and waiting for verification.
 	waiting := must(s.Create(store.CreateFields{Title: "Condition Monitoring Engineer", Company: "Boronia Sugar", Track: "Reliability", CoverLetterRequirement: "omitted"}, at(9, 3)))
@@ -269,7 +291,27 @@ func main() {
 	must(s.PublishPDF(waiting, "Alex Quinn Resume Condition Monitoring Engineer.pdf", pdf("resume boronia")))
 	must(s.AppendStatus(waiting, "Draft", at(9, 4)))
 	prepared := must(s.BrowserSubmission(waiting, store.SubmissionRequest{Action: "prepare"}))
-	must(s.BrowserSubmission(waiting, store.SubmissionRequest{Action: "approve", Attempt: prepared.Attempt, Approved: true}))
+	reviewed := must(s.SaveFormRecord(waiting, form("boronia"), []string{"resume"}, 0))
+	must(s.BrowserSubmission(waiting, store.SubmissionRequest{Action: "approve", Attempt: prepared.Attempt, Approved: true, FormRevision: reviewed.Revision}))
+
+	// A form that waits for the Owner's answers, saved twice, with nothing prepared.
+	unanswered := form("grevillea", store.FormQuestion{Question: "When can you start?", Sensitive: ptr(false), Blank: "The Owner has not said", NeedsAnswer: true})
+	unanswered.Blocked = "The form needs a login"
+	unanswered.Consents = append(unanswered.Consents, store.FormConsent{Text: "Share my details with the group", Sensitive: ptr(false), Ticked: ptr(false), NeedsAnswer: true})
+	saved := must(s.SaveFormRecord(lead, unanswered, nil, 0))
+	unanswered.Questions[0].Answer = "Five weeks"
+	must(s.SaveFormRecord(lead, unanswered, nil, saved.Revision))
+
+	// A form the Owner submitted themselves, with PDFs named as v0.12 names them.
+	own := must(s.Create(store.CreateFields{Title: "Shutdown Planner", Company: "Paperbark Alumina", Track: "Reliability", CoverLetterRequirement: "requested"}, at(10, 1)))
+	check(s.WriteDocument(own, "resume.md", []byte("# Alex Quinn\n\nAlumina resume.\n")))
+	must(s.PublishPDF(own, "resume-paperbark-alumina.pdf", pdf("resume paperbark")))
+	check(s.WriteDocument(own, "cover-letter.md", []byte("Dear hiring manager,\n\nI plan shutdowns.\n")))
+	must(s.PublishPDF(own, "cover-letter-paperbark-alumina.pdf", pdf("letter paperbark")))
+	must(s.AppendStatus(own, "Draft", at(10, 2)))
+	prepared = must(s.BrowserSubmission(own, store.SubmissionRequest{Action: "prepare"}))
+	must(s.SaveFormRecord(own, form("paperbark"), []string{"resume", "cover-letter"}, 0))
+	must(s.BrowserSubmission(own, store.SubmissionRequest{Action: "owner_submitted", Attempt: prepared.Attempt, Confirmed: true, Sent: []string{"resume"}, Receipt: "PAPER-77"}))
 
 	// CVs, and the Owner's own CV file.
 	for _, name := range []string{"general", "master"} {

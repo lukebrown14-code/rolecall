@@ -39,7 +39,7 @@ func createOnboarding(tx *sql.Tx) error {
 }
 
 var interviewQuestions = []struct{ topic, question string }{
-	{"role", "What was your role, employer and date range?"},
+	{"role", "What were your title and employer, and when did you start and finish? Give months and years if you know them. Years alone are fine. Say if you still work there or worked part-time."},
 	{"responsibilities", "What responsibilities did you personally handle in that role?"},
 	{"outcome", "What outcome did you achieve, and how was it measured?"},
 	{"skills", "Which skills did you use, and on what project?"},

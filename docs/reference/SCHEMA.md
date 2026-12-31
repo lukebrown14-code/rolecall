@@ -1,7 +1,7 @@
 # Workspace schema
 
 Desktop and MCP share `rolecall.sqlite`. Its schema version is SQLite's
-`user_version`, currently 4. [ADR 0018](../adr/0018-schema-version-ladder.md)
+`user_version`, currently 5. [ADR 0018](../adr/0018-schema-version-ladder.md)
 describes the upgrade steps and what an older or newer build does with it.
 It owns Applications, append-only Status history, sent-file references,
 Tracks, settings, Profile records and reusable answers. Managed Documents,
@@ -65,6 +65,9 @@ already saved on another Track. When neither record has a posting URL, they
 compare the company and title because the skip has no ad text.
 **Save as Lead** on the Track page sets `filter_overruled`
 so Search rules leave that Lead alone.
+
+Version 5 adds the tables `application_forms`, `application_form_items` and
+`application_form_files` ([Form records](#form-records)). The step changes no existing row.
 
 `.rolecall-privacy-seen.json` records the warnings that the Owner has dismissed (see below), as
 `{"version": 1, "notes": [...], "leftovers": [...]}`. `notes` are the texts of notes about the
@@ -244,8 +247,8 @@ first 61 characters hold no `-`, the cut keeps the first 60. When nothing is lef
 | `out/*.pdf` | — | `build_documents` | built documents, upload-ready names |
 | `attached/<document>/<file>` | — | desktop app | a file the Owner attached to send ([Attached files](#attached-files)). `<document>` is `resume` or `cover-letter`, and each holds at most one file, under its own name. A current valid PDF counts toward Ready |
 | `.previous/<file>` | — | MCP server | `resume.md`, `jd.md`, `fit.md` or another file as it was before an MCP client last replaced it: one copy of each, private (`0700`, the file `0600`). A server's rewrite of its own text keeps the older copy. Not a Document: never read, listed or frozen into `sent/`. The Owner may copy a file back, or delete the folder |
-| `.submission-<attempt>/` | — | `browser_submission` | Private staging for the selected Resume and optional Cover letter PDFs. SQLite pins their digests and tracks the attempt. Keep this folder until reconciliation. Confirmation adds the manifest and renames the folder to `sent/` without copying unrelated drafts or attachments. |
-| `sent/` | — | every manual move to Applied: the Desktop app and the MCP server | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, `out/*.pdf` and `attached/`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it and warns |
+| `.submission-<attempt>/` | — | `browser_submission` | Private staging for the selected Resume and optional Cover letter PDFs. SQLite pins their digests and tracks the attempt. Keep this folder until reconciliation. Confirmation copies the PDFs the reviewed form record lists to `sent/`, under the names the Owner reviewed, with the form record and the manifest, then removes this folder. It copies no unrelated drafts or attachments. An attempt approved before form records existed sends every prepared PDF. When the Owner submitted the form themselves (`owner_submitted`), only the PDFs the employer received are copied to `sent/`, with the form record, and this folder is removed once the Application is Applied. Until then an empty `owner-submitted/` folder in it stops the form being submitted again. |
+| `sent/` | — | every manual move to Applied: the Desktop app and the MCP server | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, the newest built PDF per Document, `form-record.md` when the Application has a [form record](#form-records), any other unclassified `out/*.pdf` files and `attached/`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it and warns |
 | `sent.tmp-*/` | — | as `sent/` | `sent/` while it is being copied. Only a crash leaves one; never read, safe to delete |
 | `sent.undone-<YYYY-MM-DD>/` | — | desktop app (undo of → Applied) | a `sent/` renamed aside when the move that made it is undone, so the next real Applied freezes a fresh `sent/`. `-2`, `-3`… when taken. Not read |
 
@@ -283,7 +286,8 @@ an Application folder, and `cv/attached/` for the general CV. Each folder holds 
 
 ### `sent/manifest.yml`
 
-The record of one submission, written once with the copy. Browser confirmation checks its digest during recovery. A `sent/`
+The record of one submission, written once with the copy. Browser confirmation checks its digest during recovery and
+keeps the manifest it already saved. A `sent/`
 made before this file existed has none.
 
 ```yaml
@@ -302,8 +306,37 @@ files:
 ```
 
 `at` is the time of the `Applied` entry. `url`, `source` and the `salary_*` lines are
-`meta.yml`'s values at that moment, and `application_id` is the employer's reference supplied in Desktop or through MCP. A value that is not known has no line. `files` lists every
+`meta.yml`'s values at that moment, and `application_id` is the employer's reference supplied in Desktop or through MCP. `attempt` is the browser submission the Owner finished themselves (`owner_submitted`), so that a repeated call is matched to it; any other `sent/` has none. A value that is not known has no line. `files` lists every
 copied file by its path in `sent/` with its size; with none it is `files: []`.
+
+### Form records
+
+What a client entered in an employer's form ([ADR 0027](../adr/0027-keep-a-record-of-each-browser-form.md)),
+in `rolecall.sqlite`. Only the `save_form_record` tool writes it. An Application has at most one.
+
+| Table | Holds |
+|---|---|
+| `application_forms` | the form's address, when it was last filled, its `revision` and what blocks it |
+| `application_form_items` | each question and consent box, in order. A question has an answer, a reason it is blank, or `not_kept`. A box is ticked, not ticked or `not_kept` |
+| `application_form_files` | the prepared PDFs attached: Document, name and SHA-256 digest |
+
+- **Sensitive answers.** An item is sensitive unless the client marks it as safe. Even then it
+  is sensitive when its key is a consent, declaration, diversity or common question, or when
+  its text plainly asks about visa or work rights, health, convictions, diversity or relatives.
+  Its answer is saved only when `FormAnswers.MayKeep` allows it and it is the answer
+  `form-answers.yml` holds under its key, apart from case, spacing and `true` for yes.
+  Otherwise only `not_kept` is saved: the question was answered.
+- **Consent boxes** are saved as ticked or not, agreement to a privacy policy and the
+  declaration that the answers are true included. A tick that itself answers a sensitive
+  question, such as "I have no convictions", is never saved.
+- **State** (`blocked`, `needs_answers`, `ready_for_approval`, `submitted`) is worked out from
+  the record, the browser submission and the Status, never stored.
+- The record is fixed once the form is approved or the Application was ever sent, even after a
+  move back to Draft. It is removed with its Application.
+- `sent/form-record.md` is the record as text when the Application became Applied. Backups carry
+  the tables, and the portable export has the record as `form` in `applications.json`.
+- An answer the Owner chose to save stays in the record if they later choose `always_ask`, until
+  the form is saved again.
 
 ### Documents state
 
@@ -326,9 +359,20 @@ The progress count tracks Markdown written and PDF current for each needed Docum
 `jd.md` and `gaps.md` are inputs and never counted. An unclear requirement is shown for
 review and the letter is still checked for readiness while it is unresolved.
 
-PDF names come from `build_documents`: `<Owner name> Resume <label>.pdf` and
-`<Owner name> <label> Cover Letter.pdf`. To classify a file, readers match `Resume` /
-`Cover Letter` in the name.
+`build_documents` names Application PDFs `resume-<company>.pdf` and
+`cover-letter-<company>.pdf`. When another Application past Lead is to the same company,
+the role title follows the company. The label uses lower-case letters, combining marks
+and numbers. Each run of spaces, punctuation or other characters becomes a single
+hyphen, with leading and trailing hyphens removed. This removes characters such as
+`< > : " | ? *` and control characters. The build refuses a label containing a slash,
+backslash or NUL. If the label is empty after trimming, it uses `application`.
+
+Earlier builds keep their names in `out/` and remain available for download and
+submission. A manual move to Applied freezes only the newest build of each Document.
+Readers identify the Document from the `resume-` or `cover-letter-` prefix or the
+legacy `Resume` and `Cover Letter` markers. `browser_submission` stages each PDF
+under its own name when it is safe for upload and identifies the Document.
+Otherwise it uses `Resume.pdf` or `Cover Letter.pdf`.
 
 ## `meta.yml`
 
@@ -522,8 +566,8 @@ Each entry is a flow map on one line:
 |---|---|---|
 | Desktop app | creates folders. Writes any key through Add / Edit (`next_step` and `contacts` included; Add and Edit have Location and Work arrangement, which write `location` and `work_arrangement`, and an empty one writes no key or empties it), `followed_up` when the Owner records a follow-up, and `close_reason` from Move or Edit. Appends any Status, and on Applied freezes `sent/`. Writes `jd.md` from Add / Edit, `notes.md`, `attached/` and `cv/attached/`; in `profile/master-profile.md`, the Contact table, one section, or one job, project or course at a time, keeping the rest byte for byte (it adds an expected section that is missing); `profile/projects.md`, `profile/writing-preferences.md` and `profile/phrasing-bank.md` as whole files from its built-in editor (see Profile: it makes one that is missing, in a `profile/` that is there); and in `workspace.json` the settings listed below | touch docs, `fit.md`, `out/`, anything else in `cv/`, or any other file in `profile/` |
 | `rolecall export` | nothing in the Workspace. Read-only. `export` writes only where the Owner's `--out` names | any file under the Workspace |
-| Agent (skills) | creates folders through MCP with `capture_lead` or `import_applications`. Import may copy the Owner's original notes into a new Application, never by hand. Writes `title` `company` `track` `url` `aggregator_url` `closes` `fit` `resume_only` `cover_letter_requirement` `posted` `posted_label` `applicants` `source` `jd_completeness`, and the `salary_*` keys with what the Owner says they gave, plus docs, `fit.md`, `follow-up.md`, `prep.md` and `answers.md`, and through MCP the four Profile files and professional facts, the form answers, and removing Documents and attached files (below), and any other detail of an Application, its Owner Interest and `notes.md`, and the settings `update_settings` takes, when the Owner asks in that session | append to `status_log`, except a new folder's first `Lead` entry (for `import_applications`, the entries of the Owner's own export, all `approx: true`), a rule dismissal the Owner confirmed after a `check_rules` dry run, a confirmed browser submission through `browser_submission` after explicit final approval, or when the Owner explicitly asks in that session; then it uses `move_application` (which also freezes `sent/` on Applied) |
-| MCP server (`rolecall mcp`), for an MCP client | what the Agent row allows, checked by the server: anything else is refused, a key added later included. `capture_lead` creates a folder with its first `Lead` entry and `added_by: agent`, and may also write what the ad says (`location`, `work_arrangement`, `recruiter`, `employment_type`, `term_months`, `extension`, `sponsorship`, `pay_*`, `currency`, `closes_unclear`, `search_query`), then only, and `filter_overruled: true` on that new folder when the Owner asked for an ad to be saved despite a Search rule or a likely duplicate. `update_application` patches the Agent row's keys except `fit`, which `set_fit` writes with `fit.md`, and `jd_completeness`, which `update_jd` writes with the `jd.md` it describes. `write_document` replaces `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`, `prep.md` or `answers.md`. `write_cv` writes `cv/<name>.md` (below), replacing one already there only when the call says `replace`, and keeping each text it replaces in `deleted_items`. `delete_track`, `delete_target_role`, `delete_cv`, the general CV file tools and `restore_deleted_item` delete and restore (below). The Profile tools write `profile/master-profile.md`, `projects.md`, `writing-preferences.md` and `phrasing-bank.md`, whole or one section at a time, retire and restore professional facts, and restore an earlier version of those files, each at the revision or version read, recording the version as the `Harness`'s (see Profile). `edit_application` writes every `meta.yml` key but `status_log`, `schema`, `added_by` and `filter_overruled`, `set_interest` the Owner's Interest and `edit_notes` `notes.md` (below, Application details over MCP). `write_document`, `update_jd`, `set_fit` and `write_cv` first copy the version they replace to `.previous/` beside it, and refuse the write when they cannot. `move_application` appends a Status and freezes `sent/` on Applied, requiring Ready documents unless explicitly forced. It dismisses only a Lead or Draft that has never been sent. `apply_rules` dismisses a Lead or Draft a Search rule rules out, with `filter_reason` and `filter_note`. `edit_source` adds, updates or removes one entry of `sources`. `update_settings` and `restore_setting` write only the settings `search_area`, `search_rules`, `sources`, `blockers`, `drop_default_blockers`, `letterWordCap`, `letterWordMin`, `keySkillsMin`, `keySkillsMax`, `resumePageTarget` and `templatePreset`, at the revision read, and a change that adds, changes or enables a Source only with `confirmed: true` (the server cannot verify the Owner asked). `check_listings` writes `listing` and `listing_checked` on a Lead. `record_manual_search` adds one new file under `jobs/manual-sweeps/` (below). `build_documents` builds an Application's PDFs into `out/` and appends `Draft` to a Lead or Shortlisted Application it builds (the `build_documents` row below); `build_cv` builds `cv/<name>.md` into `cv/out/<name>/` and appends no Status | any other key; `status_log` except through `capture_lead`, `move_application`, `apply_rules` and `build_documents` (`Draft` only); any other file in `profile/` but `form-answers.yml`, or private context; `_archive/`; anything reached through a symlink |
+| Agent (skills) | creates folders through MCP with `capture_lead` or `import_applications`. Import may copy the Owner's original notes into a new Application, never by hand. Writes `title` `company` `track` `url` `aggregator_url` `closes` `fit` `resume_only` `cover_letter_requirement` `posted` `posted_label` `applicants` `source` `jd_completeness`, and the `salary_*` keys with what the Owner says they gave, plus docs, `fit.md`, `follow-up.md`, `prep.md` and `answers.md`, and through MCP the four Profile files and professional facts, the form answers, and removing Documents and attached files (below), and any other detail of an Application, its Owner Interest and `notes.md`, and the settings `update_settings` takes, when the Owner asks in that session | append to `status_log`, except a new folder's first `Lead` entry (for `import_applications`, the entries of the Owner's own export, all `approx: true`), a rule dismissal the Owner confirmed after a `check_rules` dry run, a confirmed browser submission through `browser_submission` after explicit final approval, a prepared one the Owner says they submitted themselves (`owner_submitted`), or when the Owner explicitly asks in that session; then it uses `move_application` (which also freezes `sent/` on Applied) |
+| MCP server (`rolecall mcp`), for an MCP client | what the Agent row allows, checked by the server: anything else is refused, a key added later included. `capture_lead` creates a folder with its first `Lead` entry and `added_by: agent`, and may also write what the ad says (`location`, `work_arrangement`, `recruiter`, `employment_type`, `term_months`, `extension`, `sponsorship`, `pay_*`, `currency`, `closes_unclear`, `search_query`), then only, and `filter_overruled: true` on that new folder when the Owner asked for an ad to be saved despite a Search rule or a likely duplicate. `update_application` patches the Agent row's keys except `fit`, which `set_fit` writes with `fit.md`, and `jd_completeness`, which `update_jd` writes with the `jd.md` it describes. `write_document` replaces `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`, `prep.md` or `answers.md`. `write_cv` writes `cv/<name>.md` (below), replacing one already there only when the call says `replace`, and keeping each text it replaces in `deleted_items`. `delete_track`, `delete_target_role`, `delete_cv`, the general CV file tools and `restore_deleted_item` delete and restore (below). The Profile tools write `profile/master-profile.md`, `projects.md`, `writing-preferences.md` and `phrasing-bank.md`, whole or one section at a time, retire and restore professional facts, and restore an earlier version of those files, each at the revision or version read, recording the version as the `Harness`'s (see Profile). `edit_application` writes every `meta.yml` key but `status_log`, `schema`, `added_by` and `filter_overruled`, `set_interest` the Owner's Interest and `edit_notes` `notes.md` (below, Application details over MCP). `write_document`, `update_jd`, `set_fit` and `write_cv` first copy the version they replace to `.previous/` beside it, and refuse the write when they cannot. `move_application` appends a Status and freezes `sent/` on Applied, requiring Ready documents unless explicitly forced. It dismisses only a Lead or Draft that has never been sent. `apply_rules` dismisses a Lead or Draft a Search rule rules out, with `filter_reason` and `filter_note`. `edit_source` adds, updates or removes one entry of `sources`. `update_settings` and `restore_setting` write only the settings `search_area`, `search_rules`, `sources`, `blockers`, `drop_default_blockers`, `letterWordCap`, `letterWordMin`, `keySkillsMin`, `keySkillsMax`, `resumePageTarget` and `templatePreset`, at the revision read, and a change that adds, changes or enables a Source only with `confirmed: true` (the server cannot verify the Owner asked). `check_listings` writes `listing` and `listing_checked` on a Lead. `save_form_record` writes the Application's form record. `record_manual_search` adds one new file under `jobs/manual-sweeps/` (below). `build_documents` builds an Application's PDFs into `out/` and appends `Draft` to a Lead or Shortlisted Application it builds (the `build_documents` row below); `build_cv` builds `cv/<name>.md` into `cv/out/<name>/` and appends no Status | any other key; `status_log` except through `capture_lead`, `move_application`, `apply_rules` and `build_documents` (`Draft` only); any other file in `profile/` but `form-answers.yml`, or private context; `_archive/`; anything reached through a symlink |
 | the folder check (`check_workspace`, `rolecall doctor`) | nothing. Read-only: names a track or Application folder that is a symlink (`symlink, not read`; no reader follows a link, wherever it leads, so what is behind it is never opened), lists folders under `jobs/` without `meta.yml`, and, among Applications not Dismissed, an empty `jd.md`, a `fit` set while it is empty, a `url` that is a search page and a `url` another has. `rolecall doctor` shows its first five | any file |
 | `apply_rules` | appends `Dismissed` with `filter_reason` and `filter_note` to a Lead (a Draft only with `include_drafts`) a Search rule rules out | an Application with `filter_overruled: true`; an Application whose `status_log` shows it was ever sent; any other key; moving a folder |
 | `build_documents` | `out/`. Appends `Draft` only when the current Status is `Lead` or `Shortlisted` and the build produced PDFs | any other key or Status |
@@ -541,8 +585,8 @@ mode, and no mode relaxes a rule in this section.
 **Form answers, Documents and attached files through MCP** (ADR-0022), only when the Owner asks:
 
 - `set_form_answer` and `remove_form_answer` change one answer of `profile/form-answers.yml` at
-  the revision read, and keep every other line. A `consents`, `declarations` or `diversity`
-  answer needs the Owner's explicit instruction for that value (`confirmed: true`), as does a
+  the revision read, and keep every other line. A `consents`, `declarations`, `diversity` or
+  common question answer needs the Owner's explicit instruction for that value (`confirmed: true`), as does a
   `restore_profile_version` that would change one.
 - `delete_document` removes `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`,
   `prep.md`, `answers.md` or a built PDF in `out/`. `attach_file` and `remove_attached_file`
@@ -607,6 +651,7 @@ It reads an entry in its own box when the entry has this layout, which it also w
 **Dates:** 2022 – Present
 **Canonical title:** Software Engineer
 **Approved variants:** Backend Engineer, Platform Engineer
+**Work schedule:** Part-time
 
 - One thing done, which may wrap
   onto indented lines.
@@ -623,6 +668,28 @@ It reads an entry in its own box when the entry has this layout, which it also w
 
 - **Name** — What it is.
 ```
+
+Use a month and year (such as `Apr 2020`) or a year alone for each end of a date range.
+Use `Present` for an ongoing role. Mark part-time work with `**Work schedule:** Part-time`.
+To scope a stated figure, add an entry under `## Experience totals`:
+
+```markdown
+## Experience totals
+
+### Backend engineering
+
+**Years:** 6+
+**Roles:** Employer — Place | Another employer — Place
+```
+
+The optional Roles field lists full Experience headings separated by `|`. Omit it to include
+all roles. Rolecall counts overlapping months once, reports part-time months separately, and
+shows a range for year-only dates. The total is unchecked if any selected role has unreadable
+dates or if a named role has no matching Experience heading.
+
+When the Owner keeps an unsupported figure, Rolecall writes a
+`<!-- rolecall:keep-experience <fingerprint> -->` comment before the first section. This is an
+acknowledgement of the figure and covered dates. The fact gate excludes it from approved facts.
 
 Every part but the name may be left out. The layout is not required: an entry that holds
 anything else is kept as it is, and is edited as its own Markdown. That text may not hold a
@@ -711,11 +778,12 @@ unknown_policy: ask
 | `address` | `street`, `city`, `state`, `postcode`, `country` |
 | `phone` | `display`, and `compact` for forms that refuse spaces |
 | `links` | `linkedin`, `github`, `website` |
-| `work_rights` | `visa`, `needs_sponsorship` (`true` · `false`), `notice` |
-| `declarations` | any key. `default` is the Owner's answer to a standard declaration (conflict of interest, criminal record, background check) with no key of its own |
-| `consents` | `privacy_statement`, `marketing_opt_ins`: each `accept` · `decline` |
+| `work_rights` | `visa`, `visa_expiry`, `needs_sponsorship` (`true` · `false`), `notice` |
+| `declarations` | any key. `default` is the Owner's answer to a standard declaration (conflict of interest, criminal record, background check) with no key of its own. `criminal_convictions` is a common question (below), which `default` never answers |
+| `consents` | `privacy_statement`, `marketing_opt_ins`: each `accept` · `decline` · `always_ask` |
 | `diversity` | any key: only what the Owner chooses to give |
 | `questions` | any key: a recurring question no other section covers. The key names the question (`drivers_licence`), the value is the answer |
+| `answered` | `travel_plans`, `current_pay`: the day (`YYYY-MM-DD`) Rolecall saved that answer. Only Rolecall writes it |
 
 - Top level: `schema` (`1`; missing means 1), `flexible_work` (text) and `unknown_policy`,
   whose one value is `ask`.
@@ -729,6 +797,26 @@ unknown_policy: ask
   line and key. It never quotes an answer.
 - The reader returns `needs_sponsorship` as a boolean and every other answer as text. A blank
   answer is left out. A missing file is `not_found`.
+
+**Common questions.** Forms often ask these, and a client may not guess them. For each, the Owner
+chooses to save an answer, to be asked every time (the value `always_ask`), or to skip it, which
+saves nothing: `work_rights.visa_expiry`, `declarations.criminal_convictions`,
+`questions.travel_plans`, `questions.current_pay` and `consents.privacy_statement`.
+`questions.relatives_at_company` and `declarations.answers_true` are asked on each form and never
+saved through MCP.
+
+- The reader leaves out of `answers` every `always_ask` value, the `answered` days, a hand-written
+  answer to a question asked on each form, and travel plans or current pay saved 30 days ago or
+  more. Travel plans or pay with no `answered` day (written by hand) is out of date.
+- Saving or changing a common question's answer needs the Owner's explicit instruction
+  (`confirmed: true`), as does a `restore_profile_version` that would change one or its
+  `answered` day.
+- No restore, from Desktop or MCP, brings back an answer to a question asked on each form.
+- An answer switched to `always_ask` stays in the Profile history and in backups.
+- Whether an answer may be kept elsewhere, such as in a record of a form, is one check:
+  `FormAnswers.MayKeep` in `internal/store`. It says no for a question asked on each form or
+  marked `always_ask`, and for a consent, declaration, diversity or common question with no saved
+  answer. A [form record](#form-records) still says whether a consent box was ticked.
 
 ## `workspace.json` (read by the desktop app, which writes `tracks`, `search_area`, `search_rules`, `sources` and the gates)
 
@@ -1152,8 +1240,8 @@ tests both load it. Any change to this file updates the fixtures in the same com
 
 `fixtures/v0.11-workspace/` is a SQLite Workspace (version 3) exactly as v0.11.2 left it: two example
 Applications with stand-in PDFs, a Profile and a CV, imported by that release's `rolecall mcp`. It
-tests the upgrade to version 4. `fixtures/v0.12-workspace/` is the same Workspace after `main` at
-`d6db5f03`, just before v0.12, opened it: the last format before V1. It tests what V1 does with a
+tests the upgrade to version 5. `fixtures/v0.12-workspace/` is the same Workspace after `main` at
+`2041f6e4`, just before v0.12, opened it: the last format before V1. It tests what V1 does with a
 current Workspace it has never opened. Never open either in place or remake it with a newer Rolecall.
 
 `examples/workspace/` is the showcase: a fictional Owner with a complete Profile and CV, and
@@ -1250,7 +1338,7 @@ whose name starts with `.rolecall`, `rolecall`, `.previous` or `.meta-`, ignorin
 
 The Owner's other files never stop it: the list says what the backup lacks. Nor does a submitted file
 that is missing or was edited, which the backup keeps as it was found. An upgrade is stricter: a
-database of version 3 or earlier, so of v0.11 or before, does not open while such a file differs from
+database of version 4 or earlier, so from before v0.12, does not open while such a file differs from
 its record, as in v0.12.
 
 A later try uses an earlier backup again when it holds exactly what is there, restore would accept
