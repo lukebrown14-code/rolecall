@@ -13,9 +13,9 @@ Search preferences have their own tools, `get_search_preferences` and
 
 1. Call `get_settings`. Keep its `revision`. A missing key is at its default.
 2. Show the Owner the exact change.
-3. Call `update_settings` with the `revision` and, in `values`, each key you change with its
-   whole new value. Start from the value you read, so nothing else is lost. `null` puts a key
-   back to its default. One refused value writes nothing.
+3. Call `update_settings` with the `revision` and, in `values`, each key you change.
+   Send only the fields you are changing in `search_rules`. For other settings, send the
+   whole new value. `null` clears a rule or setting. One refused value writes nothing.
 4. If the settings changed since you read them, read again and ask before retrying.
 
 The writable keys are `search_area`, `search_rules`, `sources`, `blockers`,

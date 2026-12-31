@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -31,8 +30,12 @@ type RulesError struct{ Path, Reason string }
 
 func (e *RulesError) Error() string { return e.Path + ": " + e.Reason }
 
-// RuleFinding is one Search rule an Application breaks. Reason is a filter_reason. Certain
-// is false for a borderline posting age, which the Owner judges.
+// FilterTitle identifies a title exclusion in a rule finding. A dismissal uses the
+// existing blocker reason on disk so v0.11.x can still read the record.
+const FilterTitle = "title"
+
+// RuleFinding is one Search rule an Application breaks. Certain is false for a
+// borderline posting age, which the Owner judges.
 type RuleFinding struct {
 	Reason, Note string
 	Certain      bool
@@ -157,14 +160,19 @@ func duplicateOfOlder(apps []Application, keys []adKey, i int) (RuleFinding, boo
 // DismissByRule dismisses a Lead or Draft a Search rule rules out: filter_reason and
 // filter_note are set and a Dismissed entry appended, in one write. It reports false, and
 // writes nothing, for an Application the Owner restored after a rule (filter_overruled),
-// one that is no longer a Lead or Draft, or one that was ever sent (EverSent), all judged
-// on the file as it is written over.
+// one that is no longer a Lead or Draft, or one that was ever sent (EverSent). Title
+// exclusions also spare records the Owner added or imported. All checks use the record
+// as it is being written.
 func (s *Store) DismissByRule(folder, reason, note string, at time.Time) (bool, error) {
+	byTitle := reason == FilterTitle
+	if byTitle {
+		reason = FilterBlocker
+	}
 	if !slices.Contains(FilterReasons, reason) {
 		return false, fmt.Errorf("invalid filter_reason %q", reason)
 	}
 	return s.updateReport(folder, changeFields(func(was Application) fieldChange {
-		if was.FilterOverruled || !was.Unsent() || was.EverSent() {
+		if was.FilterOverruled || !was.Unsent() || was.EverSent() || (byTitle && was.titleRuleExempt()) {
 			return fieldChange{}
 		}
 		return fieldChange{set: map[string]string{keyFilterNote: note, keyFilterReason: reason}, status: StatusDismissed, at: at}
@@ -302,18 +310,11 @@ func strictSearchRules(raw, sources json.RawMessage) (SearchRules, error) {
 			out.MaxApplicants[sourceKey(name)] = n
 		}
 	}
-	if v := values[RuleExcludeTitles]; !empty(v) {
-		var titles []string
-		if json.Unmarshal(v, &titles) != nil {
-			return out, errors.New("search_rules.exclude_titles wants a list of words")
-		}
-		for _, t := range titles {
-			if strings.TrimSpace(t) == "" {
-				return out, errors.New("search_rules.exclude_titles wants a list of words")
-			}
-		}
-		out.ExcludeTitles = titles
+	titles, err := decodeTitleExcludes(values[RuleExcludeTitles])
+	if err != nil {
+		return out, err
 	}
+	out.ExcludeTitles = titles
 	return out, sourceRules(sources, &out)
 }
 
@@ -374,7 +375,7 @@ func whole(v json.RawMessage, what string, least int) (int, error) {
 }
 
 // findings is the rules an Application's meta.yml and its ad's text break on today: closed,
-// pulled, too old, over the applicant cap and blocked, in that order.
+// pulled, too old, over the applicant cap, excluded by title and blocked, in that order.
 func (r SearchRules) findings(a Application, text string, blockers BlockerMatcher, today time.Time) []RuleFinding {
 	var out []RuleFinding
 	certain := func(reason, note string) { out = append(out, RuleFinding{Reason: reason, Note: note, Certain: true}) }
@@ -393,8 +394,10 @@ func (r SearchRules) findings(a Application, text string, blockers BlockerMatche
 	if limit, ok := r.MaxApplicants[sourceKey(a.Source)]; ok && a.Applicants != nil && *a.Applicants > limit {
 		certain(FilterApplicantCap, fmt.Sprintf("%d applicants; %s cap %d", *a.Applicants, sourceKey(a.Source), limit))
 	}
-	if p := r.excludedTitle(a.Title); p != "" {
-		certain(FilterTitle, "title contains "+p)
+	if !a.titleRuleExempt() {
+		if p := r.excludedTitle(a.Title); p != "" {
+			certain(FilterTitle, "title contains "+p)
+		}
 	}
 	if text != "" {
 		if hits := blockers(text); len(hits) > 0 {
@@ -404,15 +407,19 @@ func (r SearchRules) findings(a Application, text string, blockers BlockerMatche
 	return out
 }
 
+// Desktop Add records the Owner as the author. Historical imports record an approximate
+// first Status entry, which stays in history as the Application moves.
+func (a Application) titleRuleExempt() bool {
+	return a.AddedBy == AddedByOwner || (len(a.StatusLog) > 0 && a.StatusLog[0].Approx)
+}
+
 // excludedTitle is the first pattern in r.ExcludeTitles that title matches as a whole word,
 // ignoring case, or "". The title alone is matched: a word in the ad body never rules a role
 // out. "#" and "+" count as part of a word, so "C" is not found inside "C#" or "C++".
 func (r SearchRules) excludedTitle(title string) string {
-	if len(r.ExcludeTitles) == 0 {
-		return ""
-	}
+	const boundary = "[^\\p{L}\\p{M}\\p{N}#+]"
 	for _, p := range r.ExcludeTitles {
-		if regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9])` + regexp.QuoteMeta(p) + `(?:[^A-Za-z0-9#+]|$)`).MatchString(title) {
+		if regexp.MustCompile("(?i)(?:^|" + boundary + ")" + regexp.QuoteMeta(p) + "(?:" + boundary + "|$)").MatchString(title) {
 			return p
 		}
 	}

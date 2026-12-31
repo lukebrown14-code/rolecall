@@ -134,7 +134,7 @@ func decodeSearchRules(raw json.RawMessage) (SearchRules, error) {
 		AmbiguousLabels map[string]string `json:"ambiguous_age_labels"`
 		MaxApplicants   map[string]int    `json:"max_applicants"`
 		MaxContract     *int              `json:"max_contract_months"`
-		ExcludeTitles   []string          `json:"exclude_titles"`
+		ExcludeTitles   json.RawMessage   `json:"exclude_titles"`
 	}
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return out, err
@@ -154,8 +154,12 @@ func decodeSearchRules(raw json.RawMessage) (SearchRules, error) {
 	if r.MaxApplicants != nil {
 		out.MaxApplicants, out.Set[RuleMaxApplicants] = r.MaxApplicants, true
 	}
-	if r.ExcludeTitles != nil {
-		out.ExcludeTitles, out.Set[RuleExcludeTitles] = r.ExcludeTitles, true
+	titles, err := decodeTitleExcludes(r.ExcludeTitles)
+	if err != nil {
+		return out, err
+	}
+	if titles != nil {
+		out.ExcludeTitles, out.Set[RuleExcludeTitles] = titles, true
 	}
 	return out, nil
 }
@@ -312,7 +316,14 @@ func ruleValue(key, text string) (json.RawMessage, error) {
 		}
 		return json.Marshal(labels)
 	case RuleExcludeTitles:
-		return json.Marshal(ParseTitleExcludes(text))
+		titles := strings.Split(text, ",")
+		for i, title := range titles {
+			titles[i] = strings.TrimSpace(title)
+			if !validTitleExclusion(titles[i]) {
+				return nil, errors.New("enter nonblank title patterns on one line, separated by commas")
+			}
+		}
+		return json.Marshal(titles)
 	}
 	return nil, fmt.Errorf("unknown Search rule %q", key)
 }
@@ -353,16 +364,21 @@ func ParseAgeLabels(text string) (map[string]string, error) {
 	return out, nil
 }
 
-// ParseTitleExcludes reads "Lead, Staff Principal" as its list of title patterns, dropping
-// blanks.
-func ParseTitleExcludes(text string) []string {
-	var out []string
-	for _, t := range strings.Split(text, ",") {
-		if t = strings.TrimSpace(t); t != "" {
-			out = append(out, t)
-		}
+func validTitleExclusion(title string) bool {
+	return plainText(title, ",\u2028\u2029")
+}
+
+func decodeTitleExcludes(raw json.RawMessage) ([]string, error) {
+	if !set(raw) {
+		return nil, nil
 	}
-	return out
+	var titles []string
+	if json.Unmarshal(raw, &titles) != nil || slices.ContainsFunc(titles, func(title string) bool {
+		return !validTitleExclusion(title)
+	}) {
+		return nil, errors.New("search_rules.exclude_titles wants a list of nonblank, single-line patterns without commas or surrounding space")
+	}
+	return titles, nil
 }
 
 // FormatTitleExcludes is exclude_titles as the Owner types it: "Lead, Staff, Principal".

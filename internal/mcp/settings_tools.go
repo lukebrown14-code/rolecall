@@ -44,7 +44,7 @@ type getSettingsOutput struct {
 
 type updateSettingsInput struct {
 	Revision  store.Revision `json:"revision" jsonschema:"revision from get_settings"`
-	Values    map[string]any `json:"values" jsonschema:"writable keys, each with its whole new value; null removes one, back to its default"`
+	Values    map[string]any `json:"values" jsonschema:"writable settings; search_rules updates only named fields and null removes a field or setting"`
 	Confirmed bool           `json:"confirmed,omitempty" jsonschema:"true only when the Owner explicitly asks to add, change or enable a Source"`
 }
 
@@ -69,7 +69,7 @@ func settingsTools(w *writer, plugin string) []Tool {
 				return getSettings(w.store, in)
 			}),
 		writeTool(w, "update_settings", "Change Workspace settings, only when the Owner asks for that change in this session. Writable keys: "+strings.Join(agentSettings, ", ")+
-			". Each value replaces the whole setting, so start from get_settings. One refused value writes nothing. In search_area, leaving out preferred_place keeps it while places still has it. "+
+			". Start from get_settings. An object for search_rules updates only the named fields. Use null to clear a field or setting. One refused value writes nothing. In search_area, leaving out preferred_place keeps it while places still has it. "+
 			"Replaced values are kept (get_settings history, restore_setting)."+sourcesAsked, Destructive,
 			func(w *writer, in updateSettingsInput) (settingsWriteOutput, error) {
 				values := make(map[string]json.RawMessage, len(in.Values))

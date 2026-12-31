@@ -315,6 +315,18 @@ func TestRunExcludesTitlesAndCountsThem(t *testing.T) {
 	}
 }
 
+func TestRunRefusesNonListTitleExclusions(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "workspace.json"), `{"search_rules":{"exclude_titles":false}}`)
+	s, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SweepSettings(sweep.CompileBlockers); err == nil || !strings.Contains(err.Error(), "search_rules.exclude_titles") {
+		t.Fatalf("SweepSettings returned %v, want an exclude_titles error", err)
+	}
+}
+
 // With no title patterns set, a role is kept whatever its title.
 func TestRunKeepsTitlesWithNoExclusion(t *testing.T) {
 	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`)

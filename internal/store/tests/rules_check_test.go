@@ -210,11 +210,11 @@ func TestCheckRulesIsADryRunOverLeadsAndDrafts(t *testing.T) {
 // exclude_titles rules a role out by its title alone, as a whole word, ignoring case. A
 // word in the ad body never counts, and a pattern is not found inside a longer word.
 func TestCheckRulesExcludesByTitle(t *testing.T) {
-	const config = `{"search_rules":{"exclude_titles":["Lead","Staff","C#"]}}`
+	const config = `{"search_rules":{"exclude_titles":["Lead","Staff Engineer","C++"]}}`
 	title := func(t *testing.T, title string) []string {
 		t.Helper()
 		s := settingsStore(t, config)
-		writeLead(t, s, "lead", savedMeta("Acme", "title: "+title+"\n", "Lead 2026-11-01"))
+		writeLead(t, s, "lead", savedMeta("Paper Kite", "title: "+strconv.Quote(title)+"\n"))
 		return verdictLines(t, s)
 	}
 	for name, c := range map[string]struct {
@@ -222,7 +222,17 @@ func TestCheckRulesExcludesByTitle(t *testing.T) {
 		want  []string
 	}{
 		"a whole word in the title": {"Lead Engineer", []string{"lead: title certain: title contains Lead"}},
-		"another word":              {"Staff Software Engineer", []string{"lead: title certain: title contains Staff"}},
+		"a phrase":                  {"Senior Staff Engineer", []string{"lead: title certain: title contains Staff Engineer"}},
+		"literal plus signs":        {"C++ Engineer", []string{"lead: title certain: title contains C++"}},
+		"longer plus sequence":      {"C+++ Engineer", nil},
+		"unicode suffix":            {"Leadé Engineer", nil},
+		"unicode prefix":            {"ÉLead Engineer", nil},
+		"combining mark":            {"Lead\u0301 Engineer", nil},
+		"leading hash":              {"#Lead Engineer", nil},
+		"trailing hash":             {"Lead# Engineer", nil},
+		"leading plus":              {"+Lead Engineer", nil},
+		"trailing plus":             {"Lead+ Engineer", nil},
+		"ordinary punctuation":      {"(Lead) Engineer", []string{"lead: title certain: title contains Lead"}},
 		"case is ignored":           {"lead developer", []string{"lead: title certain: title contains Lead"}},
 		"not inside a longer word":  {"Leadership Coordinator", nil},
 		"no pattern in the title":   {"Software Engineer", nil},

@@ -149,8 +149,8 @@ func (s *Store) replaceSetting(tx *sql.Tx, key string, before, value json.RawMes
 type SettingsChange struct {
 	// Revision is the one the values were read at (SettingsRevision).
 	Revision Revision
-	// Values replace whole settings by key; a nil value or JSON null removes one. Only
-	// the keys checkSetting knows are taken.
+	// Values replace settings by key. A search_rules object updates only the fields named,
+	// except during a restore. A nil value or JSON null removes a setting or rule.
 	Values map[string]json.RawMessage
 	// Restoring says Values are earlier versions, which need only be what Rolecall can
 	// read, not what a client may newly write.
@@ -305,7 +305,7 @@ func (c SettingsChange) value(key string, w workspace) (json.RawMessage, error) 
 		}
 	case settingSearchRules:
 		if value != nil {
-			err = checkSearchRules(value, before, w.Values[settingSources], c.Restoring)
+			value, err = mergeSearchRules(value, before, w.Values[settingSources], c.Restoring)
 		}
 	case settingBlockers, settingDropBlockers:
 		if value != nil {
@@ -393,45 +393,56 @@ func checkSearchArea(value, before json.RawMessage, restoring bool) (json.RawMes
 // searchRuleKeys are the keys of search_rules.
 var searchRuleKeys = []string{RuleMaxPostingAge, RuleExpiryWarning, RuleAmbiguousLabels, RuleMaxApplicants, RuleMaxContract, RuleExcludeTitles}
 
-// checkSearchRules holds search_rules to both readers, the Sweep's and the Settings
-// screen's. A new value also takes no key or name Desktop could not write.
-func checkSearchRules(value, before, sources json.RawMessage, restoring bool) error {
+// mergeSearchRules checks submitted fields against both readers, then updates just
+// those fields. A restore puts back the whole saved object.
+func mergeSearchRules(value, before, sources json.RawMessage, restoring bool) (json.RawMessage, error) {
 	keys, fields, err := orderedObject(value)
 	if err != nil {
-		return errSettingShape
+		return nil, errSettingShape
 	}
 	if _, err := strictSearchRules(value, sources); err != nil {
-		return err
+		return nil, err
 	}
 	rules, err := decodeSearchRules(value)
 	if err != nil {
-		return errSettingShape
+		return nil, errSettingShape
 	}
 	if restoring {
-		return nil
+		return value, nil
 	}
-	_, old, _ := orderedObject(before)
-	for _, key := range keys {
-		if !slices.Contains(searchRuleKeys, key) && !sameSetting(old[key], fields[key]) {
-			return errors.New("takes only " + strings.Join(searchRuleKeys, ", "))
-		}
+	if len(keys) == 0 {
+		return before, nil
 	}
 	for name := range rules.MaxApplicants {
 		if !plainText(name, ",") {
-			return errors.New("each max_applicants name is one Source name, without commas")
+			return nil, errors.New("each max_applicants name is one Source name, without commas")
 		}
 	}
 	for label := range rules.AmbiguousAgeLabels {
 		if !plainText(label, ",=") {
-			return errors.New("each ambiguous_age_labels label is one line without commas or =")
+			return nil, errors.New("each ambiguous_age_labels label is one line without commas or =")
 		}
 	}
-	for _, t := range rules.ExcludeTitles {
-		if !plainText(t, ",") {
-			return errors.New("each exclude_titles word is one line without commas")
+	current := map[string]json.RawMessage{}
+	if set(before) {
+		if _, current, err = orderedObject(before); err != nil {
+			return nil, errSettingShape
 		}
 	}
-	return nil
+	for _, key := range keys {
+		field := fields[key]
+		switch {
+		case !slices.Contains(searchRuleKeys, key):
+			if !sameSetting(current[key], field) {
+				return nil, errors.New("takes only " + strings.Join(searchRuleKeys, ", "))
+			}
+		case set(field):
+			current[key] = field
+		default:
+			delete(current, key)
+		}
+	}
+	return json.Marshal(current)
 }
 
 func checkBlockerSetting(key string, value json.RawMessage, compile BlockerCompiler) error {

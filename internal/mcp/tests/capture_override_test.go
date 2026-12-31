@@ -144,6 +144,32 @@ func TestCaptureLeadTitleExclusionCanBeOverridden(t *testing.T) {
 	}
 }
 
+func TestLookupDiscoveryExcludesMatchingTitles(t *testing.T) {
+	t.Parallel()
+	session, _ := blankWorkspace(t, `{"tracks":["SWE"],"search_rules":{"exclude_titles":["Lead"]}}`)
+	type decision struct{ Decision, Reason, ID string }
+	check := func(ad map[string]any, want string) decision {
+		t.Helper()
+		got := decode[decision](t, callTool(t, session, "lookup_discovery", ad))
+		if got.Decision != want {
+			t.Fatalf("lookup = %+v, want %s", got, want)
+		}
+		return got
+	}
+	ad := newLead(map[string]any{"title": "Lead Engineer", "ignore_search_rules": true})
+	if got := check(ad, "excluded"); !strings.Contains(got.Reason, "title contains Lead") {
+		t.Errorf("exclusion reason = %q", got.Reason)
+	}
+	saved := decode[captureOut](t, callTool(t, session, "capture_lead", ad))
+	if got := check(ad, "duplicate"); got.ID != saved.ID {
+		t.Errorf("duplicate id = %q, want %q", got.ID, saved.ID)
+	}
+	check(newLead(map[string]any{
+		"title": "Backend Engineer", "jd_markdown": "Work alongside the Lead Engineer.",
+		"url": "https://example.test/backend",
+	}), "assess")
+}
+
 // overruledLine is how a new folder's meta.yml says no Search rule may dismiss it.
 const overruledLine = `filter_overruled: "true"` + "\n"
 
