@@ -282,27 +282,23 @@ func (a *app) trackNewHandler(t *template.Template) http.HandlerFunc {
 func (a *app) addTrack(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimSpace(r.FormValue(fieldName))
-		ws, err := a.workspace.Settings()
-		if err != nil || ws.Err != nil {
-			a.formError(w, t, err, ws.Err)
+		ws, expected, err := a.currentSettings()
+		if err != nil {
+			a.formError(w, t, err, nil)
 			return
 		}
 		if err := addTrackRefusal(name, ws.Tracks); err != nil {
 			draw(w, t, "settings-form", a.trackNameForm(name, err.Error()))
 			return
 		}
-		rev, err := a.settingsRevision(r)
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
 		tracks := append(slices.Clone(ws.Tracks), name)
-		if err := a.workspace.Expect(rev).SetTracks(tracks); err != nil {
-			draw(w, t, "settings-form", a.trackNameForm(name, err.Error()))
+		back, err := expected.Undoable(func(s *store.Store) error { return s.SetTracks(tracks) }, staleTrack(name), name)
+		if err != nil {
+			draw(w, t, "settings-form", a.trackNameForm(name, settingsError(err)))
 			return
 		}
 		a.answerSaved(w, r, t, settingsView{Page: pageTracks}, saved{ID: trackID(name), Message: "Added Track " + name,
-			Undo: "Track " + name + " removed", Back: a.undoTracks(ws.Tracks)})
+			Undo: "Track " + name + " removed", Back: back})
 	}
 }
 
@@ -423,17 +419,17 @@ func renameSaved(old, name string, res store.RenameImpact) string {
 func (a *app) adoptTrack(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimSpace(r.FormValue(fieldName))
-		ws, err := a.workspace.Settings()
-		if err != nil || ws.Err != nil {
-			a.formError(w, t, err, ws.Err)
+		ws, expected, err := a.currentSettings()
+		if err != nil {
+			a.formError(w, t, err, nil)
 			return
 		}
 		if err := addTrackRefusal(name, ws.Tracks); err != nil {
 			refuse(w, t, trackID(name), errors.New("can’t list "+name+": "+err.Error()))
 			return
 		}
-		a.saveTracks(w, r, t, name, append(slices.Clone(ws.Tracks), name),
-			saved{Message: "Added Track " + name, Undo: "Track " + name + " off the list again", Back: a.undoTracks(ws.Tracks)})
+		a.saveTracks(w, r, t, expected, name, append(slices.Clone(ws.Tracks), name),
+			saved{Message: "Added Track " + name, Undo: "Track " + name + " off the list again"}, staleTrack(name))
 	}
 }
 
@@ -442,9 +438,9 @@ func (a *app) adoptTrack(t *template.Template) http.HandlerFunc {
 func (a *app) moveTrack(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimSpace(r.FormValue(fieldName))
-		ws, err := a.workspace.Settings()
-		if err != nil || ws.Err != nil {
-			a.formError(w, t, err, ws.Err)
+		ws, expected, err := a.currentSettings()
+		if err != nil {
+			a.formError(w, t, err, nil)
 			return
 		}
 		i := slices.Index(ws.Tracks, name)
@@ -459,7 +455,8 @@ func (a *app) moveTrack(t *template.Template) http.HandlerFunc {
 		}
 		tracks := slices.Clone(ws.Tracks)
 		tracks[i], tracks[to] = tracks[to], tracks[i]
-		a.saveTracks(w, r, t, name, tracks, saved{Message: "Moved Track " + name, Undo: "Tracks back in their old order", Back: a.undoTracks(ws.Tracks)})
+		a.saveTracks(w, r, t, expected, name, tracks, saved{Message: "Moved Track " + name, Undo: "Tracks back in their old order"},
+			"Your Tracks have changed since the move, so nothing was undone. Use Move up to reorder them.")
 	}
 }
 
@@ -468,9 +465,9 @@ func (a *app) moveTrack(t *template.Template) http.HandlerFunc {
 func (a *app) removeTrack(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimSpace(r.FormValue(fieldName))
-		ws, err := a.workspace.Settings()
-		if err != nil || ws.Err != nil {
-			a.formError(w, t, err, ws.Err)
+		ws, expected, err := a.currentSettings()
+		if err != nil {
+			a.formError(w, t, err, nil)
 			return
 		}
 		i := slices.Index(ws.Tracks, name)
@@ -488,81 +485,27 @@ func (a *app) removeTrack(t *template.Template) http.HandlerFunc {
 				"%s is used by %s; move them to another Track first", name, plural(n, "Application", "Applications")))
 			return
 		}
-		held, err := a.heldByTrack(name)
+		roles, err := a.workspace.TargetRoles()
 		if err != nil {
 			refuse(w, t, trackID(name), err)
 			return
 		}
+		if n := len(slices.DeleteFunc(roles, func(role store.TargetRole) bool { return role.Track != name })); n > 0 {
+			refuse(w, t, trackID(name), fmt.Errorf("%s has %s, so it cannot be removed", name, plural(n, "target role", "target roles")))
+			return
+		}
 		tracks := slices.Delete(slices.Clone(ws.Tracks), i, i+1)
-		a.saveTracks(w, r, t, name, tracks, saved{Message: "Removed Track " + name, Undo: "Track " + name + " restored", Back: func() error {
-			if err := a.undoTracks(ws.Tracks)(); err != nil {
-				return err
-			}
-			return a.restoreTrack(held)
-		}})
+		a.saveTracks(w, r, t, expected, name, tracks, saved{Message: "Removed Track " + name, Undo: "Track " + name + " restored"},
+			name+" is on your list again, so nothing was changed. Check its settings on its own page.")
 	}
-}
-
-// trackHeld is what a Track holds of its own, which goes with it when it is removed.
-type trackHeld struct {
-	prefs       store.SearchPreferences
-	positioning store.TrackPositioning
-	paused      bool
-}
-
-// heldByTrack reads what removing a Track would take with it, so an undo can put it back. A
-// Track with target roles is refused: they cannot be put back.
-func (a *app) heldByTrack(name string) (held trackHeld, err error) {
-	roles, err := a.workspace.TargetRoles()
-	if err != nil {
-		return held, err
-	}
-	if n := len(slices.DeleteFunc(roles, func(role store.TargetRole) bool { return role.Track != name })); n > 0 {
-		return held, fmt.Errorf("%s has %s, so it cannot be removed", name, plural(n, "target role", "target roles"))
-	}
-	if held.prefs, err = a.workspace.SearchPreferences(name); err != nil {
-		return held, err
-	}
-	if held.positioning, err = a.workspace.TrackPositioning(name); err != nil {
-		return held, err
-	}
-	paused, err := a.workspace.PausedTracks()
-	held.paused = paused[name]
-	return held, err
-}
-
-// restoreTrack gives a Track that is listed again what it held before it was removed.
-func (a *app) restoreTrack(held trackHeld) error {
-	name := held.prefs.Track
-	for category := range held.prefs.Saved {
-		if err := a.workspace.RestoreSearchPreference(held.prefs, category); err != nil {
-			return err
-		}
-	}
-	if p := held.positioning; p.Emphasis+p.Tone+p.Restrictions != "" {
-		now, err := a.workspace.TrackPositioning(name)
-		if err != nil {
-			return err
-		}
-		p.Revision = now.Revision
-		if err := a.workspace.SaveTrackPositioning(name, p); err != nil {
-			return err
-		}
-	}
-	if held.paused {
-		return a.workspace.SetTrackPaused(name, true)
-	}
-	return nil
 }
 
 // saveTracks writes the Track list and answers beside the Track that changed, or says why it
-// was refused.
-func (a *app) saveTracks(w http.ResponseWriter, r *http.Request, t *template.Template, name string, tracks []string, done saved) {
-	rev, err := a.settingsRevision(r)
-	if err == nil {
-		err = a.workspace.Expect(rev).SetTracks(tracks)
-	}
-	if err != nil {
+// was refused. expected holds the settings tracks was made from, so a change since is not lost.
+// stale is what Undo says when it is refused.
+func (a *app) saveTracks(w http.ResponseWriter, r *http.Request, t *template.Template, expected *store.Store, name string, tracks []string, done saved, stale string) {
+	var err error
+	if done.Back, err = expected.Undoable(func(s *store.Store) error { return s.SetTracks(tracks) }, stale, name); err != nil {
 		refuse(w, t, trackID(name), err)
 		return
 	}
@@ -570,9 +513,9 @@ func (a *app) saveTracks(w http.ResponseWriter, r *http.Request, t *template.Tem
 	a.answerSaved(w, r, t, settingsView{Page: pageTracks}, done)
 }
 
-// undoTracks puts the Track list back as it was.
-func (a *app) undoTracks(was []string) func() error {
-	return a.undoSettings(func(s *store.Store) error { return s.SetTracks(slices.Clone(was)) })
+// staleTrack is why the Undo of adding a Track is refused.
+func staleTrack(name string) string {
+	return name + " has been changed, used, renamed or removed since you added it, so nothing was undone. Check it on the Tracks page, where you can remove it."
 }
 
 // setTrackState is POST /settings/track/state: it pauses or resumes a Track's search.
@@ -584,7 +527,9 @@ func (a *app) setTrackState(t *template.Template) http.HandlerFunc {
 			refuse(w, t, trackID(name), errors.New("choose pause or resume"))
 			return
 		}
-		if err := a.workspace.SetTrackPaused(name, paused); err != nil {
+		back, err := a.workspace.Undoable(func(s *store.Store) error { return s.SetTrackPaused(name, paused) },
+			name+" has been paused, resumed or removed since, so nothing was undone. Pause or resume it on the Tracks page.")
+		if err != nil {
 			refuse(w, t, trackID(name), err)
 			return
 		}
@@ -592,7 +537,6 @@ func (a *app) setTrackState(t *template.Template) http.HandlerFunc {
 		if paused {
 			message, undone = "Paused search for "+name, name+" back to Searching"
 		}
-		a.answerSaved(w, r, t, settingsView{Page: pageTracks}, saved{ID: trackID(name), Message: message, Undo: undone,
-			Back: func() error { return a.workspace.SetTrackPaused(name, !paused) }})
+		a.answerSaved(w, r, t, settingsView{Page: pageTracks}, saved{ID: trackID(name), Message: message, Undo: undone, Back: back})
 	}
 }

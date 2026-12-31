@@ -148,6 +148,8 @@ type Store struct {
 	// settings write is refused when they no longer hold it.
 	expect *Revision
 	legacy bool // a folder opened before cutover
+	// tx, when set by inTx, is the transaction the settings are read and written in.
+	tx *sql.Tx
 	// activity is the Workspace's activity log, shared by every Store handed out.
 	activity *activityLog
 	// cache holds stat-validated file digests and parsed fit.md gaps across Scans.

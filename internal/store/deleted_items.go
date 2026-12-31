@@ -16,7 +16,7 @@ import (
 // What a client removes, or replaces where no version history holds it, is first kept in
 // deleted_items, so that RestoreDeleted can put it back (ADR-0022). Rows are never removed.
 //
-// A Track or role family is database rows, so its copy and its removal share one
+// A Track, role family or Source is database rows, so its copy and its removal share one
 // transaction. A CV and the general CV's attached file are files, which cannot share one.
 // There the copy is committed first and the files are removed after, so a failure or a
 // crash in between leaves the file, the copy or both, and never neither.
@@ -42,10 +42,11 @@ const (
 	DeletedRole   = "role_family"
 	DeletedCV     = "cv"
 	DeletedCVFile = "cv_file"
+	DeletedSource = "source"
 )
 
 // DeletedItem is one thing kept for RestoreDeleted. Name is the Track's name, the role
-// family's ID, the CV's name or the attached file's name.
+// family's ID, the CV's name, the attached file's name or the Source's name.
 type DeletedItem struct {
 	ID        int64  `json:"id"`
 	Kind      string `json:"kind"`
@@ -114,7 +115,7 @@ func (s *Store) keepDeleted(db execer, kind, name string, snapshot any) (int64, 
 }
 
 // RestoreDeleted puts back one DeletedItem. A Track or role family is refused while its
-// name or ID is taken. For a CV or attached file, was is what is there now (RevisionOf the
+// name or ID is taken, as is a Source. For a CV or attached file, was is what is there now (RevisionOf the
 // CV's text, or the attached file's Version), "" when nothing is; anything there is kept
 // as a new DeletedItem first.
 func (s *Store) RestoreDeleted(id int64, was string) (DeletedItem, error) {
@@ -149,6 +150,12 @@ func (s *Store) restoreDeleted(id int64, was string) (DeletedItem, error) {
 			return item, err
 		}
 		return item, s.restoreCVFile(kept, was)
+	case DeletedSource:
+		var kept keptSource
+		if err := json.Unmarshal(data, &kept); err != nil {
+			return item, err
+		}
+		return item, s.restoreSource(item.Name, kept)
 	}
 	return item, fmt.Errorf("%w: unknown kind %q", ErrRestoreBlocked, item.Kind)
 }
@@ -399,7 +406,7 @@ func restoreTrack(tx *sql.Tx, t trackSnapshot) error {
 		return err
 	}
 	var id int64
-	if err := tx.QueryRow("INSERT INTO tracks(name,position,revision) VALUES(?,?,?) RETURNING id",
+	if err := tx.QueryRow("INSERT INTO tracks(id,name,position,revision) VALUES("+newTrackID+",?,?,?) RETURNING id",
 		t.Name, position, t.Revision+1).Scan(&id); err != nil {
 		return err
 	}

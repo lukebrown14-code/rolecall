@@ -3,11 +3,17 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"unicode"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 const (
@@ -15,26 +21,94 @@ const (
 	fileMode = 0o600
 )
 
+var patchMu sync.Mutex
+
 // Patch sets one top-level key in the config file at path. Comments, other lines and the
 // key's trailing comment are kept; a missing key is added before the first table, and a
 // missing file is created. value is a string, int or bool.
 func Patch(path, key string, value any) error {
+	_, _, err := Edit(path, func(map[string]any) (map[string]any, error) { return map[string]any{key: value}, nil })
+	return err
+}
+
+// Edit is Patch for a change that depends on what the file holds. edit is given that and
+// returns the keys to set, nil to take one away. Edit returns what the file held before and
+// after. No other write through this package in this process can come in between; another
+// process or a hand editor writing in that instant can still be overwritten.
+func Edit(path string, edit func(held map[string]any) (map[string]any, error)) (was, left map[string]any, err error) {
+	patchMu.Lock()
+	defer patchMu.Unlock()
+	b, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, nil, err
+	}
+	if err := toml.Unmarshal(b, &was); err != nil {
+		return nil, nil, fileError(path, err)
+	}
+	changes, err := edit(was)
+	if err != nil {
+		return nil, nil, err
+	}
+	text := string(b)
+	for _, key := range slices.Sorted(maps.Keys(changes)) {
+		if text, err = patch(text, key, changes[key]); err != nil {
+			return nil, nil, err
+		}
+	}
+	// patch follows a value on one line only, and can take a line inside a longer string for a
+	// key. A string that is not UTF-8 has no TOML form.
+	err = toml.Unmarshal([]byte(text), &left)
+	others := func(values map[string]any) map[string]any {
+		out := map[string]any{}
+		maps.Copy(out, values)
+		maps.DeleteFunc(out, func(key string, _ any) bool { _, changed := changes[key]; return changed })
+		return out
+	}
+	// Compared as text, since nan is a TOML value that never equals itself.
+	kept := fmt.Sprintf("%#v", others(was)) == fmt.Sprintf("%#v", others(left))
+	for key, value := range changes {
+		if err != nil || !kept || fmt.Sprint(left[key]) != fmt.Sprint(value) {
+			return nil, nil, fmt.Errorf("%s cannot be changed safely in %s, so nothing was saved; change it there by hand", key, filepath.Base(path))
+		}
+	}
+	return was, left, write(path, text)
+}
+
+// quoted is v as a TOML string on one line.
+func quoted(v string) string {
+	var out strings.Builder
+	for _, r := range v {
+		switch {
+		case r == '"' || r == '\\':
+			out.WriteString(`\` + string(r))
+		case r == '\n':
+			out.WriteString(`\n`)
+		case unicode.IsControl(r):
+			fmt.Fprintf(&out, `\u%04X`, r)
+		default:
+			out.WriteRune(r)
+		}
+	}
+	return `"` + out.String() + `"`
+}
+
+// patch is text with key set to value, or without key for nil.
+func patch(text, key string, value any) (string, error) {
 	var lit string
 	switch v := value.(type) {
+	case nil:
 	case string:
-		lit = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(v) + `"`
+		lit = quoted(v)
 	case int:
 		lit = strconv.Itoa(v)
+	case int64:
+		lit = strconv.FormatInt(v, 10)
 	case bool:
 		lit = strconv.FormatBool(v)
 	default:
-		return fmt.Errorf("config: cannot write %T", value)
+		return "", fmt.Errorf("config: cannot write %T", value)
 	}
-	b, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	lines := strings.SplitAfter(string(b), "\n")
+	lines := strings.SplitAfter(text, "\n")
 	if lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
@@ -46,15 +120,24 @@ func Patch(path, key string, value any) error {
 			break
 		}
 		if m := keyLine.FindStringSubmatch(l); m != nil {
-			lines[i] = m[1] + lit + valueTail(l[len(m[1]):])
-			return write(path, lines)
+			tail := valueTail(l[len(m[1]):])
+			if lines[i] = m[1] + lit + tail; value == nil {
+				// A comment beside the value is somebody's, so it stays.
+				if lines[i] = strings.TrimLeft(tail, " \t"); strings.TrimSpace(tail) == "" {
+					lines[i] = ""
+				}
+			}
+			return strings.Join(lines, ""), nil
 		}
+	}
+	if value == nil {
+		return text, nil
 	}
 	if insertAt > 0 && !strings.HasSuffix(lines[insertAt-1], "\n") {
 		lines[insertAt-1] += "\n"
 	}
 	lines = append(lines[:insertAt], append([]string{key + " = " + lit + "\n"}, lines[insertAt:]...)...)
-	return write(path, lines)
+	return strings.Join(lines, ""), nil
 }
 
 // valueTail is what follows a value on its line: the spacing, trailing comment and newline.
@@ -82,7 +165,7 @@ func valueTail(rest string) string {
 // write saves the file whole: the text goes to a temporary file beside it, which then takes
 // its place, so a crash leaves either the old file or the new one. A link is followed and
 // kept, and so is the file's mode.
-func write(path string, lines []string) error {
+func write(path, text string) error {
 	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
 		return err
 	}
@@ -100,7 +183,7 @@ func write(path string, lines []string) error {
 		return err
 	}
 	defer func() { _ = os.Remove(f.Name()) }() // gone already once renamed
-	_, err = f.WriteString(strings.Join(lines, ""))
+	_, err = f.WriteString(text)
 	if err = errors.Join(err, f.Chmod(mode), f.Sync(), f.Close()); err != nil {
 		return err
 	}

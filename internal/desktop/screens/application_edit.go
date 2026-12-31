@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"context"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -445,7 +446,8 @@ func (a *app) saveEdit(w http.ResponseWriter, r *http.Request, t *template.Templ
 	var wrote bool
 	var err error
 	undo := a.undoLog.change(func() (string, undoFunc) {
-		wrote, err = a.session.SaveEdit(r.Context(), a.folderOf(id), func(tx *store.Store) *tracker.EditPlan {
+		// The window may close while this waits for the lock; the Owner has saved, so it goes on.
+		wrote, err = a.session.SaveEdit(context.WithoutCancel(r.Context()), a.folderOf(id), func(tx *store.Store) *tracker.EditPlan {
 			save = a.saveEditIn(tx, w, r, t, form, state, before)
 			if save.respond != nil {
 				return nil
