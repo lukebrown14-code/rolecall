@@ -199,7 +199,8 @@ func (s *Store) editRecord(folder, attempt string, edit recordEdit) (bool, error
 }
 
 // recordApplied closes the browser submission attempt, when there is one, and indexes
-// sent/ unless it already is, for an Application that has just become Applied.
+// sent/ unless it already is, for an Application that has just become Applied. An attempt sent
+// only what its manifest lists.
 func (s *Store) recordApplied(tx *sql.Tx, folder, attempt string, id int64) error {
 	if attempt != "" {
 		res, err := tx.Exec("DELETE FROM browser_submissions WHERE application_id=? AND attempt=? AND manifest IS NOT NULL", id, attempt)
@@ -218,7 +219,7 @@ func (s *Store) recordApplied(tx *sql.Tx, folder, attempt string, id int64) erro
 	if indexed {
 		return nil
 	}
-	return s.indexSent(tx, folder, id)
+	return s.indexSentFiles(tx, folder, id, attempt != "")
 }
 
 // fieldChange describes a decision made against the latest record. An empty change leaves

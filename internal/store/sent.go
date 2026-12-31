@@ -261,25 +261,7 @@ func (s *Store) SetAsideSent(folder string, at time.Time) (string, error) {
 		if err := s.applicationRecord(folder); err != nil {
 			return "", err
 		}
-		base := "sent.undone-" + at.Format("2006-01-02")
-		name := base
-		for n := 2; ; n++ {
-			if _, err := os.Lstat(filepath.Join(folder, name)); errors.Is(err, os.ErrNotExist) {
-				break
-			} else if err != nil {
-				return "", err
-			}
-			name = fmt.Sprintf("%s-%d", base, n)
-		}
-		if err := s.fs().Rename(filepath.Join(folder, sentDir), filepath.Join(folder, name)); err != nil {
-			return "", err
-		}
-		old := s.relativePath(filepath.Join(folder, sentDir)) + "/"
-		next := s.relativePath(filepath.Join(folder, name)) + "/"
-		if _, err := s.db.Exec("UPDATE application_sent_files SET path=?||substr(path,length(?)+1) WHERE instr(path,?)=1", next, old, old); err != nil {
-			return "", errors.Join(err, s.fs().Rename(filepath.Join(folder, name), filepath.Join(folder, sentDir)))
-		}
-		return name, nil
+		return s.setAsideSent(folder, sentUndonePrefix, at)
 	})
 }
 

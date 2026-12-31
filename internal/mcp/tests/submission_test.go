@@ -257,3 +257,20 @@ func TestBrowserSubmissionOwnerSubmittedErrorForbidsResubmitting(t *testing.T) {
 		}
 	}
 }
+
+// The client is given the name of a changed sent copy that was kept, to tell the Owner.
+func TestBrowserSubmissionNamesTheCopySetAside(t *testing.T) {
+	t.Parallel()
+	s, folder := browserWorkspace(t)
+	const kept = "sent.unfinished-2026-10-01"
+	if err := os.Mkdir(filepath.Join(folder, kept), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	result := callTool(t, connect(t, mcp.Tools(s, defaultDays)), "browser_submission", map[string]any{"id": "SWE/fern", "action": "status"})
+	if result.IsError {
+		t.Fatal(errorText(t, result))
+	}
+	if got := result.StructuredContent.(map[string]any)["set_aside"]; got != kept {
+		t.Errorf("set_aside = %v, want %s", got, kept)
+	}
+}

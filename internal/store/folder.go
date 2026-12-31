@@ -53,6 +53,7 @@ func (s *Store) readFolderFrom(a *Application, sources documentSources) error {
 		}
 		return err
 	}
+	a.SentSetAside = unfinishedSent(dirEntries)
 	var (
 		hasAttached, hasOut                          bool
 		jdEntry, resumeEntry, letterEntry, gapsEntry os.DirEntry

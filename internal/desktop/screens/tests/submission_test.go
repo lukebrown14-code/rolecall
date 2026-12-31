@@ -70,3 +70,11 @@ func TestConcurrentApprovalAfterUpgrade(t *testing.T) {
 		t.Fatalf("replayed approval after reopen: %v", err)
 	}
 }
+
+func TestDesktopNamesTheSentCopySetAside(t *testing.T) {
+	t.Parallel()
+	root := restartWorkspace(t)
+	put(t, filepath.Join(root, "jobs", restartID, "sent.unfinished-2026-10-01/out/Resume.pdf"), "changed")
+	desktop := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
+	says(t, desktop.get("/leads?app=SWE%2Ffern"), "Rolecall kept it in sent.unfinished-2026-10-01")
+}
