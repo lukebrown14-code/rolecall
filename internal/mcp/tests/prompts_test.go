@@ -201,20 +201,23 @@ var replacements = map[string]replacement{
 		want: []string{`- salary: cleared, was "AUD 150,000 a year"`, `- search.deal_breaker: cleared, was "On call"`, `- search.required: cleared, was "Go"`, `- reset: "salary", "search"`},
 	},
 	"Workspace settings": {
-		tool: "update_settings", setup: func(*testing.T, *store.Store) {},
+		tool: "update_settings",
+		setup: func(t *testing.T, s *store.Store) {
+			must(t, s.SetSearchRule(store.RuleExcludeTitles, "Lead"))
+		},
 		args: func(t *testing.T, session *sdk.ClientSession, _ *store.Store) args {
 			return args{"revision": getSettings(t, session, "").Revision, "confirmed": true, "values": args{
 				"blockers":      nil,
-				"search_rules":  args{"max_posting_age_days": 14, "max_applicants": args{"linkedin": 100}},
+				"search_rules":  args{"max_posting_age_days": 14, "max_applicants": args{"linkedin": 100}, "ambiguous_age_labels": nil},
 				"search_area":   args{"places": []string{"Fernville"}, "remote": "in-places"},
 				"sources":       []any{args{"name": "linkedin", "type": "browser", "url": "https://www.linkedin.com/jobs/search/?keywords=engineer", "enabled": false}},
 				"letterWordCap": 321,
 			}}
 		},
 		want: []string{`- blockers: cleared, was `, `- search_area.places: removes "Australia"`, `- "search_rules.ambiguous_age_labels.1mo ago": cleared, was "discard"`,
-			`- search_rules.max_contract_months: cleared, was 12`, `- sources: removes "greenhouse", "company-careers"`,
+			`- sources: removes "greenhouse", "company-careers"`,
 			`- search_rules.max_posting_age_days: 14, was 30`, `- letterWordCap: 321`, `- search_area.places: adds "Fernville"`},
-		silent: []string{"max_applicants", "search_area.remote", "sources.linkedin.url"},
+		silent: []string{"max_applicants", "max_contract_months", "exclude_titles", "search_area.remote", "sources.linkedin.url"},
 	},
 	"an earlier setting": {
 		tool: "restore_setting", setup: func(t *testing.T, s *store.Store) {

@@ -377,7 +377,7 @@ func sift(out *Result, jobs []Candidate, view workspaceView, places *area, captu
 			continue
 		}
 		// A board gives a posting date, never an age label, so no age is borderline.
-		if f, ruled := view.settings.Rules.Judge(j.Source, j.Posted, now).Deciding(); ruled {
+		if f, ruled := view.settings.Rules.Judge(j.Source, j.Posted, j.Title, now).Deciding(); ruled {
 			out.Filtered = append(out.Filtered, FilteredRole{Title: j.Title, Company: j.Company, Reason: f.Reason, Note: f.Note})
 			continue
 		}
