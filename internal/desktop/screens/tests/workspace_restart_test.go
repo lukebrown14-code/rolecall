@@ -308,10 +308,8 @@ func TestApplicationsIncomplete(t *testing.T) {
 	t.Parallel()
 	for name, extra := range map[string]string{
 		"invalid":          "  - {status: Invalid, at: 2026-10-01}\n",
-		"unknown":          "custom: kept\n",
 		"nested":           "contacts:\n  - {name: Sam, nickname: S}\n",
 		"duplicate nested": "next_step: {custom: x, custom: y}\n",
-		"bad date":         "followed_up: never\n",
 		"missing sent":     "", "track": "",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -322,7 +320,7 @@ func TestApplicationsIncomplete(t *testing.T) {
 			case "missing sent":
 				writeFile(t, filepath.Join(dir, "sent/manifest.yml"), "schema: 1\nat: 2026-10-01\nfiles:\n  - {path: resume.md, bytes: 10}\n")
 			case "track":
-				meta = strings.Replace(meta, "SWE", "Other", 1)
+				meta = strings.Replace(meta, "SWE", "Other/private", 1) // no Track may have the name
 			}
 			writeFile(t, filepath.Join(dir, "meta.yml"), meta)
 			if err := store.MigrateApplications(root); err == nil || !strings.Contains(err.Error(), "broken") {

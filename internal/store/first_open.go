@@ -58,6 +58,11 @@ type FirstOpen struct {
 	// Gone is true when there is no backup at Backup now: it was moved or deleted, or this
 	// is a copy of the Workspace.
 	Gone bool `json:"-"`
+	// TracksAdded are the Tracks an import added, and Skipped the first folders under jobs/
+	// it left out, with SkippedMore for the rest.
+	TracksAdded []string `json:"-"`
+	Skipped     []string `json:"-"`
+	SkippedMore int      `json:"-"`
 }
 
 // BackupList is the name of the full list in the backup.
@@ -204,6 +209,14 @@ func (s *Store) FirstOpenBackup() FirstOpen {
 	if record.Backup != "" {
 		_, err := os.Lstat(filepath.Join(record.Backup, backupListName))
 		record.Gone = errors.Is(err, os.ErrNotExist)
+		notes := s.readImportNotes()
+		for _, name := range notes.Tracks {
+			record.TracksAdded = append(record.TracksAdded, DisplayText(name))
+		}
+		for _, name := range notes.Folders[:min(len(notes.Folders), noticeNames)] {
+			record.Skipped = append(record.Skipped, DisplayText(name))
+		}
+		record.SkippedMore = len(notes.Folders) - len(record.Skipped)
 	}
 	return record
 }

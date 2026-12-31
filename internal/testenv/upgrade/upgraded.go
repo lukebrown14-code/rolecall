@@ -113,7 +113,7 @@ var imported = map[string]string{
 	"interview_preparation":       "",
 	"onboarding":                  "one row with no resume and no draft",
 	"paused_tracks":               "",
-	"preferences":                 "each key of workspace.json, and the first-open notice",
+	"preferences":                 "each key of workspace.json, the first-open notice, and what the import added or left out",
 	"profile_records":             "one per Profile file but form-answers.yml",
 	"profile_sections":            "the Profile files",
 	"profile_versions":            "one per Profile record",
@@ -126,7 +126,7 @@ var imported = map[string]string{
 	"status_history":              "each status_log entry",
 	"target_roles":                "the role catalogue of jobs/roles.json",
 	"track_positioning":           "",
-	"tracks":                      "the tracks of workspace.json, at revision 1",
+	"tracks":                      "the tracks of workspace.json, then any an Application names, at revision 1",
 }
 
 // importedRows is every row of an imported database that imported does not allow, and every
@@ -187,6 +187,9 @@ func importedRows(original Original, root string) []string {
 		for key := range keys {
 			preferences = append(preferences, entry(key))
 		}
+	}
+	if original.facts["importnote/tracks"]+original.facts["importnote/folders"] != "" {
+		preferences = append(preferences, entry("rolecall_import_notes"))
 	}
 	notice, _, err := noticeKey(root)
 	if err != nil {

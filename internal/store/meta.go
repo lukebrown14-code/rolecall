@@ -127,6 +127,8 @@ type metaReader struct {
 	seen map[string]bool
 	// inLog and inContacts say which list the indented lines that follow belong to.
 	inLog, inContacts bool
+	// unused says those lines are under a key Rolecall does not use, so any may follow.
+	unused bool
 	// legacy is the dashboard era's single contact, if the text has one.
 	legacy string
 }
@@ -137,6 +139,9 @@ func (r *metaReader) line(line string) error {
 	case blank(line) || strings.HasPrefix(line, "#"):
 		return nil
 	case strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t"):
+		if r.unused {
+			return nil
+		}
 		return r.entry(line)
 	default:
 		return r.key(line)
@@ -175,6 +180,9 @@ func (r *metaReader) key(line string) error {
 	}
 	r.seen[k] = true
 	r.inLog, r.inContacts = k == keyStatusLog, k == keyContacts
+	if r.unused = !usedKey(k); r.unused {
+		return nil // kept in the file as it is: see OldDetails
+	}
 	switch k {
 	case keyContacts:
 		if !emptyList(raw) {

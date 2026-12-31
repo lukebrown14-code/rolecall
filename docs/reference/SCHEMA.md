@@ -194,6 +194,25 @@ defined in `GLOSSARY.md`.
 - `<track>` is where the folder was created. After that, the `track` key in `meta.yml` wins.
   Folders are never moved when the track changes.
 
+### What an import keeps apart from the records
+
+The import of a Workspace from before the database opens what v0.7.4 opened:
+
+- **Lines Rolecall does not use** in a `meta.yml`: each key this file does not give, with the
+  indented lines under it, and a `followed_up` that is not a date (imported as unset). They stay
+  in the file, which the import and Rolecall never write. The Application page shows them word
+  for word as plain text, read from the file as it is now, so an edit to it shows there. The
+  portable export has them in `old_details` in `applications.json`. No MCP tool gives them.
+- **A Track that `workspace.json` does not list** is added to the database after the listed ones.
+  `workspace.json` is not changed. A name a Track may not have, one that differs from another
+  only in capitals among them, still stops the import.
+- **A folder under `jobs/` with no `meta.yml`** is left out, with its files as they are, and the
+  export holds them. One with `sent/` stops the import: its record was most likely lost.
+
+The import writes the Tracks it added and the folders it left out to the preference
+`rolecall_import_notes` (`tracks`, `folders`), with its records. The first-open notice names
+them. No settings read holds it.
+
 ### The Workspace lock
 
 `.rolecall-lock` is an empty private file (`0600`) in the Workspace folder. The Desktop app and the MCP server hold the system's lock on it (`flock`; `LockFileEx` on Windows) while they read,

@@ -10,6 +10,10 @@
 {{define "first-backup-says"}}
 <p>Before this version of Rolecall first opened this Workspace, it saved a full backup to <code>{{.Backup}}</code>. {{if .Gone}}The backup is not there now. It was moved or deleted, or this folder is a copy of the Workspace. Rolecall did not remove it.{{else}}Rolecall never removes it. It is private: keep it as safe as the Workspace.{{end}}</p>
 {{if .Unconfirmed}}<p>This disk cannot confirm that the backup was saved. Keep a copy of it on another disk too.</p>
+{{end}}{{with .TracksAdded}}<p>Rolecall added these Tracks, which Applications name and <code>workspace.json</code> did not list: {{range $i, $t := .}}{{if $i}}, {{end}}<code>{{$t}}</code>{{end}}.</p>
+{{end}}{{with .Skipped}}<p>These folders under <code>jobs/</code> have no <code>meta.yml</code>, so they are not Applications. Rolecall left their files as they are.</p>
+<ul>{{range .}}<li><code>{{.}}</code></li>{{end}}</ul>
+{{end}}{{with .SkippedMore}}<p>There are {{.}} more such folders.</p>
 {{end}}{{with .Differs}}<p>These files did not match what Rolecall had recorded: {{range $i, $f := .}}{{if $i}}, {{end}}<code>{{$f}}</code>{{end}}. The backup keeps everything as it was found, and Rolecall did not change these files.</p>{{end}}
 {{with .NotHeld}}<p>The backup does not hold these in full:</p>
 <ul>{{range .}}<li><code>{{.Path}}</code>: {{.Why}}</li>{{end}}</ul>{{end}}

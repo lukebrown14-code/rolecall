@@ -83,6 +83,10 @@ var Intended = []struct{ Change, Why string }{
 	{"rolecall.sqlite, .rolecall-original/ and .versions/ are added to a Workspace from before the database", "the import makes the database and keeps a copy of the records it read; no file of the Owner's is changed"},
 	{".rolecall-original/ is added to a Workspace with a database, legacy records and no such folder", "it marks the records as imported, so that losing the database does not import stale ones"},
 	{"restoring a backup sets an AI guardrail stored as allow to ask", "an old choice cannot return quietly (SCHEMA.md, ai_guardrails)"},
+	{"an import adds a Track an Application names and workspace.json does not list", "v0.7.4 showed such an Application; the first-open notice names the Track"},
+	{"an import leaves out a folder under jobs/ with no meta.yml and no sent/", "it is no Application (SCHEMA.md); its files stay, and the first-open notice names it"},
+	{"one rolecall_import_notes preference is added when an import added a Track or left a folder out", "it tells the Owner which"},
+	{"a followed_up that is not a date is imported as unset", "it reads as unset (SCHEMA.md); its line stays in meta.yml and is shown with the other old details"},
 }
 
 // row is a row's values by column, each written with its type, so that NULL, an empty text
