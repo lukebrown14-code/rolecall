@@ -574,6 +574,12 @@ func (r *run) cv(ctx context.Context, name string, override *string) error {
 		return &Failure{Kind: Invalid, Message: "rolecall: --cv " + repr(name) + " -- name a CV in cv/, such as --cv general"}
 	}
 	path := filepath.Join(r.root, "cv", stem+".md")
+	var spelling *store.CVSpellingError
+	if err := r.Store.CheckCVSpelling(stem); errors.As(err, &spelling) {
+		return &Failure{Kind: NotFound, Message: "rolecall: no CV at " + path + ". cv/" + spelling.Name + ".md is there in other capitals: use the name " + spelling.Name + "."}
+	} else if err != nil {
+		return err
+	}
 	text, ok, err := r.lookup(path)
 	if err != nil {
 		return err

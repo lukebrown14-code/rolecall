@@ -19,7 +19,7 @@ func looked() []string {
 		"workspace.json", "brand.typ", ".gitignore", "rolecall-backup.sha256",
 		"rolecall.sqlite-journal", "rolecall.sqlite-wal", "rolecall.sqlite-shm",
 		".rolecall-activity.log", ".rolecall-activity.log.1", ".rolecall-feedback.md", ".rolecall-last-client.json",
-		"cv/attached/", "cv/out/",
+		"cv/attached/", "cv/out/", "cv/.previous/",
 		"jobs/_archive/", "jobs/manual-sweeps/", "jobs/roles.json", "jobs/sweep-candidates.md",
 		"jobs/TRACKER.md", "jobs/SHORTLIST.md", "jobs/DISMISSED.md", "jobs/INBOX.md",
 		"profile/master-profile.md", "profile/projects.md", "profile/writing-preferences.md",
@@ -150,8 +150,8 @@ func TestEveryLookedUpNameIsKeptFree(t *testing.T) {
 }
 
 // Looking a name up on a disk that ignores case gives what had exactly that name in the
-// backup, and nothing where it had nothing. A first open refuses another spelling at the
-// root, so those names are only planned for, above.
+// backup, and nothing where it had nothing. Names at the root are planned for above; a
+// first open refuses many of them spelled otherwise, but not all, as brand.typ shows below.
 func TestRestoreLeavesEveryLookedUpNameToItsOwnFile(t *testing.T) {
 	inFolders := slices.DeleteFunc(looked(), func(name string) bool { return !strings.Contains(strings.TrimSuffix(name, "/"), "/") })
 	for _, exact := range []bool{false, true} {
@@ -241,16 +241,40 @@ func TestRestoreNeverRenamesACVsWordFile(t *testing.T) {
 	})
 }
 
-// A name whose form is fixed but not its spelling is kept free too.
-func TestRestoreKeepsTheExactFormOfAPatternFree(t *testing.T) {
+// Names made from another file's: a CV's kept copy, and an ending spelled otherwise.
+func TestRestoreKeepsDerivedNamesFree(t *testing.T) {
 	digest := strings.Repeat("ab", 32)
-	to := planRestore(t.TempDir(), []string{"cv", "cv/go.MD", ".versions", ".versions/1", ".versions/1/" + strings.ToUpper(digest)},
-		true, func(string) ([]byte, error) { return nil, nil }).to
-	for _, name := range []string{"cv/go.md", ".versions/1/" + digest} {
+	for name, held := range map[string][]string{
+		"cv/.previous/web.md":              {"cv", "cv/web.md", "cv/.previous", "cv/.previous/Web.md"},
+		"cv/.previous/Web.md":              {"cv", "cv/Web.md", "cv/.previous", "cv/.previous/web.md"},
+		"cv/go.md":                         {"cv", "cv/go.MD"},
+		".versions/1/" + digest:            {".versions", ".versions/1", ".versions/1/" + strings.ToUpper(digest)},
+		acme + "/out/Jane Acme Resume.pdf": {"jobs", "jobs/SWE", acme, acme + "/out", acme + "/out/Jane Acme Resume.PDF"},
+	} {
+		slices.Sort(held)
+		to := planRestore(t.TempDir(), held, true, func(string) ([]byte, error) { return nil, nil }).to
 		for was, as := range to {
-			if strings.EqualFold(as, name) {
+			if strings.EqualFold(as, name) && was != name {
 				t.Errorf("%s answers to %s", was, name)
 			}
 		}
 	}
+}
+
+// A first open takes a brand.typ spelled otherwise, which a disk that ignores case would
+// then read.
+func TestRestoreRenamesBrandSpelledOtherwise(t *testing.T) {
+	needsCaseSensitiveDisk(t)
+	backup := firstBackup(t, func(root string) {
+		if err := os.WriteFile(filepath.Join(root, "Brand.typ"), []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	})
+	onWindowsAndMac(t, func(t *testing.T) {
+		dest, _ := restored(t, backup)
+		holds(t, dest, map[string]string{"Brand-2.typ": "old"})
+		if got := answers(t, dest, brandFile); len(got) != 0 {
+			t.Errorf("brand.typ finds %q", got)
+		}
+	})
 }

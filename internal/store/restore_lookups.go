@@ -16,7 +16,7 @@ func lookupNames() []string {
 		legacyWorkspaceFile, brandFile, gitignoreFile, backupSeal,
 		databaseName + "-journal", databaseName + "-wal", databaseName + "-shm",
 		ActivityFile, activityKept, FeedbackFile, lastClientFile,
-		path.Join(cvDir, attachedDir), path.Join(cvDir, outDir),
+		path.Join(cvDir, attachedDir), path.Join(cvDir, outDir), path.Join(cvDir, previousDir),
 		path.Join(jobsSegment, ArchiveDir), path.Join(jobsSegment, ManualSweepsDir),
 		path.Join(jobsSegment, rolesFile), path.Join(jobsSegment, sweepReportFile),
 	}
@@ -63,8 +63,8 @@ func sentLookups() []string {
 	return names
 }
 
-// reservedPaths are the paths a restore of names keeps free: every name looked up, and the
-// exact form of a name whose ending or digits are spelled otherwise. recorded are the paths
+// reservedPaths are the paths a restore of names keeps free: every name looked up, each
+// CV's kept copy, and the exact form of a name whose ending or digits are spelled otherwise. recorded are the paths
 // that the records lead to.
 func reservedPaths(names, recorded []string) []string {
 	found := lookupNames()
@@ -98,12 +98,25 @@ func reservedPaths(names, recorded []string) []string {
 	for _, name := range names {
 		dir, base := path.Split(name)
 		ext := path.Ext(base)
+		exact := dir + strings.TrimSuffix(base, ext)
 		switch {
-		case dir == cvDir+"/" && strings.EqualFold(ext, documentExt) && ext != documentExt:
-			found = append(found, dir+strings.TrimSuffix(base, ext)+documentExt)
+		case dir == cvDir+"/" && ext == documentExt:
+			// What the next replacement of the CV writes over.
+			found = append(found, path.Join(cvDir, previousDir, base))
+		case dir == cvDir+"/" && strings.EqualFold(ext, documentExt):
+			found = append(found, exact+documentExt)
+		case builtInApplication(dir) && ext != pdfExt && strings.EqualFold(ext, pdfExt):
+			// A build names its PDF for the Owner and the role, and writes it here.
+			found = append(found, exact+pdfExt)
 		case strings.HasPrefix(dir, versionsDir+"/") && snapshotName.MatchString(strings.ToLower(base)):
 			found = append(found, dir+strings.ToLower(base))
 		}
 	}
 	return found
+}
+
+// builtInApplication reports the out/ of an Application folder, with its closing slash.
+func builtInApplication(dir string) bool {
+	parts := strings.Split(dir, "/")
+	return len(parts) == applicationDepth+2 && parts[0] == jobsSegment && parts[applicationDepth] == outDir
 }
