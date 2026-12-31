@@ -55,15 +55,11 @@ func (s *Store) indexSent(tx *sql.Tx, folder string, id int64) error {
 	if err != nil {
 		return err
 	}
-	for line := range strings.SplitSeq(string(data), "\n") {
-		raw, ok := strings.CutPrefix(line, "  - ")
-		if !ok {
-			continue
-		}
-		entry, _, err := parseFlow(raw)
-		if err != nil {
-			return err
-		}
+	entries, err := manifestEntries(data)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
 		size, ok := wholeNumber(entry["bytes"])
 		actual, found := sizes[entry["path"]]
 		if !ok || !found || size != actual {
@@ -71,6 +67,23 @@ func (s *Store) indexSent(tx *sql.Tx, folder string, id int64) error {
 		}
 	}
 	return nil
+}
+
+// manifestEntries is the files a sent manifest lists, their paths relative to sent/.
+func manifestEntries(data []byte) ([]map[string]string, error) {
+	var entries []map[string]string
+	for line := range strings.SplitSeq(string(data), "\n") {
+		raw, ok := strings.CutPrefix(line, "  - ")
+		if !ok {
+			continue
+		}
+		entry, _, err := parseFlow(raw)
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, entry)
+	}
+	return entries, nil
 }
 
 func (s *Store) verifySent(f *os.File) error {

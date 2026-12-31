@@ -85,6 +85,8 @@ func init() {
 	for _, name := range []string{"capture_lead", "discover_lead", "import_applications", "update_jd", "set_fit", "set_role_assessment",
 		"write_document", "write_cv", "build_documents", "build_cv", "run_sweep", "check_listings", "fetch_ad", "record_manual_search",
 		"save_interview_preparation", "record_feedback",
+		// export_pdf copies a PDF out to Downloads and changes nothing in the Workspace.
+		"export_pdf",
 		// document_history only records the versions of files it finds changed outside Rolecall.
 		"document_history"} {
 		guardings[name] = classification{every: kind(Everyday)}

@@ -107,13 +107,26 @@ func (a Application) BuiltPDFs(document string) []string {
 	return names
 }
 
-// pdfOf reports that a PDF's name says it is that Document's.
+// pdfOf reports that a PDF's name says it is that Document's. It is never both: a company
+// or job title can hold the other's words, as in "Resume Writer".
 func pdfOf(name, document string) bool {
+	stem := strings.TrimSuffix(name, filepath.Ext(name))
+	resume, letter := strings.Contains(stem, "Resume"), strings.Contains(stem, "Cover Letter")
+	if resume && letter {
+		// The name says which first as " - Cover Letter - ", or else ends with it.
+		r, l := strings.Index(stem, " - Resume - "), strings.Index(stem, " - Cover Letter - ")
+		if r >= 0 || l >= 0 {
+			letter = l >= 0 && (r < 0 || l < r)
+		} else {
+			letter = strings.HasSuffix(stem, " Cover Letter")
+		}
+		resume = !letter
+	}
 	switch document {
 	case AttachedResume:
-		return strings.Contains(name, "Resume")
+		return resume
 	case AttachedCoverLetter:
-		return strings.Contains(name, "Cover Letter")
+		return letter
 	}
 	return false
 }
