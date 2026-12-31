@@ -206,15 +206,25 @@ The import of a Workspace from before the database opens what v0.7.4 opened:
   in the file, which the import and Rolecall never write. The Application page shows them word
   for word as plain text, read from the file as it is now, so an edit to it shows there. The
   portable export has them in `old_details` in `applications.json`. No MCP tool gives them.
-- **A Track that `workspace.json` does not list** is added to the database after the listed ones.
-  `workspace.json` is not changed. A name a Track may not have, one that differs from another
-  only in capitals among them, still stops the import.
+  The import still stops at a value whose quote or bracket is not closed, at indented lines under
+  a value that is no block, and at a block under a key one typing mistake from a key Rolecall
+  reads (`status_lg`, `contacs`).
+- **A Track that `workspace.json` does not list** and a record names is added to the database
+  after the listed ones, before the role catalogue is read. `workspace.json` is not changed. A
+  name a Track may not have, one that differs from another only in capitals among them, still
+  stops the import, as does a Track only the role catalogue names.
 - **A folder under `jobs/` with no `meta.yml`** is left out, with its files as they are, and the
-  export holds them. One with `sent/` stops the import: its record was most likely lost.
+  export holds them. One with `sent`, `sent.*` or `.submission-*` in it stops the import: its
+  record was most likely lost. Hidden folders, `_archive` and `manual-sweeps` are neither named
+  nor exported.
 
-The import writes the Tracks it added and the folders it left out to the preference
-`rolecall_import_notes` (`tracks`, `folders`), with its records. The first-open notice names
-them. No settings read holds it.
+The first-open notice names the Tracks added, the folders left out and each `meta.yml` with
+lines that are not used: 20 of a kind, and the rest behind one line that opens them. The import
+writes these with its records to a preference `rolecall_import_notes-N`, where `PRAGMA
+application_id` gives N, so a setting of the Owner's with such a name stays theirs. The first
+open moves them into its own record (`import` in `first_open_backup`). No settings read holds
+either. A V1 build from before this reads the preference as a setting, which happens only after
+an open that stopped between the import and the notice.
 
 ### The Workspace lock
 

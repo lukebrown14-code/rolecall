@@ -1,6 +1,7 @@
 package screens_test
 
 import (
+	"fmt"
 	"html"
 	"net/url"
 	"os"
@@ -60,15 +61,35 @@ func TestOldDetailsThatCannotBeReadAreSaidSo(t *testing.T) {
 	}
 }
 
-// The first-open notice names a Track the import added and each folder it left out.
+// The first-open notice names a Track the import added, each folder it left out and each
+// file with lines Rolecall does not use.
 func TestTheFirstOpenNoticeNamesAddedTracksAndFoldersLeftOut(t *testing.T) {
 	t.Parallel()
-	root := testenv.OldDetailsWorkspace(t, "../../../../fixtures", testenv.UnlistedOnly, testenv.NoRecord)
+	root := testenv.OldDetailsWorkspace(t, "../../../../fixtures", testenv.UnlistedOnly, testenv.NoRecord, testenv.UnknownKeys)
 	s := startLists(t, root)
 	page := html.UnescapeString(s.get("/search", ""))
-	for _, want := range []string{"Rolecall added these Tracks", "<code>" + testenv.UnlistedTrack + "</code>", "<li><code>" + testenv.NoRecordFolder + "</code></li>"} {
+	for _, want := range []string{"Rolecall added these Tracks", "<code>" + testenv.UnlistedTrack + "</code>", "<li><code>" + testenv.NoRecordFolder + "</code></li>",
+		"<li><code>" + testenv.UnknownKeysFolder + "/meta.yml</code></li>"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the notice does not say %q", want)
 		}
+	}
+}
+
+// A notice names 20 files and keeps the rest behind one line that opens them.
+func TestTheFirstOpenNoticeListsEveryFile(t *testing.T) {
+	t.Parallel()
+	root := testenv.OldDetailsWorkspace(t, "../../../../fixtures")
+	for i := range 22 {
+		folder := filepath.Join(root, "jobs", "Platform", fmt.Sprintf("note-%02d", i))
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := html.UnescapeString(startLists(t, root).get("/search", ""))
+	_, more, found := strings.Cut(page, "<details><summary>There are 2 more</summary>")
+	more, _, _ = strings.Cut(more, "</details>")
+	if !found || !strings.Contains(more, "jobs/Platform/note-21") {
+		t.Errorf("the notice does not list the rest: %q", more)
 	}
 }

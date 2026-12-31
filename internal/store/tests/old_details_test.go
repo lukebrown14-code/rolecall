@@ -228,8 +228,8 @@ func TestAnImportLeavesOutAFolderWithNoRecord(t *testing.T) {
 		t.Fatalf("Applications = %d, %v", len(apps), err)
 	}
 	record := s.FirstOpenBackup()
-	if want := []string{testenv.NoRecordFolder}; !slices.Equal(record.Skipped, want) || record.SkippedMore != 0 {
-		t.Errorf("told of %q and %d more, want %q", record.Skipped, record.SkippedMore, want)
+	if want := []string{testenv.NoRecordFolder}; !slices.Equal(record.Skipped, want) || len(record.MoreSkipped) != 0 {
+		t.Errorf("told of %q and %q more, want %q", record.Skipped, record.MoreSkipped, want)
 	}
 	backup := filepath.Join(t.TempDir(), "backup")
 	if err := s.Backup(backup); err != nil {
@@ -279,7 +279,7 @@ func TestManyFoldersWithNoRecordAreNamedUpToALimit(t *testing.T) {
 		putText(t, filepath.Join(root, "jobs", "Platform", "note-"+string(rune('a'+i)), "notes.md"), "n\n")
 	}
 	record := openAndClose(t, root).FirstOpenBackup()
-	if len(record.Skipped) != 20 || record.SkippedMore != 3 {
-		t.Errorf("told of %d and %d more", len(record.Skipped), record.SkippedMore)
+	if len(record.Skipped) != 20 || len(record.MoreSkipped) != 3 {
+		t.Errorf("told of %d and %q", len(record.Skipped), record.MoreSkipped)
 	}
 }

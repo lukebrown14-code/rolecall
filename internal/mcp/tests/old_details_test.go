@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
@@ -13,19 +14,20 @@ import (
 // this version (#636): an old salary may be private.
 func TestOldDetailsAreNotGivenToAnAIClient(t *testing.T) {
 	t.Parallel()
-	s, err := store.OpenWorkspace(testenv.OldDetailsWorkspace(t, "../../../fixtures", testenv.UnknownKeys, testenv.OddFollowUp))
+	s, err := store.OpenWorkspace(testenv.OldDetailsWorkspace(t, "../../../fixtures", testenv.UnknownKeys, testenv.OddFollowUp, testenv.UnlistedOnly, testenv.NoRecord))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
-	session := newSession(t, s, pluginDir(t))
+	session := connect(t, append(mcp.Tools(s, defaultDays), mcp.BuildTools(s, pluginDir(t))...))
 	calls := []struct {
 		tool string
 		args map[string]any
 	}{
 		{"list_applications", map[string]any{}},
 		{"check_workspace", map[string]any{}},
+		{"get_settings", map[string]any{}},
 	}
 	for folder := range testenv.OldLines(testenv.UnknownKeys, testenv.OddFollowUp) {
 		id := strings.TrimPrefix(folder, "jobs/")
@@ -48,7 +50,7 @@ func TestOldDetailsAreNotGivenToAnAIClient(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, old := range []string{"150k", "Spoke to Robin", "nice team", "last   Tuesday", "old_details"} {
+		for _, old := range []string{"150k", "Spoke to Robin", "nice team", "last   Tuesday", "old_details", "rolecall_import_notes"} {
 			if strings.Contains(string(b), old) {
 				t.Errorf("%s gives %q", call.tool, old)
 			}

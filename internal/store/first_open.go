@@ -58,11 +58,17 @@ type FirstOpen struct {
 	// Gone is true when there is no backup at Backup now: it was moved or deleted, or this
 	// is a copy of the Workspace.
 	Gone bool `json:"-"`
+	// Import is what an import did, from which the fields below are read.
+	Import *importNotes `json:"import,omitempty"`
 	// TracksAdded are the Tracks an import added, and Skipped the first folders under jobs/
-	// it left out, with SkippedMore for the rest.
+	// it left out, with MoreSkipped for the rest.
 	TracksAdded []string `json:"-"`
 	Skipped     []string `json:"-"`
-	SkippedMore int      `json:"-"`
+	MoreSkipped []string `json:"-"`
+	// OldFiles are the first meta.yml files with lines Rolecall does not use, and
+	// MoreOldFiles the rest.
+	OldFiles     []string `json:"-"`
+	MoreOldFiles []string `json:"-"`
 }
 
 // BackupList is the name of the full list in the backup.
@@ -162,6 +168,16 @@ func writeOpened(tx *sql.Tx, record FirstOpen) error {
 		return err
 	}
 	if record.Backup != "" {
+		notes, noted, err := pendingImportNotes(tx)
+		if err != nil {
+			return err
+		}
+		if notes != nil {
+			record.Import = notes
+			if _, err := tx.Exec("DELETE FROM preferences WHERE name=?", noted); err != nil {
+				return err
+			}
+		}
 		for taken := number == 0; taken; {
 			if number++; number > mostFirstOpenKeys {
 				return errors.New("no preference is free for the record of the first open")
@@ -209,16 +225,33 @@ func (s *Store) FirstOpenBackup() FirstOpen {
 	if record.Backup != "" {
 		_, err := os.Lstat(filepath.Join(record.Backup, backupListName))
 		record.Gone = errors.Is(err, os.ErrNotExist)
-		notes := s.readImportNotes()
-		for _, name := range notes.Tracks {
-			record.TracksAdded = append(record.TracksAdded, DisplayText(name))
+		notes := record.Import
+		if notes == nil {
+			// A notice that could not be recorded leaves them where the import wrote them.
+			notes, _, _ = pendingImportNotes(s.db)
 		}
-		for _, name := range notes.Folders[:min(len(notes.Folders), noticeNames)] {
-			record.Skipped = append(record.Skipped, DisplayText(name))
+		if notes != nil {
+			record.TracksAdded = displayNames(notes.Tracks)
+			record.Skipped, record.MoreSkipped = named(notes.Folders)
+			record.OldFiles, record.MoreOldFiles = named(notes.Files)
 		}
-		record.SkippedMore = len(notes.Folders) - len(record.Skipped)
 	}
 	return record
+}
+
+func displayNames(names []string) []string {
+	var shown []string
+	for _, name := range names {
+		shown = append(shown, DisplayText(name))
+	}
+	return shown
+}
+
+// named splits names into those a notice shows and the rest.
+func named(names []string) (first, more []string) {
+	shown := displayNames(names)
+	at := min(len(shown), noticeNames)
+	return shown[:at], shown[at:]
 }
 
 // DismissFirstOpenBackup records that the Owner has read where the backup is.

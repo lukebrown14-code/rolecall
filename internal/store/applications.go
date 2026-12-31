@@ -173,6 +173,11 @@ func migrateApplications(root string, files FileSystem, report func(ImportProgre
 		if err != nil {
 			return err
 		}
+		added, err := s.unlistedTracks(tracks)
+		if err != nil {
+			return err
+		}
+		tracks = append(tracks, added...)
 		for pos, name := range tracks {
 			if _, err = tx.Exec("INSERT INTO tracks(name,position) VALUES(?,?) ON CONFLICT(name) DO NOTHING", name, pos); err != nil {
 				return err
@@ -192,19 +197,18 @@ func migrateApplications(root string, files FileSystem, report func(ImportProgre
 		if count != len(tracks) {
 			return errors.New("tracks disagree with workspace.json")
 		}
-		if err = s.importFolders(tx, report); err != nil {
+		if err = s.importFolders(tx, report, importNotes{Tracks: added}); err != nil {
 			return err
 		}
 		return tx.Commit()
 	})
 }
 
-func (s *Store) importFolders(tx *sql.Tx, report func(ImportProgress)) error {
+func (s *Store) importFolders(tx *sql.Tx, report func(ImportProgress), notes importNotes) error {
 	dirs, err := s.legacyFolders()
 	if err != nil {
 		return err
 	}
-	var notes importNotes
 	for i, dir := range dirs {
 		if report != nil {
 			report(ImportProgress{Step: ImportApplications, Done: i, Total: len(dirs)})
@@ -220,22 +224,31 @@ func (s *Store) importFolders(tx *sql.Tx, report func(ImportProgress)) error {
 }
 
 // importFolder imports the record of the Application folder dir. A folder without one is
-// left out and noted, unless it has sent/: then its record was most likely lost.
+// left out and noted, unless it has sent files: then its record was most likely lost.
 func (s *Store) importFolder(tx *sql.Tx, dir string, notes *importNotes) error {
 	data, err := readRegular(filepath.Join(dir, metaFile))
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		if _, err := os.Lstat(filepath.Join(dir, sentDir)); errors.Is(err, os.ErrNotExist) {
-			notes.Folders = append(notes.Folders, s.relativePath(dir))
-			return nil
-		} else if err != nil {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
 			return err
 		}
-		return &advised{err: errors.New("this Application's record is missing"), do: "Put it back, or move the folder out of jobs/"}
+		for _, entry := range entries {
+			if isSentFolder(entry.Name()) || strings.HasPrefix(entry.Name(), submissionPrefix) {
+				return &advised{err: errors.New("this Application's record is missing"), do: "Put it back, or move the folder out of jobs/"}
+			}
+		}
+		if !hiddenOrReserved(filepath.Base(filepath.Dir(dir)), filepath.Base(dir)) {
+			notes.Folders = append(notes.Folders, s.relativePath(dir))
+		}
+		return nil
 	case err != nil:
 		return &advised{err: err, do: "Replace it with an ordinary file that can be read"}
 	}
-	return s.insertApplication(tx, dir, data, notes)
+	if len(oldDetails(data)) != 0 {
+		notes.Files = append(notes.Files, s.relativePath(filepath.Join(dir, metaFile)))
+	}
+	return s.insertApplication(tx, dir, data)
 }
 
 // legacyFolders lists the Application folders under jobs/ an import reads, refusing links.
@@ -678,8 +691,8 @@ func applicationValues(a Application, lines []string) ([]any, error) {
 }
 
 // insertApplication imports the record meta.yml text holds, and checks that it reads back
-// from SQLite as the text does. A Track it names that is not listed is added and noted.
-func (s *Store) insertApplication(tx *sql.Tx, folder string, data []byte, notes *importNotes) error {
+// from SQLite as the text does.
+func (s *Store) insertApplication(tx *sql.Tx, folder string, data []byte) error {
 	row, want, err := rowFromText(folder, data)
 	if err != nil {
 		return err
@@ -688,20 +701,10 @@ func (s *Store) insertApplication(tx *sql.Tx, folder string, data []byte, notes 
 	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM tracks WHERE name=?)", want.Track).Scan(&listed); err != nil {
 		return err
 	}
+	// unlistedTracks added every Track the record may name.
 	if !listed {
-		tracks, err := settingsTracks(tx)
-		if err != nil {
-			return err
-		}
-		// A name a Track may not have, one that differs only in capitals among them.
-		if ValidTrackName(want.Track, tracks) != nil {
-			return &advised{err: errors.New("its Track is not listed in workspace.json"),
-				do: fmt.Sprintf("Add it to \"tracks\" in %s, or change the track: line", filepath.Join(s.root, legacyWorkspaceFile))}
-		}
-		if err := addTrack(tx, want.Track, tracks); err != nil {
-			return err
-		}
-		notes.Tracks = append(notes.Tracks, want.Track)
+		return &advised{err: errors.New("its Track is not listed in workspace.json"),
+			do: fmt.Sprintf("Add it to \"tracks\" in %s, or change the track: line", filepath.Join(s.root, legacyWorkspaceFile))}
 	}
 	got, err := s.insertRow(tx, folder, row)
 	if err != nil {

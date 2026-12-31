@@ -191,8 +191,9 @@ func importedRows(original Original, root string) []string {
 			preferences = append(preferences, entry(key))
 		}
 	}
-	if original.facts["importnote/tracks"]+original.facts["importnote/folders"] != "" {
-		preferences = append(preferences, entry("rolecall_import_notes"))
+	// An added Track needs the setting that lists them, which workspace.json may not have had.
+	if original.facts["importnote/tracks"] != "" && !slices.Contains(preferences, entry("tracks")) {
+		preferences = append(preferences, entry("tracks"))
 	}
 	notice, _, err := noticeKey(root)
 	if err != nil {
@@ -201,7 +202,13 @@ func importedRows(original Original, root string) []string {
 	if notice != "" {
 		preferences = append(preferences, entry(notice))
 	}
+	// exactly takes apart the list it is given.
+	listsTracks := slices.Contains(preferences, entry("tracks"))
 	exactly("preferences", "SELECT name FROM preferences", preferences)
+	if listsTracks {
+		// The tracks table holds the names; the setting that lists them holds none.
+		exactly("preferences", "SELECT value FROM preferences WHERE name='tracks'", []string{entry("[]")})
+	}
 
 	var sent, versions, records []string
 	for name, content := range original.files {
@@ -350,7 +357,15 @@ func noticeProblems(original Original, root, restored string) []string {
 		return []string{"first-open notice: " + err.Error()}
 	}
 	backup, _ := record["backup"].(string)
-	if len(record) != 1 || !strings.Contains(filepath.Base(backup), "-backup-") {
+	noted, hasNotes := record["import"]
+	if wrong := noteProblem(original.facts, noted); wrong != "" {
+		return []string{"first-open notice: " + wrong}
+	}
+	fields := 1
+	if hasNotes {
+		fields++
+	}
+	if len(record) != fields || !strings.Contains(filepath.Base(backup), "-backup-") {
 		return []string{"first-open notice: it says more, or less, than where the backup is: " + value}
 	}
 	held, err := readFiles(backup)

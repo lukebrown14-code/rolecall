@@ -95,9 +95,6 @@ func (s *Store) importSettings() error {
 			return stopImport(path, fmt.Errorf("%s: %w", key, err))
 		}
 	}
-	if err = importCatalogue(tx, s); err != nil {
-		return stopImport(filepath.Join(root, jobsSegment, "roles.json"), err)
-	}
 	if err = importProfile(tx, s); err != nil {
 		return err
 	}
@@ -107,6 +104,19 @@ func (s *Store) importSettings() error {
 	}
 	if w.Raw != nil && !sameSettingsJSON(w.Raw, got.Raw) {
 		return errors.New("settings verification failed")
+	}
+	// The Tracks the records name come before the role catalogue, which may name them too.
+	added, err := s.unlistedTracks(ws.Tracks)
+	if err != nil {
+		return err
+	}
+	for i, name := range added {
+		if err = addTrack(tx, name, len(ws.Tracks)+i); err != nil {
+			return err
+		}
+	}
+	if err = importCatalogue(tx, s); err != nil {
+		return stopImport(filepath.Join(root, jobsSegment, "roles.json"), err)
 	}
 	return tx.Commit()
 }
@@ -243,11 +253,16 @@ func syncSettingsTracks(tx *sql.Tx, names []string) error {
 
 func sqliteWorkspace(tx *sql.Tx, root string) (workspace, error) {
 	w := workspace{Path: filepath.Join(root, databaseName), Values: map[string]json.RawMessage{}}
-	hidden := []any{settingsHistoryKey, settingsHistoryKey, sourceConfirmationsKey, sourceReadsKey, importNotesKey}
+	hidden := []any{settingsHistoryKey, settingsHistoryKey, sourceConfirmationsKey, sourceReadsKey, settingsHistoryKey}
 	if key, err := firstOpenKeyIn(tx); err != nil {
 		return w, err
 	} else if key != "" {
 		hidden[1] = key
+	}
+	if key, err := importNotesKeyIn(tx); err != nil {
+		return w, err
+	} else if key != "" {
+		hidden[4] = key
 	}
 	rows, err := tx.Query(`SELECT p.name, CASE
  WHEN p.name='tracks' THEN (SELECT json_group_array(name ORDER BY position) FROM tracks)
