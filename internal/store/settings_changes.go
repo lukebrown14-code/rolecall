@@ -500,7 +500,7 @@ func sourceEntries(raw json.RawMessage) []sourceEntry {
 	if !set(raw) {
 		return nil
 	}
-	list, err := sourceList(raw)
+	list, err := sourceItems(raw)
 	if err != nil {
 		return nil
 	}

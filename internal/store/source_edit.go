@@ -72,7 +72,7 @@ func (e SourceEdit) apply(before json.RawMessage) (json.RawMessage, *keptSource,
 		}
 		return nil, nil, ErrNoSource
 	}
-	list, err := sourceList(before)
+	list, err := sourceItems(before)
 	if err != nil {
 		return refuse("is neither a list nor an object")
 	}
@@ -204,9 +204,9 @@ func keepUnknownRules(entry, given json.RawMessage) (json.RawMessage, error) {
 	return merged, nil
 }
 
-// sourceList is the entries of either form of `sources`, the older object as one api entry
+// sourceItems is the entries of either form of `sources`, the older object as one api entry
 // a platform.
-func sourceList(raw json.RawMessage) ([]json.RawMessage, error) {
+func sourceItems(raw json.RawMessage) ([]json.RawMessage, error) {
 	list := []json.RawMessage{}
 	if json.Unmarshal(raw, &list) == nil {
 		return list, nil
@@ -259,7 +259,7 @@ func (s *Store) restoreSource(name string, kept keptSource) error {
 	if !set(before) {
 		return fmt.Errorf("%w: there is no Source list now, so the default Sources apply and this one would replace them", ErrRestoreBlocked)
 	}
-	list, err := sourceList(before)
+	list, err := sourceItems(before)
 	if err != nil {
 		return err
 	}
