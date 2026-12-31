@@ -268,23 +268,15 @@ func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 	}
 	// overridden is the refusals the Owner asked to have set aside.
 	var overridden []string
-	same, why, err := w.savedAlready(keys, in.JDMarkdown)
+	// A redirect or the client can change url, and one saved earlier may hold any address
+	// fetch_ad went through.
+	var others []string
+	if in.from != nil {
+		others = append([]string{in.from.Asked, in.from.URL}, in.from.Addresses...)
+	}
+	same, why, err := w.savedAlready(keys, in.JDMarkdown, others...)
 	if err != nil {
 		return out, err
-	}
-	// A redirect or the client can change url, and one saved earlier may hold the address
-	// fetch_ad was given, or the one it read.
-	if in.from != nil {
-		for _, address := range []string{in.from.Asked, in.from.URL} {
-			if same != "" || address == keys[keyURL] || address == keys[keyAggregatorURL] {
-				continue
-			}
-			other := maps.Clone(keys)
-			other[keyURL], other[keyAggregatorURL] = address, ""
-			if same, why, err = w.savedAlready(other, in.JDMarkdown); err != nil {
-				return out, err
-			}
-		}
 	}
 	if same != "" {
 		id := applicationID(w.store.Root(), same)
@@ -335,9 +327,21 @@ func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 // savedAlready is the folder of a saved Application the ad looks like, and how, or "":
 // a likely duplicate (SCHEMA.md), or one captured earlier from the same aggregator
 // listing. Either address can be that listing: a client that did not follow it gives it
-// as url.
-func (w *writer) savedAlready(keys map[string]string, jd string) (folder, why string, err error) {
-	match, err := w.store.DuplicateCheck().Find(keys, jd)
+// as url. others are more addresses the same ad was reached by.
+func (w *writer) savedAlready(keys map[string]string, jd string, others ...string) (folder, why string, err error) {
+	check := w.store.DuplicateCheck()
+	match, err := check.Find(keys, jd)
+	for _, address := range others {
+		if match != nil || err != nil {
+			break
+		}
+		if address == keys[keyURL] || address == keys[keyAggregatorURL] {
+			continue
+		}
+		other := maps.Clone(keys)
+		other[keyURL], other[keyAggregatorURL] = address, ""
+		match, err = check.Find(other, jd)
+	}
 	if err != nil || match == nil {
 		return "", "", err
 	}

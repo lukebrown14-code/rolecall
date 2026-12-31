@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -49,6 +50,11 @@ func (s *Store) SaveFetchedAd(data []byte) (string, error) {
 		if err := plainDir(dir); err != nil {
 			return "", err
 		}
+		// The folder ignores itself, so a Workspace kept in Git never stages an ad or its
+		// address, whatever its own .gitignore says.
+		if err := s.atomicWrite(filepath.Join(dir, gitignoreFile), []byte("*\n"), privateFileMode); err != nil {
+			return "", err
+		}
 		if err := s.pruneFetchedAds(dir); err != nil {
 			return "", err
 		}
@@ -65,7 +71,7 @@ func (s *Store) pruneFetchedAds(dir string) error {
 	var kept []fs.FileInfo
 	for _, entry := range entries {
 		info, err := entry.Info()
-		if err != nil || !info.Mode().IsRegular() {
+		if err != nil || !info.Mode().IsRegular() || info.Name() == gitignoreFile {
 			continue
 		}
 		kept = append(kept, info)
@@ -89,18 +95,32 @@ func (s *Store) FetchedAd(ref string) ([]byte, error) {
 		return nil, ErrNoFetchedAd
 	}
 	dir := filepath.Join(s.root, FetchedAdsDir)
-	path := filepath.Join(dir, ref)
-	info, err := os.Lstat(path)
-	if errors.Is(err, fs.ErrNotExist) || err == nil && time.Since(info.ModTime()) >= FetchedAdLife {
+	if err := plainDir(dir); errors.Is(err, fs.ErrNotExist) {
 		return nil, ErrNoFetchedAd
+	} else if err != nil {
+		return nil, err
 	}
-	if err == nil {
-		err = plainDir(dir)
+	// Opened without following a link, then checked and read through the one handle.
+	f, err := os.OpenFile(filepath.Join(dir, ref), os.O_RDONLY|openOwn, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNoFetchedAd
 	}
 	if err != nil {
 		return nil, err
 	}
-	return readRegular(path)
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	switch {
+	case err != nil:
+		return nil, err
+	case !info.Mode().IsRegular() || time.Since(info.ModTime()) >= FetchedAdLife:
+		return nil, ErrNoFetchedAd
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxFetchedAd+1))
+	if err == nil && len(data) > MaxFetchedAd {
+		return nil, ErrNoFetchedAd
+	}
+	return data, err
 }
 
 // plainDir refuses a path that is not a folder of its own, a symlink above all.

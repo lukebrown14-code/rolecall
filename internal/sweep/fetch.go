@@ -155,10 +155,12 @@ func (f Fetcher) Fetch(ctx context.Context, raw string, opts FetchOptions) (stri
 }
 
 // fetched is a page and the address it came from, after redirects. cut reports that the
-// body reached the size limit, so there may have been more.
+// body reached the size limit, so there may have been more. hops are the addresses the
+// redirects went through, url and the one asked for among them.
 type fetched struct {
 	body, url string
 	cut       bool
+	hops      []string
 }
 
 func (f Fetcher) fetchPage(ctx context.Context, raw string, opts FetchOptions) (fetched, error) {
@@ -224,7 +226,15 @@ func (f Fetcher) fetchPage(ctx context.Context, raw string, opts FetchOptions) (
 			}
 		}
 	}
-	return fetched{body: decodeBody(body, charsetOf(resp.Header.Get("Content-Type"))), url: resp.Request.URL.String(),
+	var hops []string
+	for r := resp.Request; r != nil; {
+		hops = append(hops, r.URL.String())
+		if r.Response == nil {
+			break
+		}
+		r = r.Response.Request
+	}
+	return fetched{hops: hops, body: decodeBody(body, charsetOf(resp.Header.Get("Content-Type"))), url: resp.Request.URL.String(),
 		cut: int64(len(body)) >= opts.MaxBytes}, nil
 }
 

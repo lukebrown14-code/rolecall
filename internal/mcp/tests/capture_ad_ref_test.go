@@ -144,8 +144,10 @@ func TestCaptureLeadFromAnAdRefDoesNotCallDoubtfulTextFull(t *testing.T) {
 		"listing copy":    {listing, "summary", postingPage(wholeAd, today(), "")},
 		"blurb":           {"https://example.test/short", "blurb", htmlPage("<p>" + strings.Repeat("Sail. ", 80) + "</p>")},
 		"continue inline": {"https://example.test/continue", "", postingPage(wholeAd+" Continue reading to apply.", today(), "")},
-		"sign-in title":   {"https://example.test/titled", "", postingPage(wholeAd, today(), "<title>Sign in</title>")},
-		"password form":   {"https://example.test/form", "", postingPage(wholeAd, today(), `<input type="password">`)},
+		"sign-in icon":    {"https://example.test/titled", "", postingPage(wholeAd, today(), "<title>Harbour Planner</title><svg><title>Sign in</title></svg>")},
+		"teaser shown": {"https://example.test/shown", "", htmlPage(`<script type="application/ld+json">{"@type":"JobPosting","description":"` +
+			wholeAd + " " + wholeAd + `"}</script><p>` + wholeAd + ` Continue reading</p>`)},
+		"password form": {"https://example.test/form", "", postingPage(wholeAd, today(), `<input type="password">`)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -166,16 +168,22 @@ func TestCaptureLeadFromAnAdRefDoesNotCallDoubtfulTextFull(t *testing.T) {
 func TestFetchAdKeepsNoSignInPage(t *testing.T) {
 	t.Parallel()
 	const link = "https://example.test/preview"
-	session, root := urlSession(t, serveWeb(map[string]webPage{
-		link: postingPage(wholeAd, today(), `<title>Sign in</title><input type="password">`),
-	}))
-	before := tree(t, root)
-	out := decode[fetchedRef](t, callTool(t, session, "fetch_ad", map[string]any{"url": link}))
-	if out.AdRef != "" || !strings.Contains(strings.Join(out.Warnings, " "), "sign in") {
-		t.Errorf("out = %+v", out)
-	}
-	if !maps.Equal(before, tree(t, root)) {
-		t.Error("a sign-in page was kept")
+	for name, extra := range map[string]string{
+		"password form": `<title>Sign in</title><input type="password">`,
+		"title alone":   `<title>Sign in to Example Ferries</title>`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			session, root := urlSession(t, serveWeb(map[string]webPage{link: postingPage(wholeAd, today(), extra)}))
+			before := tree(t, root)
+			out := decode[fetchedRef](t, callTool(t, session, "fetch_ad", map[string]any{"url": link}))
+			if out.AdRef != "" || !strings.Contains(strings.Join(out.Warnings, " "), "sign in") {
+				t.Errorf("out = %+v", out)
+			}
+			if !maps.Equal(before, tree(t, root)) {
+				t.Error("a sign-in page was kept")
+			}
+		})
 	}
 }
 
@@ -226,8 +234,8 @@ func TestAdRefOutlastsARestartAndExpires(t *testing.T) {
 		fetchRef(t, restarted, link)
 	}
 	entries, err := os.ReadDir(filepath.Join(root, store.FetchedAdsDir))
-	if err != nil || len(entries) != 20 {
-		t.Errorf("%d ads kept (%v), want 20", len(entries), err)
+	if err != nil || len(entries) != 21 {
+		t.Errorf("%d files (%v), want 20 ads and the .gitignore", len(entries), err)
 	}
 }
 
@@ -277,7 +285,7 @@ func TestCaptureLeadTreatsAShortLinkToAListingAsOne(t *testing.T) {
 			if tc.employer {
 				pages[employer] = postingPage(wholeAd, today(), "")
 			}
-			session, root := urlSession(t, redirecting(short, listing, pages))
+			session, root := urlSession(t, redirecting(map[string]string{short: listing}, pages))
 			out := decode[capturedAd](t, callTool(t, session, "capture_lead", refArgs(t, session, short, nil)))
 			meta := recordText(t, root, out.ID)
 			if !strings.Contains(meta, tc.want) || tc.employer && !strings.Contains(meta, `aggregator_url: "`+listing+`"`) {
@@ -287,11 +295,11 @@ func TestCaptureLeadTreatsAShortLinkToAListingAsOne(t *testing.T) {
 	}
 }
 
-// redirecting serves pages, and answers from with a redirect to to.
-func redirecting(from, to string, pages map[string]webPage) mcp.Option {
+// redirecting serves pages, and answers each address of moves with a redirect to its value.
+func redirecting(moves map[string]string, pages map[string]webPage) mcp.Option {
 	return served(func(*http.Transport) http.RoundTripper {
 		return roundTripper(func(r *http.Request) (*http.Response, error) {
-			if r.URL.String() == from {
+			if to, ok := moves[r.URL.String()]; ok {
 				return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": {to}},
 					Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
 			}
@@ -346,12 +354,37 @@ func TestCaptureLeadFromAListingSavesTheEmployersAd(t *testing.T) {
 func TestCaptureLeadFromAnAdRefFindsADuplicateUnderTheAddressGiven(t *testing.T) {
 	t.Parallel()
 	const short, moved = "https://example.test/j/1", "https://example.test/jobs/harbour-planner"
-	session, root := urlSession(t, redirecting(short, moved, map[string]webPage{moved: postingPage(wholeAd, today(), "")}))
+	session, root := urlSession(t, redirecting(map[string]string{short: moved}, map[string]webPage{moved: postingPage(wholeAd, today(), "")}))
 	first := newLead(map[string]any{"title": "Deck Officer", "company": "Example Tugs", "url": short})
 	callTool(t, session, "capture_lead", first)
 
 	got := refuses(t, session, root, "capture_lead", refArgs(t, session, short, nil), mcp.Refused)
 	if !strings.Contains(got.Message, "likely the same role") {
 		t.Errorf("message = %q", got.Message)
+	}
+}
+
+// A Lead saved under a listing's canonical address is found from its old one, which
+// redirects there and on to the employer.
+func TestCaptureLeadFindsADuplicateUnderARedirectInBetween(t *testing.T) {
+	t.Parallel()
+	const old, canonical = "https://www.adzuna.com.au/land/1", "https://www.adzuna.com.au/details/1"
+	const employer = "https://jobs.example.test/ad/1"
+	link := `<a href="` + employer + `">Apply on company site</a>`
+	for name, web := range map[string]mcp.Option{
+		"redirected on": redirecting(map[string]string{old: canonical, canonical: employer},
+			map[string]webPage{employer: postingPage(wholeAd, today(), "")}),
+		"linked on": redirecting(map[string]string{old: canonical},
+			map[string]webPage{canonical: htmlPage(`<p>` + longAd + `</p>` + link), employer: postingPage(wholeAd, today(), "")}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			session, root := urlSession(t, web)
+			callTool(t, session, "capture_lead", newLead(map[string]any{"title": "Deck Officer", "company": "Example Tugs", "url": canonical}))
+			got := refuses(t, session, root, "capture_lead", refArgs(t, session, old, nil), mcp.Refused)
+			if !strings.Contains(got.Message, "same") {
+				t.Errorf("message = %q", got.Message)
+			}
+		})
 	}
 }

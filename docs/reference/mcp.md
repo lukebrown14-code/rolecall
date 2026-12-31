@@ -336,10 +336,13 @@ query string or page. Review it to see which hosts a client contacted.
 retype it. `capture_lead` never makes a web request: only `fetch_ad` sends an address, so one
 approval setting covers it.
 
-- The copy is in `.rolecall-fetched/` in the Workspace, so a server restarted between the two
+- The copy is in `.rolecall-fetched/` in the Workspace, which its own `.gitignore` keeps out
+  of Git, so a server restarted between the two
   calls still has it. It lasts an hour, and 20 are kept, the oldest dropped first. An unknown
   or expired `ad_ref` saves nothing and says to fetch again.
-- There is no `ad_ref` for a sign-in page or for text over 1 MiB. A warning says to paste.
+- There is no `ad_ref` for a sign-in page or for text over 1 MiB. A warning says to paste. A
+  sign-in page is one at a sign-in address, one whose own title says to sign in or log in, or
+  one with a password field and no `JobPosting` data.
 - `title`, `company`, `url`, `posted` and `closes` come from the copy when left out. A warning
   lists what was taken. What the client gives wins. A `url` equal to the one `fetch_ad` was
   given is not a correction: the address the text was read from is saved, and for a followed
@@ -348,7 +351,7 @@ approval setting covers it.
 - `jd_completeness` is normally left out. It is `summary` for a listing's own copy or a page
   over 2 MB, `blurb` under 600 characters, and `full` only when the page's `JobPosting` data
   holds a description of 600 characters or more, all of it in the saved text, the page has no
-  sign-in title or password field, and nothing reads as a teaser ("…", "continue reading",
+  sign-in title or password field, and nothing in the text, that data or what the page shows reads as a teaser ("…", "continue reading",
   "read more"). Otherwise it is not recorded, and a warning says so. The client may give
   `summary` or `blurb` to lower it, never `full` to raise it.
 - Pasted text still goes as `jd_markdown` with `jd_completeness`. `discover_lead` and

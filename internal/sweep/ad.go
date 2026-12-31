@@ -45,6 +45,9 @@ type Ad struct {
 
 	// URL is the address Text was read from, after any redirects.
 	URL string
+	// Addresses are all those the fetches went through, redirects included: a Lead may be
+	// saved under any of them.
+	Addresses []string
 	// ListingURL is the aggregator listing that was asked for, when URL is the employer's
 	// own posting it links to.
 	ListingURL string
@@ -82,12 +85,14 @@ var teaserRe = regexp.MustCompile(`(?im)(?:…|\.\.\.)[ \t]*$|\[(?:…|\.\.\.)\]
 	`\b(?:continue reading|(?:read|show|see|view) (?:more|(?:the )?full (?:job )?(?:description|ad)|the rest)|(?:sign|log) ?in to (?:read|see|view|continue))\b`)
 
 // wholeAd reports that the JobPosting data of page holds a description long enough to be
-// an ad, that text holds all of it, that neither trails off and that the page offers no
+// an ad, that text holds all of it, that neither it nor what the page shows trails off and that the page offers no
 // sign-in. A page without that data may give only part of its ad, which nothing here could
 // tell, and one with a sign-in may be a preview.
 func wholeAd(page, text, description string) bool {
 	if utf8.RuneCountInString(description) < blurbLength || loginTitleRe.MatchString(page) || passwordRe.MatchString(page) ||
-		teaserRe.MatchString(text) || teaserRe.MatchString(description) {
+		teaserRe.MatchString(text) || teaserRe.MatchString(description) ||
+		// A longer description can be the text while the page shows only a teaser of it.
+		teaserRe.MatchString(pageText(page, skippedElementsLenient)) {
 		return false
 	}
 	squash := func(s string) string { return strings.Join(strings.Fields(s), " ") }
@@ -130,7 +135,7 @@ func (f Fetcher) FetchAd(ctx context.Context, s *store.Store, link string) (Ad, 
 		return Ad{}, err
 	}
 	text, facts := readAdPage(first.body, IsATS(first.url))
-	ad := Ad{URL: first.url}
+	ad := Ad{URL: first.url, Addresses: first.hops}
 	// used is the page text was read from, and asked the address it was asked for.
 	used, asked := first, link
 	followedOriginal := false
@@ -153,6 +158,7 @@ func (f Fetcher) FetchAd(ctx context.Context, s *store.Store, link string) (Ad, 
 				if utf8.RuneCountInString(originalText) >= minAdText && !IsAggregator(second.url) {
 					text, facts, followedOriginal = originalText, originalFacts, true
 					used, asked = second, original
+					ad.Addresses = append(ad.Addresses, second.hops...)
 					ad.URL, ad.ListingURL = second.url, listing
 				}
 			}
@@ -178,9 +184,10 @@ func (f Fetcher) FetchAd(ctx context.Context, s *store.Store, link string) (Ad, 
 		ad.Completeness = store.JDBlurb
 	}
 	ad.Text = text
-	// A sign-in title over a password form is a sign-in page, whatever preview it carries.
+	// A page titled as a sign-in is one, whatever preview it carries. Only the page's own
+	// title counts: an icon's may say "Sign in" on any page.
 	ad.SignIn = isLoginAddress(asked, used.url) || isLoginPage(used.body) ||
-		loginTitleRe.MatchString(used.body) && passwordRe.MatchString(used.body)
+		loginTitleRe.MatchString(titleRe.FindString(used.body))
 	ad.Cut = used.cut
 	// JSON-LD alone: facts.description is empty for a page without a JobPosting.
 	ad.Whole = wholeAd(used.body, text, facts.description)

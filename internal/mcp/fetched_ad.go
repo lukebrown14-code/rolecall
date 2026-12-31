@@ -24,6 +24,7 @@ const (
 type keptAd struct {
 	// Asked is the address fetch_ad was given, and URL the one the text came from.
 	Asked, URL, Listing               string
+	Addresses                         []string
 	Text, Title, Company              string
 	Posted, Closes                    string
 	ClosesUnclear, Cut, ListingUnread bool
@@ -39,7 +40,7 @@ func keepAd(s *store.Store, asked string, ad sweep.Ad) (ref, warning string) {
 	case len(ad.Text) > maxMarkdown:
 		return "", "the text is over " + markdownLimit + ", so there is no ad_ref" + paste
 	}
-	kept := keptAd{Asked: strings.TrimSpace(asked), URL: ad.URL, Listing: ad.ListingURL, Text: ad.Text,
+	kept := keptAd{Asked: strings.TrimSpace(asked), URL: ad.URL, Listing: ad.ListingURL, Addresses: ad.Addresses, Text: ad.Text,
 		Title: ad.Title, Company: ad.Company, ClosesUnclear: ad.ClosesUnclear(), Cut: ad.Cut,
 		ListingUnread: ad.Unreadable != "", Completeness: ad.SavedCompleteness()}
 	if sweep.IsDay(ad.Posted) {

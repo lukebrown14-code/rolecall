@@ -87,6 +87,7 @@ WORKSPACE_DIR_NAMES = {
     "profile": "Workspace profile folder",
     "cv": "Workspace cv folder",
     "sent": "Workspace sent folder",
+    ".rolecall-fetched": "Workspace fetched ads folder",
 }
 DEFAULT_TERMS_FILE = ".rolecall-personal-data-terms"
 TERMS_FILE_ENV = "ROLECALL_PERSONAL_DATA_TERMS_FILE"
