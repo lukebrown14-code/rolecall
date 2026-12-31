@@ -24,13 +24,13 @@ const formURL = "https://jobs.example.test/apply/1"
 var newFormTables = []string{"DROP TABLE application_form_files", "DROP TABLE application_form_items", "DROP TABLE application_forms"}
 
 func finishedForm() FormContent {
-	ticked, unticked := true, false
+	ticked, unticked, safe := true, false, false
 	return FormContent{URL: formURL,
 		Questions: []FormQuestion{
-			{Question: "Why do you want this job?", Answer: "I like ferns.\nAnd <b>engineers</b>."},
+			{Question: "Why do you want this job?", Answer: "I like ferns.\nAnd <b>engineers</b>.", Sensitive: &safe},
 			{Question: "Portfolio", Blank: "Optional"},
 		},
-		Consents: []FormConsent{{Text: "I agree to the privacy policy", Ticked: &ticked}, {Text: "Send me news", Ticked: &unticked}},
+		Consents: []FormConsent{{Text: "I agree to the privacy policy", Ticked: &ticked, Sensitive: &safe}, {Text: "Send me news", Ticked: &unticked, Sensitive: &safe}},
 	}
 }
 
@@ -40,7 +40,22 @@ func reviewedForm(t *testing.T, s *Store, folder string) int64 {
 	if r, err := s.FormRecord(folder); err == nil {
 		return r.Revision
 	}
-	return saveForm(t, s, folder, finishedForm(), nil, 0).Revision
+	r, err := s.applicationRow(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur, err := s.currentSubmission(r.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	if cur.resume != nil {
+		files = append(files, AttachedResume)
+	}
+	if cur.letter != nil {
+		files = append(files, AttachedCoverLetter)
+	}
+	return saveForm(t, s, folder, finishedForm(), files, 0).Revision
 }
 
 func saveForm(t *testing.T, s *Store, folder string, c FormContent, files []string, revision int64) FormRecord {
@@ -100,25 +115,26 @@ func databaseHolds(t *testing.T, s *Store, text string) bool {
 func TestFormRecordKeepsSensitiveAnswersOnlyWhenChosen(t *testing.T) {
 	t.Parallel()
 	const secret = "SYNTHETIC-SECRET"
+	yes, no := true, false
 	for name, c := range map[string]struct {
 		q           FormQuestion
 		saved, want string // saved is the Owner's answer to q.Key, want what the record keeps
 	}{
-		"plain":                      {q: FormQuestion{Question: "Favourite fern"}, want: secret},
-		"plain, always ask":          {q: FormQuestion{Question: "Notice period", Key: "work_rights.notice"}, saved: FormAlwaysAsk},
-		"marked, no key":             {q: FormQuestion{Question: "Anything else?", Sensitive: true}},
-		"marked, saved":              {q: FormQuestion{Question: "Medicines", Key: "questions.medicines", Sensitive: true}, saved: "None", want: secret},
-		"marked, not saved":          {q: FormQuestion{Question: "Medicines", Key: "questions.medicines", Sensitive: true}},
-		"unmarked visa":              {q: FormQuestion{Question: "What visa do you hold?"}},
-		"unmarked visa key":          {q: FormQuestion{Question: "Permission", Key: "work_rights.visa_expiry"}},
-		"visa saved":                 {q: FormQuestion{Question: "When does your visa expire?", Key: "work_rights.visa_expiry"}, saved: "2027-01-01", want: secret},
-		"visa, always ask":           {q: FormQuestion{Question: "When does your visa expire?", Key: "work_rights.visa_expiry"}, saved: FormAlwaysAsk},
-		"visa status not saved":      {q: FormQuestion{Question: "Visa type", Key: "work_rights.visa"}},
-		"unmarked health":            {q: FormQuestion{Question: "Do you have a health condition?"}},
-		"unmarked disability":        {q: FormQuestion{Question: "Any disability or injury?"}},
-		"unmarked convictions":       {q: FormQuestion{Question: "Have you been convicted of an offence?"}},
-		"convictions key, not saved": {q: FormQuestion{Question: "Declaration 4", Key: "declarations.criminal_convictions"}},
-		"asked on the form":          {q: FormQuestion{Question: "Know anyone here?", Key: "questions.relatives_at_company"}},
+		"plain":                      {q: FormQuestion{Question: "Favourite fern", Sensitive: &no}, want: secret},
+		"plain, always ask":          {q: FormQuestion{Question: "Notice period", Key: "work_rights.notice", Sensitive: &no}, saved: FormAlwaysAsk},
+		"marked, no key":             {q: FormQuestion{Question: "Anything else?", Sensitive: &yes}},
+		"marked, saved":              {q: FormQuestion{Question: "Medicines", Key: "questions.medicines", Sensitive: &yes}, saved: secret, want: secret},
+		"marked, not saved":          {q: FormQuestion{Question: "Medicines", Key: "questions.medicines", Sensitive: &yes}},
+		"unmarked visa":              {q: FormQuestion{Question: "What visa do you hold?", Sensitive: &no}},
+		"unmarked visa key":          {q: FormQuestion{Question: "Permission", Key: "work_rights.visa_expiry", Sensitive: &no}},
+		"visa saved":                 {q: FormQuestion{Question: "When does your visa expire?", Key: "work_rights.visa_expiry", Sensitive: &no}, saved: secret, want: secret},
+		"visa, always ask":           {q: FormQuestion{Question: "When does your visa expire?", Key: "work_rights.visa_expiry", Sensitive: &no}, saved: FormAlwaysAsk},
+		"visa status not saved":      {q: FormQuestion{Question: "Visa type", Key: "work_rights.visa", Sensitive: &no}},
+		"unmarked health":            {q: FormQuestion{Question: "Do you have a health condition?", Sensitive: &no}},
+		"unmarked disability":        {q: FormQuestion{Question: "Any disability or injury?", Sensitive: &no}},
+		"unmarked convictions":       {q: FormQuestion{Question: "Have you been convicted of an offence?", Sensitive: &no}},
+		"convictions key, not saved": {q: FormQuestion{Question: "Declaration 4", Key: "declarations.criminal_convictions", Sensitive: &no}},
+		"asked on the form":          {q: FormQuestion{Question: "Know anyone here?", Key: "questions.relatives_at_company", Sensitive: &no}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -131,7 +147,7 @@ func TestFormRecordKeepsSensitiveAnswersOnlyWhenChosen(t *testing.T) {
 			if got.Answer != c.want || got.NotKept != (c.want == "") {
 				t.Errorf("kept %q, not kept %v; want %q", got.Answer, got.NotKept, c.want)
 			}
-			if held := databaseHolds(t, s, secret); held != (c.want != "") {
+			if held := databaseHolds(t, s, secret); held != (c.want != "" || c.saved == secret) {
 				t.Errorf("the database holds the answer: %v", held)
 			}
 		})
@@ -146,10 +162,10 @@ func TestFormRecordConsents(t *testing.T) {
 	r := saveForm(t, s, folder, FormContent{URL: formURL, Consents: []FormConsent{
 		{Text: "I agree to the privacy policy", Key: "consents.privacy_statement", Ticked: &yes},
 		{Text: "My answers are true", Key: declarationTrue, Ticked: &yes},
-		{Text: "Send me news", Ticked: &no},
-		{Text: "I have no criminal convictions", Ticked: &yes},
+		{Text: "Send me news", Ticked: &no, Sensitive: &no},
+		{Text: "I have no criminal convictions", Ticked: &yes, Sensitive: &no},
 		{Text: "Declaration 4", Key: "declarations.criminal_convictions", Ticked: &yes},
-		{Text: "Other", Sensitive: true, Ticked: &no},
+		{Text: "Other", Sensitive: &yes, Ticked: &no},
 	}}, nil, 0)
 	for i, want := range []*bool{&yes, &yes, &no, nil, nil, nil} {
 		c := r.Consents[i]
@@ -175,7 +191,7 @@ func TestFormRecordRefusesWhatIsNotAForm(t *testing.T) {
 		"consent, no state":  {URL: formURL, Consents: []FormConsent{{Text: "x"}}},
 		"ticked and waiting": {URL: formURL, Consents: []FormConsent{{Text: "x", Ticked: &yes, NeedsAnswer: true}}},
 		"too many":           {URL: formURL, Questions: slices.Repeat([]FormQuestion{{Question: "x", Answer: "y"}}, maxFormItems+1)},
-		"too large":          {URL: formURL, Questions: []FormQuestion{{Question: "x", Answer: strings.Repeat("y", maxFormBytes)}}},
+		"too large":          {URL: formURL, Questions: []FormQuestion{{Question: "x", Answer: strings.Repeat("y", maxFormBytes), Sensitive: new(bool)}}},
 	} {
 		var bad *FormRecordError
 		if _, err := s.SaveFormRecord(folder, c, nil, 0); !errors.As(err, &bad) || !bad.Invalid {

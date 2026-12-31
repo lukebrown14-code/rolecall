@@ -161,10 +161,11 @@ func TestBrowserSubmissionRejectsUnexpectedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	revision := testenv.ReviewedForm(t, s, folder)
 	if err = os.WriteFile(filepath.Join(filepath.Dir(packet.Resume), "private.pdf"), []byte("unrelated"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.BrowserSubmission(folder, store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: testenv.ReviewedForm(t, s, folder)}); err == nil {
+	if _, err = s.BrowserSubmission(folder, store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: revision}); err == nil {
 		t.Fatal("accepted an unreviewed file")
 	}
 }

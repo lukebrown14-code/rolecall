@@ -47,10 +47,11 @@ func TestFormRecordFromFillingToSubmission(t *testing.T) {
 		"questions": []args{
 			{"question": "Notice period", "sensitive": false, "blank": "Not known", "needs_answer": true},
 			{"question": "Do you have a criminal record?", "sensitive": true, "answer": "SYNTHETIC-SECRET"},
+			{"question": "Not marked either way", "answer": "SYNTHETIC-SECRET"},
 		},
 		"consents": []args{{"text": "I agree to the privacy policy", "sensitive": false, "ticked": true}}}
 	saved := decode[formOut](t, callTool(t, session, "save_form_record", form))
-	if saved.State != store.FormNeedsAnswers || !saved.Questions[1].NotKept || saved.Questions[1].Answer != "" {
+	if saved.State != store.FormNeedsAnswers || !saved.Questions[1].NotKept || saved.Questions[1].Answer != "" || !saved.Questions[2].NotKept {
 		t.Fatalf("saved = %+v", saved)
 	}
 	if got := list("needs_answers"); len(got) != 1 || got[0].ID != id || len(got[0].NeedsAnswers) != 1 || got[0].NeedsAnswers[0] != "Notice period" {

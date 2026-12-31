@@ -154,7 +154,7 @@ first 61 characters hold no `-`, the cut keeps the first 60. When nothing is lef
 | `out/*.pdf` | — | `build_documents` | built documents, upload-ready names |
 | `attached/<document>/<file>` | — | desktop app | a file the Owner attached to send ([Attached files](#attached-files)). `<document>` is `resume` or `cover-letter`, and each holds at most one file, under its own name. A current valid PDF counts toward Ready |
 | `.previous/<file>` | — | MCP server | `resume.md`, `jd.md`, `fit.md` or another file as it was before an MCP client last replaced it: one copy of each, private (`0700`, the file `0600`). A server's rewrite of its own text keeps the older copy. Not a Document: never read, listed or frozen into `sent/`. The Owner may copy a file back, or delete the folder |
-| `.submission-<attempt>/` | — | `browser_submission` | Private staging for the selected Resume and optional Cover letter PDFs. SQLite pins their digests and tracks the attempt. Keep this folder until reconciliation. Confirmation adds the form record and the manifest and renames the folder to `sent/` without copying unrelated drafts or attachments. When the Owner submitted the form themselves (`owner_submitted`), only the PDFs the employer received are copied to `sent/`, with the form record, and this folder is removed once the Application is Applied. Until then an empty `owner-submitted/` folder in it stops the form being submitted again. |
+| `.submission-<attempt>/` | — | `browser_submission` | Private staging for the selected Resume and optional Cover letter PDFs. SQLite pins their digests and tracks the attempt. Keep this folder until reconciliation. Confirmation copies the PDFs the reviewed form record lists to `sent/`, under the names the Owner reviewed, with the form record and the manifest, then removes this folder. It copies no unrelated drafts or attachments. An attempt approved before form records existed sends every prepared PDF. When the Owner submitted the form themselves (`owner_submitted`), only the PDFs the employer received are copied to `sent/`, with the form record, and this folder is removed once the Application is Applied. Until then an empty `owner-submitted/` folder in it stops the form being submitted again. |
 | `sent/` | — | every manual move to Applied: the Desktop app and the MCP server | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, the newest built PDF per Document, `form-record.md` when the Application has a [form record](#form-records), any other unclassified `out/*.pdf` files and `attached/`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it and warns |
 | `sent.tmp-*/` | — | as `sent/` | `sent/` while it is being copied. Only a crash leaves one; never read, safe to delete |
 | `sent.undone-<YYYY-MM-DD>/` | — | desktop app (undo of → Applied) | a `sent/` renamed aside when the move that made it is undone, so the next real Applied freezes a fresh `sent/`. `-2`, `-3`… when taken. Not read |
@@ -221,18 +221,19 @@ in `rolecall.sqlite`. Only the `save_form_record` tool writes it. An Application
 | `application_form_items` | each question and consent box, in order. A question has an answer, a reason it is blank, or `not_kept`. A box is ticked, not ticked or `not_kept` |
 | `application_form_files` | the prepared PDFs attached: Document, name and SHA-256 digest |
 
-- **Sensitive answers.** An item is sensitive when the client marks it so, when its key is a
-  consent, declaration, diversity or common question, or when its text plainly asks about visa
-  or work rights, health, convictions, diversity or relatives. Its answer is saved only when
-  `FormAnswers.MayKeep` allows it and `form-answers.yml` holds an answer under its key.
+- **Sensitive answers.** An item is sensitive unless the client marks it as safe. Even then it
+  is sensitive when its key is a consent, declaration, diversity or common question, or when
+  its text plainly asks about visa or work rights, health, convictions, diversity or relatives.
+  Its answer is saved only when `FormAnswers.MayKeep` allows it and it is the answer
+  `form-answers.yml` holds under its key, apart from case, spacing and `true` for yes.
   Otherwise only `not_kept` is saved: the question was answered.
 - **Consent boxes** are saved as ticked or not, agreement to a privacy policy and the
   declaration that the answers are true included. A tick that itself answers a sensitive
-  question, such as "I have no convictions", follows the rule above.
+  question, such as "I have no convictions", is never saved.
 - **State** (`blocked`, `needs_answers`, `ready_for_approval`, `submitted`) is worked out from
   the record, the browser submission and the Status, never stored.
-- The record is fixed once the form is approved or the Application is no longer unsent. It is
-  removed with its Application.
+- The record is fixed once the form is approved or the Application was ever sent, even after a
+  move back to Draft. It is removed with its Application.
 - `sent/form-record.md` is the record as text when the Application became Applied. Backups carry
   the tables, and the portable export has the record as `form` in `applications.json`.
 - An answer the Owner chose to save stays in the record if they later choose `always_ask`, until

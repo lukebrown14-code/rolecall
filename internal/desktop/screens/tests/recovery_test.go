@@ -1,11 +1,13 @@
 package screens_test
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"maps"
 	"net/url"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -200,7 +202,7 @@ func TestRecoveryPopulatedWorkspace(t *testing.T) {
 	}
 }
 
-// A crash can leave sent/ published while the attempt still needs confirmation.
+// Earlier Rolecalls renamed the staged folder to sent/, so a crash can leave it published while the attempt still needs confirmation.
 func TestRecoveryPublishedBrowserAttempt(t *testing.T) {
 	t.Parallel()
 	root := restartWorkspace(t)
@@ -221,17 +223,16 @@ func TestRecoveryPublishedBrowserAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err = db.Exec("CREATE TRIGGER interrupt BEFORE INSERT ON status_history BEGIN SELECT RAISE(ABORT,'interrupted'); END"); err != nil {
+	const manifest = "schema: 1\nat: 2026-09-25T00:30:00Z\napplication_id: \"Synthetic receipt\"\nfiles: []\n"
+	put(t, filepath.Join(folder, ".submission-"+packet.Attempt, "manifest.yml"), manifest)
+	pin := sha256.Sum256([]byte(manifest))
+	if _, err = db.Exec("UPDATE browser_submissions SET manifest=?", pin[:]); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(filepath.Join(folder, ".submission-"+packet.Attempt), filepath.Join(folder, "sent")); err != nil {
 		t.Fatal(err)
 	}
 	confirm := store.SubmissionRequest{Action: "confirm", Attempt: packet.Attempt, Confirmed: true, Receipt: "Synthetic receipt"}
-	if _, err = ws.BrowserSubmission(folder, confirm); err == nil {
-		t.Fatal("expected interrupted confirmation")
-	}
-	manifest := restartFile(t, folder, "sent/manifest.yml")
-	if _, err = db.Exec("DROP TRIGGER interrupt"); err != nil {
-		t.Fatal(err)
-	}
 	backup := filepath.Join(t.TempDir(), "backup")
 	if err = ws.Backup(backup); err != nil {
 		t.Fatal(err)

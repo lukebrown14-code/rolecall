@@ -308,6 +308,7 @@ func TestBrowserSubmissionRefusesARepeatedResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	revision := reviewedForm(t, s, folder)
 	if err := os.Remove(packet.Letter); err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +319,7 @@ func TestBrowserSubmissionRefusesARepeatedResume(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(filepath.Dir(packet.Resume), "Resume 2.pdf"), data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: reviewedForm(t, s, folder)}); !errors.Is(err, ErrSubmission) {
+	if _, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: revision}); !errors.Is(err, ErrSubmission) {
 		t.Errorf("approve = %v, want ErrSubmission", err)
 	}
 }

@@ -69,10 +69,10 @@ Rolecall keeps one record of each form, so the Owner can review it and look back
 - Give the form's address, without any sign-in token, and the `revision` last returned (`0` at first).
 - List every question in order with its `answer`, or `blank` and why. Add `needs_answer: true`
   when it waits for the Owner. List every consent box as `ticked` true or false.
-- Give the `form-answers.yml` `key` a question matches. Set `sensitive: true` for visa or work
-  rights, health, convictions, diversity and anything as private, or when in doubt.
-  Rolecall keeps a sensitive answer only if the Owner chose to save it, and otherwise
-  records `not_kept`. Never put one in `blank`, `blocked` or another question.
+- Give the `form-answers.yml` `key` a question matches. Set `sensitive: false` only when an
+  item is certainly not about visa or work rights, health, convictions, diversity or anything as
+  private. Otherwise set `true`; left out counts as `true`. Rolecall keeps a sensitive answer
+  only when it is the one the Owner saved, and otherwise records `not_kept`. Never put one in `blank`, `blocked` or another question.
 - Set `blocked` when a login, CAPTCHA or missing file stops the form.
 - Send a `not_kept` item back as it is only while the page still holds the same answer.
   After any change, send the new answer so that the record gets a new revision.

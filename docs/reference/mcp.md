@@ -917,7 +917,7 @@ Every subsequent change requires that attempt. `cancel` discards a prepared revi
 revision and the record is `ready_for_approval`. It durably marks the attempt `verify` before
 returning `submit_once`. While unresolved, `get_application.submission_state` shows
 `verify` and conflicting Status moves are refused. Only `confirm` or `not_received`
-with `confirmed: true` resolve it. Confirmation saves just the staged PDFs and optional
+with `confirmed: true` resolve it. Confirmation saves just the staged PDFs the form record lists and the optional
 receipt, with the form record as text, in the sent packet and records Applied.
 
 `owner_submitted` records that the Owner submitted a `prepared` attempt themselves. It
@@ -961,18 +961,19 @@ Application.
 
 | Input | Shape |
 |---|---|
-| `questions` | `question`, `sensitive`, `key?` and one of `answer`, `blank` (why) and `not_kept`. `needs_answer` goes with `blank` |
-| `consents` | `text`, `sensitive`, `key?` and one of `ticked` and `not_kept`. `needs_answer` goes with `ticked: false` |
+| `questions` | `question`, `sensitive?`, `key?` and one of `answer`, `blank` (why) and `not_kept`. `needs_answer` goes with `blank` |
+| `consents` | `text`, `sensitive?`, `key?` and one of `ticked` and `not_kept`. `needs_answer` goes with `ticked: false` |
 | `files` | `resume` and/or `cover-letter`: prepared files attached to the form. Rolecall records their names and digests |
 
 - **State** is worked out on each read. `blocked` says why in `reason`: what the client reported,
   no prepared or current PDFs, or an approved attempt that is not settled. `needs_answers` has a
   question or consent with `needs_answer`. `ready_for_approval` means `approve` would go ahead.
-  `submitted` is final.
+  `submitted` is final. `owner_submitted` corrects `files` to those the Owner says were received.
 - **A change is a new revision**, so an approval of the earlier one is refused. Saving the same
   record again only updates `filled_at`. Once approved, the record cannot change: use
   `not_received` if Submit was certainly never clicked, then prepare, save and approve again.
-- **Sensitive answers** follow [SCHEMA.md](SCHEMA.md#form-records). `not_kept` says that the
+- **Sensitive answers** follow [SCHEMA.md](SCHEMA.md#form-records). `sensitive` left out counts as
+  `true`, and a sensitive answer is kept only when it is the one the Owner saved. `not_kept` says that the
   item was answered and the answer is not saved. An `answer` that is not kept always makes a
   new revision, because Rolecall cannot tell whether it changed.
 - At most 300 questions and consents and 256 KiB.

@@ -1,7 +1,6 @@
 package store
 
 import (
-	"bytes"
 	"cmp"
 	"database/sql"
 	"errors"
@@ -87,8 +86,8 @@ func (s *Store) createFormRecords(tx *sql.Tx) error {
 type FormQuestion struct {
 	Question    string `json:"question"`
 	Key         string `json:"key,omitempty" jsonschema:"the form-answers.yml key this question matches, such as work_rights.visa_expiry"`
-	Sensitive   bool   `json:"sensitive" jsonschema:"true when it asks about visa or work rights, health, convictions, diversity or anything as private"`
-	Answer      string `json:"answer,omitempty" jsonschema:"the answer entered. Send it even when sensitive: Rolecall drops it unless the Owner chose to save it"`
+	Sensitive   *bool  `json:"sensitive,omitempty" jsonschema:"false only when the question is certainly not about visa or work rights, health, convictions, diversity or anything as private. Omitted counts as true"`
+	Answer      string `json:"answer,omitempty" jsonschema:"the answer entered. Send it even when sensitive: Rolecall drops it unless it is the answer the Owner chose to save"`
 	Blank       string `json:"blank,omitempty" jsonschema:"why the question was left blank, without the answer"`
 	NeedsAnswer bool   `json:"needs_answer,omitempty" jsonschema:"with blank: true when the form waits for the Owner's answer"`
 	NotKept     bool   `json:"not_kept,omitempty" jsonschema:"the question was answered and the answer is not saved. Send it back only while the answer on the form is unchanged"`
@@ -97,8 +96,8 @@ type FormQuestion struct {
 // FormConsent is one consent or declaration box. Exactly one of Ticked and NotKept is set.
 type FormConsent struct {
 	Text        string `json:"text"`
-	Key         string `json:"key,omitempty" jsonschema:"for a sensitive one, the form-answers.yml key it matches"`
-	Sensitive   bool   `json:"sensitive" jsonschema:"true when ticking it says something about visa or work rights, health, convictions, diversity or anything as private"`
+	Key         string `json:"key,omitempty" jsonschema:"the form-answers.yml key it matches, such as consents.privacy_statement"`
+	Sensitive   *bool  `json:"sensitive,omitempty" jsonschema:"false only when ticking it certainly says nothing about visa or work rights, health, convictions, diversity or anything as private. Omitted counts as true"`
 	Ticked      *bool  `json:"ticked,omitempty"`
 	NeedsAnswer bool   `json:"needs_answer,omitempty" jsonschema:"with ticked false: true when the form waits for the Owner's decision"`
 	NotKept     bool   `json:"not_kept,omitempty" jsonschema:"the box was dealt with and its state is not saved. Send it back only while the box is unchanged"`
@@ -178,21 +177,37 @@ var (
 	errFormChanged = &FormRecordError{Reason: "the form record changed since that revision. Read it with read_form_record, have the Owner review it again, then use the new revision"}
 	errFormMissing = &FormRecordError{Reason: "this Application has no form record to approve. Save the form with save_form_record and have the Owner review it first"}
 	errFormNoFiles = &FormRecordError{Reason: "files names a PDF that is not prepared. Call browser_submission with prepare first, and name only what it returned"}
-	errFormFinal   = &FormRecordError{Reason: "this Application is no longer waiting to be sent, so its form record is final"}
+	errFormFinal   = &FormRecordError{Reason: "this Application is closed or was sent before, so its form record is final"}
 	errFormSettle  = &FormRecordError{Reason: "this form was already approved or submitted, so its record cannot change. If Submit was certainly never clicked, use not_received, then prepare again, save the change and get a new approval. Otherwise settle that attempt first"}
 )
 
-// sensitiveQuestion finds the plainest sensitive questions when a client did not mark one.
-// The client's own mark and key do the rest.
-var sensitiveQuestion = regexp.MustCompile(`(?i)\b(visas?|sponsor(ship|ed)?|immigration|citizen(s|ship)?|work(ing)? (rights|permit)|right to work|residency|` +
-	`disabilit(y|ies)|disabled|medical|medications?|illness(es)?|injur(y|ies)|pregnan(t|cy)|health (conditions?|issues?|problems?)|(your|mental|physical) health|` +
-	`convict(ed|ions?)|criminal|offen[cs]es?|police (check|record)|relatives|` +
-	`ethnic(ity)?|race|racial|religio(n|us)|gender|sexual|aboriginal|indigenous|veteran)\b`)
+// sensitiveQuestion finds plainly sensitive questions a client marked as safe. No list finds
+// them all, so a question the client did not mark either way is sensitive too.
+var sensitiveQuestion = regexp.MustCompile(`(?i)\b(visas?|sponsor(s|ship|ed)?|immigra(tion|nt)|citizen(s|ship)?|nationality|passport|resident|residency|right to work|` +
+	`(authori[sz]|eligib|entitle|permi|allowed|legal)\w*\b.{0,60}\b(work|employ)\w*|work(ing)?\b.{0,20}\b(rights?|permits?|authori[sz]ation|eligibility)|` +
+	`health|medic(al|ation|ations|ine|ines)|disab(led|ility|ilities)|impairments?|illness(es)?|diseases?|injur(y|ies|ed)|allerg(y|ies|ic)|vaccin\w*|pregnan(t|cy)|` +
+	`reasonable (adjustments?|accommodations?)|convict\w*|criminal|crimes?|offen[cs]es?|arrest(s|ed)?|prosecut\w*|police|(criminal|background) (check|record|history)|relatives|` +
+	`date of birth|marital|ethnic(ity)?|race|racial|religio(n|us)|gender|sex|sexual|sexuality|aboriginal|indigenous|torres strait|veteran)\b`)
 
-// mayRecord applies the Owner's choice, FormAnswers.MayKeep, to an item of a form. A
-// sensitive one is kept only under a key whose answer the Owner chose to save.
-func mayRecord(answers FormAnswers, key string, sensitive bool) bool {
-	return answers.MayKeep(key) && (!sensitive || answers.Saved(key))
+// mayRecord applies the Owner's choice, FormAnswers.MayKeep, to an answer entered in a
+// form. A sensitive one is kept only when it is the answer the Owner chose to save.
+func mayRecord(answers FormAnswers, key string, sensitive bool, answer string) bool {
+	return answers.MayKeep(key) && (!sensitive || answers.Saved(key) && sameAnswer(answers.value(key), answer))
+}
+
+// sameAnswer compares two answers apart from case and spacing. form-answers.yml writes
+// some yes and no answers as true and false.
+func sameAnswer(a, b string) bool {
+	plain := func(s string) string {
+		switch s = strings.ToLower(strings.Join(strings.Fields(s), " ")); s {
+		case "true":
+			return "yes"
+		case "false":
+			return "no"
+		}
+		return s
+	}
+	return plain(a) == plain(b)
 }
 
 // checked is c in the form it is saved in, with what may not be kept left out. dropped
@@ -228,8 +243,9 @@ func (c FormContent) checked(answers FormAnswers) (out FormContent, dropped bool
 		if countTrue(q.Answer != "", q.Blank != "", q.NotKept) != 1 || q.NeedsAnswer && q.Blank == "" {
 			return out, false, invalidForm("question " + strconv.Itoa(i+1) + " needs exactly one of answer, blank and not_kept, and needs_answer only with blank")
 		}
-		q.Sensitive = q.Sensitive || SensitiveFormAnswer(q.Key) || sensitiveQuestion.MatchString(q.Question)
-		if q.Answer != "" && !mayRecord(answers, q.Key, q.Sensitive) {
+		sensitive := q.Sensitive == nil || *q.Sensitive || SensitiveFormAnswer(q.Key) || sensitiveQuestion.MatchString(q.Question)
+		q.Sensitive = &sensitive
+		if q.Answer != "" && !mayRecord(answers, q.Key, sensitive, q.Answer) {
 			q.Answer, q.NotKept, dropped = "", true, true
 		}
 		size += len(q.Question) + len(q.Key) + len(q.Answer) + len(q.Blank)
@@ -243,10 +259,17 @@ func (c FormContent) checked(answers FormAnswers) (out FormContent, dropped bool
 		if (b.Ticked != nil) == b.NotKept || b.NeedsAnswer && (b.Ticked == nil || *b.Ticked) {
 			return out, false, invalidForm("consent " + strconv.Itoa(i+1) + " needs exactly one of ticked and not_kept, and needs_answer only with ticked false")
 		}
-		// Whether a box is ticked is recorded, unless the tick itself is a sensitive answer.
-		// One still waiting for the Owner answers nothing yet.
-		b.Sensitive = b.Sensitive || sensitiveTick(b.Key) || sensitiveQuestion.MatchString(b.Text)
-		if b.Ticked != nil && !b.NeedsAnswer && b.Sensitive && !mayRecord(answers, b.Key, true) {
+		// Whether a box is ticked is recorded, unless the tick itself is a sensitive answer. No
+		// saved answer says what a tick means, so none lets one be kept. One still waiting for
+		// the Owner answers nothing yet.
+		sensitive := sensitiveTick(b.Key) || sensitiveQuestion.MatchString(b.Text)
+		if b.Sensitive != nil {
+			sensitive = sensitive || *b.Sensitive
+		} else {
+			sensitive = sensitive || !plainTick(b.Key)
+		}
+		b.Sensitive = &sensitive
+		if b.Ticked != nil && !b.NeedsAnswer && sensitive {
 			b.Ticked, b.NotKept, dropped = nil, true, true
 		}
 		size += len(b.Text) + len(b.Key)
@@ -258,11 +281,14 @@ func (c FormContent) checked(answers FormAnswers) (out FormContent, dropped bool
 	return out, dropped, nil
 }
 
-// sensitiveTick reports that a box matching key answers a sensitive question. Agreeing to a
-// consent, or that the answers are true, does not: the Owner has those recorded.
-func sensitiveTick(key string) bool {
-	return SensitiveFormAnswer(key) && !strings.HasPrefix(key, consentsSection+".") && key != declarationTrue
+// plainTick reports that key is a consent, or the declaration that the answers are true. The
+// Owner has those recorded as ticked or not.
+func plainTick(key string) bool {
+	return strings.HasPrefix(key, consentsSection+".") || key == declarationTrue
 }
+
+// sensitiveTick reports that a box matching key answers a sensitive question.
+func sensitiveTick(key string) bool { return SensitiveFormAnswer(key) && !plainTick(key) }
 
 func countTrue(values ...bool) int {
 	n := 0
@@ -284,7 +310,7 @@ func (s *Store) SaveFormRecord(folder string, content FormContent, documents []s
 		if err != nil {
 			return FormRecord{}, err
 		}
-		if s.ArchivedApplication(folder) || !r.app.Unsent() {
+		if s.ArchivedApplication(folder) || !r.app.Unsent() || r.app.EverSent() {
 			return FormRecord{}, errFormFinal
 		}
 		answers, err := s.FormAnswers()
@@ -395,7 +421,7 @@ func (s *Store) writeForm(id int64, r FormRecord) error {
 		}
 	}
 	position := 0
-	item := func(kind, text, key string, sensitive bool, answer, blank string, ticked *bool, notKept, needsAnswer bool) error {
+	item := func(kind, text, key string, sensitive *bool, answer, blank string, ticked *bool, notKept, needsAnswer bool) error {
 		_, err := tx.Exec(`INSERT INTO application_form_items(application_id,position,kind,text,answer_key,sensitive,answer,blank,ticked,not_kept,needs_answer)
  VALUES(?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,?,?)`, id, position, kind, text, key, sensitive, answer, blank, ticked, notKept, needsAnswer)
 		position++
@@ -454,9 +480,11 @@ func (r *FormRecord) readItems(tx *sql.Tx, id int64) error {
 		var kind string
 		var q FormQuestion
 		var ticked sql.NullBool
-		if err := rows.Scan(&kind, &q.Question, &q.Key, &q.Sensitive, &q.Answer, &q.Blank, &ticked, &q.NotKept, &q.NeedsAnswer); err != nil {
+		var sensitive bool
+		if err := rows.Scan(&kind, &q.Question, &q.Key, &sensitive, &q.Answer, &q.Blank, &ticked, &q.NotKept, &q.NeedsAnswer); err != nil {
 			return err
 		}
+		q.Sensitive = &sensitive
 		if kind == formQuestionKind {
 			r.Questions = append(r.Questions, q)
 			continue
@@ -573,22 +601,27 @@ func (s *Store) formNow(folder string, r applicationRecordRow, cur pendingSubmis
 	if cur.revision != r.revision || s.checkPrepared(dir, r.app, cur) != nil {
 		return blocked("the Application or its PDFs changed since they were prepared: use browser_submission with cancel, then prepare")
 	}
-	if !saved.attaches(cur) {
+	if !saved.attaches(folder, cur) {
 		return blocked("the files in the record are not the prepared ones: attach the prepared files and save the record again")
 	}
 	saved.State = FormReady
 	return saved
 }
 
-// attaches reports that every file in the record is one the attempt prepared.
-func (r FormRecord) attaches(cur pendingSubmission) bool {
-	return !slices.ContainsFunc(r.Files, func(f FormFile) bool {
-		want := cur.resume
-		if f.Document == AttachedCoverLetter {
-			want = cur.letter
-		}
-		return !bytes.Equal(f.digest, want)
-	})
+// attaches reports that every file in the record is one the attempt prepared, by the name
+// and bytes the Owner reviewed.
+func (r FormRecord) attaches(folder string, cur pendingSubmission) bool {
+	now, err := preparedFiles(folder, r.documents(), cur)
+	return err == nil && reflect.DeepEqual(now, r.Files)
+}
+
+// documents is the Document of each file in the record.
+func (r FormRecord) documents() []string {
+	var out []string
+	for _, f := range r.Files {
+		out = append(out, f.Document)
+	}
+	return out
 }
 
 // checkFormApproval refuses an approval that is not of the form record as it is now.
@@ -609,8 +642,8 @@ func (s *Store) checkFormApproval(folder string, r applicationRecordRow, cur pen
 	return nil
 }
 
-// sentForm is the form record as the text kept in sent/, or nil when there is none.
-func (s *Store) sentForm(folder string) ([]byte, error) {
+// formOf is the saved form record of the Application in folder, or nil when it has none.
+func (s *Store) formOf(folder string) (*FormRecord, error) {
 	r, err := s.applicationRow(folder)
 	if err != nil {
 		return nil, err
@@ -619,18 +652,35 @@ func (s *Store) sentForm(folder string) ([]byte, error) {
 	if errors.Is(err, ErrNoFormRecord) {
 		return nil, nil
 	}
+	return &saved, err
+}
+
+// correctFormFiles has the record of an attempt the Owner submitted list the files they say
+// the employer received. It returns the record as it then is, or nil when there is none.
+func (s *Store) correctFormFiles(folder string, documents []string, cur pendingSubmission, id int64) (*FormRecord, error) {
+	form, err := s.formOf(folder)
+	if err != nil || form == nil {
+		return nil, err
+	}
+	files, err := preparedFiles(folder, documents, cur)
 	if err != nil {
 		return nil, err
 	}
-	return saved.markdown(), nil
+	if reflect.DeepEqual(files, form.Files) {
+		return form, nil
+	}
+	form.Files = files
+	form.Revision++
+	return form, s.writeForm(id, *form)
 }
 
 // addSentForm writes the form record, when there is one, into dir, which becomes sent/.
 func (s *Store) addSentForm(folder, dir string) ([]sentCopy, error) {
-	text, err := s.sentForm(folder)
-	if err != nil || text == nil {
+	form, err := s.formOf(folder)
+	if err != nil || form == nil {
 		return nil, err
 	}
+	text := form.markdown()
 	if err := s.atomicWrite(filepath.Join(dir, formRecordFile), text, privateFileMode); err != nil {
 		return nil, err
 	}

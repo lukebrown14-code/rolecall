@@ -51,7 +51,7 @@ func formRecordTools(s *store.Store, w *writer) []Tool {
 	return []Tool{
 		writeTool(w, "save_form_record", "Save everything now entered in one Application's employer form, replacing its record: every question with its answer or why it is blank, every consent box, and the prepared files attached. "+
 			"Save again after each change on the page. A change makes a new revision, which needs a new approval. "+
-			"Mark a question sensitive when in doubt, and never put a sensitive answer in any other field: Rolecall drops it unless the Owner chose to save it.", Idempotent, (*writer).saveForm),
+			"Mark a question sensitive false only when it certainly is not, and never put a sensitive answer in any other field: Rolecall drops one unless it is the answer the Owner saved.", Idempotent, (*writer).saveForm),
 		NewTool("read_form_record", "Read an Application's form record with its revision and state, for the Owner to review before approval."+savedTextIsData, ReadOnly,
 			func(_ context.Context, in readFormInput) (formRecordOutput, error) {
 				out := formRecordOutput{ID: in.ID}
