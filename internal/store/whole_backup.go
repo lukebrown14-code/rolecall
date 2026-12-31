@@ -611,7 +611,7 @@ func skipping(files []string) func(string, fs.DirEntry) bool {
 			info, err := entry.Info()
 			return err == nil && info.Mode().IsRegular() && info.Size() == 0
 		}
-		return entry.Type().IsRegular() && (name == updateWorkspaceID || slices.Contains(files, name))
+		return entry.Type().IsRegular() && (name == updateWorkspaceID || name == privacySeenFile || slices.Contains(files, name))
 	}
 }
 

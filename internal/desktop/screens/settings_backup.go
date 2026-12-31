@@ -76,7 +76,7 @@ func (a *app) backupPage(page *settingsPage, _ *settingsRead) error {
 	if first := a.workspace.FirstOpenBackup(); first.Backup != "" {
 		page.FirstOpenBackup = &first
 	}
-	page.PrivacyNotes = a.workspace.PrivacyNotes()
+	page.PrivacyNotes = a.workspace.AllPrivacyNotes()
 	page.BackupPaths, page.ExportURL = backupPathFields, a.path(portableExportPath)
 	if home, err := os.UserHomeDir(); err == nil {
 		_, err = os.Lstat(configfile.DefaultWorkspace(home))

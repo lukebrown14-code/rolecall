@@ -149,3 +149,29 @@ func TestWindowsAJunctionAmongWhatWasLeftIsNotFollowed(t *testing.T) {
 		}
 	}
 }
+
+// A file's mode does not show who else was let in, so the access list is looked at too.
+func TestWindowsADismissedLeftoverWhoseAccessChangesIsSaidAgain(t *testing.T) {
+	mine := "(A;OICI;FA;;;" + testenv.Me(t) + ")(A;OICI;FA;;;SY)"
+	for name, part := range map[string]string{"the folder": "", "a file in it": "rolecall.sqlite", "a folder in it": "profile"} {
+		t.Run(name, func(t *testing.T) {
+			base := t.TempDir()
+			testenv.SetAccess(t, base, "D:P"+mine)
+			root := filepath.Join(base, "workspace")
+			if err := os.CopyFS(root, os.DirFS(restartDatabase(t))); err != nil {
+				t.Fatal(err)
+			}
+			left := filepath.Join(base, ".rolecall-retiring-6") // named even when private
+			writeLeftover(t, filepath.Join(left, "rolecall.sqlite"))
+			writeLeftover(t, filepath.Join(left, "profile", "resume.md"))
+			gotIt(t, root)
+			if note := shown(t, root); note != "" {
+				t.Fatalf("said again before any change: %s", note)
+			}
+			testenv.SetAccess(t, filepath.Join(left, part), "D:P"+mine+"(A;OICI;FR;;;WD)")
+			if shown(t, root) == "" {
+				t.Error("not said again")
+			}
+		})
+	}
+}
