@@ -55,8 +55,9 @@ func changedAt(t *testing.T, path string) int64 {
 
 // Each open looks at every file that Rolecall keeps, so it looks once, and rewrites no list that is
 // right already.
+//
+// It does not run in parallel: private.Windows is a value every test reads.
 func TestWindowsOpeningLooksAtEachFileOnceAndRewritesNothing(t *testing.T) {
-	t.Parallel()
 	const applications = 100
 	s, err := openFolder(t.TempDir(), nil)
 	if err != nil {

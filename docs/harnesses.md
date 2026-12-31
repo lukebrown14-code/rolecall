@@ -36,18 +36,111 @@ with your Workspace's absolute path and keep the quotes around it.
 | [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/) | `gemini mcp add --scope user rolecall rolecall mcp -- --dir '/path/to/Workspace'` | `gemini mcp list` |
 | [opencode 2](https://opencode.ai/docs/mcp-servers/) | `opencode mcp add rolecall --global -- rolecall mcp --dir '/path/to/Workspace'` | `opencode mcp list` |
 
-In Windows PowerShell, put single quotes around the standalone `--` as well:
+In Windows PowerShell, run the client through `cmd /c`. That finds the client's `.exe` or
+`.cmd` and never a PowerShell script, so you do not need to change your PowerShell execution
+policy. The `set` part stops cmd.exe from looking in the current folder for programs, so a
+project you downloaded cannot start its own copy of a client. It ends with the command. Copy the
+line for your client exactly, and change only the path:
 
 ```powershell
-claude mcp add --scope user rolecall '--' rolecall mcp --dir 'C:\Rolecall Files\Workspace'
-codex mcp add rolecall '--' rolecall mcp --dir 'C:\Rolecall Files\Workspace'
-gemini mcp add --scope user rolecall rolecall mcp '--' --dir 'C:\Rolecall Files\Workspace'
-opencode mcp add rolecall --global '--' rolecall mcp --dir 'C:\Rolecall Files\Workspace'
+cmd /d /v:off /c --% set NoDefaultCurrentDirectoryInExePath=1& claude mcp add --scope user rolecall -- rolecall mcp --dir "C:\Rolecall Files\Workspace"
+cmd /d /v:off /c --% set NoDefaultCurrentDirectoryInExePath=1& codex mcp add rolecall -- rolecall mcp --dir "C:\Rolecall Files\Workspace"
+cmd /d /v:off /c --% set NoDefaultCurrentDirectoryInExePath=1& gemini mcp add --scope user rolecall rolecall mcp -- --dir "C:\Rolecall Files\Workspace"
+cmd /d /v:off /c --% set NoDefaultCurrentDirectoryInExePath=1& opencode mcp add rolecall --global -- rolecall mcp --dir "C:\Rolecall Files\Workspace"
 ```
+
+If Settings shows no command, your Workspace path contains a percent sign or ends with a
+backslash. See [when a path cannot go in a command](#when-a-path-cannot-go-in-a-command).
+Each client's MCP documentation, linked in the table above, shows its settings file.
 
 If the client requires a trusted folder before starting local servers, open the client in
 a folder you trust. The client and Desktop app can serve one Workspace at the same time.
 Both take the Workspace lock while they write and refuse stale writes.
+
+## When a path cannot go in a command
+
+Settings shows no command when the Workspace path contains `%` or ends with a backslash. A
+Windows command cannot carry such a path safely. Add the server to your client's settings file
+instead. Save a copy of that file first, then:
+
+- **It already has a `rolecall` entry:** change that entry. Do not add a second one.
+- **It already has other servers:** add only the `rolecall` part beside them, inside the same
+  `mcpServers` or `servers` braces, with a comma between entries. A second `mcpServers` can hide
+  the servers you have.
+- **It is new or empty:** use the whole example.
+
+Write the path with the escaping the format needs:
+
+- JSON: double each backslash. `D:\` becomes `"D:\\"`.
+- TOML: use single quotes, which take the path literally. `D:\` becomes `'D:\'`.
+
+The examples below use `D:\` as the Workspace. Replace it with your own path, with the same
+escaping. Start a new session in your client afterwards.
+
+### Claude Code
+
+Add the entry under `mcpServers` in `~/.claude.json`, the user-level settings file. See
+[Claude Code's MCP documentation](https://code.claude.com/docs/en/mcp).
+
+```json
+{
+  "mcpServers": {
+    "rolecall": {
+      "type": "stdio",
+      "command": "rolecall",
+      "args": ["mcp", "--dir", "D:\\"]
+    }
+  }
+}
+```
+
+### Codex
+
+Add the table at the end of `~/.codex/config.toml`. If the file already has
+`[mcp_servers.rolecall]`, change that table, because Codex cannot read a file with two. See
+[Codex's MCP documentation](https://developers.openai.com/codex/mcp).
+
+```toml
+[mcp_servers.rolecall]
+command = "rolecall"
+args = ["mcp", "--dir", 'D:\']
+```
+
+### Gemini CLI
+
+Add the entry under `mcpServers` in `~/.gemini/settings.json`. See
+[Gemini CLI's MCP documentation](https://geminicli.com/docs/tools/mcp-server/).
+
+```json
+{
+  "mcpServers": {
+    "rolecall": {
+      "command": "rolecall",
+      "args": ["mcp", "--dir", "D:\\"]
+    }
+  }
+}
+```
+
+### opencode 2
+
+Add the server under `mcp.servers` in `~/.config/opencode/opencode.json`, or in
+`opencode.jsonc` in the same folder if you already have that file. Check the file's
+location in [opencode's MCP documentation](https://opencode.ai/docs/mcp-servers/) for your
+version, because older versions put servers directly under `mcp`.
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "rolecall": {
+        "type": "local",
+        "command": ["rolecall", "mcp", "--dir", "D:\\"]
+      }
+    }
+  }
+}
+```
 
 ## Install the Rolecall skill
 
@@ -75,6 +168,8 @@ $skills = "$HOME/.agents/skills"
 New-Item -ItemType Directory -Force -Path $skills | Out-Null
 New-Item -ItemType Junction -Path "$skills/rolecall" -Target 'C:\path\to\Plugin\skills\rolecall'
 ```
+
+For Claude Code, use `$HOME/.claude/skills` in place of `$HOME/.agents/skills` in both lines.
 
 If the directory already contains a `rolecall` entry, check it before replacing it.
 Start a new session after installing. If the skill doesn't activate, open your client's
