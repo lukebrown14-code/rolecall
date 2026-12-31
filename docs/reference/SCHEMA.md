@@ -171,6 +171,14 @@ this computer ([the guide](../guide.md#this-disk-cannot-lock-files)). Windows lo
 far past the end of the file, so the file can still be read and copied. While another program has the
 file open without sharing it, a write waits as it does for the lock.
 
+Waiting programs ask for the lock one at a time, through a second lock that is their place in line:
+`flock` on the Workspace folder, or the byte after the lock's own on Windows. A program coming back
+for the lock lets waiting ones go first where it can see them: after a write during which another was
+in line, or before which it had to wait itself, it stays out of line for 100 ms. This is not a strict
+queue. A program can occasionally be passed, and among several, who gets the place next is chance.
+The place only orders the waiting: a program that has not had it after 5 seconds asks for the lock
+without it.
+
 On Windows, nothing can rename over or remove a file while another program, or a reader that takes
 no lock, has it open. Such a rename, removal or look at an attached file is tried again for up to
 2 seconds, and then fails with the system's error.
