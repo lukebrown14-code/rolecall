@@ -3,9 +3,13 @@ package mcp_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	downloadName "github.com/lukebrown14-code/rolecall/internal/downloads"
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 )
 
@@ -114,6 +118,70 @@ func TestExportPDF(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused(map[string]any{"id": "SWE/fern", "document": "resume"})
+}
+
+// sentWorkspace is browserWorkspace with more files in place, moved to Applied, and an
+// export_pdf call for the sent Resume.
+func sentWorkspace(t *testing.T, files ...string) (folder, downloads string, export func() *sdk.CallToolResult) {
+	t.Helper()
+	s, folder := browserWorkspace(t)
+	for _, name := range files {
+		path := filepath.Join(folder, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("%PDF-1.7\n"+name+"\n%%EOF"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Move(folder, "Applied", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	downloads = t.TempDir()
+	session := connect(t, mcp.Tools(s, defaultDays, mcp.WithDownloads(func() (string, error) { return downloads, nil })))
+	return folder, downloads, func() *sdk.CallToolResult {
+		return callTool(t, session, "export_pdf", map[string]any{"id": "SWE/fern", "document": "resume", "source": "sent"})
+	}
+}
+
+func TestExportSentPDFPrefersTheAttachedFile(t *testing.T) {
+	t.Parallel()
+	_, downloads, export := sentWorkspace(t, "attached/resume/Mine.pdf")
+	result := export()
+	if result.IsError {
+		t.Fatal(errorText(t, result))
+	}
+	entries, err := os.ReadDir(downloads)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "Mine.pdf" {
+		t.Fatalf("exported %v, %v", entries, err)
+	}
+}
+
+func TestExportSentPDFReportsAMissingFile(t *testing.T) {
+	t.Parallel()
+	folder, _, export := sentWorkspace(t)
+	if err := os.Remove(filepath.Join(folder, "sent", "out", "Resume.pdf")); err != nil {
+		t.Fatal(err)
+	}
+	if result := export(); !result.IsError || !strings.Contains(errorText(t, result), "is missing") {
+		t.Fatalf("result = %+v", result)
+	}
+}
+
+func TestExportPDFRemovesItsCopiesWhenOneFails(t *testing.T) {
+	t.Parallel()
+	_, downloads, export := sentWorkspace(t, "out/Zed Resume.pdf")
+	for n := 1; n <= 100; n++ {
+		if err := os.WriteFile(filepath.Join(downloads, downloadName.Numbered("Zed Resume.pdf", n)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if result := export(); !result.IsError {
+		t.Fatal("not refused")
+	}
+	if entries, err := os.ReadDir(downloads); err != nil || len(entries) != 100 {
+		t.Fatalf("%d files, %v", len(entries), err)
+	}
 }
 
 func TestExportPDFWithoutADownloadsFolderWritesNothing(t *testing.T) {

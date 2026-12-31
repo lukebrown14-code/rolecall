@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 
 	"github.com/lukebrown14-code/rolecall/internal/downloads"
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -52,6 +53,10 @@ func exportPDF(s *store.Store, folder func() (string, error)) Tool {
 				return out, e
 			}
 			pdfs, err := s.PDFs(application, in.Document, source)
+			var gone *store.SentMissingError
+			if errors.As(err, &gone) {
+				return out, &Error{Code: NotFound, Reason: gone.Error()}
+			}
 			if err != nil {
 				return out, err
 			}
@@ -68,6 +73,11 @@ func exportPDF(s *store.Store, folder func() (string, error)) Tool {
 			for _, pdf := range pdfs {
 				saved, err := saveNew(dir, pdf)
 				if err != nil {
+					// All or nothing, so that a retry does not copy the first ones again.
+					for _, made := range out.Paths {
+						err = errors.Join(err, os.Remove(made))
+					}
+					out.Paths = []string{}
 					return out, err
 				}
 				out.Paths = append(out.Paths, saved)

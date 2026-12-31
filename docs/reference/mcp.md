@@ -543,7 +543,9 @@ receives. A migrated Workspace only.
 - The call names no destination or filename, and no tool sets the Downloads folder.
 - It never replaces a file, a symlink included: a taken name becomes `name (2).pdf`, up to 100.
 - `build` is the last built PDF, not an attached one. `prepared` is the file staged for a
-  prepared submission. `sent` is every PDF of that Document in `sent/`.
+  prepared submission. `sent` is what the sent manifest records of that Document: the attached
+  PDF when there was one, else every built PDF. A recorded file that is missing is `not_found`.
+  If one copy fails, the call removes the ones it made.
 - A PDF that does not exist is `not_found`. A `build` older than its Document, or a `prepared`
   file that no longer matches it, sets `out_of_date` and `warning`. `sent` files are history
   and are not checked for age.

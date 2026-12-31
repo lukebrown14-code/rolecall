@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -90,5 +91,37 @@ func TestCopyWithoutHardLinksNeverReplaces(t *testing.T) {
 	entries, listErr := os.ReadDir(dir)
 	if err != nil || listErr != nil || string(got) != "theirs" || len(entries) != 1 {
 		t.Fatalf("after clash: %q, %v (%v, %v)", got, entries, err, listErr)
+	}
+}
+
+// Linux exFAT answers EPERM to a hard link. The file is then written under its final name,
+// never renamed over it, and a failed write leaves nothing.
+func TestCopyFallbackWritesANewFile(t *testing.T) {
+	was := link
+	t.Cleanup(func() { link = was })
+	dir := t.TempDir()
+
+	var temp os.FileInfo
+	link = func(from, _ string) error {
+		info, err := os.Stat(from)
+		temp = info
+		return errors.Join(err, syscall.EPERM)
+	}
+	dst, _, outcome, err := Copy(dir, "Resume.pdf", strings.NewReader("first"), Ask)
+	if err != nil || outcome != Saved {
+		t.Fatalf("outcome = %v, %v", outcome, err)
+	}
+	got, err := os.ReadFile(dst)
+	info, statErr := os.Stat(dst)
+	if err != nil || statErr != nil || string(got) != "first" || os.SameFile(temp, info) {
+		t.Fatalf("saved %q (%v, %v), renamed = %v", got, err, statErr, os.SameFile(temp, info))
+	}
+
+	link = func(from, _ string) error { return errors.Join(os.Remove(from), syscall.EPERM) }
+	if _, _, _, err := Copy(dir, "Other.pdf", strings.NewReader("second"), Ask); err == nil {
+		t.Fatal("a failed write was not reported")
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatalf("left %v, %v", entries, err)
 	}
 }

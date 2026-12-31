@@ -57,24 +57,72 @@ func (s *Store) PDFs(folder, document, source string) ([]PDFCopy, error) {
 	case PDFPrepared:
 		return s.preparedPDFs(r.id, a, document)
 	case PDFSent:
+		return s.sentPDFs(folder, document)
+	}
+	return nil, nil
+}
+
+// SentMissingError reports a file the sent manifest records that sent/ no longer holds.
+type SentMissingError struct{ Path string }
+
+func (e *SentMissingError) Error() string {
+	return e.Path + " is recorded as sent but is missing"
+}
+
+// sentPDFs reads the PDFs sent of a Document, as the manifest records them: the attached
+// one when there was one, since the builds beside it were not sent, else the builds. A
+// sent/ without a manifest is listed as it is.
+func (s *Store) sentPDFs(folder, document string) ([]PDFCopy, error) {
+	var paths []string
+	manifest, err := s.ReadText(folder, path.Join(sentDir, sentManifest))
+	switch {
+	case os.IsNotExist(err):
 		sent, err := s.SentCopy(folder)
 		if err != nil || sent == nil {
 			return nil, err
 		}
-		var copies []PDFCopy
 		for _, f := range sent.Files {
-			if f.Document != document || !strings.EqualFold(path.Ext(f.Name), pdfExt) {
-				continue
+			if f.Document == document {
+				paths = append(paths, f.Path)
 			}
-			data, err := s.keptBytes(folder, f.Path)
-			if err != nil {
-				return nil, err
-			}
-			copies = append(copies, PDFCopy{Name: f.Name, Data: data})
 		}
-		return copies, nil
+	case err != nil:
+		return nil, err
+	default:
+		entries, err := manifestEntries(manifest)
+		if err != nil {
+			return nil, err
+		}
+		var attached, built []string
+		for _, entry := range entries {
+			name := entry["path"]
+			switch dir := path.Dir(name); {
+			case !strings.EqualFold(path.Ext(name), pdfExt):
+			case dir == path.Join(attachedDir, document):
+				attached = append(attached, path.Join(sentDir, name))
+			case dir == outDir && pdfOf(path.Base(name), document):
+				built = append(built, path.Join(sentDir, name))
+			}
+		}
+		if paths = attached; len(paths) == 0 {
+			paths = built
+		}
 	}
-	return nil, nil
+	var copies []PDFCopy
+	for _, name := range paths {
+		if !strings.EqualFold(path.Ext(name), pdfExt) {
+			continue
+		}
+		data, err := s.keptBytes(folder, name)
+		if os.IsNotExist(err) {
+			return nil, &SentMissingError{Path: name}
+		}
+		if err != nil {
+			return nil, err
+		}
+		copies = append(copies, PDFCopy{Name: path.Base(name), Data: data})
+	}
+	return copies, nil
 }
 
 func (s *Store) keptBytes(folder, name string) ([]byte, error) {

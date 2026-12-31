@@ -17,7 +17,7 @@ import (
 
 const (
 	tempPattern = ".rolecall-download-*"
-	placeMode   = 0o600
+	fileMode    = 0o600
 	// firstNumber is the first copy of a name to carry a number.
 	firstNumber = 2
 )
@@ -167,26 +167,42 @@ func Copy(dir, rawName string, src io.Reader, policy Policy) (dst, safeName stri
 		return dst, safeName, Saved, nil
 	} else if errors.Is(linkErr, os.ErrExist) {
 		return dst, safeName, Clash, nil
-	} else if isPermErr(linkErr) {
-		return "", safeName, 0, &DirError{Dir: dir, Unwritable: true, Err: linkErr}
 	}
 
-	// Filesystem without hard link support: take the name with an exclusive create, so a
-	// file made meanwhile is never replaced, then rename over the empty file this made.
-	held, createErr := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, placeMode)
-	if errors.Is(createErr, os.ErrExist) {
+	// No hard links here (Linux exFAT answers EPERM): create the name exclusively and write
+	// into that file, so nothing is ever renamed over what another program put there.
+	if err := writeNew(dst, tmpPath); errors.Is(err, os.ErrExist) {
 		return dst, safeName, Clash, nil
+	} else if err != nil {
+		return "", safeName, 0, classifyDirErr(dir, err)
 	}
-	if createErr != nil {
-		return "", safeName, 0, classifyDirErr(dir, createErr)
-	}
-	_ = held.Close()
-	if renameErr := os.Rename(tmpPath, dst); renameErr != nil {
-		_ = os.Remove(dst)
-		return "", safeName, 0, classifyDirErr(dir, renameErr)
-	}
-	committed = true
 	return dst, safeName, Saved, nil
+}
+
+// writeNew copies from into a file it makes at dst, which it removes if the copy fails.
+func writeNew(dst, from string) (err error) {
+	src, err := os.Open(from)
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New("the temporary copy was removed")
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = src.Close() }()
+	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = os.Remove(dst)
+		}
+	}()
+	_, err = io.Copy(f, src)
+	if err == nil {
+		err = f.Sync()
+	}
+	return errors.Join(err, f.Close())
 }
 
 func isPermErr(err error) bool {
