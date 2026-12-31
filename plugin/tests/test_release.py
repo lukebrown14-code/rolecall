@@ -1,6 +1,7 @@
 """Release packaging checks: Plugin manifest, staging script, Linux desktop assets and PKGBUILD,
 and the Release notes gate."""
 
+import hashlib
 import os
 import re
 import shutil
@@ -231,8 +232,94 @@ def test_only_the_approved_signing_job_reads_the_release_key():
 
 
 def test_nothing_is_published_before_the_app_would_trust_it():
-    publishing = release_jobs()["release"]
+    jobs = release_jobs()
+    publishing = jobs["release"]
     assert "needs: [release-inputs, sign-update]" in publishing
-    check = publishing.index('rolecall-update-signer verify "$TAG" dist/checksums.txt dist/checksums.txt.sig')
-    assert check < publishing.index("sha256sum --check --strict checksums.txt") < publishing.index("cosign-installer@")
-    assert check < publishing.index("attest-build-provenance@") < publishing.index("gh release create")
+    assert "continue-on-error" not in "".join(jobs.values())
+    # A step's own `if:` could skip the check, or publish after it failed.
+    assert re.findall(r"\bif: .*", publishing) == ["if: github.event_name == 'push'"]
+    check = publishing.index("- name: Check the release as the app does")
+    assert check < publishing.index("cosign-installer@") < publishing.index("attest-build-provenance@")
+    assert check < publishing.index("gh release create")
+
+
+def release_archives():
+    """What the packaging scripts say they make."""
+    names = set()
+    for script in ("package-linux.sh", "package-macos.sh"):
+        for name in re.findall(r"^#   - (\S+)", (ROOT / "scripts" / script).read_text(), re.M):
+            archs = ("amd64", "arm64") if "<arch>" in name else ("",)
+            names.update(name.replace("<arch>", arch) for arch in archs)
+    return names
+
+
+@pytest.fixture
+def release_files(tmp_path):
+    """A repository with a whole, signed release in dist/ and a fake ``go`` that accepts it."""
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(ROOT / "scripts" / "check-release-files.sh", tmp_path / "scripts")
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    lines = []
+    for name in sorted(n + end for n in release_archives() for end in ("", ".sbom.json")):
+        (dist / name).write_text(f"fictional {name}\n")
+        lines.append(f"{hashlib.sha256((dist / name).read_bytes()).hexdigest()}  {name}\n")
+    (dist / "checksums.txt").write_text("".join(lines))
+    (dist / "checksums.txt.sig").write_text("fictional\n")
+    fake_go(tmp_path, 0)
+    return tmp_path
+
+
+def fake_go(root, code):
+    (root / "bin").mkdir(exist_ok=True)
+    go = root / "bin" / "go"
+    go.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > go-args\nexit {code}\n')
+    go.chmod(0o755)
+
+
+def run_release_check(root):
+    """Runs the publishing job's real check step."""
+    return subprocess.run(
+        ["bash", "-c", release_step_script("Check the release as the app does")],
+        cwd=root,
+        env={**os.environ, "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}", "TAG": "v1.2.3"},
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_a_whole_signed_release_passes_the_check(release_files):
+    result = run_release_check(release_files)
+    assert result.returncode == 0, result.stderr
+    assert (release_files / "go-args").read_text().split() == [
+        "run", "./cmd/rolecall-update-signer", "verify", "v1.2.3", "dist/checksums.txt", "dist/checksums.txt.sig",
+    ]
+
+
+def test_an_untrusted_signature_stops_the_release(release_files):
+    fake_go(release_files, 1)
+    assert run_release_check(release_files).returncode != 0
+
+
+ARCHIVE = "rolecall_linux_amd64.tar.gz"
+
+
+@pytest.mark.parametrize("fault", ["unlisted", "folder", "missing", "changed", "listed only", "archive not made"])
+def test_files_that_are_not_the_signed_release_stop_it(release_files, fault):
+    dist = release_files / "dist"
+    checksums = dist / "checksums.txt"
+    if fault == "unlisted":
+        (dist / "rolecall_linux_riscv64.tar.gz").write_text("not signed\n")
+    elif fault == "folder":
+        (dist / "more").mkdir()
+    elif fault == "missing":
+        (dist / ARCHIVE).unlink()
+    elif fault == "changed":
+        (dist / ARCHIVE).write_text("changed\n")
+    elif fault == "listed only":
+        checksums.write_text(checksums.read_text() + "0" * 64 + "  extra.tar.gz\n")
+    else:
+        (dist / ARCHIVE).unlink()
+        kept = [line for line in checksums.read_text().splitlines(True) if not line.endswith(f"  {ARCHIVE}\n")]
+        checksums.write_text("".join(kept))
+    assert run_release_check(release_files).returncode != 0

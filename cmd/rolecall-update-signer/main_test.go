@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,6 +35,19 @@ func throwawayKey(t *testing.T) string {
 	return base64.StdEncoding.EncodeToString(der)
 }
 
+func testChecksums(t *testing.T) []byte {
+	t.Helper()
+	path := os.Getenv(checksumsVariable)
+	if path == "" {
+		return []byte(strings.Repeat("ab", 32) + "  rolecall_linux_amd64.tar.gz\n")
+	}
+	sums, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sums
+}
+
 func write(t *testing.T, name string, data []byte) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
@@ -43,14 +57,42 @@ func write(t *testing.T, name string, data []byte) string {
 	return path
 }
 
-func TestASignedReleaseIsTrustedOnlyAsItWasSigned(t *testing.T) {
-	sums := []byte(strings.Repeat("ab", 32) + "  rolecall_linux_amd64.tar.gz\n")
-	if path := os.Getenv(checksumsVariable); path != "" {
-		var err error
-		if sums, err = os.ReadFile(path); err != nil {
-			t.Fatal(err)
-		}
+// The built program, as the release workflow runs it.
+func TestTheSignerProgramSignsAndFailsLoudly(t *testing.T) {
+	signer := filepath.Join(t.TempDir(), "signer.exe")
+	if out, err := exec.Command("go", "build", "-o", signer, ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
 	}
+	key, sums := throwawayKey(t), testChecksums(t)
+	const tag = "v1.2.3"
+	checksums, sig := write(t, "checksums.txt", sums), filepath.Join(t.TempDir(), "checksums.txt.sig")
+	call := func(key string, args ...string) error {
+		cmd := exec.Command(signer, args...)
+		cmd.Env = append(os.Environ(), keyVariable+"="+key)
+		out, err := cmd.CombinedOutput()
+		if key != "" && strings.Contains(string(out), key) {
+			t.Error("the program printed the key")
+		}
+		return err
+	}
+	if err := call(key, "sign", tag, checksums, sig); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(sig)
+	if err != nil || !releasesig.Verify(releasesig.PublicKeys[:], tag, sums, data) {
+		t.Fatalf("the program's signature is not good: %v", err)
+	}
+	// The program trusts only the keys built into it, never this one.
+	if call("", "verify", tag, checksums, sig) == nil {
+		t.Error("the program accepted a throwaway key's signature")
+	}
+	if call("", "sign", tag, checksums, sig) == nil || call(key, "sign", tag) == nil {
+		t.Error("the program reported success without a key or a file")
+	}
+}
+
+func TestASignedReleaseIsTrustedOnlyAsItWasSigned(t *testing.T) {
+	sums := testChecksums(t)
 	t.Setenv(keyVariable, throwawayKey(t))
 	const tag = "v1.2.3"
 	checksums, sig := write(t, "checksums.txt", sums), filepath.Join(t.TempDir(), "checksums.txt.sig")

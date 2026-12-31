@@ -195,7 +195,8 @@ commit, builds native Linux archives on `ubuntu-24.04` (`amd64`) and `ubuntu-24.
 2. `sign-update` waits for the Owner's approval in the `release` environment, then signs
    `checksums.txt` with the release signing key. Check the tagged commit before approving: the signer
    is built from it. No other job can read the key. A dry run signs with a throwaway key instead.
-3. `release` checks that signature as the app does, signs with keyless cosign (pinned), attests the
+3. `release` checks that signature as the app does and that the files are exactly the signed ones
+   (`scripts/check-release-files.sh`; add a new download to its list), signs with keyless cosign (pinned), attests the
    build provenance and publishes the GitHub Release. Only this job holds a write token and the
    identity token.
 
