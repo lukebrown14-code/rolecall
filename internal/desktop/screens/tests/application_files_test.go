@@ -204,6 +204,7 @@ status_log:
 		"attached/resume/Sam résumé.txt":      "attached",
 		"attached/cover-letter/page.md":       "<script>alert(1)</script>",
 		"out/Sam Resume Fern.pdf":             "%PDF built",
+		"out/Sam Fern Cover Letter.pdf":       "%PDF letter",
 		"sent/manifest.yml":                   "schema: 1\nat: 2026-10-03T01:00:00Z\n",
 		"sent/attached/resume/Sam résumé.txt": "attached",
 		"sent/resume.md":                      "# sent\n",
@@ -250,7 +251,7 @@ status_log:
 		got[params["filename"]] = content
 	}
 	for name, content := range map[string]string{"Sam résumé.txt": "attached", "Sam Resume Fern.pdf": "%PDF built",
-		"page.md": "<script>alert(1)</script>", "resume.md": "# sent\n"} {
+		"Sam Fern Cover Letter.pdf": "%PDF letter", "page.md": "<script>alert(1)</script>", "resume.md": "# sent\n"} {
 		if got[name] != content {
 			t.Errorf("%s downloads %q", name, got[name])
 		}

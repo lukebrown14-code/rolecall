@@ -168,25 +168,32 @@ func TestBrowserSubmissionRefusesOutOfTurn(t *testing.T) {
 
 // The employer sees the built PDFs' own names, and sent/ keeps them.
 func TestBrowserSubmissionKeepsPDFNames(t *testing.T) {
-	s, folder := submissionBench(t)
-	const resume, letter = "resume-fern.pdf", "cover-letter-fern.pdf"
-	for _, name := range []string{resume, letter} {
-		if _, err := s.PublishPDF(folder, name, []byte("%PDF-1.7\n"+name+"\n%%EOF")); err != nil {
-			t.Fatal(err)
-		}
-	}
-	packet, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "prepare"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if filepath.Base(packet.Resume) != resume || filepath.Base(packet.Letter) != letter {
-		t.Fatalf("staged %q and %q", packet.Resume, packet.Letter)
-	}
-	submitPacket(t, s, folder, packet.Attempt)
-	for _, name := range []string{resume, letter} {
-		if _, err := os.Stat(filepath.Join(folder, sentDir, outDir, name)); err != nil {
-			t.Error(err)
-		}
+	for _, tc := range []struct{ name, resume, letter string }{
+		{"current PDF names", "resume-fern.pdf", "cover-letter-fern.pdf"},
+		{"earlier PDF names", "Alex Quinn Resume Fern.pdf", "Alex Quinn Fern Resume Writer Cover Letter.pdf"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resume, letter := tc.resume, tc.letter
+			s, folder := submissionBench(t)
+			for _, name := range []string{resume, letter} {
+				if _, err := s.PublishPDF(folder, name, []byte("%PDF-1.7\n"+name+"\n%%EOF")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			packet, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "prepare"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if filepath.Base(packet.Resume) != resume || filepath.Base(packet.Letter) != letter {
+				t.Fatalf("staged %q and %q", packet.Resume, packet.Letter)
+			}
+			submitPacket(t, s, folder, packet.Attempt)
+			for _, name := range []string{resume, letter} {
+				if _, err := os.Stat(filepath.Join(folder, sentDir, outDir, name)); err != nil {
+					t.Error(err)
+				}
+			}
+		})
 	}
 }
 

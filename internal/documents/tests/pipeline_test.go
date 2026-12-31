@@ -586,6 +586,10 @@ func TestBuildFailuresPublishNothing(t *testing.T) {
 			w.meta("Developer", "../../x", store.StatusLead, "resume_only: true\n")
 			w.doc("cover-letter.md", "")
 		}, documents.GateFailed, []string{"is not a file name"}},
+		{"a company with a Windows path separator", func(w *workspace) {
+			w.meta("Developer", `Acme\Platform`, store.StatusLead, "resume_only: true\n")
+			w.doc("cover-letter.md", "")
+		}, documents.GateFailed, []string{"is not a file name"}},
 		{"no jd.md", func(w *workspace) {
 			if err := os.Remove(filepath.Join(w.folder, "jd.md")); err != nil {
 				w.t.Fatal(err)
@@ -1058,15 +1062,27 @@ func TestBuildCVFailures(t *testing.T) {
 	}
 }
 
-// The names hold only letters, digits and hyphens, which upload forms accept.
+// Punctuation, spacing and control characters collapse to single hyphens.
 func TestPDFNamesAreSafeToUpload(t *testing.T) {
 	w := newWorkspace(t)
-	w.meta("Developer", "7-Acme | Élan (AU)", store.StatusLead, "resume_only: true\n")
+	w.meta("Developer", "  <7-Acme> : \" |   Élan ?*\x01 (AU)  ", store.StatusLead, "resume_only: true\n")
 	w.doc("cover-letter.md", "")
 	if _, err := w.application(t.Context(), documents.Options{SkipURLCheck: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := w.pdfs("jobs/SWE/acme-developer/out"), []string{"resume-7-acme-élan-au.pdf"}; !slices.Equal(got, want) {
+		t.Errorf("PDFs = %q, want %q", got, want)
+	}
+}
+
+func TestPDFNamesWithNoCompanyNameCharacters(t *testing.T) {
+	w := newWorkspace(t)
+	w.meta("Developer", "<|?>", store.StatusLead, "resume_only: true\n")
+	w.doc("cover-letter.md", "")
+	if _, err := w.application(t.Context(), documents.Options{SkipURLCheck: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := w.pdfs("jobs/SWE/acme-developer/out"), []string{"resume-application.pdf"}; !slices.Equal(got, want) {
 		t.Errorf("PDFs = %q, want %q", got, want)
 	}
 }

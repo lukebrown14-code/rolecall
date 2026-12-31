@@ -717,9 +717,9 @@ func (r *run) overrides() ([]string, error) {
 // text and returns it.
 func (r *run) compile(ctx context.Context, d document, values []substitution) ([]byte, error) {
 	// A title or company from an ad must not steer where the PDF is written.
-	if d.pdfName != filepath.Base(d.pdfName) || strings.ContainsRune(d.pdfName, 0) {
+	if d.pdfName != filepath.Base(d.pdfName) || strings.ContainsAny(d.pdfName, "/\\\x00") {
 		return nil, &Failure{Kind: GateFailed, Message: "\n  " + d.name + " cannot be built: the PDF name " + repr(d.pdfName) +
-			" is not a file name. Take the \"/\" out of the title or company in meta.yml, or the Profile name."}
+			" is not a file name. Remove path separators or NUL from the title or company in meta.yml, or the Profile name."}
 	}
 	scratch, err := os.MkdirTemp("", "rolecall-build-*")
 	if err != nil {
