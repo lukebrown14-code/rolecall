@@ -71,6 +71,8 @@ var writeAround = []string{
 	"VersionCopy", "appendLine", "appendFeedback",
 	// These date or sync a file that the FileSystem made just before.
 	"dateFile", "stamp", "syncFile",
+	// Puts back a file that the FileSystem has moved, when it cannot.
+	"copyNew",
 	// Opens read-only: it changes nothing.
 	"FetchedAd",
 }

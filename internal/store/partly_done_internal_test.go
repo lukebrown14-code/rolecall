@@ -17,7 +17,8 @@ import (
 // "renamed" and "removed" after, and "flush".
 type brokenDisk struct {
 	osFiles
-	says func(step, path string) error
+	says   func(step, path string) error
+	noSwap bool // as on Windows
 }
 
 func (b brokenDisk) Rename(from, to string) error {
@@ -38,6 +39,9 @@ func (b brokenDisk) RenameNew(from, to string) error {
 }
 
 func (b brokenDisk) Swap(from, to string) error {
+	if b.noSwap || runtime.GOOS == windowsOS {
+		return errNoSwap // before it counts as a step
+	}
 	return b.place(to, func() error { return b.osFiles.Swap(from, to) })
 }
 
@@ -389,23 +393,53 @@ func TestAFileWhoseKeyIsNotRecordedIsNotFinished(t *testing.T) {
 			t.Errorf("fit = %q, %v", a.Fit, err)
 		}
 	})
-	t.Run("the text cannot go back", func(t *testing.T) {
+	for name, noSwap := range map[string]bool{"the text cannot go back": false, "the text cannot go back, without a swap": true} {
+		t.Run(name, func(t *testing.T) {
+			s, folder, path := setup(t)
+			refuseFit(t, s, "Poor")
+			renames := 0
+			s.files = brokenDisk{noSwap: noSwap, says: func(step, at string) error {
+				if step == "rename" && at == path {
+					if renames++; renames > 1 {
+						return errDiskFailed
+					}
+				}
+				return nil
+			}}
+			err := s.ReplaceFit(folder, []byte("new reasons"), "Poor")
+			says(t, err, "In use now: fit.md", keptInHistory, "Its fit was not recorded")
+			if Made(err) {
+				t.Error("it counts as made")
+			}
+			holdsText(t, path, "new reasons")
+		})
+	}
+	t.Run("neither text can have the name", func(t *testing.T) {
+		if runtime.GOOS == windowsOS || os.Geteuid() == 0 {
+			t.Skip("a folder that takes no file is made with its mode")
+		}
 		s, folder, path := setup(t)
 		refuseFit(t, s, "Poor")
 		renames := 0
-		s.files = brokenDisk{says: func(step, at string) error {
+		const readOnly = 0o500
+		s.files = brokenDisk{noSwap: true, says: func(step, at string) error {
 			if step == "rename" && at == path {
 				if renames++; renames > 1 {
-					return errDiskFailed
+					return errors.Join(errDiskFailed, os.Chmod(folder, readOnly))
 				}
 			}
 			return nil
 		}}
 		err := s.ReplaceFit(folder, []byte("new reasons"), "Poor")
-		says(t, err, "In use now: fit.md", keptInHistory, "Its fit was not recorded")
-		if Made(err) {
-			t.Error("it counts as made")
+		if err := os.Chmod(folder, privateDirMode); err != nil {
+			t.Fatal(err)
 		}
+		says(t, err, "fit.md was moved, so it is now in "+fernFolder+"/"+holdPrefix, keptInHistory, "open the Workspace again, which puts it back", "Its fit was not recorded")
+		if Made(err) || strings.Contains(err.Error(), "In use now") {
+			t.Errorf("%v; but nothing is in use", err)
+		}
+		s.files = nil
+		s.settleAllHolds()
 		holdsText(t, path, "new reasons")
 	})
 	t.Run("the text is back and not confirmed", func(t *testing.T) {

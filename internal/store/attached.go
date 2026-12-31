@@ -763,7 +763,11 @@ func realDir(dir string, files FileSystem, names ...string) (string, error) {
 //
 // Every reader of a Slot comes through here, and none takes the Workspace lock, so another
 // process can replace a file between its name being listed and its being looked at.
-func attachedFiles(dir string) ([]*Attached, error) { return listAttached(dir, fileNames) }
+func attachedFiles(dir string) ([]*Attached, error) {
+	return listAttached(dir, func(dir string) ([]string, error) {
+		return listBetweenTrades(dir, fileNames, slices.Clone[[]string])
+	})
+}
 
 // listAttached is attachedFiles over the names that names lists. One that is gone when it is
 // looked at was replaced, so what took its place was not listed: the folder is listed again

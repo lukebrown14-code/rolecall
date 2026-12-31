@@ -60,11 +60,11 @@ func (s *Store) ReadBuildFile(path string) ([]byte, error) {
 			return s.editMetadata(filepath.Join(s.root, filepath.Dir(rel)))
 		}
 	}
-	resolved, err := s.inside(path)
+	resolved, err := orAfterTrade(path, s.inside)
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Stat(resolved)
+	info, err := orAfterTrade(resolved, os.Stat)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func (s *Store) ReadBuildFile(path string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, &os.PathError{Op: opRead, Path: path, Err: errors.New("is not a regular file")}
 	}
-	return os.ReadFile(resolved)
+	return orAfterTrade(resolved, os.ReadFile)
 }
 
 // Absolute is filepath.Abs, but it starts from where the working folder really is, not

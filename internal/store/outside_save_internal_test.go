@@ -848,7 +848,9 @@ func TestNoCVTakesTheNameOfAKeptVersion(t *testing.T) {
 		t.Fatalf("the other version is in %v", kept)
 	}
 	twin := strings.TrimSuffix(filepath.Base(kept[0]), documentExt)
-	if err := errors.Join(write(twin, "another CV"), write(twin, "another CV, again")); err != nil {
+	// The Owner's own text, as a copy of this program's would not be made.
+	path := filepath.Join(s.root, cvDir, twin+documentExt)
+	if err := errors.Join(os.WriteFile(path, []byte("another CV"), privateFileMode), write(twin, "another CV, again")); err != nil {
 		t.Fatal(err)
 	}
 	holdsText(t, kept[0], outsideText)

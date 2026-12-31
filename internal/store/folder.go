@@ -31,14 +31,16 @@ const builtSlack = 2 * time.Second
 // that is not a regular file (a symlink above all), so no file outside the Workspace is
 // read through one.
 func readRegular(path string) ([]byte, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, &os.PathError{Op: "read", Path: path, Err: fmt.Errorf("not a regular file")}
-	}
-	return os.ReadFile(path)
+	return orAfterTrade(path, func(path string) ([]byte, error) {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, &os.PathError{Op: "read", Path: path, Err: fmt.Errorf("not a regular file")}
+		}
+		return os.ReadFile(path)
+	})
 }
 
 func (s *Store) readFolder(a *Application) error { return s.readFolderFrom(a, nil) }
@@ -46,7 +48,7 @@ func (s *Store) readFolder(a *Application) error { return s.readFolderFrom(a, ni
 // readFolderFrom is readFolder with the Application's documentSources already read, or
 // nil to look them up.
 func (s *Store) readFolderFrom(a *Application, sources documentSources) error {
-	dirEntries, err := os.ReadDir(a.Folder)
+	dirEntries, err := readDir(a.Folder)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
@@ -110,7 +112,7 @@ func (s *Store) readFolderFrom(a *Application, sources documentSources) error {
 		if doc.entry == nil {
 			continue
 		}
-		info, err := doc.entry.Info()
+		info, err := entryInfo(a.Folder, doc.entry)
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
@@ -139,7 +141,7 @@ func (s *Store) readFolderFrom(a *Application, sources documentSources) error {
 	}
 	var entries []os.DirEntry
 	if hasOut {
-		entries, err = os.ReadDir(filepath.Join(a.Folder, outDir))
+		entries, err = readDir(filepath.Join(a.Folder, outDir))
 		if err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -149,7 +151,7 @@ func (s *Store) readFolderFrom(a *Application, sources documentSources) error {
 		if !e.Type().IsRegular() || filepath.Ext(e.Name()) != pdfExt {
 			continue
 		}
-		info, err := e.Info()
+		info, err := entryInfo(filepath.Join(a.Folder, outDir), e)
 		if os.IsNotExist(err) {
 			continue // replaced or removed since the folder was listed
 		}

@@ -106,8 +106,12 @@ func (h *handover) trade() error {
 	}
 	taken := errors.Is(err, fs.ErrExist) // by a file that another program has just made
 	if !taken {
-		back := files.RenameNew(h.at, h.path)
+		back := h.putBack()
 		if back == nil {
+			if there, _ := lexists(h.at); there {
+				h.at = next // what came out is a copy too many, or the only sure one, and stays in the hold
+				return err
+			}
 			return errors.Join(err, files.Rename(next, h.at))
 		}
 		if !errors.Is(back, fs.ErrExist) {
@@ -116,6 +120,48 @@ func (h *handover) trade() error {
 	}
 	h.spare = next
 	return errNameTaken
+}
+
+// putBack gives the file at h.at, which was moved there, its name again. When the disk refuses to rename
+// it, a copy gets the name. It is fs.ErrExist when another program has made a file there.
+func (h *handover) putBack() error {
+	err := h.s.fs().RenameNew(h.at, h.path)
+	if err == nil || errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	if copyErr := copyNew(h.at, h.path); copyErr != nil {
+		if errors.Is(copyErr, fs.ErrExist) {
+			return copyErr
+		}
+		return errors.Join(err, copyErr)
+	}
+	if h.s.confirm(h.path) == nil {
+		h.dropOut()
+	}
+	return nil
+}
+
+// copyNew writes the file at from to to, where there must be none, with its mode and time. A copy that
+// is not whole is taken away.
+func copyNew(from, to string) error {
+	info, err := identify(from)
+	if err != nil {
+		return err
+	}
+	data, err := readRegular(from)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, privateFileMode)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	err = errors.Join(err, f.Chmod(info.Mode().Perm()), flushFile(f), f.Close())
+	if err != nil {
+		return errors.Join(err, os.Remove(to))
+	}
+	return os.Chtimes(to, info.ModTime(), info.ModTime())
 }
 
 // errNameTaken is a trade that found the name taken again after it had moved the file there away. That
@@ -261,7 +307,12 @@ func (s *Store) takeAway(path, kept string, same func([]byte) bool, check func()
 			return nil
 		}
 	}
-	back := s.fs().RenameNew(h.at, path)
+	var back error
+	if expected {
+		back = s.fs().RenameNew(h.at, path) // no copy of a file that is to go
+	} else {
+		back = h.putBack()
+	}
 	switch {
 	case back == nil && expected:
 		return notDeleted(path, failed)

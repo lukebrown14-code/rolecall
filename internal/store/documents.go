@@ -17,7 +17,7 @@ func (s *Store) ReadDocument(folder, name string) ([]byte, error) {
 	if err := s.application(folder); err != nil {
 		return nil, err
 	}
-	b, err := os.ReadFile(filepath.Join(folder, name))
+	b, err := orAfterTrade(filepath.Join(folder, name), os.ReadFile)
 	if err != nil {
 		return nil, err
 	}
@@ -139,6 +139,13 @@ func (s *Store) replaceDescribed(folder, file string, data []byte, key, was, val
 		left := &UnfinishedError{InUse: file, Kept: keptInHistory, Next: saveAgain(key), Cause: errors.Join(err, restored)}
 		if missing {
 			left.Kept = ""
+		}
+		if stuck, ok := errors.AsType[*UnfinishedError](restored); ok && stuck.Detail != "" {
+			// Neither text has the name.
+			left.InUse, left.Detail, left.Next = "", stuck.Detail, stuck.Next+". "+left.Next
+			if left.Kept != "" {
+				left.Detail += ". A copy of the older one is in " + left.Kept
+			}
 		}
 		return withOther(left, both)
 	case was != "":
