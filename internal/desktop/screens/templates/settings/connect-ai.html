@@ -23,7 +23,7 @@
 <p class="warning">Rolecall could not find <code>rolecall</code> on the app’s PATH. Check <code>rolecall --version</code> in the terminal you use for your AI client. If it fails, install Rolecall or add its executable folder to that terminal’s PATH, then restart your AI client.</p>
 {{- end}}
 {{- if .Fallback}}
-<p class="warning">This Workspace’s path cannot go in a safe Windows command, because the path contains <code>%</code> or ends with <code>\</code>. Add the MCP server in your client’s settings file instead, as the Connect a Harness guide describes. Use <code class="ai-path">rolecall mcp --dir</code> with this path.</p>
+<p class="warning">This Workspace’s path cannot go in a safe Windows command, because the path contains <code>%</code> or ends with <code>\</code>. Add the MCP server in your client’s settings file instead. <a class="link" href="{{.GuideURL}}">Read the entries to write in the guide</a>.</p>
 {{- else}}
 <pre class="ai-command" id="ai-mcp-command"><code>{{.MCP}}</code></pre>
 <button type="button" class="button-outline" data-ai-copy="ai-mcp-command">Copy MCP command</button>

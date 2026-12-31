@@ -14,18 +14,39 @@ import (
 	"unicode/utf16"
 )
 
-// The stand-in client is a copy of this test binary, named as the client is. It records its
-// arguments only when both variables are set and its own file name is the client's name, so
-// no other test run is affected.
+// One copy of this test binary plays four roles, chosen by where it runs and what it is named:
+//
+//   - A stand-in for a program named claude, codex, gemini, opencode or node records its arguments
+//     to the file in recordFileEnv. That needs the file set and a name in standInNames.
+//   - Run from trapDirEnv's folder, the same copy writes ran-<name>.txt and fails. A test
+//     that finds one has run a program from the current folder.
+//
+// The copies run from their own folders, so a trap run is told apart by where the copy sits.
 const (
 	recordFileEnv = "ROLECALL_TEST_CLIENT_ARGS"
-	recordNameEnv = "ROLECALL_TEST_CLIENT_NAME"
-	trapMarker    = "ps1-ran.txt"
+	trapDirEnv    = "ROLECALL_TEST_TRAP_DIR"
+	// envPrefix is the part of the command that stops cmd.exe searching the current folder.
+	envPrefix = "$env:NoDefaultCurrentDirectoryInExePath = 1; "
 )
 
+var standInNames = map[string]bool{"claude": true, "codex": true, "gemini": true, "opencode": true, "node": true}
+
 func init() {
-	file, name := os.Getenv(recordFileEnv), os.Getenv(recordNameEnv)
-	if file == "" || name == "" || strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") != name {
+	self, err := os.Executable()
+	if err != nil {
+		return
+	}
+	name := strings.TrimSuffix(filepath.Base(self), ".exe")
+	if !standInNames[name] {
+		return
+	}
+	dir := filepath.Dir(self)
+	if trap := os.Getenv(trapDirEnv); trap != "" && strings.EqualFold(filepath.Clean(dir), filepath.Clean(trap)) {
+		_ = os.WriteFile(filepath.Join(dir, "ran-"+name+".txt"), nil, 0o600)
+		os.Exit(1)
+	}
+	file := os.Getenv(recordFileEnv)
+	if file == "" {
 		return
 	}
 	data, err := json.Marshal(os.Args[1:])
@@ -40,39 +61,39 @@ func init() {
 }
 
 // specialWorkspace holds every character the command must carry: spaces, an apostrophe,
-// parentheses, an ampersand, non-English letters and cmd.exe's caret and exclamation mark.
-// A percent sign is not here, because cmd.exe expands it even inside quotes.
+// parentheses, an ampersand, non-English letters, caret and exclamation mark. A percent sign is
+// not here, because cmd.exe expands it even inside quotes.
 const specialWorkspace = `C:\Fictional Workspace's (&) Résumé 求人 ^!`
-
-// trapScript writes trapMarker and fails. It stands beside each client, so a run that picks
-// up a PowerShell script is caught by the missing-marker check and by the failed command.
-const trapScript = "New-Item -ItemType File -Force -Path (Join-Path $PSScriptRoot '" + trapMarker + "') | Out-Null\r\nexit 1\r\n"
 
 type shell struct{ name, exe string }
 
-// shells are the PowerShells a Windows Owner may have: Windows PowerShell 5.1 always, and
-// pwsh when it is installed.
+// shells are the PowerShells a Windows Owner may have: Windows PowerShell 5.1 always, and pwsh.
+// On GitHub Actions pwsh must be there, so its cases cannot quietly disappear.
 func shells(t *testing.T) []shell {
 	t.Helper()
 	found := []shell{{"powershell", "powershell"}}
 	if exe, err := exec.LookPath("pwsh"); err == nil {
 		found = append(found, shell{"pwsh", exe})
+	} else if os.Getenv("GITHUB_ACTIONS") != "" {
+		t.Fatal("pwsh is not installed on this CI runner, so the PowerShell 7 cases cannot run")
 	} else {
 		t.Log("pwsh is not installed; testing Windows PowerShell only")
 	}
 	return found
 }
 
-// runShell runs script in sh under the Restricted execution policy, which refuses every .ps1
-// script. The script is passed base64-encoded so no quoting reaches the command line.
-func runShell(t *testing.T, sh shell, script string) ([]byte, error) {
+// runShell runs script in sh, from dir when it is set, under the Restricted execution policy.
+// The script is base64-encoded so no quoting reaches the command line.
+func runShell(t *testing.T, sh shell, dir, script string) ([]byte, error) {
 	t.Helper()
 	var encoded []byte
 	for _, unit := range utf16.Encode([]rune(script)) {
 		encoded = binary.LittleEndian.AppendUint16(encoded, unit)
 	}
-	return exec.CommandContext(t.Context(), sh.exe, "-NoProfile", "-NonInteractive",
-		"-ExecutionPolicy", "Restricted", "-EncodedCommand", base64.StdEncoding.EncodeToString(encoded)).CombinedOutput()
+	cmd := exec.CommandContext(t.Context(), sh.exe, "-NoProfile", "-NonInteractive",
+		"-ExecutionPolicy", "Restricted", "-EncodedCommand", base64.StdEncoding.EncodeToString(encoded))
+	cmd.Dir = dir
+	return cmd.CombinedOutput()
 }
 
 func writeFile(t *testing.T, dir, name, content string) {
@@ -82,9 +103,7 @@ func writeFile(t *testing.T, dir, name, content string) {
 	}
 }
 
-// standIns makes the client named id in two folders: exeDir holds its .exe, and cmdDir holds a
-// .cmd that runs that .exe with the arguments it is given. Both folders hold a failing .ps1.
-func standIns(t *testing.T, id string) (exeDir, cmdDir string) {
+func copyTestBinary(t *testing.T, to string) {
 	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
@@ -94,45 +113,77 @@ func standIns(t *testing.T, id string) (exeDir, cmdDir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exeDir, cmdDir = t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(exeDir, id+".exe"), data, 0o700); err != nil {
+	if err := os.WriteFile(to, data, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, cmdDir, id+".cmd", "@\""+filepath.Join(exeDir, id+".exe")+"\" %*\r\n")
-	writeFile(t, exeDir, id+".ps1", trapScript)
-	writeFile(t, cmdDir, id+".ps1", trapScript)
-	return exeDir, cmdDir
 }
 
-// checkNoTrap fails the test if a failing .ps1 stand-in was run in dir.
-func checkNoTrap(t *testing.T, dir string) {
-	t.Helper()
-	if _, err := os.Stat(filepath.Join(dir, trapMarker)); err == nil {
-		t.Errorf("a PowerShell script stand-in ran in %s; the command must reach the client through cmd.exe", dir)
-	}
+// fixture is one client's stand-ins.
+//   - exeDir holds the client's .exe and a node.exe, both recording.
+//   - cmdDir holds an npm-style client .cmd that starts `node` by name, and nothing else.
+//   - trapDir is the working directory. It holds a claude.exe, a claude.cmd and a node.exe that
+//     each fail and leave a marker, and the test's PowerShell runs from there.
+type fixture struct {
+	id                  string
+	exeDir, cmdDir, dir string
 }
 
-// runClientCommand runs script in sh with a stand-in client first on PATH. It returns the
-// arguments the client received, failing with the output if the command did not finish.
-func runClientCommand(t *testing.T, sh shell, id, pathDir, script string) []string {
+// npmStyleCmd starts node by name, as npm's global launcher does when no node.exe sits beside it.
+const npmStyleCmd = "@ECHO off\r\nSETLOCAL\r\nIF EXIST \"%~dp0\\node.exe\" (SET \"_prog=%~dp0\\node.exe\") ELSE (SET \"_prog=node\")\r\n\"%_prog%\" \"%~dp0\\claude-cli.js\" %*\r\n"
+
+func newFixture(t *testing.T, id string) fixture {
 	t.Helper()
-	received := filepath.Join(t.TempDir(), "args.json")
-	t.Setenv(recordFileEnv, received)
-	t.Setenv(recordNameEnv, id)
-	t.Setenv("PATH", pathDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	out, err := runShell(t, sh, script)
+	f := fixture{id: id, exeDir: t.TempDir(), cmdDir: t.TempDir(), dir: t.TempDir()}
+	for _, d := range []string{f.exeDir, f.dir} {
+		copyTestBinary(t, filepath.Join(d, id+".exe"))
+		copyTestBinary(t, filepath.Join(d, "node.exe"))
+	}
+	writeFile(t, f.cmdDir, id+".cmd", npmStyleCmd)
+	writeFile(t, f.cmdDir, "claude-cli.js", "")
+	writeFile(t, f.dir, id+".cmd", "@ECHO off\r\n>\"%~dp0ran-"+id+".cmd.txt\" ECHO ran\r\nEXIT /B 1\r\n")
+	return f
+}
+
+// markers lists the ran-* files a trap left in the working directory.
+func (f fixture) markers(t *testing.T) []string {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(f.dir, "ran-*"))
 	if err != nil {
-		t.Fatalf("%s failed: %v\ncommand: %s\n%s", sh.name, err, script, out)
+		t.Fatal(err)
 	}
-	data, err := os.ReadFile(received)
-	if err != nil {
-		t.Fatalf("%s: the client received no arguments (%v)\ncommand: %s\n%s", sh.name, err, script, out)
+	return matches
+}
+
+// launch runs script in sh from the working directory, with the client's stand-ins on PATH:
+// the .exe alone, or the npm-style .cmd first (its node.exe is found by name from exeDir).
+// It returns the arguments the stand-in received, minus the npm script path when a .cmd ran.
+// On a failure it reports the output and the command.
+func (f fixture) launch(t *testing.T, sh shell, launcher, script string) (received []string, out []byte) {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "args.json")
+	pathDirs := f.exeDir
+	if launcher == "cmd" {
+		pathDirs = f.cmdDir + string(os.PathListSeparator) + f.exeDir
 	}
-	var got []string
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatalf("%s: arguments %q: %v", sh.name, data, err)
+	t.Setenv(recordFileEnv, file)
+	t.Setenv(trapDirEnv, f.dir)
+	t.Setenv("PATH", pathDirs+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, err := runShell(t, sh, f.dir, script)
+	data, readErr := os.ReadFile(file)
+	if readErr != nil {
+		t.Fatalf("%s/%s: the client received no arguments (%v; command failed: %v)\ncommand: %s\noutput: %s\nmarkers: %v",
+			sh.name, launcher, readErr, err, script, out, f.markers(t))
 	}
-	return got
+	if err := json.Unmarshal(data, &received); err != nil {
+		t.Fatalf("%s/%s: arguments %q: %v", sh.name, launcher, data, err)
+	}
+	if launcher == "cmd" {
+		if len(received) == 0 || !strings.HasSuffix(received[0], "claude-cli.js") {
+			t.Fatalf("%s/cmd: node did not start the npm script first: %q", sh.name, received)
+		}
+		received = received[1:]
+	}
+	return received, out
 }
 
 // expectedAddArgs is the argument list each client must receive for workspace.
@@ -151,29 +202,31 @@ func expectedAddArgs(id, workspace string) []string {
 }
 
 // The add command Settings shows reaches each client, through each launcher and PowerShell
-// version, with its separator and Workspace path intact and no PowerShell script run.
+// version, from a folder holding programs of the same names. The separator, the Workspace path
+// and any `!` arrive intact, and no stand-in in the folder runs.
 func TestWindowsSetupCommandsReachEachClient(t *testing.T) {
 	for _, client := range aiClients {
 		t.Run(client.id, func(t *testing.T) {
 			if expectedAddArgs(client.id, "x") == nil {
 				t.Fatalf("no expected arguments for %s", client.id)
 			}
-			exeDir, cmdDir := standIns(t, client.id)
+			f := newFixture(t, client.id)
 			for _, sh := range shells(t) {
-				for _, launcher := range []struct{ name, dir string }{{"exe", exeDir}, {"cmd", cmdDir}} {
+				for _, launcher := range []string{"exe", "cmd"} {
 					for _, workspace := range []string{`C:\Rolecall Files\Workspace`, specialWorkspace} {
-						t.Run(sh.name+"/"+launcher.name+"/"+workspace, func(t *testing.T) {
+						t.Run(sh.name+"/"+launcher+"/"+workspace, func(t *testing.T) {
 							if !windowsPathSafe(workspace) {
 								t.Fatalf("%q is not a path the command can carry", workspace)
 							}
 							command := addMCPCommand(client.add, workspace, true)
-							got := runClientCommand(t, sh, client.id, launcher.dir, command)
+							got, out := f.launch(t, sh, launcher, command)
 							want := expectedAddArgs(client.id, workspace)
 							if !slices.Equal(got, want) {
-								t.Errorf("client received %q, want %q\ncommand: %s", got, want, command)
+								t.Errorf("client received %q, want %q\ncommand: %s\noutput: %s", got, want, command, out)
 							}
-							checkNoTrap(t, exeDir)
-							checkNoTrap(t, cmdDir)
+							if m := f.markers(t); len(m) > 0 {
+								t.Errorf("a program in the current folder ran: %v\ncommand: %s", m, command)
+							}
 						})
 					}
 				}
@@ -182,34 +235,58 @@ func TestWindowsSetupCommandsReachEachClient(t *testing.T) {
 	}
 }
 
-// The commands in docs/harnesses.md are the ones Settings shows, so an Owner who copies the guide
-// runs what the app would show. The guide's literal lines are run as written.
-func TestWindowsGuideCommandsAreTheSettingsCommands(t *testing.T) {
-	guide, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "harnesses.md"))
-	if err != nil {
-		t.Fatal(err)
+// Without the variable the current folder wins. This control proves the trap works: the same
+// command, minus the variable, must run the stand-in in the folder.
+func TestWindowsWithoutTheVariableTheCurrentFolderWins(t *testing.T) {
+	const workspace = `C:\Rolecall Files\Workspace`
+	for _, client := range aiClients {
+		t.Run(client.id, func(t *testing.T) {
+			f := newFixture(t, client.id)
+			command := strings.TrimPrefix(addMCPCommand(client.add, workspace, true), envPrefix)
+			if command == addMCPCommand(client.add, workspace, true) {
+				t.Fatal("the command does not start with the variable, so the control cannot be built")
+			}
+			for _, sh := range shells(t) {
+				t.Run(sh.name, func(t *testing.T) {
+					t.Setenv(recordFileEnv, filepath.Join(t.TempDir(), "args.json"))
+					t.Setenv(trapDirEnv, f.dir)
+					t.Setenv("PATH", f.exeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+					_, _ = runShell(t, sh, f.dir, command)
+					if len(f.markers(t)) == 0 {
+						t.Errorf("the stand-in in the folder did not run without the variable; the trap cannot prove the variable works")
+					}
+				})
+			}
+		})
 	}
-	text := string(guide)
+}
+
+// The commands in docs/harnesses.md are the ones Settings shows, so a copied guide command runs
+// what the app would show.
+func TestWindowsGuideCommandsAreTheSettingsCommands(t *testing.T) {
+	guide := readGuide(t)
 	const guidePath = `C:\Rolecall Files\Workspace`
 	for _, client := range aiClients {
 		t.Run(client.id, func(t *testing.T) {
 			command := addMCPCommand(client.add, guidePath, true)
-			if !strings.Contains(text, "\n"+command+"\n") {
+			if !strings.Contains(guide, "\n"+command+"\n") {
 				t.Fatalf("docs/harnesses.md has no line %q", command)
 			}
-			exeDir, _ := standIns(t, client.id)
+			f := newFixture(t, client.id)
 			for _, sh := range shells(t) {
-				got := runClientCommand(t, sh, client.id, exeDir, command)
-				if want := expectedAddArgs(client.id, guidePath); !slices.Equal(got, want) {
-					t.Errorf("%s: client received %q, want %q", sh.name, got, want)
+				for _, launcher := range []string{"exe", "cmd"} {
+					got, out := f.launch(t, sh, launcher, command)
+					if want := expectedAddArgs(client.id, guidePath); !slices.Equal(got, want) {
+						t.Errorf("%s/%s: client received %q, want %q\noutput: %s", sh.name, launcher, got, want, out)
+					}
 				}
 			}
 		})
 	}
 }
 
-// The skill links with the Owner's home folder as $HOME, for Claude Code's folder and the
-// shared one, with a Plugin folder whose name holds the special characters.
+// The skill links with the Owner's home folder as $HOME, for Claude Code's folder and the shared
+// one, with a Plugin folder whose name holds the special characters.
 func TestWindowsSkillCommandLinksThePluginSkill(t *testing.T) {
 	for _, dir := range []string{".claude", ".agents"} {
 		t.Run(dir, func(t *testing.T) {
@@ -223,7 +300,7 @@ func TestWindowsSkillCommandLinksThePluginSkill(t *testing.T) {
 				}
 				writeFile(t, skill, "SKILL.md", "---\nname: rolecall\n---\n")
 
-				if out, err := runShell(t, sh, installSkillCommand(dir, skill, true)); err != nil {
+				if out, err := runShell(t, sh, "", installSkillCommand(dir, skill, true)); err != nil {
 					t.Fatalf("%s: %v\n%s", sh.name, err, out)
 				}
 				if _, err := os.Stat(filepath.Join(home, dir, "skills", "rolecall", "SKILL.md")); err != nil {
@@ -236,12 +313,8 @@ func TestWindowsSkillCommandLinksThePluginSkill(t *testing.T) {
 
 // The skill snippet in docs/harnesses.md runs as written, with the Plugin path filled in.
 func TestWindowsGuideSkillSnippetRuns(t *testing.T) {
-	guide, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "harnesses.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var snippet string
-	for _, block := range powershellBlocks(string(guide)) {
+	for _, block := range powershellBlocks(readGuide(t)) {
 		if strings.Contains(block, "Junction") {
 			snippet = block
 		}
@@ -260,7 +333,7 @@ func TestWindowsGuideSkillSnippetRuns(t *testing.T) {
 		}
 		writeFile(t, skill, "SKILL.md", "---\nname: rolecall\n---\n")
 		script := strings.Replace(snippet, placeholder, shellPath(skill, true), 1)
-		if out, err := runShell(t, sh, script); err != nil {
+		if out, err := runShell(t, sh, "", script); err != nil {
 			t.Fatalf("%s: %v\ncommand: %s\n%s", sh.name, err, script, out)
 		}
 		if _, err := os.Stat(filepath.Join(home, ".agents", "skills", "rolecall", "SKILL.md")); err != nil {

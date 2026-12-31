@@ -17,8 +17,9 @@ func TestWindowsMCPCommandRunsTheClientThroughCmd(t *testing.T) {
 		t.Run(client.id, func(t *testing.T) {
 			const workspace = `C:\My Workspace`
 			command := addMCPCommand(client.add, workspace, true)
-			if !strings.HasPrefix(command, "cmd /c --% "+client.id+" ") || !strings.HasSuffix(command, ` --dir "`+workspace+`"`) {
-				t.Errorf("expected cmd /c with the client and a quoted Workspace argument, got %q", command)
+			const want = "$env:NoDefaultCurrentDirectoryInExePath = 1; cmd /d /v:off /c --% "
+			if !strings.HasPrefix(command, want+client.id+" ") || !strings.HasSuffix(command, ` --dir "`+workspace+`"`) {
+				t.Errorf("expected the variable, cmd /d /v:off /c --%% and a quoted Workspace argument, got %q", command)
 			}
 		})
 	}
