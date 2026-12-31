@@ -51,7 +51,7 @@ const (
 // file is the Owner's own.
 func workspacePart(rel string) bool {
 	part, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
-	return slices.Contains(workspaceNames(), part) || slices.Contains(sealedNames, part)
+	return slices.Contains(workspaceNames(), part) || part != archivedJournalName && slices.Contains(sealedNames, part)
 }
 
 // managed reports a path that may be Rolecall's, and so has to be in the first backup in full:
@@ -175,6 +175,21 @@ func newWholeCopy(root string, extraReserved ...string) (*wholeCopy, error) {
 		w.aliases[name] = alias
 	}
 	return w, nil
+}
+
+// freeName is name, or the first like it that nothing in the Workspace folder has. Case is
+// ignored, as some disks do.
+func (w *wholeCopy) freeName(name string) (string, error) {
+	entries, err := os.ReadDir(w.root)
+	if err != nil {
+		return "", err
+	}
+	ext := filepath.Ext(name)
+	free := name
+	for n := 2; slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return strings.EqualFold(e.Name(), free) }); n++ {
+		free = fmt.Sprintf("%s-%d%s", strings.TrimSuffix(name, ext), n, ext)
+	}
+	return free, nil
 }
 
 func (w *wholeCopy) stored(rel string) string {
@@ -535,6 +550,18 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch 
 				sqlite = databaseFiles
 				keep = []string{databaseName}
 				database[databaseName] = backupEntry{kind: heldFile, is: sum, stored: databaseName}
+				// Listed under a name of its own, so a restore checks it and SQLite never applies it.
+				name, err := w.freeName(archivedJournalName)
+				if err != nil {
+					return err
+				}
+				if sum, err = archiveBackupJournal(root, stage, name); err != nil {
+					return err
+				}
+				if sum != "" {
+					keep = append(keep, name)
+					database[name] = backupEntry{kind: heldFile, is: sum, stored: name}
+				}
 			}
 		}
 		w.skips = skipping(sqlite)
@@ -580,9 +607,6 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch 
 			return err
 		}
 		if forUpdate {
-			if _, err := archiveBackupJournal(root, stage); err != nil {
-				return err
-			}
 			seal, err := readRegular(filepath.Join(stage, backupSeal))
 			if err != nil {
 				return err

@@ -19,6 +19,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/private"
 	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 	"runtime"
 )
 
@@ -57,7 +58,7 @@ var backupNames = []string{versionsDir, resumeSourcesDir, originalDir}
 var activityNames = []string{ActivityFile, activityKept, FeedbackFile}
 
 // sealedNames are the parts a backup's seal covers beside the Workspace contract.
-var sealedNames = append([]string{versionsDir, resumeSourcesDir, databaseName, originalDir}, activityNames...)
+var sealedNames = append([]string{versionsDir, resumeSourcesDir, databaseName, originalDir, archivedJournalName}, activityNames...)
 
 // Backup takes a SQLite snapshot under the Workspace lock, then copies the managed files
 // without it, so other writers wait only for the snapshot. The files must still be as
@@ -84,6 +85,10 @@ func (s *Store) BackupReport(dest string) (note string, err error) {
 
 // snapshotDatabase configures the destination before SQLite writes its first page.
 func snapshotDatabase(db *sql.DB, path string) error {
+	path, err := Absolute(path)
+	if err != nil {
+		return err
+	}
 	ctx := context.Background()
 	conn, err := db.Conn(ctx)
 	if err != nil {
@@ -105,38 +110,49 @@ func snapshotDatabase(db *sql.DB, path string) error {
 		if err != nil {
 			return err
 		}
-		_, err = snapshot.Step(-1)
-		return errors.Join(err, snapshot.Finish())
+		if _, err = snapshot.Step(-1); err != nil {
+			_ = snapshot.Finish() // it repeats the error
+			return err
+		}
+		return snapshot.Finish()
 	})
+	var sqliteErr *sqlite.Error
+	if errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_FULL {
+		return errDiskFull
+	}
 	if err != nil {
 		return err
 	}
 	return finishStagedDatabase(filepath.Dir(path))
 }
 
+var errDiskFull = errors.New("the disk is full, so the database was not copied. Free some space, then try again")
+
 const archivedJournalName = "unapplied-sqlite-journal.bin"
 
-// archiveBackupJournal keeps data left after recovery apart from SQLite's files.
-func archiveBackupJournal(root, stage string) (bool, error) {
+// archiveBackupJournal keeps data left after recovery as name, apart from SQLite's files. It
+// returns the SHA-256 of what it kept, or "" when there is nothing to keep.
+func archiveBackupJournal(root, stage, name string) (string, error) {
 	path := filepath.Join(root, databaseName+"-journal")
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
+		return "", nil
 	}
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	if !info.Mode().IsRegular() {
-		return false, fmt.Errorf("expected a regular %s", filepath.Base(path))
+		return "", fmt.Errorf("expected a regular %s", filepath.Base(path))
 	}
 	if info.Size() == 0 {
-		return false, nil
+		return "", nil
 	}
 	batch := &durableBatch{}
-	if _, err := copyHashed(path, filepath.Join(stage, archivedJournalName), batch); err != nil {
-		return false, err
+	sum, err := copyHashed(path, filepath.Join(stage, name), batch)
+	if err != nil {
+		return "", err
 	}
-	return true, batch.sync()
+	return sum, batch.sync()
 }
 
 // backup is Backup. exposed is why others may read the backup, or nil.
@@ -151,12 +167,12 @@ func (s *Store) backup(dest string, archived *bool) (exposed, err error) {
 			if err := snapshotDatabase(s.db, db); err != nil {
 				return err
 			}
-			kept, err := archiveBackupJournal(s.root, stage)
+			kept, err := archiveBackupJournal(s.root, stage, archivedJournalName)
 			if err != nil {
 				return err
 			}
 			if archived != nil {
-				*archived = kept
+				*archived = kept != ""
 			}
 			if err := os.Chmod(db, privateFileMode); err != nil {
 				return err
