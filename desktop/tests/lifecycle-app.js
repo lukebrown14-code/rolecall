@@ -378,6 +378,21 @@ const commands = {
       ({ resourceType }, reply) => reply({ cancel: resourceType === "mainFrame" }));
     void window.loadURL("about:srcdoc").catch(() => {});
   },
+  // A second blank page cancels the recovery from the first while it is still loading.
+  async blankTwice(window) {
+    const { webContents } = window;
+    let asked;
+    const recovering = new Promise((resolve) => { asked = resolve; });
+    webContents.session.webRequest.onBeforeRequest({ urls: ["http://127.0.0.1/*"] }, ({ resourceType }, reply) => {
+      if (resourceType !== "mainFrame") return reply({});
+      asked();
+      setTimeout(() => reply({}), 500);
+    });
+    const blank = () => window.loadURL("about:blank").catch(() => {});
+    void blank();
+    await recovering;
+    await blank();
+  },
   downloadLinks: (window) => {
     window.webContents.downloadURL(new URL("/local-download", window.webContents.getURL()).href);
     window.webContents.downloadURL(new URL("/foreign-download", window.webContents.getURL()).href);

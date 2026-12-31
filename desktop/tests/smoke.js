@@ -102,6 +102,13 @@ async function waitFor(contents, expression, message) {
   assert.fail(message);
 }
 
+// Clicks in the same step as the check, so that a live refresh cannot replace the button between them.
+const clickWhenReady = (contents, selector) => waitFor(contents, `(() => {
+  const button = document.querySelector(${JSON.stringify(selector)});
+  button?.click();
+  return Boolean(button);
+})()`, `${selector} did not appear`);
+
 async function until(check, message, limit = 15_000) {
   const deadline = Date.now() + limit;
   do {
@@ -278,7 +285,7 @@ async function openJobLink(contents) {
     assert.deepEqual(messages.map(m => m.message), ["Open this link?"]);
     assert.equal(messages[0].buttons[messages[0].defaultId], "Cancel");
     assert.equal(messages[0].cancelId, messages[0].defaultId);
-    assert.equal(messages[0].detail, "Host: example.test\nhttps://example.test/jobs/observatory");
+    assert.equal(messages[0].detail, "Host: example.test\nAddress: https://example.test/jobs/observatory");
     held = undefined;
     release();
     await requestLink();
@@ -348,8 +355,24 @@ async function openJobLink(contents) {
       assert.equal(lines[0], "Host: example.test");
       assert.equal(lines.at(-1), "(Address shortened)");
       assert.ok(lines.every(line => line.length <= 80));
+      assert.ok(lines.length <= 8, `The message has ${lines.length} lines`);
       await contents.executeJavaScript(`void (${link}.href = "https://example.test/jobs/observatory")`);
     }
+
+    // The end of one long part of a host must not look like a host of its own.
+    input("Enter");
+    await expectLink("Reset refusals", requestLink);
+    const host = `${"a".repeat(60)}.${"b".repeat(9)}.notbank.example`;
+    await contents.executeJavaScript(`void (${link}.href = "https://${host}/")`);
+    await expectConfirmation("Confirm a long host");
+    assert.deepEqual(messages.at(-1).detail.split("\n").slice(0, 2),
+      [`Host: ${"a".repeat(60)}.${"b".repeat(9)}.`, "notbank.example"]);
+    input("Enter");
+    await contents.executeJavaScript(`void (${link}.href = "https://" + "a.".repeat(3000) + "example/")`);
+    await requestLink();
+    assert.equal(messages.at(-1).message, "This link is too long to open.");
+    assert.ok(messages.at(-1).detail.split("\n").length <= 11, "A long host makes the message too tall");
+    await contents.executeJavaScript(`void (${link}.href = "https://example.test/jobs/observatory")`);
 
     input("Enter");
     await expectLink("Reset refusals", requestLink);
@@ -398,12 +421,7 @@ async function openJobLink(contents) {
 
 async function changeTheme(window, mode) {
   const contents = window.webContents;
-  await waitFor(contents, `(() => {
-    const button = document.querySelector('#more-theme button[value="${mode}"]');
-    if (!button) return false;
-    button.click();
-    return true;
-  })()`, `The ${mode} theme choice is missing`);
+  await clickWhenReady(contents, `#more-theme button[value="${mode}"]`);
   await until(async () => nativeTheme.themeSource === mode &&
     await contents.executeJavaScript(`document.documentElement.classList.contains(${JSON.stringify(mode)}) === ${mode !== "system"}`),
   `The window did not apply the ${mode} theme`);
@@ -435,9 +453,10 @@ async function downloadFiles(window) {
   })()`);
   assert.ok(details, "There was no built PDF to download");
   const selected = process.env.ROLECALL_TEST_DOWNLOADS;
+  const builtPDF = '#application-files button[aria-label^="Download the built"]';
 
   // A missing folder gives a clear reason and offers the native folder picker.
-  await contents.executeJavaScript(`document.querySelector('#application-files button[aria-label^="Download the built"]').click()`);
+  await clickWhenReady(contents, builtPDF);
   await waitFor(contents, '!!document.querySelector("#dialog-body .error-text")', "The missing Downloads folder was not explained");
   const folderError = await contents.executeJavaScript('document.querySelector("#dialog-body .error-text").textContent');
   assert.match(folderError, /does not exist/);
@@ -445,33 +464,33 @@ async function downloadFiles(window) {
     assert.equal(options.title, "Choose Downloads folder");
     return { canceled: false, filePaths: [selected] };
   };
-  await contents.executeJavaScript('document.querySelector("#dialog-body button.button-primary").click()');
+  await clickWhenReady(contents, "#dialog-body button.button-primary");
   await waitFor(contents, 'document.querySelector("#feedback")?.textContent.includes("Saved Downloads:")',
     "The Downloads folder picker did not save the chosen folder");
   const savedPath = path.join(selected, details.name);
-  await contents.executeJavaScript(`document.querySelector('#application-files button[aria-label^="Download the built"]').click()`);
+  await clickWhenReady(contents, builtPDF);
   await until(() => existsSync(savedPath), "The chosen folder did not receive the PDF");
   await waitFor(contents, 'document.querySelector("#feedback")?.textContent.includes("Saved ")',
     "The downloaded PDF did not report a save");
   const original = readFileSync(savedPath);
 
   // A clash pauses for the Owner and Skip keeps the existing bytes.
-  await contents.executeJavaScript(`document.querySelector('#application-files button[aria-label^="Download the built"]').click()`);
+  await clickWhenReady(contents, builtPDF);
   await waitFor(contents, 'document.querySelector("#dialog-body")?.textContent.includes("already exists")',
     "A single-file name clash was not shown");
-  await contents.executeJavaScript('document.querySelector(\'#dialog-body button[name="action"][value="skip"]\').click()');
+  await clickWhenReady(contents, '#dialog-body button[name="action"][value="skip"]');
   await waitFor(contents, 'document.querySelector("#feedback")?.textContent.includes("Skipped")',
     "The Owner could not keep the existing file");
   assert.deepEqual(readFileSync(savedPath), original, "Skip replaced the existing file");
 
   // Download all warns about the same name, then records the Owner's choice.
-  await contents.executeJavaScript('document.querySelector("#download-all-pdfs").click()');
+  await clickWhenReady(contents, "#download-all-pdfs");
   await waitFor(contents, 'document.querySelector("#dialog-body")?.textContent.includes("already exists")',
     "Download all did not warn about a name clash");
-  await contents.executeJavaScript('document.querySelector(\'#dialog-body button[name="action"][value="skip"]\').click()');
+  await clickWhenReady(contents, '#dialog-body button[name="action"][value="skip"]');
   await waitFor(contents, 'document.querySelector("#feedback")?.textContent.includes("Skipped")',
     "Download all did not finish after the clash choice");
-  await contents.executeJavaScript('document.querySelector(\'#feedback button[aria-label^="Reveal"]\').click()');
+  await clickWhenReady(contents, '#feedback button[aria-label^="Reveal"]');
   await until(async () => existsSync(process.env.ROLECALL_TEST_REVEAL_LOG) ||
     await contents.executeJavaScript('document.querySelector("#feedback")?.textContent.includes("Could not reveal file")'),
   "Show in folder did not reach the file manager");
@@ -494,7 +513,7 @@ async function downloadFiles(window) {
       } else callback({});
     });
   });
-  await contents.executeJavaScript(`document.querySelector('#application-files button[aria-label^="Download the built"]').click()`);
+  await clickWhenReady(contents, builtPDF);
   release = await held;
   const closed = once(window, "closed");
   window.close();

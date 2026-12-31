@@ -342,18 +342,25 @@ async function openExternal(raw) {
 }
 
 const maxPageLinkLength = 8000;
+const maxHostLength = 253; // the longest name DNS allows
+
+// The host is broken after its dots, so that no line shows the end of one part as a name of its own.
+function hostLines(host) {
+  const shown = host.length > maxHostLength ? "…" + host.slice(-maxHostLength) : host;
+  return `Host: ${shown}`.match(/.{1,79}(?:\.|$)|.{1,80}/gu).join("\n");
+}
 
 async function showPageLink(window, raw, confirm, refuse, signal) {
   const url = externalURL(raw);
-  const tooLong = raw.length > maxPageLinkLength;
   const addressURL = URL.parse(raw);
+  const tooLong = raw.length > maxPageLinkLength || addressURL?.hostname.length > maxHostLength;
   if (addressURL) addressURL.username = addressURL.password = "";
   const address = (addressURL?.href ?? raw).replace(/[\p{Cc}\p{Cf}]/gu, "");
   const wrap = (text) => text.match(/.{1,80}/gu)?.join("\n") ?? "";
   const detail = [
-    addressURL?.host && wrap(`Host: ${addressURL.host}`),
-    wrap(address.slice(0, 480)),
-    address.length > 480 && "(Address shortened)",
+    addressURL?.host && hostLines(addressURL.host),
+    wrap(`Address: ${address.slice(0, 471)}`),
+    address.length > 471 && "(Address shortened)",
   ].filter(Boolean).join("\n");
   if (confirm && url && !tooLong) {
     const { response } = await dialog.showMessageBox(window, {
@@ -835,10 +842,12 @@ function startDesktop() {
         });
         window.once("show", closeNotice);
         let recovering = false;
+        let recovery;
+        // Another blank navigation cancels a recovery that is still loading, so each starts one.
         const recoverNavigation = () => {
-          if (recovering) return;
           recovering = true;
-          setImmediate(() => load(signIn.origin + signIn.pathname));
+          clearImmediate(recovery);
+          recovery = setImmediate(() => load(signIn.origin + signIn.pathname));
         };
         window.webContents.on("did-navigate", (_event, url) => {
           if (localAddress(url, signIn.origin)) recovering = false;
@@ -847,7 +856,7 @@ function startDesktop() {
         window.webContents.on("did-fail-load", (_event, code, _description, url, isMainFrame) => {
           if (!isMainFrame || code === -3 || !url) return;
           if (!localAddress(url, signIn.origin)) recoverNavigation();
-          else if (recovering) stopped();
+          else if (recovering && !stopping) stopped();
         });
         window.webContents.on("render-process-gone", () => {
           queuedReload = undefined;

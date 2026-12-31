@@ -1,6 +1,8 @@
 // A refused save from a record stays on screen, with the Application's name, whenever another
 // record is opened. smoke.sh runs this in Electron, on the hidden display, after smoke.js.
 const assert = require("node:assert/strict");
+const { createSocket } = require("node:dgram");
+const { once } = require("node:events");
 const { cpSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
@@ -19,6 +21,35 @@ const notAnswering = /Rolecall is not answering/;
 const workspace = path.join(__dirname, "..", "refusal-workspace");
 const draft = "SWE/corella-pay-software-engineer-payments-platform-2026-11-05";
 const draftAt = "Corella Pay";
+
+// WebRTC could send UDP around the page's rules. A STUN server here must hear nothing, and must
+// hear from the same page once the window's setting is lifted. smoke.js cannot hold this check:
+// network.mjs refuses any UDP datagram in its trace.
+async function checkWebRTC(contents) {
+  const server = createSocket("udp4");
+  let datagrams = 0;
+  server.on("message", () => { datagrams++; });
+  server.bind(0, "127.0.0.1");
+  await once(server, "listening");
+  const gather = () => contents.executeJavaScript(`(async () => {
+    const peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:${server.address().port}" }] });
+    peer.createDataChannel("test");
+    await peer.setLocalDescription(await peer.createOffer());
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    peer.close();
+  })()`);
+  const policy = contents.getWebRTCIPHandlingPolicy();
+  try {
+    await gather();
+    assert.equal(datagrams, 0, "The app window sent WebRTC UDP");
+    contents.setWebRTCIPHandlingPolicy("default");
+    await gather();
+    assert.ok(datagrams > 0, "The WebRTC control sent nothing, so the check proves nothing");
+  } finally {
+    contents.setWebRTCIPHandlingPolicy(policy);
+    server.close();
+  }
+}
 
 async function test(window) {
   const contents = window.webContents;
@@ -110,6 +141,7 @@ async function test(window) {
     `${refusal}.test(document.querySelector("#record-body .follow-up-error").textContent)`, message);
 
   await until('document.querySelector("h1")?.textContent.trim() === "Today"', "Today did not load");
+  await checkWebRTC(contents);
 
   // No live refresh comes of its own accord: one can redraw the record under a click, or take
   // away the form a held request came from. The test asks for each refresh it needs. The
