@@ -42,6 +42,11 @@ const MPDelay = 300 * time.Millisecond
 // MaxPostings caps the postings read from one board, however many it sends.
 const MaxPostings = 1000
 
+// BoardMaxBytes caps a board source's body. Public Greenhouse and Ashby feeds measured on
+// 2026-12-31 ran to 8.7 MB, past the shared guard's 2 MB, so a Sweep source is read further
+// than an ordinary ad page, which keeps MaxBytes.
+const BoardMaxBytes = 10_000_000
+
 const platformMichaelPage = "michaelpage"
 
 // capped is at most MaxPostings of what a board listed.
@@ -223,10 +228,13 @@ func StripHTML(page string) string {
 	return strings.TrimSpace(text)
 }
 
-// Get fetches a URL for the Sweep, raising a SourceError so a dead source is never
-// mistaken for an empty one.
-func (f Fetcher) Get(ctx context.Context, url string, timeout time.Duration) (string, error) {
-	body, err := f.Fetch(ctx, url, FetchOptions{Timeout: timeout, UserAgent: SweepUA})
+// getFetch is Get and GetBoard's shared body: a Sweep fetch turned into a SourceError so a
+// dead source is never mistaken for an empty one. opts already holds MaxBytes and
+// RefuseOverLimit; only Timeout and UserAgent are filled here.
+func (f Fetcher) getFetch(ctx context.Context, url string, timeout time.Duration, opts FetchOptions) (string, error) {
+	opts.Timeout = timeout
+	opts.UserAgent = SweepUA
+	body, err := f.Fetch(ctx, url, opts)
 	if err == nil {
 		return body, nil
 	}
@@ -243,6 +251,18 @@ func (f Fetcher) Get(ctx context.Context, url string, timeout time.Duration) (st
 		label = " [" + access + "]"
 	}
 	return "", NewSourceError(fetchErr.Message+label, access)
+}
+
+// Get fetches a URL for the Sweep, raising a SourceError so a dead source is never
+// mistaken for an empty one. It reads an ordinary page: at most MaxBytes, cut off beyond.
+func (f Fetcher) Get(ctx context.Context, url string, timeout time.Duration) (string, error) {
+	return f.getFetch(ctx, url, timeout, FetchOptions{})
+}
+
+// GetBoard fetches one board API feed, read up to BoardMaxBytes and refused as too_large,
+// naming the limit, when a feed is larger than the board cap.
+func (f Fetcher) GetBoard(ctx context.Context, url string, timeout time.Duration) (string, error) {
+	return f.getFetch(ctx, url, timeout, FetchOptions{MaxBytes: BoardMaxBytes, RefuseOverLimit: true})
 }
 
 // GetQuiet is Get for an optional per-ad fetch: "" on failure, never an error.
@@ -509,21 +529,23 @@ type Platform struct {
 }
 
 // Platforms is the single registration point for a new platform:
-// name -> collector and default targets. wantsContent decides which SmartRecruiters
+// name -> collector and default targets. boardGet reads a board API feed (up to
+// BoardMaxBytes); get reads everything else an ordinary Sweep page, such as a Michael Page
+// category page, and quiet a per-ad fetch. wantsContent decides which SmartRecruiters
 // postings earn a second fetch; ctx ends the pauses between ad fetches.
-func Platforms(ctx context.Context, get Getter, quiet Quiet, wantsContent func(string) bool) []Platform {
+func Platforms(ctx context.Context, boardGet, get Getter, quiet Quiet, wantsContent func(string) bool) []Platform {
 	return []Platform{
 		{Name: "greenhouse", Defaults: Greenhouse, Collect: func(t string) ([]Candidate, error) {
-			return FromGreenhouse(t, get)
+			return FromGreenhouse(t, boardGet)
 		}},
 		{Name: "ashby", Defaults: Ashby, Collect: func(t string) ([]Candidate, error) {
-			return FromAshby(t, get)
+			return FromAshby(t, boardGet)
 		}},
 		{Name: "lever", Defaults: Lever, Collect: func(t string) ([]Candidate, error) {
-			return FromLever(t, get)
+			return FromLever(t, boardGet)
 		}},
 		{Name: "smartrecruiters", Defaults: SmartRecruiters, Collect: func(t string) ([]Candidate, error) {
-			return FromSmartRecruiters(t, get, quiet, wantsContent)
+			return FromSmartRecruiters(t, boardGet, quiet, wantsContent)
 		}},
 		{Name: platformMichaelPage, Defaults: MichaelPage, Collect: func(t string) ([]Candidate, error) {
 			return FromMichaelPage(ctx, t, get, quiet, MPDelay)
