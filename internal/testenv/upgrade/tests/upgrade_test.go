@@ -21,10 +21,11 @@ func TestMain(m *testing.M) { testenv.Main(m) }
 
 const fixtures = "../../../../fixtures"
 
-// The two made to hold something in every place an Owner can put it
+// Those made to hold something in every place an Owner can put it
 // (fixtures/old-releases/README.md). The damage tests use them.
 const (
 	fullDatabase = "v0.11.2, every place filled"
+	fullLast     = "v0.12, every place filled"
 	fullFiles    = "before the database, every place filled"
 	// Made from v0.7.4's, with Applications added that kept no Status history.
 	emptyHistories = "before the database, an empty Status history"
@@ -46,6 +47,7 @@ func collected() map[string]func(testing.TB) string {
 		"v0.9.0":     "old-releases/v0.9.0",
 		"v0.10.1":    "old-releases/v0.10.1",
 		fullDatabase: "old-releases/v0.11.2-full",
+		fullLast:     "old-releases/v0.12-full",
 		fullFiles:    "old-releases/v0.7.4-full",
 	} {
 		found[name] = func(t testing.TB) string {

@@ -95,6 +95,7 @@ func read(root string) (Original, error) {
 		if original.version, original.rows, err = readRows(root); err != nil {
 			return Original{}, err
 		}
+		r.version = original.version
 		err = r.database()
 	} else {
 		r.fromFiles()

@@ -40,6 +40,8 @@ type reader struct {
 	root  string
 	db    *sql.DB
 	facts facts
+	// version is the database's schema version.
+	version int
 	// written is what Original.written holds.
 	written map[string][]string
 	// draftNewer, deleted and submissions are what Original holds by these names.
@@ -256,6 +258,20 @@ func (r *reader) settings() {
 			for _, link := range links {
 				r.facts.add(link, "trustedlinks")
 			}
+		case "source_confirmations":
+			confirmed := map[string]json.RawMessage{}
+			r.err = errorsFirst(r.err, json.Unmarshal([]byte(value), &confirmed))
+			for source, c := range confirmed {
+				r.facts.set(canonical(c), "source confirmed", source)
+			}
+		case "source_reads":
+			boards := map[string]map[string]json.RawMessage{}
+			r.err = errorsFirst(r.err, json.Unmarshal([]byte(value), &boards))
+			for platform, targets := range boards {
+				for target, read := range targets {
+					r.facts.set(canonical(read), "board read", platform, target)
+				}
+			}
 		case "settings_history":
 			var history []struct {
 				Version        int64
@@ -318,11 +334,18 @@ func (r *reader) events() {
 }
 
 func (r *reader) search() {
-	r.each("SELECT t.name,s.ad_key,s.reason FROM skipped_ads s JOIN tracks t ON t.id=s.track_id", func(v []string) {
+	// A database from before schema 4 has no details, and must be shown as having none.
+	details := "'','','','',''"
+	if r.version >= skipDetailsVersion {
+		details = "s.title,s.company,s.url,s.skipped_on,s.preferences_revision"
+	}
+	r.each("SELECT t.name,s.ad_key,s.reason,"+details+" FROM skipped_ads s JOIN tracks t ON t.id=s.track_id", func(v []string) {
 		if !slices.ContainsFunc(skippedAds, func(ad skippedAd) bool { return ad.key() == v[1] }) {
 			r.err = errorsFirst(r.err, fmt.Errorf("skipped ad %s: add the ad it is to skippedAds", v[1]))
 		}
-		r.facts.set(v[2], "skip", v[0], v[1])
+		kept := entry(v[2], v[3], v[4], v[5], v[6], v[7])
+		r.facts.set(kept, "skip", v[0], v[1])
+		r.facts.set(kept, "skip listed", v[0], v[1])
 	})
 	r.each("SELECT t.name FROM paused_tracks p JOIN tracks t ON t.id=p.track_id", func(v []string) { r.facts.set("paused", "paused", v[0]) })
 	r.each("SELECT coalesce(t.name,''),p.category,coalesce(p.value,'') FROM search_preferences p LEFT JOIN tracks t ON t.id=p.track_id", func(v []string) {

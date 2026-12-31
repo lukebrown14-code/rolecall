@@ -151,14 +151,21 @@ const anySent = "jobs/*/*/sent"
 // and returns what the backup cannot hold in full, by path. Everything else must come back.
 var oddContents = map[string]struct {
 	put func(t *testing.T, root string) (named []string)
-	// refused are the releases whose Workspace does not open with this in it: v0.11.2, as
-	// tried with a build of it, does not open these either.
+	// refused are the releases whose Workspace does not open with this in it, as its database
+	// has to be upgraded first. v0.11.2 did not open the older ones either, as tried with a
+	// build of it, nor main before v0.12 the one of v0.11.
 	refused []string
 	// unheld is something Rolecall manages that cannot be copied in full. No Workspace opens
-	// with it, though v0.11 may open some: V1 goes nowhere without a full backup of those.
+	// with it, though v0.12 may open some: V1 goes nowhere without a full backup of those.
 	unheld bool
 }{
 	"nothing odd": {put: func(*testing.T, string) []string { return nil }},
+	"an ad v0.12 fetched and kept": {put: func(t *testing.T, root string) []string {
+		dir := filepath.Join(root, store.FetchedAdsDir)
+		putText(t, filepath.Join(dir, ".gitignore"), "*\n")
+		putText(t, filepath.Join(dir, "0123456789abcdef0123456789abcdef"), "{}")
+		return nil
+	}},
 	"unreadable file among the parts": {put: func(t *testing.T, root string) []string {
 		putText(t, filepath.Join(root, "cv", "private.txt"), "private")
 		unreadable(t, filepath.Join(root, "cv", "private.txt"))
@@ -296,7 +303,7 @@ var oddContents = map[string]struct {
 var upgraded = oldReleases[1:]
 
 func TestOddContentsOpenAsInTheLastReleaseWithABackupOfEverything(t *testing.T) {
-	for _, release := range append(slices.Clone(oldReleases), v011) {
+	for _, release := range append(slices.Clone(oldReleases), lastRelease) {
 		plain := applications(t, copyOf(t, release))
 		for _, name := range slices.Sorted(maps.Keys(oddContents)) {
 			odd := oddContents[name]
@@ -415,12 +422,12 @@ func changeDatabase(t *testing.T, root string, statements ...string) error {
 // A database that SQLite cannot copy, but that opens, is kept as it is. Here a page of one
 // table is overwritten.
 func TestADamagedDatabaseThatOpensIsBackedUpAsItIs(t *testing.T) {
-	root := copyOf(t, v011)
+	root := copyOf(t, lastRelease)
 	path := filepath.Join(root, database)
-	if err := changeDatabase(t, root, "PRAGMA journal_mode=DELETE", "CREATE TABLE damaged(name TEXT)", "INSERT INTO damaged VALUES('one')"); err != nil {
+	if err := changeDatabase(t, root, "PRAGMA journal_mode=DELETE", "VACUUM", "CREATE TABLE damaged(name TEXT)", "INSERT INTO damaged VALUES('one')"); err != nil {
 		t.Fatal(err)
 	}
-	// A new table's one page is the file's last.
+	// With no page free, a new table's one page is the file's last.
 	b := []byte(fileText(t, path))
 	const page = 512 // the smallest a page is
 	for i := len(b) - page; i < len(b); i++ {
@@ -434,7 +441,7 @@ func TestADamagedDatabaseThatOpensIsBackedUpAsItIs(t *testing.T) {
 	if err := changeDatabase(t, root, "VACUUM INTO '"+filepath.Join(t.TempDir(), "copy")+"'"); err == nil {
 		t.Fatal("SQLite copies it all the same")
 	}
-	was, plain := fileText(t, filepath.Join(root, database)), applications(t, copyOf(t, v011))
+	was, plain := fileText(t, filepath.Join(root, database)), applications(t, copyOf(t, lastRelease))
 	if told := openAndClose(t, root).FirstOpenBackup(); !slices.Equal(told.Differs, []string{database}) {
 		t.Errorf("told %+v", told)
 	}
@@ -453,7 +460,7 @@ func TestADamagedDatabaseThatOpensIsBackedUpAsItIs(t *testing.T) {
 // A database that cannot be written opens in the last release. This one cannot record there
 // that it opened it, so it finds its backup again each time rather than save another.
 func TestADatabaseThatCannotBeWrittenOpensWithOneBackup(t *testing.T) {
-	root := copyOf(t, v011)
+	root := copyOf(t, lastRelease)
 	path := filepath.Join(root, database)
 	if err := os.Chmod(path, 0o400); err != nil {
 		t.Fatal(err)
@@ -470,10 +477,10 @@ func TestADatabaseThatCannotBeWrittenOpensWithOneBackup(t *testing.T) {
 	}
 }
 
-// v1Opened is a copy of the v0.11 fixture that this Rolecall has opened, and its backup.
+// v1Opened is a copy of the v0.12 fixture that this Rolecall has opened, and its backup.
 func v1Opened(t *testing.T) (root, backup string) {
 	t.Helper()
-	root = copyOf(t, v011)
+	root = copyOf(t, lastRelease)
 	if err := openAndClose(t, root).Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -485,8 +492,8 @@ func v1Opened(t *testing.T) (root, backup string) {
 func TestFilesFromAnOpenedWorkspaceDoNotStandInForABackup(t *testing.T) {
 	opened, _ := v1Opened(t)
 	for name, mix := range map[string]func(t *testing.T) string{
-		"its files copied over a v0.11 Workspace": func(t *testing.T) string {
-			root := copyOf(t, v011)
+		"its files copied over a v0.12 Workspace": func(t *testing.T) string {
+			root := copyOf(t, lastRelease)
 			for path, is := range contents(t, opened) {
 				if text, isFile := strings.CutPrefix(is, "file "); isFile {
 					putText(t, filepath.Join(root, path), text)
@@ -494,12 +501,12 @@ func TestFilesFromAnOpenedWorkspaceDoNotStandInForABackup(t *testing.T) {
 			}
 			return root
 		},
-		"its database replaced by one from v0.11": func(t *testing.T) string {
+		"its database replaced by one from v0.12": func(t *testing.T) string {
 			root := filepath.Join(t.TempDir(), "workspace")
 			if err := os.CopyFS(root, os.DirFS(opened)); err != nil {
 				t.Fatal(err)
 			}
-			putText(t, filepath.Join(root, database), fileText(t, filepath.Join(copyOf(t, v011), database)))
+			putText(t, filepath.Join(root, database), fileText(t, filepath.Join(copyOf(t, lastRelease), database)))
 			return root
 		},
 	} {
@@ -553,7 +560,7 @@ func TestASettingWithTheNameOfTheRecordStandsForNothingAndStays(t *testing.T) {
 	before := copyOf(t, beforeV08)
 	settings := filepath.Join(before, "workspace.json")
 	putText(t, settings, strings.Replace(fileText(t, settings), "{", `{"first_open_backup":`+imitation+`,`, 1))
-	current := copyOf(t, v011)
+	current := copyOf(t, lastRelease)
 	if err := changeDatabase(t, current, "INSERT INTO preferences VALUES('first_open_backup','"+imitation+"')"); err != nil {
 		t.Fatal(err)
 	}
@@ -587,7 +594,7 @@ func restoreOf(t *testing.T, backup string) (store.RestoreReport, error) {
 func TestARestoreIsNeverSaidToBeCompleteWhenItIsNot(t *testing.T) {
 	saved := func(t *testing.T) string {
 		t.Helper()
-		root := copyOf(t, v011)
+		root := copyOf(t, lastRelease)
 		putText(t, filepath.Join(root, "extra.txt"), "extra")
 		openAndClose(t, root)
 		return onlyBackup(t, root)
@@ -654,7 +661,7 @@ func TestARetriedImportCopiesAgainWhenAnyFileChanged(t *testing.T) {
 
 // A file that another program never stops writing does not keep the Owner out.
 func TestAFileThatKeepsChangingDoesNotStopTheOpen(t *testing.T) {
-	root := copyOf(t, v011)
+	root := copyOf(t, lastRelease)
 	busy := filepath.Join(root, "busy.log")
 	putText(t, busy, "0")
 	stop, stopped := make(chan struct{}), make(chan struct{})
@@ -689,7 +696,7 @@ func TestAFileThatKeepsChangingDoesNotStopTheOpen(t *testing.T) {
 func TestAWorkspaceWithAVeryLongNameIsBackedUp(t *testing.T) {
 	parent := t.TempDir()
 	root := filepath.Join(parent, strings.Repeat("é", 120))
-	if err := os.CopyFS(root, os.DirFS(filepath.Join(firstOpenFixtures, v011))); err != nil {
+	if err := os.CopyFS(root, os.DirFS(filepath.Join(firstOpenFixtures, lastRelease))); err != nil {
 		t.Skip("this system has no names that long:", err)
 	}
 	openAndClose(t, root)

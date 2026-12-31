@@ -247,6 +247,7 @@ func TestWorkspaceBackupSentCopies(t *testing.T) {
 }
 
 func TestBackupPickerOnlySuggestsPaths(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	parent := t.TempDir()
 	existing := filepath.Join(parent, "rolecall-backup-2026-11-01")

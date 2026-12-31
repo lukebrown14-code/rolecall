@@ -87,6 +87,11 @@ func shownEvents(s *store.Store, f facts) error {
 	return nil
 }
 
+// skipEntry is all that a Skipped ad says beside its Track and key.
+func skipEntry(ad store.SkippedAd) string {
+	return entry(ad.Reason, ad.Title, ad.Company, ad.URL, ad.Date, string(ad.PreferencesRevision))
+}
+
 func shownSearch(s *store.Store, f facts) error {
 	tracks, err := s.Tracks()
 	if err != nil {
@@ -99,11 +104,20 @@ func shownSearch(s *store.Store, f facts) error {
 	for _, track := range append([]string{""}, tracks...) {
 		for _, ad := range skippedAds {
 			// No reason given asks only for the saved one, and writes nothing.
-			reason, err := s.DiscoverySkip(track, ad.address, ad.company, ad.title, ad.text, "")
+			saved, err := s.DiscoverySkip(store.SkippedAd{Track: track, URL: ad.address, Company: ad.company, Title: ad.title}, ad.text)
 			if err != nil {
 				return err
 			}
-			f.set(reason, "skip", track, ad.key())
+			if saved.Reason != "" {
+				f.set(skipEntry(saved), "skip", track, ad.key())
+			}
+		}
+		listed, err := s.SkippedAds(track)
+		if err != nil {
+			return err
+		}
+		for _, ad := range listed {
+			f.set(skipEntry(ad), "skip listed", track, ad.AdKey)
 		}
 		if paused[track] {
 			f.set("paused", "paused", track)

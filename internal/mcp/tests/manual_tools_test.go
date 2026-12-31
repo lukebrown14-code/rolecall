@@ -92,7 +92,11 @@ func TestRecordedManualSearchesShowInTheNextReport(t *testing.T) {
       "location": "New South Wales",
       "status": "searched",
       "count": 0,
-      "note": ""
+      "note": "",
+      "results_url": "",
+      "site_total": null,
+      "jobs": null,
+      "source_address": "<key>"
     },
     {
       "source": "Careers",
@@ -100,12 +104,17 @@ func TestRecordedManualSearchesShowInTheNextReport(t *testing.T) {
       "location": "",
       "status": "blocked",
       "count": null,
-      "note": "Login <wall> & more"
+      "note": "Login <wall> & more",
+      "results_url": "",
+      "site_total": null,
+      "jobs": null,
+      "source_address": "<key>"
     }
   ]
 }
 `
-	if got := stamped.ReplaceAllString(text, `"recorded_at": "<at>"`); got != want {
+	keyed := regexp.MustCompile(`"source_address": "[0-9a-f]{16}"`)
+	if got := keyed.ReplaceAllString(stamped.ReplaceAllString(text, `"recorded_at": "<at>"`), `"source_address": "<key>"`); got != want {
 		t.Errorf("file =\n%s\nwant\n%s", got, want)
 	}
 	if runtime.GOOS != "windows" {
@@ -185,6 +194,19 @@ func TestRecordManualSearchRefusals(t *testing.T) {
 		"a long query":                 searched(map[string]any{"query": long(301)}),
 		"a long location":              searched(map[string]any{"location": long(301)}),
 		"a long note":                  note(map[string]any{"note": long(2001)}),
+		"a script link":                searched(map[string]any{"results_url": "javascript:alert(1)"}),
+		"a file link":                  searched(map[string]any{"results_url": "file:///etc/hosts"}),
+		"a link naming a user":         searched(map[string]any{"results_url": "https://jobs.example.test" + "@elsewhere.test/"}),
+		"a link with hidden text":      searched(map[string]any{"results_url": "https://jobs.example.test/\u202egnp"}),
+		"a long results link":          searched(map[string]any{"results_url": "https://jobs.example.test/" + long(2000)}),
+		"a negative total":             searched(map[string]any{"site_total": -1}),
+		"more jobs than the count":     searched(map[string]any{"count": 0, "jobs": []any{map[string]any{"title": "Analyst"}}}),
+		"too many jobs":                searched(map[string]any{"count": 500, "jobs": slices.Repeat([]any{map[string]any{"title": "Analyst"}}, 101)}),
+		"a job without a title":        searched(map[string]any{"jobs": []any{map[string]any{"title": " "}}}),
+		"a job with a long title":      searched(map[string]any{"jobs": []any{map[string]any{"title": long(301)}}}),
+		"a job with a script link":     searched(map[string]any{"jobs": []any{map[string]any{"title": "Analyst", "url": "javascript:alert(1)"}}}),
+		"blocked with jobs":            note(map[string]any{"jobs": []any{map[string]any{"title": "Analyst"}}}),
+		"a confirmation":               searched(map[string]any{"confirmed": true}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			// One bad result refuses the good one with it.

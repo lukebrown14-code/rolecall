@@ -81,6 +81,31 @@ func TestImportPreviewsAndPreservesHistoricalApplication(t *testing.T) {
 	}
 }
 
+func TestHistoricalImportIsExemptFromLaterTitleRules(t *testing.T) {
+	t.Parallel()
+	session, root := blankWorkspace(t, `{"tracks":["SWE"]}`)
+	const title = "Lead Quality Analyst"
+	imported := importRows(t, session, true, map[string]any{
+		"title": title, "company": "Paper Kite", "track": "SWE", "status": "Draft", "notes": "Owner's historical note.",
+	})
+	if len(imported) != 1 || imported[0].Action != "created" {
+		t.Fatalf("import = %+v", imported)
+	}
+	id := imported[0].ID
+	before := recordText(t, root, id)
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSearchRule(store.RuleExcludeTitles, "Lead"); err != nil {
+		t.Fatal(err)
+	}
+	out := decode[applyRulesOut](t, callTool(t, session, "apply_rules", map[string]any{"ids": []string{id}, "include_drafts": true}))
+	if len(out.Dismissed) != 0 || recordText(t, root, id) != before {
+		t.Fatalf("new title rule changed a historical record: %+v", out)
+	}
+}
+
 func TestImportDuplicateDecisionsMatchSavedApplications(t *testing.T) {
 	t.Parallel()
 	first := map[string]any{
