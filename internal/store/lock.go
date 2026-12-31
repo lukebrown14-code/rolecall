@@ -39,9 +39,9 @@ const lockWait = 10 * time.Second
 // placeShare is the part of the wait, one in this many, that a write stands in line at most.
 const placeShare = 2
 
-// yieldFor is how long a program that has just given the lock up stays out of line while
-// another is in it: time for that one to take the lock, and for a third to take the place.
-const yieldFor = 50 * time.Millisecond
+// yieldFor is how long a program that wrote while others waited stays out of line when it
+// comes back: more than the longest gap between two of their tries, and a try after it.
+const yieldFor = 100 * time.Millisecond
 
 // ErrLocked reports that other writers kept the Workspace lock for lockWait. The
 // os.PathError around it names the lock file.
@@ -111,8 +111,9 @@ type workspaceLock struct {
 	try func(*os.File) error
 	// place is openPlace; tests stand in for a program that is slow to look.
 	place func(*os.File) (try func() error, leave func())
-	// yieldUntil is when this Store next asks, after it gave the lock up to a program in
-	// line. Only the writer whose turn it is reads or sets it.
+	// waited is set once the write whose turn it is has had to wait for another program, and
+	// yieldUntil is when this Store next asks. Only the writer whose turn it is reads or sets them.
+	waited     bool
 	yieldUntil time.Time
 	// looked, which only tests set, runs in open between the look at the path and the open.
 	looked func()
@@ -271,6 +272,7 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 		<-l.turn
 		return nil, l.failure(ErrLocked)
 	}
+	l.waited = false
 	f, err := l.acquire(ctx)
 	// Some network disks have no locks. Writing goes on there, as it did before there was a
 	// lock: refusing would shut the Owner out of their own Workspace. The turn still keeps this
@@ -287,7 +289,7 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 		if !noLocks {
 			// Looked at while the lock is still had, so whoever is in line is still there.
 			try, leave := l.place(f)
-			if errors.Is(try(), errLockHeld) {
+			if l.waited || errors.Is(try(), errLockHeld) {
 				l.yieldUntil = time.Now().Add(yieldFor)
 			}
 			leave()
@@ -391,13 +393,13 @@ func (l *workspaceLock) await(ctx context.Context, f *os.File) error {
 // place up, once the lock is had. Without it a program that writes without a break takes the
 // lock back before a waiting one next looks, time after time, and the waiting one gives up.
 //
-// A program that has just given the lock up to one in line first stays out for yieldFor,
-// so that a third, already waiting, gets the place. With three programs, then, none is served
-// twice while another waits, if that one looks within yieldFor. Among four or more, who
-// next gets the place is chance.
-//
-// The place only orders those who wait; the lock alone keeps writers apart. So where no place
-// can be had, or none has come free in half of the wait, the lock is asked for regardless.
+// A program coming back for the lock lets waiting ones go first where it can see them: if,
+// as it gave the lock up, one was in line, or it had had to wait itself, it stays out of
+// line for yieldFor. This is not a strict queue. A program can occasionally be passed, and
+// who next gets the place among several is chance. A write that nothing else wants pays
+// nothing. The place only orders those who wait; the lock alone keeps writers apart. So
+// where no place can be had, or none has come free in half of the wait, the lock is asked
+// for regardless.
 func (l *workspaceLock) queue(ctx context.Context, f *os.File) (leave func(), err error) {
 	if rest := time.Until(l.yieldUntil); rest > 0 {
 		select {
@@ -420,6 +422,7 @@ func (l *workspaceLock) queue(ctx context.Context, f *os.File) (leave func(), er
 // times are short, and uneven so that two programs do not keep step.
 func (l *workspaceLock) pause(ctx context.Context) error {
 	const shortest, spread = time.Millisecond, 4 * time.Millisecond
+	l.waited = true
 	select {
 	case <-time.After(shortest + rand.N(spread)):
 		return nil

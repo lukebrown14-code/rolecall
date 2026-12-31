@@ -145,29 +145,41 @@ func (s *Store) EditApplication(folder string, edit ApplicationEdit, reason stri
 			return 0, err
 		}
 		var version int64
-		kept := false
-		keep := func(db execer) (err error) {
-			version, err = s.keepChange(db, was.id, recordChangesName, data, reason)
-			kept = err == nil
-			return err
+		done := false
+		// keep writes, in one transaction with the record, what is kept of it and the new
+		// Interest: all of an edit is made or none, and it waits for the disk only once, while
+		// other programs wait for the Workspace lock.
+		keep := func(tx *sql.Tx) (err error) {
+			if version, err = s.keepChange(tx, was.id, recordChangesName, data, reason); err != nil {
+				return err
+			}
+			if old.Interest != nil {
+				if err = s.assess(tx, folder, ownerInterestSQL, *edit.Interest, s.relativePath(folder)); err != nil {
+					return err
+				}
+			}
+			done = true
+			return nil
 		}
-		// One transaction for what is kept and the edit: each commit waits for the disk, and
-		// other programs wait for the Workspace lock meanwhile.
 		if record {
 			apply := func(r *applicationColumnsRow, _ Application) error { return edit.apply(r) }
-			if _, err = s.editRecord(folder, "", apply, func(tx *sql.Tx) error { return keep(tx) }); err != nil {
+			if _, err = s.editRecord(folder, "", apply, keep); err != nil {
 				return 0, err
 			}
 		}
-		if !kept {
-			if err = keep(s.db); err != nil {
-				return 0, err
-			}
+		if done {
+			return version, nil
 		}
-		if old.Interest != nil {
-			err = s.SetOwnerInterest(folder, *edit.Interest, *old.Interest)
+		// The record is not written: Interest is no column of it.
+		tx, err := s.db.Begin()
+		if err != nil {
+			return 0, err
 		}
-		return version, err
+		defer func() { _ = tx.Rollback() }()
+		if err = keep(tx); err != nil {
+			return 0, err
+		}
+		return version, tx.Commit()
 	})
 }
 

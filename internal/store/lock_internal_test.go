@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/fstest"
@@ -1040,121 +1041,64 @@ func TestALockFileThatWasDeletedIsNotTheLock(t *testing.T) {
 	}
 }
 
-// A program that writes again the moment it is done does not get in front of one that was
-// already waiting, however seldom that one gets to look.
-func TestAProgramThatWaitsIsServedBeforeOneThatComesBack(t *testing.T) {
-	busy, _ := lockBench(t)
-	waiting, err := Open(busy.Root())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = waiting.Close() })
-	asked, queued := make(chan struct{}), sync.Once{}
-	waiting.lock.try = func(f *os.File) error {
-		time.Sleep(50 * time.Millisecond) // a program that is slow to look again
-		err := tryLock(f)
-		queued.Do(func() { close(asked) })
-		return err
-	}
-	var served servedOrder
-	note := served.write(t)
-	done := make(chan error)
-	if err := busy.Exclusively(t.Context(), func(*Store) error {
-		go func() { done <- note(waiting, "waiting") }()
-		<-asked
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := note(busy, "busy"); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	served.want(t, "waiting", "busy")
-}
-
-// servedOrder is who got the Workspace lock, in turn. The race detector does not see that
-// the lock keeps the writers apart, so it has a mutex of its own.
-type servedOrder struct {
-	mu  sync.Mutex
-	who []string
-}
-
-// write makes a change through s that notes who it is.
-func (o *servedOrder) write(t *testing.T) func(s *Store, who string) error {
-	return func(s *Store, who string) error {
-		return s.Exclusively(t.Context(), func(*Store) error {
-			o.mu.Lock()
-			defer o.mu.Unlock()
-			o.who = append(o.who, who)
-			return nil
-		})
-	}
-}
-
-func (o *servedOrder) want(t *testing.T, want ...string) {
-	t.Helper()
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if !slices.Equal(o.who, want) {
-		t.Errorf("served %v, want %v", o.who, want)
-	}
-}
-
-// Of three programs, the one that waits behind the place is served before the one that
-// has just written comes round again, though it is slower to look.
-func TestAThirdProgramIsServedBeforeOneThatComesBack(t *testing.T) {
+// Programs that write without a break each get their turns: none is left waiting while the
+// others come back time after time. No order among them is promised, so what is counted is
+// how many writes of the others pass one that waits, and the bound is far above the few that
+// a stall of this machine could let by.
+func TestNoProgramWaitsLongWhileOthersKeepWriting(t *testing.T) {
 	first, _ := lockBench(t)
-	other := func() *Store {
+	stores := []*Store{first}
+	for range 2 {
 		s, err := Open(first.Root())
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = s.Close() })
-		return s
+		stores = append(stores, s)
 	}
-	second, third := other(), other()
-	inLine, held := make(chan struct{}), sync.Once{}
-	second.lock.try = func(f *os.File) error {
-		err := tryLock(f)
-		held.Do(func() { close(inLine) })
-		return err
-	}
-	behind, waits := make(chan struct{}), sync.Once{}
-	third.lock.place = func(f *os.File) (func() error, func()) {
-		try, leave := openPlace(f)
-		return func() error {
-			time.Sleep(10 * time.Millisecond) // slow to look, but within yieldFor
-			err := try()
-			if err != nil {
-				waits.Do(func() { close(behind) })
+	for _, s := range stores {
+		// Slow to look again once it has found the lock had, as on a busy machine: it then has
+		// next to no chance of finding it free between two writes of one that takes it straight
+		// back.
+		s.lock.try = func(f *os.File) error {
+			err := tryLock(f)
+			if errors.Is(err, errLockHeld) {
+				time.Sleep(30 * time.Millisecond) // well within yieldFor
 			}
 			return err
-		}, leave
-	}
-	var served servedOrder
-	note := served.write(t)
-	done := make(chan error)
-	if err := first.Exclusively(t.Context(), func(*Store) error {
-		go func() { done <- note(second, "second") }()
-		<-inLine
-		go func() { done <- note(third, "third") }()
-		<-behind
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := note(first, "first"); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		if err := <-done; err != nil {
-			t.Fatal(err)
 		}
 	}
-	served.want(t, "second", "third", "first")
+	const turns, bound = 12, 30
+	var written atomic.Int64 // writes made, by all
+	var unserved atomic.Int64
+	var tooLong atomic.Bool
+	unserved.Store(int64(len(stores)))
+	var wg sync.WaitGroup
+	for _, s := range stores {
+		wg.Go(func() {
+			// It goes on writing until the others have had their turns too.
+			for made := 0; unserved.Load() > 0 && !tooLong.Load(); {
+				asked := written.Load()
+				err := s.Exclusively(t.Context(), func(*Store) error {
+					if passed := written.Load() - asked; passed > bound && tooLong.CompareAndSwap(false, true) {
+						t.Errorf("%d writes of others passed one that was waiting", passed)
+					}
+					written.Add(1)
+					time.Sleep(5 * time.Millisecond)
+					return nil
+				})
+				if err != nil {
+					t.Error(err)
+					tooLong.Store(true)
+					return
+				}
+				if made++; made == turns {
+					unserved.Add(-1)
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // A place in line only orders those who wait. One that is never given up, as by a program

@@ -176,11 +176,6 @@ func (s *Store) editRecord(folder, attempt string, edit recordEdit, with ...func
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, also := range with {
-		if err = also(tx); err != nil {
-			return false, err
-		}
-	}
 	res, err := tx.Exec("UPDATE applications SET "+strings.Join(applicationColumns, "=?,")+"=?,next_at=?,next_what=?,track_id=(SELECT id FROM tracks WHERE name=?),revision=revision+1 WHERE id=? AND revision=?", args...)
 	if err != nil {
 		return false, err
@@ -197,6 +192,12 @@ func (s *Store) editRecord(folder, attempt string, edit recordEdit, with ...func
 	}
 	if a.Status == StatusApplied && was.app.Status != StatusApplied {
 		if err = s.recordApplied(tx, folder, attempt, was.id); err != nil {
+			return false, err
+		}
+	}
+	// Last, as it may change the revision that the update above matched.
+	for _, also := range with {
+		if err = also(tx); err != nil {
 			return false, err
 		}
 	}
