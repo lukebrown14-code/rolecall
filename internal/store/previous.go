@@ -92,16 +92,17 @@ func (s *Store) replace(path string, data []byte, mode os.FileMode, kept string,
 		}
 		return err
 	})
-	if err != nil {
+	if err != nil && !keptBoth(err) {
 		return err
 	}
+	both := err
 	if staged != nil {
 		err := staged.place()
 		if err == nil {
 			err = s.confirm(staged.path)
 		}
 		if err != nil {
-			return &UnfinishedError{InUse: filepath.Base(path), Kept: kept, Cause: err}
+			return withOther(&UnfinishedError{InUse: filepath.Base(path), Kept: kept, Cause: err}, both)
 		}
 	}
 	if s.keepsPrevious {
@@ -110,7 +111,7 @@ func (s *Store) replace(path string, data []byte, mode os.FileMode, kept string,
 	if previous != "" && s.kept != nil {
 		s.kept(previous)
 	}
-	return nil
+	return both
 }
 
 // alreadySaved answers a write of what path holds already. An earlier try may have left it there

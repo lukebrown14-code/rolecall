@@ -120,6 +120,17 @@ func (d deferredFiles) Rename(from, to string) error {
 	return nil
 }
 
+func (d deferredFiles) RenameNew(from, to string) error {
+	if err := d.osFiles.RenameNew(from, to); err != nil {
+		return err
+	}
+	d.batch.file(to)
+	d.batch.dir(filepath.Dir(to))
+	return nil
+}
+
+func (deferredFiles) Swap(string, string) error { return errNoSwap }
+
 func (d deferredFiles) Mkdir(path string, mode os.FileMode) error {
 	if err := os.Mkdir(path, mode); err != nil {
 		return err

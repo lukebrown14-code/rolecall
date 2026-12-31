@@ -137,6 +137,10 @@ local user and may use your Harness's provider according to that Harness's setti
   holds exactly what this server process last wrote to it, the copy already there stays, so a
   client's drafts do not push out the Owner's version. Only the Owner restores a copy from
   `.previous/`. A CV's replaced texts are also all kept for `restore_deleted_item`.
+- **Another program's save at the same moment.** When a file was saved elsewhere just as a tool
+  replaced it, both versions are kept. The result is the normal one, with a `warning` that says where
+  the other version is, under `.previous/`. Tell the Owner that path. A deletion is `refused` instead,
+  and the file stays (SCHEMA.md).
 - **Document history.** With migrated Applications, `document_history` accepts `id` and
   `file` (as for `read_application_file`, excluding notes). It lists `versions` newest
   first with the version ID, actor, reason, recording time, SHA-256 digest, current

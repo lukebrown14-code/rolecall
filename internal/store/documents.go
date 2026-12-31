@@ -97,33 +97,42 @@ func (s *Store) replaceDescribed(folder, file string, data []byte, key, was, val
 			return err
 		}
 	}
-	if err := s.WriteDocument(folder, file, data); err != nil {
-		if left, ok := errors.AsType[*UnfinishedError](err); ok && was != value {
+	both := error(nil)
+	if err := s.WriteDocument(folder, file, data); keptBoth(err) {
+		both = err // the text is in place, so the record follows
+	} else if err != nil {
+		made := Made(err)
+		if left, ok := errors.AsType[*UnfinishedError](err); ok && made && was != value {
 			left.Next = saveAgain(key) // the new text is there, and the record says nothing of it
 		}
-		if was == "" || was == value || unfinished(err) {
+		if was == "" || was == value || made {
 			return err
 		}
 		return errors.Join(err, mark(was))
 	}
 	if was == value {
-		return nil
+		return both
 	}
 	err = mark(value)
 	if err == nil {
-		return nil
+		return both
 	}
 	// Put back as it was, with no copy made of the text that did not go in.
 	plain := *s
 	plain.keepsPrevious = false
 	s, restored := &plain, error(nil)
 	if missing {
-		restored = s.fs().Remove(path)
+		restored = s.takeAway(path, keptInHistory, holding(data), nil)
 	} else {
 		restored = s.WriteDocument(folder, file, before)
 	}
 	switch {
-	case unfinished(restored):
+	case keptBoth(restored):
+		if was != "" {
+			err = errors.Join(err, mark(was))
+		}
+		return withOther(&UnfinishedError{InUse: file, Kept: keptInHistory, Cause: err, Next: "The change was not made. Make it again"}, restored)
+	case Made(restored):
 		// It is back, but the disk did not confirm it. The record stays as it is.
 		return errors.Join(err, &os.PathError{Op: opWrite, Path: path, Err: ErrNotDurable})
 	case restored != nil:
@@ -131,7 +140,7 @@ func (s *Store) replaceDescribed(folder, file string, data []byte, key, was, val
 		if missing {
 			left.Kept = ""
 		}
-		return left
+		return withOther(left, both)
 	case was != "":
 		restored = mark(was)
 	}

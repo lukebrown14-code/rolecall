@@ -40,18 +40,15 @@ func (s *Store) addManualSweep(name string, data []byte) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, name)
-	// Looked at again just before the rename, as the file took time to write.
-	err := atomicWriteIf(s.files, path, data, privateFileMode, func(string) error {
-		if err := s.unlinked(path); err != nil {
-			return err
-		}
-		exists, err := lexists(path)
-		if err == nil && exists {
-			err = &os.PathError{Op: opWrite, Path: path, Err: errors.New("is already there")}
-		}
-		return err
-	})
-	if err != nil {
+	if err := s.unlinked(path); err != nil {
+		return "", err
+	}
+	if exists, err := lexists(path); err != nil {
+		return "", err
+	} else if exists {
+		return "", &os.PathError{Op: opWrite, Path: path, Err: errors.New("is already there")}
+	}
+	if err := s.exchange(path, data, privateFileMode, nil, "", nil); err != nil {
 		return "", err
 	}
 	return path, nil

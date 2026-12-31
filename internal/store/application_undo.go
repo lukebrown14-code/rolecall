@@ -114,7 +114,7 @@ func (s *Store) PutEditBack(folder string, before, after EditFiles) error {
 				return err
 			}
 			left = s.putBack(folder, jdFile, before.JD, after.JD)
-			if left != nil && !unfinished(left) {
+			if left != nil && !Made(left) {
 				return left
 			}
 			now.Meta = blank
@@ -170,7 +170,7 @@ func (s *Store) putBack(folder, name string, to, was FileBytes) error {
 		if err := unchanged(""); err != nil {
 			return err
 		}
-		if err := s.fs().Remove(path); err != nil {
+		if err := s.takeAway(path, keptInHistory, holding(was.data), func() error { return unchanged("") }); err != nil {
 			return err
 		}
 		return s.confirmDeleted(path, keptInHistory)

@@ -2,8 +2,6 @@ package store
 
 import (
 	"context"
-	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,9 +41,14 @@ func (s *Store) IgnoreLockAndKept() (added []string, err error) {
 		if err := s.unlinked(path); err != nil {
 			return err
 		}
-		existing, err := os.ReadFile(path)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		old, err := readEarlier(path)
+		if err != nil {
 			return err
+		}
+		var existing []byte
+		mode := privateFileMode
+		if old != nil {
+			existing, mode = old.data, old.mode
 		}
 		have := map[string]bool{}
 		for line := range strings.SplitSeq(string(existing), "\n") {
@@ -64,7 +67,8 @@ func (s *Store) IgnoreLockAndKept() (added []string, err error) {
 			text += "\n"
 		}
 		text += strings.Join(added, "\n") + "\n"
-		return s.writePreservingMode(path, []byte(text), privateFileMode)
+		// The new file has every byte of the old one, so that needs no copy.
+		return s.exchange(path, []byte(text), mode, old, "", nil)
 	})
 	return added, err
 }

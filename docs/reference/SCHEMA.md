@@ -1092,6 +1092,39 @@ finished**: the message says what is done, what is left, which copy has all of i
 next. Deleting a CV again after that goes on with the same deleted item. Restoring one says for each
 file whether it is back, not confirmed, not saved, or left because something else has its name.
 
+### When another program saves the same file at the same moment
+
+An Editor or a sync program does not take the Workspace lock, so it can save a file just as Rolecall
+replaces or deletes it. Rolecall keeps the file that really had the name and compares it with the one
+it expected. `internal/store/outside_save.go` does this for notes, job ads, Documents, attached files,
+CVs, built PDFs and the Undo of each.
+
+| Rolecall was | If the file is not the one expected |
+| --- | --- |
+| Replacing it | Rolecall's version is in use. The other one goes to `.previous/` beside it, as `<name>-<12 hex digits><ext>`. The change is done, with a warning that gives that path. |
+| Deleting it | It is put back, and nothing is deleted. The message says that the file changed. |
+| Making a new file, and one of that name appears | That file stays, and nothing is changed. |
+
+While this goes on, a folder `.rolecall-saving-<number>/` beside the file holds one of the versions,
+under its own name. If Rolecall stops there, the next opening of the Workspace, or the next change in
+that folder, ends it. A file whose name is free gets it back. Any other goes to `.previous/`, unless it
+is the same as the file in use. That happens without a message, and `.previous/` can then also hold the
+version that Rolecall had not finished saving.
+
+What the system does not give:
+
+- **A program that keeps the file open.** If it writes into the open file after Rolecall has compared
+  it, that text goes with the old file. Windows refuses to move a file that is open, unless the
+  program allows it.
+- **Windows, and disks that cannot swap two files.** Linux and macOS swap the two versions in one step
+  on their usual disks. Elsewhere there are two steps, and between them the name has no file. A program
+  that looks then finds none, and after a stop it stays so until Rolecall ends the change.
+- **Disks with neither links nor a rename that never replaces,** such as exFAT on some systems.
+  Rolecall looks whether the name is free and then takes it. A file that another program makes between
+  the two is replaced.
+- **Rolecall's own files.** The copies in `.previous/` and `.versions/`, the Sweep report and the logs
+  are written without this.
+
 ## `templates/` (optional document Template overrides)
 
 The Plugin's default document Template is three files in `plugin/templates/`: `brand.typ`

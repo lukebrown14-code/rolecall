@@ -659,7 +659,7 @@ func (s *Store) removeKept(path string, kept []byte, where string) error {
 	if !bytes.Equal(now, kept) {
 		return &os.PathError{Op: opWrite, Path: path, Err: ErrReplacedChanged}
 	}
-	if err := s.fs().Remove(path); err != nil {
+	if err := s.takeAway(path, where, holding(kept), nil); err != nil {
 		return err
 	}
 	return s.confirmDeleted(path, where)
@@ -710,7 +710,7 @@ func (s *Store) DeleteCV(name string, was Revision) (int64, error) {
 		// The CV goes last, so it stays listed, and can be deleted again, if a removal fails.
 		remove := func(path string, data []byte) error {
 			err := s.removeKept(path, data, where)
-			if err != nil && !unfinished(err) {
+			if err != nil && !Made(err) {
 				if len(gone) > 0 {
 					err = partlyDeleted(gone, filepath.Base(path), where, "Read the CV again, then delete it again", err)
 				}
@@ -796,21 +796,19 @@ func (s *Store) restoreCV(id int64, name string, kept cvSnapshot, was Revision) 
 		// Over other text the file gets the time now, so that what was built from that
 		// text shows as stale.
 		err = s.exchange(path, kept.Text.Data, privateFileMode, before, keptDeleted, func(temp string) error {
-			if current == nil {
-				if err := dateFile(temp, time.Unix(0, kept.Text.At)); err != nil {
-					return err
-				}
-			}
 			now, err := readIfPresent(path)
 			if err == nil && revisionOf(now) != was {
 				err = ErrItemChanged
+			}
+			if err == nil && current == nil {
+				err = dateFile(temp, time.Unix(0, kept.Text.At))
 			}
 			return err
 		})
 	} else {
 		err = s.alreadySaved(path, keptDeleted)
 	}
-	if err != nil && !unfinished(err) {
+	if err != nil && !Made(err) {
 		return err
 	}
 	var r cvRestore
@@ -829,12 +827,16 @@ type cvRestore struct {
 	blocked     []string // a link or a folder has its name
 	missing     []string // the disk did not save it
 	unread      []string // a file has its name, but cannot be read and so compared
+	saved       string   // where the text is that another program saved at the same moment
 	cause       error
 }
 
 // placed notes a file that is in its place, with the UnfinishedError it gave, if any.
 func (r *cvRestore) placed(name string, err error) {
-	if err == nil {
+	if left, ok := errors.AsType[*UnfinishedError](err); ok && left.Other != "" {
+		r.saved, r.cause = left.Other, err
+	}
+	if err == nil || keptBoth(err) {
 		r.back = append(r.back, name)
 		return
 	}
@@ -844,7 +846,7 @@ func (r *cvRestore) placed(name string, err error) {
 // result is nil when every file is back and confirmed. text is the CV's own file, back from the
 // item id, over other text when replaced is set.
 func (r *cvRestore) result(text string, id int64, replaced bool) error {
-	if len(r.unconfirmed)+len(r.other)+len(r.blocked)+len(r.missing)+len(r.unread) == 0 {
+	if len(r.unconfirmed)+len(r.other)+len(r.blocked)+len(r.missing)+len(r.unread) == 0 && r.saved == "" {
 		return nil
 	}
 	var say []string
@@ -864,6 +866,9 @@ func (r *cvRestore) result(text string, id int64, replaced bool) error {
 		}
 	}
 	say = append(say, fmt.Sprintf("Deleted item %d still has all of it", id))
+	if r.saved != "" {
+		say = append(say, "Another program saved "+text+" at the same moment, and both versions are kept. Its version is now "+r.saved)
+	}
 	if replaced {
 		say = append(say, "The text that was there is in "+keptDeleted)
 	}
@@ -893,9 +898,12 @@ func (s *Store) restoreBuilt(out string, files []keptFile, r *cvRestore) {
 			err = s.exchange(target, built.Data, privateFileMode, nil, keptDeleted, func(temp string) error {
 				return dateFile(temp, time.Unix(0, built.At))
 			})
-			if err == nil || unfinished(err) {
+			if err == nil || Made(err) {
 				r.placed(built.Name, err)
 				continue
+			}
+			if errors.Is(err, ErrReplacedChanged) {
+				info, err = os.Lstat(target) // another program has just made it
 			}
 		}
 		if err != nil {
@@ -950,10 +958,12 @@ func (s *Store) keepCVFiles(was string) (held []*Attached, dir string, item int6
 // DeletedItem, whose ID it returns, 0 when the Slot was empty.
 func (s *Store) AttachCVFile(u Upload, was string) (now *Attached, item int64, err error) {
 	err = s.exclusively(func(s *Store) error {
-		if _, _, item, err = s.keepCVFiles(was); err != nil {
+		copied, _, kept, err := s.keepCVFiles(was)
+		if err != nil {
 			return err
 		}
-		_, now, err = s.attach(CVSlot(), u, was, keptDeleted)
+		item = kept
+		_, now, err = s.attach(CVSlot(), u, was, copied)
 		return err
 	})
 	return now, item, err
@@ -971,7 +981,7 @@ func (s *Store) RemoveCVFile(was string) (int64, error) {
 		}
 		s.attachMu.Lock()
 		defer s.attachMu.Unlock()
-		if gone, err := s.clear(dir, held); err != nil {
+		if gone, err := s.clear(dir, held, nil); err != nil {
 			if len(gone) > 0 {
 				err = partlyDeleted(gone, held[0].Name, keptDeleted, removeAgain, err)
 			}
@@ -985,9 +995,10 @@ func (s *Store) restoreCVFile(kept keptFile, was string) error {
 	if err := checkAttachedName(kept.Name); err != nil {
 		return err
 	}
-	if _, _, _, err := s.keepCVFiles(was); err != nil {
+	copied, _, _, err := s.keepCVFiles(was)
+	if err != nil {
 		return err
 	}
-	_, _, err := s.attach(CVSlot(), Upload{name: kept.Name, data: kept.Data, at: time.Unix(0, kept.At)}, was, keptDeleted)
+	_, _, err = s.attach(CVSlot(), Upload{name: kept.Name, data: kept.Data, at: time.Unix(0, kept.At)}, was, copied)
 	return err
 }

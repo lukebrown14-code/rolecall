@@ -262,12 +262,12 @@ func (d *managedDocument) publish(data []byte, actor, reason string, mode os.Fil
 		}
 		return nil
 	})
-	if err != nil && !unfinished(err) {
+	if err != nil && !Made(err) {
 		return err
 	}
-	if finish := d.finish(id, true); finish != nil && err == nil {
+	if finish := d.finish(id, true); finish != nil && (err == nil || keptBoth(err)) {
 		// The next look at the history settles the pending version.
-		return &UnfinishedError{InUse: filepath.Base(d.file), Kept: keptInHistory, Cause: finish}
+		return withOther(&UnfinishedError{InUse: filepath.Base(d.file), Kept: keptInHistory, Cause: finish}, err)
 	}
 	return err
 }
@@ -385,7 +385,7 @@ func (s *Store) RestoreDocument(folder, name string, id, expected int64) error {
 			}
 			u.restoredFrom = id
 			u.source = d.source
-			_, _, err = s.attach(slot, u, current.Version(), "")
+			_, _, err = s.attach(slot, u, current.Version(), nil)
 			return err
 		}
 		if path.Dir(name) == outDir {

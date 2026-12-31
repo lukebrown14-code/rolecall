@@ -13,7 +13,7 @@ import (
 // These tests hold a change that is only partly made, or made and not confirmed, to what it says:
 // what is done, what is left, where the older files are and what to do next.
 
-// brokenDisk is the disk with an answer to each step: "rename" and "remove" before they are made,
+// brokenDisk is the disk with an answer to each step: "rename", "away" and "remove" before they are made,
 // "renamed" and "removed" after, and "flush".
 type brokenDisk struct {
 	osFiles
@@ -21,10 +21,31 @@ type brokenDisk struct {
 }
 
 func (b brokenDisk) Rename(from, to string) error {
+	if inHold(to) { // on its way: "rename" is for the names in use
+		if err := b.says("away", from); err != nil {
+			return err
+		}
+		return b.osFiles.Rename(from, to)
+	}
+	return b.place(to, func() error { return b.osFiles.Rename(from, to) })
+}
+
+// inHold reports a path in a folder that a file is replaced or deleted through.
+func inHold(path string) bool { return strings.Contains(path, holdPrefix) }
+
+func (b brokenDisk) RenameNew(from, to string) error {
+	return b.place(to, func() error { return b.osFiles.RenameNew(from, to) })
+}
+
+func (b brokenDisk) Swap(from, to string) error {
+	return b.place(to, func() error { return b.osFiles.Swap(from, to) })
+}
+
+func (b brokenDisk) place(to string, rename func() error) error {
 	if err := b.says("rename", to); err != nil {
 		return err
 	}
-	if err := b.osFiles.Rename(from, to); err != nil {
+	if err := rename(); err != nil {
 		return err
 	}
 	return b.says("renamed", to)

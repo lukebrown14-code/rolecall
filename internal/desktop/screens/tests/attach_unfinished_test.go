@@ -19,6 +19,8 @@ func (stuckFS) CreateTemp(dir, pattern string) (store.AtomicFile, error) {
 	return os.CreateTemp(dir, pattern)
 }
 func (stuckFS) Rename(from, to string) error              { return os.Rename(from, to) }
+func (stuckFS) RenameNew(from, to string) error           { return store.OSFiles{}.RenameNew(from, to) }
+func (stuckFS) Swap(from, to string) error                { return store.OSFiles{}.Swap(from, to) }
 func (stuckFS) MkdirAll(p string, mode os.FileMode) error { return os.MkdirAll(p, mode) }
 func (stuckFS) Mkdir(p string, mode os.FileMode) error    { return os.Mkdir(p, mode) }
 func (stuckFS) RemoveAll(p string) error                  { return os.RemoveAll(p) }

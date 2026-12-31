@@ -252,13 +252,27 @@ func (h *heldRename) wait(t *testing.T) {
 }
 
 func (h *heldRename) Rename(from, to string) error {
+	if strings.Contains(to, ".rolecall-saving-") { // on its way: only a name in use counts
+		return os.Rename(from, to)
+	}
+	return h.place(from, to, os.Rename)
+}
+
+func (h *heldRename) RenameNew(from, to string) error {
+	return h.place(from, to, store.OSFiles{}.RenameNew)
+}
+
+func (h *heldRename) Swap(from, to string) error { return h.place(from, to, store.OSFiles{}.Swap) }
+
+// place gives a file a name that is in use.
+func (h *heldRename) place(from, to string, rename func(string, string) error) error {
 	if strings.HasSuffix(to, h.suffix) {
 		h.once.Do(func() {
 			close(h.reached)
 			<-h.released
 		})
 	}
-	return os.Rename(from, to)
+	return rename(from, to)
 }
 
 func (*heldRename) CreateTemp(dir, pattern string) (store.AtomicFile, error) {

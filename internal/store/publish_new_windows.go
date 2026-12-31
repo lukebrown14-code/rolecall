@@ -14,6 +14,13 @@ func publishNew(from, to string) error {
 	return whileInUse(func() error { return publishOnce(from, to) })
 }
 
+// swapNames is not on Windows. ReplaceFile keeps the file it replaces, but it too leaves the name
+// without a file between its two renames.
+func swapNames(string, string) error { return errNoSwap }
+
+// renameFree is publishNew: Windows can do it on every disk.
+func renameFree(from, to string) error { return publishNew(from, to) }
+
 // publishOnce is publishNew for what can wait for another day: it gives up at once when anything
 // in from is open.
 func publishOnce(from, to string) error {

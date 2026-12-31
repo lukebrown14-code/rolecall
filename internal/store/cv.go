@@ -197,7 +197,7 @@ func (s *Store) writeCV(name string, data []byte, replace bool) (replaced bool, 
 		replaced = true
 		return nil
 	})
-	if err != nil && !unfinished(err) {
+	if err != nil && !Made(err) {
 		return false, err
 	}
 	return replaced, err

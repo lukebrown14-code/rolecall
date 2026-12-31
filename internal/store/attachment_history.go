@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -73,12 +74,19 @@ func (s *Store) importAttachments(tx *sql.Tx, folder string, id int64) error {
 
 // stageAttachment makes a confirmed copy of every file held in the Slot, before next replaces them
 // or, when it is nil, they are removed. An Application's go to its history. The general CV has
-// none, so its go to .previous/, unless the caller has kept them; where says which it was. Pending
+// none, so its go to .previous/, unless they are copied already; where says which it was. Pending
 // uploads use the same interrupted-publication recovery as drafts and builds.
-func (s *Store) stageAttachment(slot Slot, dir string, held []*Attached, before, next *Upload, kept string) (_ *managedDocument, version int64, where string, err error) {
+func (s *Store) stageAttachment(slot Slot, dir string, held []*Attached, before, next *Upload, copied []*Attached) (_ *managedDocument, version int64, where string, err error) {
 	if slot == CVSlot() {
-		if kept != "" {
-			return nil, 0, kept, nil
+		if copied != nil {
+			for _, a := range held {
+				i := slices.IndexFunc(copied, func(c *Attached) bool { return c.Version() == a.Version() })
+				if i < 0 || a.sum != nil && !bytes.Equal(a.sum, copied[i].sum) {
+					return nil, 0, "", ErrAttachedChanged
+				}
+				a.sum = copied[i].sum
+			}
+			return nil, 0, keptDeleted, nil
 		}
 		for _, a := range held {
 			u, err := readBack(dir, a)

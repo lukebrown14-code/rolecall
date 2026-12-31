@@ -58,6 +58,36 @@ func publishWithoutRenameNew(from, to string) error {
 	return nil
 }
 
+// renameFree is publishNew for a save, which has to work on every disk. A disk that can neither
+// rename without replacing nor link, such as exFAT on a Mac, gets a look and then a plain rename: a
+// file that another program makes between the two is replaced there.
+func renameFree(from, to string) error {
+	err := renameNew(from, to)
+	if !errors.Is(err, errNoRenameNew) {
+		if err != nil {
+			return renameError(from, to, err)
+		}
+		return nil
+	}
+	return renameWithALook(from, to)
+}
+
+func renameWithALook(from, to string) error {
+	if info, err := os.Lstat(from); err != nil {
+		return err
+	} else if info.Mode().IsRegular() { // a link would be followed on some systems
+		if err := os.Link(from, to); err == nil {
+			return os.Remove(from)
+		} else if errors.Is(err, fs.ErrExist) {
+			return err
+		}
+	}
+	if _, err := os.Lstat(to); !errors.Is(err, fs.ErrNotExist) {
+		return errors.Join(err, renameError(from, to, fs.ErrExist))
+	}
+	return os.Rename(from, to)
+}
+
 func renameError(from, to string, err error) error {
 	return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
 }
