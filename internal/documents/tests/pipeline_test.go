@@ -375,6 +375,13 @@ func TestBuildRefusesALetterThatMissesAHyphenatedCompany(t *testing.T) {
 	w.failure(documents.GateFailed, "company name '4-Sight Australia' is not mentioned")
 }
 
+func TestBuildShowsTheCompanyNameAsSaved(t *testing.T) {
+	w := newWorkspace(t)
+	w.meta("Developer", "sight-corp pty ltd", store.StatusLead, "")
+	w.doc("cover-letter.md", strings.ReplaceAll(pipelineLetter, "Acme", "Zed"))
+	w.failure(documents.GateFailed, "company name 'sight-corp pty ltd' is not mentioned")
+}
+
 func TestBuildAddsNoStatusToAnythingButALead(t *testing.T) {
 	for _, status := range []string{store.StatusDraft, store.StatusApplied, store.StatusDismissed} {
 		w := newWorkspace(t)

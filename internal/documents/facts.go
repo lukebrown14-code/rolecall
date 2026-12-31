@@ -28,8 +28,10 @@ func (g Gates) checkFacts(name, text string, letter bool, company string, extra 
 
 // FactErrors is every reason a Resume's or Cover letter's text breaks the fact rules,
 // without the other gates, as a drift check reads a Document; none means it is clean.
-func (g Gates) FactErrors(text string, letter bool) []string {
-	return g.factErrors(universalNewlines(text), letter, "")
+// company is the employer of a letter, whose name's own digits are not claims; resumes
+// pass "".
+func (g Gates) FactErrors(text string, letter bool, company string) []string {
+	return g.factErrors(universalNewlines(text), letter, company)
 }
 
 // factErrors is every reason the text breaks the fact rules. company is the employer
@@ -71,19 +73,18 @@ func (g Gates) factErrors(text string, letter bool, company string) []string {
 var numberPattern = regexp.MustCompile(`\p{Nd}[\p{Nd},]*(?:\.\p{Nd}+)?\+?%?`)
 
 // numberErrors is the numbers the text claims and the register has not. The employer's
-// own digits ("4-Sight") are the name, not a claim, so a letter that names them is not
-// inventing a metric.
+// own digits ("4-Sight") are the name, not a claim, but only where the name is written.
 func numberErrors(text, facts string, letter bool, company string) []string {
 	if letter {
 		text = dropSubjectLine(text)
 	}
+	// The employer's name is not a claim: "4-Sight Australia" must be sayable without
+	// citing a metric. Removing the name leaves claim digits ("4x", "4 years") checked.
+	text = withoutEmployer(text, company)
 	allowed, cores := map[string]bool{}, map[string]bool{}
 	for _, t := range numericTokens(facts) {
 		allowed[t] = true
 		cores[strings.TrimRight(t, "%+")] = true
-	}
-	for _, t := range numericTokens(company) {
-		allowed[t] = true
 	}
 	var errs []string
 	seen := map[string]bool{}
@@ -98,6 +99,35 @@ func numberErrors(text, facts string, letter bool, company string) []string {
 		errs = append(errs, "number "+repr(t)+" is not in the metrics register or the experience facts")
 	}
 	return errs
+}
+
+// withoutEmployer blanks each occurrence of the employer's name in text, so the numbers
+// in it ("4-Sight") are exempt only where the name actually appears and a claim such as
+// "4 years of experience" is still checked.
+func withoutEmployer(text, company string) string {
+	if company == "" {
+		return text
+	}
+	folded := fold(strings.ReplaceAll(text, "’", "'"))
+	spans := nameOccurrences(folded, company)
+	if len(spans) == 0 {
+		return folded
+	}
+	slices.SortFunc(spans, func(a, b [2]int) int { return a[0] - b[0] })
+	var b strings.Builder
+	end := 0
+	for _, sp := range spans {
+		if sp[1] <= end {
+			continue // inside a name already blanked
+		}
+		if sp[0] > end {
+			b.WriteString(folded[end:sp[0]])
+		}
+		b.WriteString(" ")
+		end = sp[1]
+	}
+	b.WriteString(folded[end:])
+	return b.String()
 }
 
 // dropSubjectLine empties the letter's "Company -- Role (Ref 1234)" line, whose number

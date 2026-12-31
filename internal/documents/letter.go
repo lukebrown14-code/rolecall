@@ -95,7 +95,7 @@ func (g Gates) letterErrors(text, company string) []string {
 		errs = append(errs, "no 'Dear ...' line or subject line")
 	}
 	stem := strip(companySuffix.ReplaceAllString(company, ""))
-	if stem != "" && !strings.Contains(fold(text), fold(stem)) && !acronymExpanded(stem, text) {
+	if stem != "" && !namedEmployer(stem, text) && !acronymExpanded(stem, text) {
 		errs = append(errs, "company name "+repr(company)+" is not mentioned")
 	}
 	// The style guide says when to leave the note out, so none is allowed.
@@ -109,6 +109,50 @@ func (g Gates) letterErrors(text, company string) []string {
 		}
 	}
 	return errs
+}
+
+// namedEmployer reports that the letter names the employer as a whole word, so
+// "Sight-Corp" does not pass for a letter that only says "Insight-Corp". The match
+// folds case and reads a curly apostrophe as a straight one, so a letter that spells a
+// saved "O'Neil-Smith" as "O’Neil-Smith" still names it.
+func namedEmployer(stem, text string) bool {
+	return len(nameOccurrences(fold(strings.ReplaceAll(text, "’", "'")), stem)) > 0
+}
+
+// nameNeedles are the employer's name as saved and without its Pty/Ltd ending, either
+// of which a letter may use to name it.
+func nameNeedles(company string) []string {
+	company = strip(company)
+	if company == "" {
+		return nil
+	}
+	needles := []string{company}
+	if stem := strip(companySuffix.ReplaceAllString(company, "")); stem != "" && stem != company {
+		needles = append(needles, stem)
+	}
+	return needles
+}
+
+// nameOccurrences is the [start, end) byte spans of each whole-word occurrence of the
+// employer's name in the folded letter, which callers pass already folded and with a
+// straight apostrophe.
+func nameOccurrences(folded, company string) [][2]int {
+	var spans [][2]int
+	for _, name := range nameNeedles(company) {
+		needle := fold(strings.ReplaceAll(name, "’", "'"))
+		for from := 0; from < len(folded); {
+			i := strings.Index(folded[from:], needle)
+			if i < 0 {
+				break
+			}
+			at := from + i
+			if atBoundary(folded, at) && atBoundary(folded, at+len(needle)) {
+				spans = append(spans, [2]int{at, at + len(needle)})
+			}
+			from = at + runeLen(folded, at)
+		}
+	}
+	return spans
 }
 
 func (g Gates) checkLetterContent(text, company string) (string, error) {

@@ -400,6 +400,13 @@ func TestLetterGates(t *testing.T) {
 			notes: []string{short("24")}, err: content("company name '4-Sight Australia' is not mentioned")},
 		{name: "a hyphenated company without a digit not named", text: strings.ReplaceAll(letter, "Acme", "Zed"), company: "Sight-Corp",
 			notes: []string{short("24")}, err: content("company name 'Sight-Corp' is not mentioned")},
+		{name: "a longer word does not name the employer", text: strings.ReplaceAll(letter, "Acme Pty Ltd", "Insight-Corp"), company: "Sight-Corp",
+			notes: []string{short("23")}, err: content("company name 'Sight-Corp' is not mentioned")},
+		{name: "a curly apostrophe reads as the saved name's straight one",
+			text:    "O’Neil-Smith — Developer (Ref 123)\n\nDear Sam,\n\nBody about O’Neil-Smith.\n\nOne practical note: working rights run six months.\n\nKind regards,\nAlex Quinn\n",
+			company: "O'Neil-Smith", notes: []string{short("24"), ok, facts}},
+		{name: "the error shows the name as saved", text: strings.ReplaceAll(letter, "Acme", "Zed"), company: "sight-corp pty ltd",
+			notes: []string{short("24")}, err: content("company name 'sight-corp pty ltd' is not mentioned")},
 		{name: "initials stand for the company", text: "Dear Sam,\n\nThe Australian Broadcasting Corporation.\n",
 			company: "ABC Pty. Ltd.", notes: []string{short("6"), noNote, facts}},
 		{name: "practical note twice", text: letter + "\nOne practical note: again.", company: "Acme",
@@ -427,6 +434,32 @@ func TestLetterGates(t *testing.T) {
 			notes, err := g.CheckLetter(c.text, c.company)
 			checkResult(t, notes, err, c.notes, c.err)
 		})
+	}
+}
+
+// The employer's digits are exempt only where its name is written: a letter may name
+// "4-Sight Australia", but the same digit as a claim ("4 years", "4x") still fails.
+func TestEmployerDigitsAreNotClaims(t *testing.T) {
+	const master = `## Metrics register
+
+| Metric | Value |
+| :-- | :-- |
+| Build time | 40% |
+`
+	g := gates(documents.Profile{Master: master})
+	const named = "4-Sight Australia — Developer (Ref 123)\n\nDear Sam,\n\nBody about 4-Sight Australia.\n"
+	if _, err := g.CheckLetter(named, "4-Sight Australia"); err != nil {
+		t.Fatalf("a letter naming the employer as saved fails: %v", err)
+	}
+	short := func() string { return "        WARNING: 19 words, under the 150-word guide." }
+	const noNote = "        letter: ok (no practical note)"
+	for _, claim := range []string{
+		"Body about 4-Sight Australia for 4 years of experience.",
+		"Body about 4-Sight Australia, where I grew revenue 4x.",
+	} {
+		text := "4-Sight Australia — Developer (Ref 123)\n\nDear Sam,\n\n" + claim + "\n"
+		notes, err := g.CheckLetter(text, "4-Sight Australia")
+		checkResult(t, notes, err, []string{short(), noNote}, factFailure("cover-letter.md", number("4")))
 	}
 }
 
@@ -617,7 +650,7 @@ func TestAlwaysForbiddenTermsAreRefused(t *testing.T) {
 	for _, term := range []string{"certification", "incident response", "threat detection", "security operations"} {
 		for name, master := range map[string]string{"a Profile with a list": profile, "a Profile with no list": "# Master Profile\n"} {
 			t.Run(name+"/"+term, func(t *testing.T) {
-				got := gates(documents.Profile{Master: master}).FactErrors("Led "+term+" work at Acme.", false)
+				got := gates(documents.Profile{Master: master}).FactErrors("Led "+term+" work at Acme.", false, "")
 				if !slices.Contains(got, notAvailable(term)) {
 					t.Errorf("errors = %q, want %q", got, notAvailable(term))
 				}

@@ -366,6 +366,7 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 	}
 	folder, a := in.folder, in.app
 	company := companyTitlecase(a.Company)
+	employer := strip(a.Company)
 	omit, err := r.Store.ContactOmit(a.Track)
 	if err != nil {
 		return unusable(err)
@@ -380,7 +381,7 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 	if err != nil {
 		return err
 	}
-	if err := r.gateDocuments(ctx, documents, company, headline, in.jd, opts); err != nil {
+	if err := r.gateDocuments(ctx, documents, employer, headline, in.jd, opts); err != nil {
 		return err
 	}
 	// Every PDF is made and checked before the first is published.
