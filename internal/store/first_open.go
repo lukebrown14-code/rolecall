@@ -44,6 +44,10 @@ const backupFailed = "Rolecall could not back up the Workspace, so it did not op
 type FirstOpen struct {
 	// Backup is where the backup was saved, or "" for a Workspace that needed none.
 	Backup string `json:"backup,omitempty"`
+	// Earlier is the backup saved before an import or an upgrade of the database, when Backup
+	// was saved after it, by the try that followed one that stopped part way. An older
+	// Rolecall can read what is in Earlier and not what is in Backup.
+	Earlier string `json:"earlier,omitempty"`
 	// Differs are the files that did not match what Rolecall had recorded. The backup
 	// holds them as they were found.
 	Differs []string `json:"differs,omitempty"`
@@ -62,6 +66,37 @@ type FirstOpen struct {
 
 // BackupList is the name of the full list in the backup.
 func (FirstOpen) BackupList() string { return backupListName }
+
+// savedAt is how the time is written at the end of a backup's name.
+const savedAt = "20060102-150405.000"
+
+// backupFromBefore is, for a backup of a database that already has this format, the newest whole
+// backup beside the Workspace of one that did not yet, or "".
+func (s *Store) backupFromBefore(backup string) string {
+	root, err := resolve(s.root)
+	if err != nil || !strings.HasPrefix(backup, backupPrefix(root, schemaVersion)) {
+		return ""
+	}
+	parent := filepath.Dir(backup)
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return ""
+	}
+	newest, at := "", ""
+	for _, entry := range entries {
+		path := filepath.Join(parent, entry.Name())
+		for version := range schemaVersion {
+			saved, named := strings.CutPrefix(path, backupPrefix(root, version))
+			if _, err := time.Parse(savedAt, saved); !named || err != nil || !entry.IsDir() || saved <= at {
+				continue
+			}
+			if _, err := readWhole(path); err == nil {
+				newest, at = path, saved
+			}
+		}
+	}
+	return newest
+}
 
 // noticeNames is the most files of a kind that the Owner is told by name.
 const noticeNames = 20
@@ -205,6 +240,11 @@ func (s *Store) FirstOpenBackup() FirstOpen {
 		_, err := os.Lstat(filepath.Join(record.Backup, backupListName))
 		record.Gone = errors.Is(err, os.ErrNotExist)
 	}
+	if record.Earlier != "" {
+		if _, err := os.Lstat(filepath.Join(record.Earlier, backupListName)); errors.Is(err, os.ErrNotExist) {
+			record.Earlier = ""
+		}
+	}
 	return record
 }
 
@@ -269,7 +309,7 @@ func (s *Store) backupBeforeOpening(watch *databaseWatch) (first *savedBackup, e
 	if err != nil {
 		return nil, nil, err
 	}
-	made, err := s.backup(dest, nil)
+	made, err := s.backup(dest)
 	if err == nil && made.unconfirmed {
 		err = errUnconfirmedBackup
 	}

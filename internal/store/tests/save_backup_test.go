@@ -1,0 +1,191 @@
+package store_test
+
+import (
+	"archive/zip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
+
+// saveBackup opens root and saves a backup of it in a new folder.
+func saveBackup(t *testing.T, root string) (backup, note string) {
+	t.Helper()
+	s := openAndClose(t, root)
+	backup = filepath.Join(t.TempDir(), "saved")
+	note, err := s.BackupReport(backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return backup, note
+}
+
+func TestSaveBackupHoldsEveryFileOfTheWorkspace(t *testing.T) {
+	root := copyOf(t, lastRelease)
+	owners := map[string]string{
+		"certificates/first-aid.pdf":   "%PDF-1.4 a fictional certificate",
+		"notes to self.txt":            "mine",
+		".git/config":                  "[core]\n",
+		"rolecall-backup-files.txt":    "left by a copy of an earlier backup",
+		"unapplied-sqlite-journal.bin": "also left by one",
+	}
+	for name, text := range owners {
+		putText(t, filepath.Join(root, filepath.FromSlash(name)), text)
+	}
+	if err := os.Mkdir(filepath.Join(root, "empty"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Rolecall's own, which a backup leaves out on purpose.
+	putText(t, filepath.Join(root, ".rolecall-privacy-seen.json"), "{}")
+	backup, note := saveBackup(t, root)
+	if note != "" {
+		t.Errorf("note = %q, want none", note)
+	}
+	report, err := store.RestoreBackupReport(backup, filepath.Join(t.TempDir(), "restored"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.NotHeld)+len(report.Unlisted)+len(report.Missing)+len(report.Changed) > 0 {
+		t.Errorf("report = %+v, want nothing missing", report)
+	}
+	restored := filepath.Join(t.TempDir(), "again")
+	if err := store.RestoreBackup(backup, restored); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range owners {
+		if got := fileText(t, filepath.Join(restored, filepath.FromSlash(name))); got != want {
+			t.Errorf("restored %s = %q, want %q", name, got, want)
+		}
+	}
+	if info, err := os.Stat(filepath.Join(restored, "empty")); err != nil || !info.IsDir() {
+		t.Errorf("the empty folder was not restored: %v", err)
+	}
+	for _, left := range []string{".rolecall-privacy-seen.json"} {
+		if _, err := os.Lstat(filepath.Join(restored, left)); !os.IsNotExist(err) {
+			t.Errorf("%s was restored: %v", left, err)
+		}
+	}
+}
+
+func TestSaveBackupRefusesAFolderInsideTheWorkspace(t *testing.T) {
+	root := copyOf(t, lastRelease)
+	s := openAndClose(t, root)
+	for name, dest := range map[string]string{
+		"at its root": filepath.Join(root, "backup"),
+		"deeper":      filepath.Join(root, "profile", "backup"),
+	} {
+		_, err := s.BackupReport(dest)
+		if err == nil || !strings.Contains(err.Error(), "outside the Workspace") {
+			t.Errorf("%s: %v, want a refusal that says where to save", name, err)
+		}
+		if _, err := os.Lstat(dest); !os.IsNotExist(err) {
+			t.Errorf("%s: something was made: %v", name, err)
+		}
+	}
+}
+
+// unzipped is the backup an earlier build saved, kept as testdata/backups/<name>.zip.
+func unzipped(t *testing.T, name string) string {
+	t.Helper()
+	archive, err := zip.OpenReader(filepath.Join("testdata", "backups", name+".zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = archive.Close() }()
+	backup := t.TempDir()
+	if err := os.CopyFS(backup, archive); err != nil {
+		t.Fatal(err)
+	}
+	return backup
+}
+
+// Each was saved by the build it is named after, from a copy of a fixture Workspace. Those of
+// the first open and of an update also held certificate.txt, an Owner's own.
+func TestRestoreAcceptsTheBackupsOfEarlierBuilds(t *testing.T) {
+	for name, owners := range map[string]bool{
+		"v0.12-saved":            false,
+		"v1-e985e12a-saved":      false,
+		"v1-e985e12a-first-open": true,
+		"v1-e985e12a-update":     true,
+	} {
+		t.Run(name, func(t *testing.T) {
+			restored := filepath.Join(t.TempDir(), "restored")
+			report, err := store.RestoreBackupReport(unzipped(t, name), restored)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if note := report.Note(); strings.Contains(note, "Not restored") || strings.Contains(note, "missing") {
+				t.Errorf("note = %q", note)
+			}
+			if _, err := os.Stat(filepath.Join(restored, "certificate.txt")); (err == nil) != owners {
+				t.Errorf("certificate.txt: %v", err)
+			}
+			openAndClose(t, restored)
+		})
+	}
+}
+
+func TestRestoreSaysWhatWasAlreadyMissing(t *testing.T) {
+	root := copyOf(t, lastRelease)
+	sent, err := filepath.Glob(filepath.Join(root, "jobs", "*", "*", "sent", "out", "*.pdf"))
+	if err != nil || len(sent) == 0 {
+		t.Fatal(sent, err)
+	}
+	gone, err := filepath.Rel(root, sent[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone = filepath.ToSlash(gone)
+	if err := os.Remove(sent[0]); err != nil {
+		t.Fatal(err)
+	}
+	putText(t, filepath.Join(root, lastSent), handEdited)
+	// The first open keeps a Workspace as it found it, faults and all.
+	openAndClose(t, root)
+	report, err := store.RestoreBackupReport(onlyBackup(t, root), filepath.Join(t.TempDir(), "restored"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := filepath.ToSlash(lastSent)
+	if !slices.Equal(report.Missing, []string{gone}) || !slices.Equal(report.Changed, []string{changed}) {
+		t.Errorf("missing = %q, changed = %q", report.Missing, report.Changed)
+	}
+	note := report.Note()
+	for _, want := range []string{"Already missing when the backup was saved", gone, "Not as Rolecall had recorded them", changed} {
+		if !strings.Contains(note, want) {
+			t.Errorf("note = %q, want %q", note, want)
+		}
+	}
+}
+
+func TestRestoringAnUpdateBackupDoesNotWarnOfItsOwnMark(t *testing.T) {
+	root := copyOf(t, lastRelease)
+	s := openAndClose(t, root)
+	if _, err := s.BackupForUpdate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	found, err := filepath.Glob(root + "-backup-update-*")
+	if err != nil || len(found) != 1 {
+		t.Fatal(found, err)
+	}
+	restore := func() store.RestoreReport {
+		t.Helper()
+		report, err := store.RestoreBackupReport(found[0], filepath.Join(t.TempDir(), "restored"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return report
+	}
+	if report := restore(); len(report.Unlisted) > 0 || strings.Contains(report.Note(), "rolecall-update-backup.txt") {
+		t.Errorf("note = %q", report.Note())
+	}
+	// What someone else put there is still named, under that name too.
+	putText(t, filepath.Join(found[0], "added.txt"), "added")
+	putText(t, filepath.Join(found[0], "rolecall-update-backup.txt"), "not Rolecall's mark")
+	if got := restore().Unlisted; !slices.Equal(got, []string{"added.txt", "rolecall-update-backup.txt"}) {
+		t.Errorf("unlisted = %q", got)
+	}
+}

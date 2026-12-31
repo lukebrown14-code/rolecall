@@ -62,7 +62,7 @@ func TestEveryBackupHoldsAndChecksALeftJournal(t *testing.T) {
 		name, kept string
 		save       func(*testing.T, string) string
 	}{
-		{"manual", archivedJournalName, func(t *testing.T, root string) string {
+		{"manual", freed, func(t *testing.T, root string) string {
 			s, err := OpenWorkspace(root)
 			if err != nil {
 				t.Fatal(err)

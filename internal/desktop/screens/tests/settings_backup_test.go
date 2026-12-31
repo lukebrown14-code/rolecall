@@ -1,6 +1,8 @@
 package screens_test
 
 import (
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
@@ -96,6 +98,52 @@ func TestWorkspaceBackupDesktop(t *testing.T) {
 	if apps, err := openProduction(t, dest).Scan(); err != nil || len(apps) != 1 {
 		t.Fatal(apps, err)
 	}
+}
+
+// Save backup names the Owner's file it cannot hold, and Settings no longer says that a copy
+// leaves some behind.
+func TestSaveBackupNamesWhatItCannotHoldOnTheScreen(t *testing.T) {
+	t.Parallel()
+	root := restartWorkspace(t)
+	s := openProduction(t, root)
+	m := signedInMover(t, startWithStore(t, s), root)
+	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	put(t, filepath.Join(root, "certificate.txt"), "mine")
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "scans")); err != nil {
+		t.Skip("no links on this system", err)
+	}
+	backup := filepath.Join(t.TempDir(), "backup")
+	says(t, desktop.post("/settings/backup", url.Values{"destination": {backup}}),
+		"Backup saved", "does not hold these in full: scans (it is a link to", "rolecall-backup-files.txt")
+	if got, err := os.ReadFile(filepath.Join(backup, "certificate.txt")); err != nil || string(got) != "mine" {
+		t.Errorf("certificate.txt = %q, %v", got, err)
+	}
+	says(t, desktop.get("/settings?page=backup-and-export"), "every other file in the Workspace folder")
+}
+
+// The notice after an upgrade that stopped part way names the backup an older version can read.
+func TestTheFirstBackupNoticeNamesTheBackupFromBeforeAnUpgrade(t *testing.T) {
+	t.Parallel()
+	root := restartWorkspace(t)
+	s := openProduction(t, root)
+	m := signedInMover(t, startWithStore(t, s), root)
+	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	record := s.FirstOpenBackup()
+	// What a stopped upgrade records, with the one backup standing for both.
+	record.Earlier = record.Backup
+	value, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec("UPDATE preferences SET value=? WHERE name='first_open_backup'", string(value)); err != nil {
+		t.Fatal(err)
+	}
+	says(t, desktop.get("/settings?page=backup-and-export"), "use the backup saved before the update")
 }
 
 // Restoring a backup that holds a Guardrail at Allow says it came back at Ask each time, and

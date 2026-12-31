@@ -23,8 +23,8 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-// A whole backup is the one saved before this Rolecall first opens a Workspace (ADR-0025).
-// It holds the Workspace folder as it was found: Rolecall's files and the Owner's own, right
+// A whole backup is what Save backup, an update and the first open of a Workspace by this
+// Rolecall (ADR-0025) save. It holds the Workspace folder as it was found: Rolecall's files and the Owner's own, right
 // or wrong. What it cannot hold it names, in backupListName, with the reason.
 
 // wholeSeal is backupSeal's text in a whole backup that a release from before the list would
@@ -598,11 +598,8 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch 
 				return err
 			}
 		}
-		if err := sealWhole(stage, saved.list); err != nil {
-			return err
-		}
-		list := saved.list.bytes()
-		if err := writeNew(filepath.Join(stage, backupListName), list); err != nil {
+		list, err := writeList(stage, saved.list)
+		if err != nil {
 			return err
 		}
 		if forUpdate {
@@ -852,7 +849,7 @@ func (s *Store) nameBackup(version int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return backupPrefix(root, version) + time.Now().Format("20060102-150405.000"), nil
+	return backupPrefix(root, version) + time.Now().Format(savedAt), nil
 }
 
 // backupPrefix is how the name of each backup of root at version starts. A very long folder
@@ -872,9 +869,8 @@ func backupPrefix(root string, version int) string {
 func copyDatabase(db *sql.DB, stage string, verify bool) (string, error) {
 	path := filepath.Join(stage, databaseName)
 	if err := snapshotDatabase(db, path); err != nil {
-		var sqliteErr *sqlite.Error
-		if !errors.As(err, &sqliteErr) || sqliteErr.Code()&0xff == sqlite3.SQLITE_IOERR {
-			return "", err
+		if failed := notDamage(err); failed != nil {
+			return "", failed
 		}
 		return "", emptyBut(stage, nil)
 	}
@@ -885,14 +881,13 @@ func copyDatabase(db *sql.DB, stage string, verify bool) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		integrity := checkIntegrity(copyDB)
+		integrity := checkCopiedDatabase(copyDB)
 		if err := copyDB.Close(); err != nil {
 			return "", err
 		}
 		if integrity != nil {
-			var sqliteErr *sqlite.Error
-			if errors.As(integrity, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_IOERR {
-				return "", integrity
+			if failed := notDamage(integrity); failed != nil {
+				return "", failed
 			}
 			return "", emptyBut(stage, nil)
 		}
@@ -905,6 +900,32 @@ func copyDatabase(db *sql.DB, stage string, verify bool) (string, error) {
 		return "", err
 	}
 	return copyHashed(path, "", nil)
+}
+
+// checkCopiedDatabase is checkIntegrity; a test stands in for one that the computer fails.
+var checkCopiedDatabase = checkIntegrity
+
+// notDamage is what to report for err, from copying or checking a database, when it says nothing
+// against the database, such as a full disk. It is nil for what a damaged database gives.
+func notDamage(err error) error {
+	if errors.Is(err, errDiskFull) {
+		return err
+	}
+	var sqliteErr *sqlite.Error
+	if !errors.As(err, &sqliteErr) {
+		// SQLite's own report that the database did not pass is not an *sqlite.Error.
+		if errors.Is(err, errDatabaseCheck) {
+			return nil
+		}
+		return err
+	}
+	switch sqliteErr.Code() & 0xff {
+	case sqlite3.SQLITE_FULL:
+		return errDiskFull
+	case sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_NOMEM:
+		return err
+	}
+	return nil
 }
 
 // earlier is a whole backup at version, saved beside the Workspace before dest, that still
@@ -1010,6 +1031,15 @@ func disagreements(stage string, list backupList, copied, upgrading bool) ([]str
 	return slices.Compact(found), nil
 }
 
+// writeList seals the whole backup at stage and writes its list, which it returns.
+func writeList(stage string, list backupList) ([]byte, error) {
+	if err := sealWhole(stage, list); err != nil {
+		return nil, err
+	}
+	data := list.bytes()
+	return data, writeNew(filepath.Join(stage, backupListName), data)
+}
+
 // sealWhole writes the seal that a release from before the list checks, when that release
 // would restore everything in the list, and otherwise wholeSeal.
 func sealWhole(stage string, list backupList) error {
@@ -1066,7 +1096,7 @@ func checkWhole(source, stage string, seal, data []byte, to map[string]string) (
 	// Unlocked and unchanging, so that SQLite makes no files beside it.
 	at, options := source, "&immutable=1"
 	if stage != "" {
-		at, options = stage, ""
+		at, options = stage, "&_pragma=journal_mode(TRUNCATE)"
 	}
 	db, err := openWorkspaceDB(at, options)
 	if err != nil {
@@ -1130,6 +1160,17 @@ func restoreWhole(source, stage string, seal, data []byte, folds bool, report *R
 		return plan, fmt.Errorf("backup is damaged or incomplete: %w", err)
 	}
 	report.NotHeld = append(list.notHeld(), unmade...)
-	report.Unlisted, err = list.unlisted(source)
+	for _, name := range list.differs {
+		switch {
+		case list.lacks(name): // NotHeld says it
+		case list.entries[name].kind == heldFile:
+			report.Changed = append(report.Changed, name)
+		default:
+			report.Missing = append(report.Missing, name)
+		}
+	}
+	unlisted, err := list.unlisted(source)
+	// The update backup's own mark is no file of the Workspace, and so none that is missed.
+	report.Unlisted = slices.DeleteFunc(unlisted, func(name string) bool { return isUpdateMark(source, name) })
 	return plan, err
 }

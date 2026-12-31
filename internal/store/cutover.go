@@ -249,6 +249,8 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 	// next open finds that backup again.
 	record := recordOf(first.path, first.list)
 	record.Unconfirmed = first.unconfirmed
+	// Set when an earlier try imported or upgraded, and then stopped.
+	record.Earlier = s.backupFromBefore(first.path)
 	unwritten, err := markFirstOpen(watch, record, func(db queryRower) error {
 		if made.versions, err = recordedVersions(db); err != nil {
 			return err
@@ -458,20 +460,23 @@ func importDatabase(root string, report func(ImportProgress)) error {
 	return checkDatabase(db, true)
 }
 
+// errDatabaseCheck is a database that was read and did not pass a check.
+var errDatabaseCheck = errors.New("the database did not pass its check")
+
 func checkIntegrity(db *sql.DB) error {
 	var result string
 	if err := db.QueryRow("PRAGMA integrity_check").Scan(&result); err != nil {
 		return err
 	}
 	if result != "ok" {
-		return errors.New("database integrity check failed")
+		return fmt.Errorf("%w: database integrity check failed", errDatabaseCheck)
 	}
 	var invalid bool
 	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)").Scan(&invalid); err != nil {
 		return err
 	}
 	if invalid {
-		return errors.New("unmatched database references")
+		return fmt.Errorf("%w: unmatched database references", errDatabaseCheck)
 	}
 	return nil
 }

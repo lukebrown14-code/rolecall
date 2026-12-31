@@ -188,8 +188,20 @@ func isUpdateBackup(id, path, original string, handedOver bool) bool {
 	return err == nil
 }
 
+const updateBackupMarkHead = "Rolecall update backup v"
+
+// isUpdateMark reports that name, in the backup at source, is an update backup's mark, not a file
+// of that name that someone else put there.
+func isUpdateMark(source, name string) bool {
+	if name != updateBackupMarker {
+		return false
+	}
+	data, err := readRegular(filepath.Join(source, name))
+	return err == nil && bytes.HasPrefix(data, []byte(updateBackupMarkHead))
+}
+
 func updateBackupMark(id, dest string, list, seal []byte, handedOver bool) []byte {
-	return fmt.Appendf(nil, "Rolecall update backup v2\n%s\n%x\n%x\n%x\n%t\n", id, sha256.Sum256([]byte(dest)), sha256.Sum256(list), sha256.Sum256(seal), handedOver)
+	return fmt.Appendf(nil, updateBackupMarkHead+"2\n%s\n%x\n%x\n%x\n%t\n", id, sha256.Sum256([]byte(dest)), sha256.Sum256(list), sha256.Sum256(seal), handedOver)
 }
 
 func (b UpdateBackup) retireOne(path string, handedOver bool) {

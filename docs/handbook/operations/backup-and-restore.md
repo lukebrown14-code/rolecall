@@ -1,6 +1,21 @@
 # Back up and restore a Workspace
 
-A Workspace backup captures an atomic `rolecall.sqlite` snapshot (`VACUUM INTO`) alongside every managed document, attachment, `sent/` packet, version history, `.rolecall-original/` migration recovery folder, `.rolecall-activity.log`, and `.rolecall-feedback.md`, sealed by `rolecall-backup.sha256`.
+A Workspace backup is a copy of the whole Workspace folder, with `rolecall.sqlite` as one consistent snapshot, sealed by `rolecall-backup.sha256`. **Save backup**, the backup before an update and the backup before the first open all hold the same.
+
+## What a backup holds
+
+| In the backup | Examples |
+| --- | --- |
+| Rolecall's files | Records, Documents, attached files, `sent/`, version history, `.rolecall-original/`, the activity log and feedback notes |
+| Your own files | Anything else you keep in the folder, such as certificates, and a `.git/` folder |
+| The list | `rolecall-backup-files.txt` names every file, folder and link that was there |
+
+It leaves out, on purpose, Rolecall's lock and update-in-use files, SQLite's working files, the random ID that names update backups and the warnings you have dismissed.
+
+Some things cannot be held in full: a link that leads out of the folder (the backup holds the link, not what it leads to), a file or folder that cannot be read, a file that keeps changing, or a pipe or other special file.
+
+- **If it is one of your own files**, the backup is saved. The message after **Save backup** names each one and why, and so does the list.
+- **If it is one of Rolecall's files**, nothing is saved. The message names it and says what to do. A missing or edited submitted file also stops **Save backup**.
 
 ## Move to the default folder
 
@@ -16,10 +31,10 @@ Keep Workspaces outside Git repositories; moving a Workspace leaves behind any f
 
 ## Save a backup
 
-Keep backup folders private: backups are unencrypted. Machine preferences (`config.toml`) and `.git/` history stay outside backups, and CSV, JSON, or `.ics` exports cannot restore a Workspace.
+Keep backup folders private: backups are unencrypted. Machine preferences (`config.toml`) stay outside backups, and CSV, JSON, or `.ics` exports cannot restore a Workspace.
 
 1. Finish and save open Editor changes so files do not change mid-copy.
-2. Open **More › Settings › Backup and export**, enter a new destination folder path outside the Workspace, and select **Save backup**.
+2. Open **More › Settings › Backup and export**, enter a new destination folder path outside the Workspace, and select **Save backup**. Read the message: it names anything the backup does not hold in full.
 3. When copying backups across drives, include hidden files and preserve file modification times so PDF freshness checks stay valid.
 
 ## Restore a backup
@@ -33,4 +48,8 @@ rolecall restore ~/backups/rolecall-december ~/rolecall-recovered
 rolecall --dir ~/rolecall-recovered
 ```
 
+Restore names what did not come back: files the backup does not hold in full, and files that were already missing or changed when it was saved. It accepts backups saved by earlier releases.
+
 Check your Applications in `~/rolecall-recovered` before switching `config.toml` to it. Every AI guardrail stored as `Allow` resets to `Ask each time` in the restored Workspace, and Rolecall prints which guardrails changed.
+
+An older release restores a backup only when the folder held nothing beyond Rolecall's own files, all in order. To use any other there, copy the backup folder, delete `rolecall-backup.sha256` from the copy, and open the copy.

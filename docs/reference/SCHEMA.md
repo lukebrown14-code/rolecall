@@ -35,7 +35,7 @@ export serves it.
 `.rolecall-fetched/` holds the ads `fetch_ad` read, so `capture_lead` can save one by its
 `ad_ref` ([MCP](mcp.md)): at most 20 private (`0600`) JSON files of up to 2 MiB, each usable
 for an hour. It is a cache: old files that hold just what Rolecall wrote go when the next ad is kept, any other file there stays, deleting it loses nothing
-saved, and backups leave it out, other than the first one ([below](#the-first-backup)). Its own `.gitignore` (`*`) keeps it out of Git, and
+saved, and whole backups carry it with the rest of the folder ([below](#the-first-backup)). Its own `.gitignore` (`*`) keeps it out of Git, and
 `rolecall doctor` checks its permissions.
 
 `.rolecall-feedback.md` holds notes about improving Rolecall
@@ -1139,9 +1139,9 @@ letter case. The backup is never written.
 
 A disk that takes names differing only in letter case for one, such as a Mac's, follows the
 same rules for those clashes, and renames nothing else. Restore asks the disk. Two forms of
-one accented letter, which a Mac takes for one name, also stop the restore. A Save backup also
-holds `rolecall-backup-names.txt`, one quoted path to a line, so that restore can name a file
-lost in copying. The seal does not cover it and nothing is restored from it.
+one accented letter, which a Mac takes for one name, also stop the restore. A Save backup of an
+earlier release also holds `rolecall-backup-names.txt`, one quoted path to a line, so that restore
+can name a file lost in copying. The seal does not cover it and nothing is restored from it.
 
 ## Fixtures
 
@@ -1176,6 +1176,8 @@ backup is saved before the mark, so a Workspace restored from it is backed up ag
 The preference that tells the Owner about it is `first_open_backup` for number 1, and
 `first_open_backup-2` and so on for the next ones. The first whose name is free is used, so a
 preference of the Owner's with such a name keeps its value. It has `backup` (where it was saved),
+`earlier` (the backup from before an import or upgrade, when an open stopped after it and `backup`
+was saved by a later try),
 `differs`, `not_held` (each with `path` and `why`), `more` (how many names were left out),
 `unconfirmed` (its disk cannot confirm that it was saved) and `seen` (the notice was dismissed). It means nothing in a database without the mark, and no settings read
 holds it.
@@ -1227,7 +1229,9 @@ connected. Both update metadata files are ignored by the Workspace’s `.gitigno
 
 ### The first backup
 
-It is the whole Workspace folder, with `rolecall.sqlite` as one consistent copy and two files more:
+It is a whole backup. **Save backup**, the backup before a later upgrade of the database format and an
+update backup are whole backups too: each is the whole Workspace folder, with `rolecall.sqlite` as
+one consistent copy and two files more:
 
 - `rolecall-backup-files.txt` lists every file, folder and link that was there, with its SHA-256 or
   where it leads, and why the backup does not hold it in full, if it does not. Its last line is the
@@ -1238,8 +1242,16 @@ It is the whole Workspace folder, with `rolecall.sqlite` as one consistent copy 
   restore the backup in full. Otherwise it starts `Rolecall backup v2`: an older release refuses it,
   and restore refuses it without the list.
 
-**This version refuses the first open when the backup cannot hold in full what is Rolecall's**, even
-if v0.12 opens that Workspace. The message names the file, says that nothing was changed and says
+Every whole backup leaves out Rolecall's lock and update-in-use files while they are empty, SQLite's
+working files (a journal that is left is kept as `unapplied-sqlite-journal.bin`, or a name like it
+that is free), `.rolecall-update-id` and `.rolecall-privacy-seen.json`. A Save backup copies the
+activity log and feedback notes after the other files, as they grow while Rolecall runs. It takes the
+database snapshot under the Workspace lock and copies the files without it, and fails when one of
+Rolecall's parts changed meanwhile. It names to the Owner what it does not hold in full. Restore
+also names the files of the list's `differs` lines, as missing or as changed.
+
+**This version refuses a whole backup, and so the first open, when the backup cannot hold in full
+what is Rolecall's**, even if v0.12 opens that Workspace. The message names the file, says that nothing was changed and says
 what to do. Rolecall's are the parts of the Workspace in this file, and anything at the folder's root
 whose name starts with `.rolecall`, `rolecall`, `.previous` or `.meta-`, ignoring case. What stops it:
 
@@ -1249,7 +1261,8 @@ whose name starts with `.rolecall`, `rolecall`, `.previous` or `.meta-`, ignorin
 - a path that would be too long in the backup
 
 The Owner's other files never stop it: the list says what the backup lacks. Nor does a submitted file
-that is missing or was edited, which the backup keeps as it was found. An upgrade is stricter: a
+that is missing or was edited, when this is the first open, which keeps it as it was found. A Save
+backup and an update backup refuse such a file. An upgrade is stricter: a
 database of version 3 or earlier, so of v0.11 or before, does not open while such a file differs from
 its record, as in v0.12.
 
