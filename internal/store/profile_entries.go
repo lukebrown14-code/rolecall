@@ -25,12 +25,13 @@ const (
 	entryDates    = "Dates"
 	entryTitle    = "Canonical title"
 	entryVariants = "Approved variants"
+	entrySchedule = "Work schedule"
 )
 
 var profileEntryKinds = map[string]ProfileEntryKind{
-	"Experience": {keys: []string{entryDates, entryTitle, entryVariants}},
-	"Education":  {keys: []string{entryDates}},
-	"Projects":   {bullets: true},
+	ExperienceHeading: {keys: []string{entryDates, entryTitle, entryVariants, entrySchedule}},
+	"Education":       {keys: []string{entryDates}},
+	"Projects":        {bullets: true},
 }
 
 // ProfileEntryKindOf is how the section under heading writes its entries, or false when it is
@@ -47,6 +48,7 @@ type ProfileEntry struct {
 	// From and To are the dates as written. Current is an entry with no end yet, whose To is "".
 	From, To string
 	Current  bool
+	Schedule string
 	Title    string   // a job's canonical title
 	Variants []string // the other titles a resume may use for it
 	Points   []string // what was done, one bullet each; a line break is a wrapped or nested line
@@ -207,6 +209,8 @@ func (e *ProfileEntry) setLine(key, value string) {
 		e.Title = value
 	case entryVariants:
 		e.Variants = commaList(value)
+	case entrySchedule:
+		e.Schedule = value
 	}
 }
 
@@ -331,6 +335,7 @@ func (k ProfileEntryKind) write(old, e ProfileEntry) string {
 	}
 	if !slices.Equal(old.Variants, e.Variants) {
 		lines = k.setLine(lines, entryVariants, strings.Join(e.Variants, ", "))
+		lines = k.setLine(lines, entrySchedule, e.Schedule)
 	}
 	if !slices.Equal(old.Points, e.Points) {
 		points = nil
@@ -424,6 +429,7 @@ func (s *Store) AddProfileSection(heading, body, was string) (before []byte, wro
 		}
 		eol := lineEnding(text)
 		out := strings.TrimRight(text, "\r\n") + eol + eol + "## " + heading + eol + eol + profileBlock(body, eol)
+		out = carryExperienceKeeps(text, out)
 		if writeErr := tx.replaceProfile(masterProfileName, []byte(out), was); writeErr != nil {
 			return writeErr
 		}

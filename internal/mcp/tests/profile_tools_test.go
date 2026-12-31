@@ -290,3 +290,20 @@ func TestRetiredEvidenceIsNoLongerUsedByDocuments(t *testing.T) {
 		t.Error("a restored fact is not used by Documents")
 	}
 }
+
+func TestCheckExperienceTotalsPreviewsDraftWithoutSaving(t *testing.T) {
+	t.Parallel()
+	session, _ := profileSession(t)
+	before := readProfile(t, session, "master-profile.md")
+	draft := "## Experience\n\n### Studio\n**Dates:** 2020-01 – 2020-12\n\n## Experience totals\n\n### Design\n**Years:** 2\n**Roles:** Studio\n"
+	got := decode[struct {
+		Totals []store.ExperienceTotal `json:"totals"`
+	}](t, callTool(t, session, "check_experience_totals", map[string]any{"text": draft}))
+	if len(got.Totals) != 1 || !got.Totals[0].Warning || got.Totals[0].MaxMonths != 12 {
+		t.Fatalf("unexpected draft check: %+v", got)
+	}
+	after := readProfile(t, session, "master-profile.md")
+	if after.Revision != before.Revision {
+		t.Fatal("checking a draft changed the Profile")
+	}
+}

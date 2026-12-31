@@ -1,0 +1,25 @@
+{{define "experience-totals"}}
+{{- $report := .}}
+{{- with .Totals}}
+<section class="entry-box" aria-label="Experience calculation">
+<h3>Experience calculation</h3>
+<p class="muted">Overlapping calendar months count once. Part-time months are included in the total and shown separately.</p>
+{{- range .}}
+<div>
+<h4>{{.Name}}</h4>
+<p>{{if .Stated}}Stated figure <strong>{{.Stated}}</strong>. {{end}}Dated Experience supports <strong>{{.Supported}}</strong>, including {{.PartTime}} part-time.</p>
+{{- with .Roles}}<p>Roles in this total{{range .}}<br>{{.}}{{end}}</p>{{end}}
+{{- with .Undated}}<p>Roles with missing or unreadable dates{{range .}}<br>{{.}}{{end}}</p>{{end}}
+{{- if .Warning}}
+<p class="warning" role="status">Your stated {{.Stated}} exceeds the {{.Supported}} supported by the dates.</p>
+<form hx-post="{{$report.Keep}}" hx-swap="none">
+<input type="hidden" name="experience_key" value="{{.Key}}">
+<input type="hidden" name="experience_revision" value="{{$report.Revision}}">
+<button type="submit" class="button button-outline">Keep my figure</button>
+</form>
+{{- end}}
+</div>
+{{- end}}
+</section>
+{{- end}}
+{{end}}

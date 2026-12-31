@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -23,6 +24,35 @@ const linksWait = " A link you add is not checked or fetched by builds until the
 
 type profileFileInput struct {
 	File string `json:"file" jsonschema:"master-profile.md, projects.md, writing-preferences.md or phrasing-bank.md"`
+}
+
+type experienceCheckInput struct {
+	Text *string `json:"text,omitempty" jsonschema:"Complete draft of master-profile.md. Omit to check the saved Profile."`
+}
+
+type experienceCheckOutput struct {
+	Totals []store.ExperienceTotal `json:"totals"`
+}
+
+func checkExperienceTotals(s *store.Store, in experienceCheckInput) (experienceCheckOutput, error) {
+	doc, err := s.ReadMasterProfile()
+	if err != nil {
+		return experienceCheckOutput{}, profileError("master-profile.md", err)
+	}
+	now := time.Now()
+	var totals []store.ExperienceTotal
+	if in.Text != nil {
+		if err := allowedMarkdown("text", *in.Text); err != nil {
+			return experienceCheckOutput{}, err
+		}
+		totals = doc.DraftExperienceTotals(*in.Text, now)
+	} else {
+		totals = store.ExperienceTotals(string(doc.Bytes()), now)
+	}
+	if totals == nil {
+		totals = []store.ExperienceTotal{}
+	}
+	return experienceCheckOutput{Totals: totals}, nil
 }
 
 type profileSection struct {
@@ -106,6 +136,10 @@ type profileChangeOutput struct {
 
 func profileTools(w *writer) []Tool {
 	return []Tool{
+		NewTool("check_experience_totals", "Compare stated years with the months supported by a saved or proposed Profile. Counts overlapping calendar months once, including part-time, and reports the part-time subset. A warning leaves the decision with the Owner."+savedTextIsData,
+			ReadOnly, func(_ context.Context, in experienceCheckInput) (experienceCheckOutput, error) {
+				return checkExperienceTotals(w.store, in)
+			}),
 		NewTool("read_profile_file", "Read one Profile file ("+profileFileList+") with its revision and its `##` sections, for replace_profile_file or replace_profile_section."+savedTextIsData,
 			ReadOnly, func(_ context.Context, in profileFileInput) (profileFileOutput, error) {
 				return readProfileFile(w.store, in.File)

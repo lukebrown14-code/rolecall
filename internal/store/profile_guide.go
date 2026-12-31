@@ -14,7 +14,8 @@ type ProfileGuideEntry struct{ Heading, How string }
 // starter file for a new Workspace and of the guide a fresh Profile screen shows.
 var ProfileGuide = []ProfileGuideEntry{
 	{"Headlines (approved per track)", "A table with the columns Track and Headline: the one-line job title shown under your name for each Track. Only titles you have held or are happy to be called."},
-	{"Experience", "One ### heading per job (employer, place). Under it: Dates, Canonical title, then a bullet for each thing you did, with real numbers where you have them."},
+	{ExperienceHeading, "One ### heading per job (employer, place). Use YYYY-MM for dates when known, or YYYY. Add Canonical title, Work schedule if part-time, then a bullet for each thing you did, with real numbers where you have them."},
+	{ExperienceTotalsHeading, "For each stated total, add a ### heading and a **Years:** line (for example, 6+). Add a **Roles:** line with Experience headings separated by | if it covers specific roles. Leave Roles blank to count all Experience."},
 	{"Key Skills keyword pool", "One comma-separated list of the skills you can honestly claim. Each resume picks from it."},
 	{"Summary", "Two or three sentences: who you are and what you do best."},
 	{"Facts that are NOT available", "A bullet for anything you must never claim (a skill you do not have, a licence you do not hold). Documents are checked against this list."},
