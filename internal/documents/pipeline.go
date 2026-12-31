@@ -204,6 +204,9 @@ func (r *run) publish(ctx context.Context, write func(*store.Store) error) error
 	switch {
 	case err == nil || errors.As(err, &failure):
 		return err
+	case store.Made(err):
+		r.note("  warning  " + err.Error())
+		return nil
 	case ctx.Err() != nil:
 		return cancelled(ctx)
 	}

@@ -67,7 +67,13 @@ func (s *Store) confirm(path string, first ...string) error {
 
 // confirmRecords makes what was just committed to the database last. SQLite flushes the database
 // itself, but not that its journal is gone, and a journal that comes back undoes the change.
-func (s *Store) confirmRecords() error { return s.confirm(filepath.Join(s.root, databaseName)) }
+func (s *Store) confirmRecords() error {
+	path := filepath.Join(s.root, databaseName)
+	if err := s.opened.notFlushed(); err != nil {
+		return &os.PathError{Op: opWrite, Path: path, Err: ErrNotDurable}
+	}
+	return s.confirm(path)
+}
 
 // stagedFile is a whole, flushed temporary file beside the path it is to have.
 type stagedFile struct {

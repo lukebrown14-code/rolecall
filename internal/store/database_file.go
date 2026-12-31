@@ -52,6 +52,9 @@ type openedDatabase struct {
 	// commits is what the write under way has committed (database_commit.go).
 	mu      sync.Mutex
 	commits writeSoFar
+	// unflushed is why the disk did not confirm the last commit, or nil. A later commit flushes the
+	// same journal.
+	unflushed error
 }
 
 // databaseState tells a database that others have only added to from another copy of it.
@@ -253,12 +256,24 @@ func (s *Store) DatabaseReplaced() bool {
 }
 
 // refuseIfReplaced is ErrDatabaseReplaced when the database is not the one that was opened. The
-// caller has the Workspace lock.
+// caller has the Workspace lock. What it saw is what the write's commits are compared with: another
+// Rolecall may have saved since this one last looked.
 func (s *Store) refuseIfReplaced() error {
 	o := s.opened
 	if o == nil || s.db == nil {
 		return nil
 	}
+	if err := s.look(o); err != nil {
+		return err
+	}
+	if o.seen.known() {
+		o.compareWith(o.seen)
+	}
+	return nil
+}
+
+// look is refuseIfReplaced's look at o, and takes what it sees as seen.
+func (s *Store) look(o *openedDatabase) error {
 	info, moved, err := lookAt(o.path, o.file)
 	switch {
 	case err != nil:
@@ -268,7 +283,6 @@ func (s *Store) refuseIfReplaced() error {
 	case !o.seen.known():
 		return nil
 	}
-	o.compareWith(o.seen)
 	if still, err := s.still(info, o.seen); err != nil {
 		return o.unread(err)
 	} else if still {
@@ -312,12 +326,6 @@ func notOurs(err error) bool {
 		code == sqlite3.SQLITE_IOERR_SHORT_READ || errors.Is(err, sql.ErrNoRows) // an empty file has no first page
 }
 
-// lockedOut reports that another program's lock, and nothing else, stopped a read.
-func lockedOut(err error) bool {
-	_, kind := sqliteCode(err)
-	return kind == sqlite3.SQLITE_BUSY || kind == sqlite3.SQLITE_LOCKED
-}
-
 // sqliteCode is SQLite's code for err and the kind that it is of, or 0: https://www.sqlite.org/rescode.html.
 func sqliteCode(err error) (code, kind int) {
 	var refused *sqlite.Error
@@ -344,7 +352,16 @@ func (s *Store) still(info os.FileInfo, was databaseState) (bool, error) {
 
 // readAfresh is stateOf from a new connection. No other connection keeps what it had read.
 func (s *Store) readAfresh(info os.FileInfo, was databaseState) (now databaseState, follows bool, err error) {
-	db, err := openWorkspaceDB(s.root, "&_pragma=query_only(1)")
+	now, follows, err = readAfresh(s.opened.path, info, was, "")
+	const defaultIdle = 2 // database/sql's own
+	s.db.SetMaxIdleConns(0)
+	s.db.SetMaxIdleConns(defaultIdle)
+	return now, follows, err
+}
+
+// readAfresh is stateOf the database at path from a new connection with options.
+func readAfresh(path string, info os.FileInfo, was databaseState, options string) (now databaseState, follows bool, err error) {
+	db, err := openWorkspaceDB(filepath.Dir(path), "&_pragma=query_only(1)"+options)
 	if err != nil {
 		return now, false, err
 	}
@@ -352,9 +369,6 @@ func (s *Store) readAfresh(info os.FileInfo, was databaseState) (now databaseSta
 	if now.counter == was.counter {
 		follows = follows && now.size == was.size
 	}
-	const defaultIdle = 2 // database/sql's own
-	s.db.SetMaxIdleConns(0)
-	s.db.SetMaxIdleConns(defaultIdle)
 	return now, follows, errors.Join(err, db.Close())
 }
 
@@ -374,6 +388,9 @@ func (s *Store) settleDatabase(err error) error {
 	}
 	// What the last commit left is what must be there still.
 	made := o.made()
+	if err == nil && made.any && made.comparing { // an open does not fail for it
+		err = o.notFlushed()
+	}
 	was := made.left
 	if !was.known() {
 		was = o.seen
@@ -386,10 +403,10 @@ func (s *Store) settleDatabase(err error) error {
 	if made.lost {
 		return replaced()
 	}
-	// The change was saved, so what cannot be read now is not where it was saved. A lock only means
-	// that the next write looks.
+	// The change was saved, so what cannot be read as a Workspace now is not where it was saved. After
+	// a lock, a full disk or one that fails to read, the next write looks.
 	unread := func(stateErr error) error {
-		if made.comparing && made.any && !lockedOut(stateErr) {
+		if made.comparing && made.any && notOurs(stateErr) {
 			return replaced()
 		}
 		o.seen = was

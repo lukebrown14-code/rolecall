@@ -552,6 +552,7 @@ func (s *Store) renameSent(folder string, r sentRename) error {
 	_ = tx.Rollback()
 	kept, back := s.carriedBack(folder, was, was.renamed(r), r)
 	if kept {
+		s.opened.keptAnyway(err)
 		return nil
 	}
 	return errors.Join(err, back)
@@ -756,6 +757,7 @@ func (s *Store) UndoMove(folder, status string, at time.Time, u SentUndo) (wrote
 			if !kept {
 				return false, errors.Join(err, back)
 			}
+			s.opened.keptAnyway(err)
 			wrote = true
 		}
 		s.noteIfUnrecorded(folder)

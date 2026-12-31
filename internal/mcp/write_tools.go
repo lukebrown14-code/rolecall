@@ -120,10 +120,16 @@ func writeTools(w *writer) []Tool {
 // place the Owner's Guardrails are checked, in that same turn (writer.guarded).
 func writeTool[In, Out any](w *writer, name, description string, effect Effect, run func(*writer, In) (Out, error)) Tool {
 	return newTool(name, description, effect, func(ctx context.Context, req *sdk.CallToolRequest, in In) (out Out, question *questionResult, err error) {
+		ran := false
 		question, err = w.guarded(ctx, req, name, in, func(w *writer) (err error) {
 			out, err = run(w, in)
+			ran = err == nil
 			return err
 		})
+		// What the end of the write says is about all of the change that run made.
+		if result, ok := any(&out).(interface{ made(error) error }); ok && ran {
+			err = result.made(err)
+		}
 		return out, question, err
 	})
 }
@@ -235,6 +241,15 @@ type captureLeadOutput struct {
 	ID             string   `json:"id" jsonschema:"the new Application folder, relative to jobs/"`
 	JDCompleteness string   `json:"jd_completeness,omitempty" jsonschema:"what was recorded for the text of ad_ref; left out when it cannot be told"`
 	Warnings       []string `json:"warnings,omitempty"`
+}
+
+// made is warned.made for a result with a list of warnings.
+func (o *captureLeadOutput) made(err error) error {
+	if !store.Made(err) {
+		return err
+	}
+	o.Warnings = append(o.Warnings, err.Error())
+	return nil
 }
 
 // fields are the meta.yml keys the client gave: all of the input but the ad's text and the
@@ -589,9 +604,9 @@ type moveApplicationOutput struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
 	// Moved is false when the Application was already there, and nothing was written.
-	Moved     bool   `json:"moved"`
-	SentSaved bool   `json:"sent_saved" jsonschema:"a copy of what was sent was saved in sent/"`
-	Warning   string `json:"warning,omitempty"`
+	Moved     bool `json:"moved"`
+	SentSaved bool `json:"sent_saved" jsonschema:"a copy of what was sent was saved in sent/"`
+	warned
 }
 
 // moveApplication starts a separate session for each call. MCP has no undo tool,

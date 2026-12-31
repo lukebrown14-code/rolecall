@@ -204,10 +204,10 @@ func (s *Store) EditSettings(change SettingsChange) (changed []string, deleted i
 		}
 		return tx.Commit()
 	})
-	if err != nil {
+	if err != nil && !Made(err) {
 		return nil, 0, err
 	}
-	return changed, deleted, nil
+	return changed, deleted, err
 }
 
 // checkedSettings is every setting as it is and as change would leave it, and the keys that

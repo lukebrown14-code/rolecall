@@ -33,11 +33,14 @@ func (a *app) onboard(t *template.Template) http.HandlerFunc {
 			c.Action = q.PostFormValue("action")
 			c.Text = q.PostFormValue("text")
 		}
-		if err != nil || a.workspace.UpdateOnboarding(c, "Owner") != nil {
+		if err == nil {
+			err = a.workspace.UpdateOnboarding(c, "Owner")
+		}
+		if err != nil && !store.Made(err) {
 			draw(w, t, "feedback", feedback{Message: "Could not save. Refresh to check progress. Use a supported file up to 20 MiB or enter a fact up to 16,000 bytes."})
 			return
 		}
-		a.answerProfile(w, t, url.Values{paramView: {onboardingView}}, feedback{Message: "Saved"})
+		a.answerProfile(w, t, url.Values{paramView: {onboardingView}}, feedback{Message: "Saved" + a.warning(err)})
 	}
 }
 

@@ -1,6 +1,6 @@
 # Upgrade and roll back
 
-Database migrations move forward only (`1 → 2 → 3 → 4`). Always save a verified backup before upgrading so you have a clean rollback copy that an older release can open.
+Database migrations move forward only (`1 → 2 → 3 → 4 → 5`). Always save a verified backup before upgrading so you have a clean rollback copy that an older release can open.
 
 ## Before upgrading
 

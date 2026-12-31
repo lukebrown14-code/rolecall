@@ -108,7 +108,8 @@ type UndoResult struct {
 // follow-up once another is recorded, nor a file once the Slot holds another, nor anything
 // whose folder is gone: each is dropped, so the next Undo reaches the one before it. An undo that fails stays on the stack with the
 // steps it did, and the next Undo does the rest. A bulk move is undone newest first; it stops
-// at the first failure, and that move and the ones before it stay to undo one at a time.
+// at the first failure, and that move and the ones before it stay to undo one at a time. One undone
+// with a warning (store.Made) is no failure, and the last warning is returned.
 func (s *Session) Undo() (UndoResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -123,14 +124,17 @@ func (s *Session) Undo() (UndoResult, error) {
 	}
 	res := UndoResult{Bulk: len(group)}
 	s.undo = append(s.undo[:top], group...)
+	var warning error
 	for range group {
 		u, err := s.undoTop()
 		res.Items = append(res.Items, u)
-		if err != nil {
-			return res, err
+		if store.Made(err) {
+			warning = err
+		} else if err != nil {
+			return res, stopped(err, warning)
 		}
 	}
-	return res, nil
+	return res, warning
 }
 
 // undoTop undoes the last entry, a single one, and drops it, also when it was made with a warning.

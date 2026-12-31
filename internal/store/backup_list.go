@@ -211,7 +211,7 @@ func (l backupList) checkCopy(backup, dest string, to map[string]string) (unmade
 			if dest == "" {
 				continue
 			}
-			if err := os.Mkdir(target, privateDirMode); err != nil {
+			if err := makeCopyFolder(target); err != nil {
 				return nil, err
 			}
 			batch.dir(filepath.Dir(target))
@@ -232,6 +232,9 @@ func (l backupList) checkCopy(backup, dest string, to map[string]string) (unmade
 				continue
 			}
 			if err := os.Symlink(movedLink(name, e.is, to), target); err != nil {
+				if diskFull(err) {
+					return nil, unwritable{err}
+				}
 				unmade = append(unmade, NotHeld{name, "the link to " + e.is + " could not be made"})
 				continue
 			}
@@ -241,7 +244,10 @@ func (l backupList) checkCopy(backup, dest string, to map[string]string) (unmade
 	if dest != "" && len(renamed(to)) > 0 {
 		unmade = append(unmade, l.strayLinks(dest, to, unmade)...)
 	}
-	return unmade, batch.sync()
+	if err := batch.sync(); err != nil {
+		return nil, unwritable{err}
+	}
+	return unmade, nil
 }
 
 // inFolders is an error unless every folder the entry is stored in, and the entry itself when

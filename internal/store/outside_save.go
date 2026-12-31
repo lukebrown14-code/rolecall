@@ -523,13 +523,18 @@ func (s *Store) noteHold(hold, kept string) {
 // settleAllHolds is settleHolds for every folder with files of the Owner's.
 func (s *Store) settleAllHolds() {
 	for _, name := range []string{jobsSegment, cvDir} {
-		_ = filepath.WalkDir(filepath.Join(s.root, name), func(path string, entry fs.DirEntry, err error) error {
-			if err != nil || !entry.IsDir() || !isHold(entry.Name()) {
-				return nil // what cannot be read has nothing that can be moved
-			}
-			s.settleHold(path)
-			return filepath.SkipDir
-		})
+		s.settleHoldsUnder(filepath.Join(s.root, name))
 	}
 	s.settleHolds(s.root)
+}
+
+// settleHoldsUnder is settleHolds for dir and every folder in it.
+func (s *Store) settleHoldsUnder(dir string) {
+	_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.IsDir() || !isHold(entry.Name()) {
+			return nil // what cannot be read has nothing that can be moved
+		}
+		s.settleHold(path)
+		return filepath.SkipDir
+	})
 }

@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"errors"
 	"html/template"
 	"io"
@@ -318,6 +319,15 @@ func (a *app) problem(err error) string {
 	return store.DisplayText(err.Error())
 }
 
+// warning ends the message of a change that was made with the outcome err: what the Owner should
+// know of it, or nothing.
+func (a *app) warning(err error) string {
+	if !store.Made(err) {
+		return ""
+	}
+	return " · " + a.problem(err)
+}
+
 // moveDialog is GET /move?app=…, with to= the target to show. It writes nothing.
 func (a *app) moveDialog(w http.ResponseWriter, r *http.Request, t *template.Template) {
 	q := r.URL.Query()
@@ -491,16 +501,17 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 		message += " · the earlier sent copy is now in " + result.SetAside
 	}
 	switch {
-	case err != nil:
+	case err != nil && !store.Made(err):
 		message += " · the appointment was not changed: " + a.problem(err)
 	case booking != nil && booking.To == nil:
 		message += " · appointment cleared"
 	case booking != nil:
 		message += " · appointment moved"
 	}
-	if reasonErr != nil {
+	if reasonErr != nil && !store.Made(reasonErr) {
 		message += " · close reason not saved: " + a.problem(reasonErr)
 	}
+	message += cmp.Or(a.warning(reasonErr), a.warning(err))
 	a.answerChange(w, t, before, feedback{Message: message, Undo: undo, moved: id})
 }
 
@@ -571,7 +582,7 @@ func (a *app) dismiss(w http.ResponseWriter, r *http.Request, t *template.Templa
 	var changed *tracker.ChangedError
 	switch {
 	case result.Wrote:
-		a.answerChange(w, t, before, feedback{Message: company + " · Dismissed", Undo: undo, moved: id})
+		a.answerChange(w, t, before, feedback{Message: company + " · Dismissed" + a.warning(err), Undo: undo, moved: id})
 	case errors.As(err, &changed) && changed.Status == store.StatusDismissed, err == nil:
 		a.answerChange(w, t, before, already)
 	case errors.As(err, &changed):
@@ -601,7 +612,7 @@ func (a *app) followedUp(w http.ResponseWriter, r *http.Request, t *template.Tem
 		return company + " · Follow-up recorded", a.sessionUndo(company)
 	})
 	switch {
-	case err != nil:
+	case err != nil && !store.Made(err):
 		a.answerChange(w, t, before, feedback{failedFollowUp: id, Message: company + " · Follow-up not recorded · " + a.problem(err)})
 	case !recorded:
 		a.answerChange(w, t, before, feedback{Message: company + " · A follow-up is already recorded today."})
@@ -610,6 +621,7 @@ func (a *app) followedUp(w http.ResponseWriter, r *http.Request, t *template.Tem
 		if before != nil && before.spec == todayList && !a.followUpsLeft(id) {
 			message += " · All follow-ups recorded"
 		}
+		message += a.warning(err)
 		a.answerChange(w, t, before, feedback{Message: message, Undo: undo})
 	}
 }

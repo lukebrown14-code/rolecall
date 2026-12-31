@@ -59,7 +59,9 @@ func (a *app) saveInterviewPreparation(t *template.Template) http.HandlerFunc {
 		}
 		_, err = a.workspace.SaveInterviewPreparation(id, event.ID, event.Revision, prep)
 		view := a.applicationEvents(id)
-		if err == nil {
+		if store.Made(err) {
+			view.PreparationSaved, view.Problem = true, a.problem(err)
+		} else if err == nil {
 			view.PreparationSaved = true
 		} else if view.Loaded {
 			var input *store.EventInputError

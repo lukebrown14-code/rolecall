@@ -83,8 +83,9 @@ type BulkMoved struct {
 // Undo puts them all back. One that changed since the caller read it is passed over and
 // marked Changed. Without force it moves none of them while any needs it, with a
 // *NotReadyError. It stops at the first failure, returned with those reached before it,
-// which stay moved and are still one undo.
-func (s *Session) MoveBulk(apps []store.Application, status string, force bool) ([]BulkMoved, error) {
+// which stay moved and are still one undo. A move made with a warning (store.Made) is no failure:
+// the rest are moved too, and the last warning is returned.
+func (s *Session) MoveBulk(apps []store.Application, status string, force bool) (reached []BulkMoved, warning error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	plan := PlanBulk(apps, status)
@@ -96,7 +97,6 @@ func (s *Session) MoveBulk(apps []store.Application, status string, force bool) 
 			}
 		}
 	}
-	var reached []BulkMoved
 	var undo []undoEntry
 	defer func() {
 		if len(undo) > 1 {
@@ -111,13 +111,15 @@ func (s *Session) MoveBulk(apps []store.Application, status string, force bool) 
 			reached = append(reached, BulkMoved{App: a, Changed: true})
 			continue
 		}
-		if err != nil {
-			return reached, err
+		if store.Made(err) {
+			warning = err
+		} else if err != nil {
+			return reached, stopped(err, warning)
 		}
 		reached = append(reached, BulkMoved{App: a, MoveResult: r})
 		if r.Wrote {
 			undo = append(undo, u)
 		}
 	}
-	return reached, nil
+	return reached, warning
 }

@@ -165,6 +165,9 @@ func isUpdateBackup(id, path, original string, handedOver bool) bool {
 		stored := filepath.Join(path, filepath.FromSlash(entry.stored))
 		switch entry.kind {
 		case notHeld:
+			if entry.unstorable() {
+				continue // its name can be another's there
+			}
 			// Under what the backup holds as no folder, there is nothing to look for.
 			if i := strings.LastIndex(name, "/"); i > 0 && list.entries[name[:i]].kind != heldFolder {
 				continue

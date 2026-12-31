@@ -91,6 +91,7 @@ func (s *Store) move(folder, status string, at time.Time, applicationID string) 
 		if !moved {
 			return MoveResult{}, errors.Join(err, s.unpublishSent(folder, r, at))
 		}
+		s.opened.keptAnyway(err)
 		r.Wrote = true
 	}
 	return r, nil
@@ -138,6 +139,8 @@ func (s *Store) publishSent(folder string, at time.Time, applicationID string) (
 	if a.SubmissionState != "" {
 		return r, nil, ErrSubmission
 	}
+	// A program that stopped while it saved a file has it in a hold, and it would be missing from sent/.
+	s.settleHoldsUnder(folder)
 	records, err := sentRecords(s.db, s.relativePath(folder))
 	if err != nil || len(records) != 1 {
 		return r, nil, errors.Join(err, s.applicationRecord(folder))
