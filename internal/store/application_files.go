@@ -107,6 +107,29 @@ func (a Application) BuiltPDFs(document string) []string {
 	return names
 }
 
+// CurrentBuiltPDF is the newest build of the given Document, or empty.
+func (a Application) CurrentBuiltPDF(document string) string {
+	switch document {
+	case AttachedResume:
+		return a.currentResumePDF
+	case AttachedCoverLetter:
+		return a.currentLetterPDF
+	}
+	return ""
+}
+
+// PDFsToFreeze lists the current builds and any unclassified PDFs copied on a manual move to Applied.
+func (a Application) PDFsToFreeze() []string {
+	var names []string
+	for _, name := range a.PDFs {
+		if name == a.currentResumePDF || name == a.currentLetterPDF ||
+			(!pdfOf(name, AttachedResume) && !pdfOf(name, AttachedCoverLetter)) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 // pdfOf identifies the Document from the current prefix or the legacy naming convention.
 func pdfOf(name, document string) bool {
 	if strings.HasPrefix(name, "resume-") {
