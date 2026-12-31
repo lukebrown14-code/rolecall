@@ -77,7 +77,12 @@ func (s *Store) AppendStatus(folder, status string, at time.Time) (bool, error) 
 	if !validStatus(status) {
 		return false, fmt.Errorf("invalid Status %q", status)
 	}
-	return s.updateReport(folder, changeFields(func(was Application) fieldChange {
+	return s.updateReport(folder, statusChange(status, at))
+}
+
+// statusChange is the edit AppendStatus makes.
+func statusChange(status string, at time.Time) recordEdit {
+	return changeFields(func(was Application) fieldChange {
 		if was.Status == status {
 			return fieldChange{}
 		}
@@ -86,7 +91,7 @@ func (s *Store) AppendStatus(folder, status string, at time.Time) (bool, error) 
 			overrule:   was.Status == StatusDismissed && was.FilterReason != "",
 			clearClose: !ClosedStatus(status),
 		}
-	}))
+	})
 }
 
 // SetFilter puts back the Search rule that dismissed an Application, as an undo of its

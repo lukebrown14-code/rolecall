@@ -184,8 +184,8 @@ func (s *Store) editRecord(folder, attempt string, edit recordEdit, with ...func
 	if err = saveChildren(tx, was.id, a, len(was.app.StatusLog)); err != nil {
 		return false, err
 	}
-	if a.Status == StatusApplied && was.app.Status != StatusApplied {
-		if err = s.recordApplied(tx, folder, attempt, was.id); err != nil {
+	if attempt != "" && a.Status == StatusApplied && was.app.Status != StatusApplied {
+		if err = s.recordSubmitted(tx, folder, attempt, was.id); err != nil {
 			return false, err
 		}
 	}
@@ -199,17 +199,15 @@ func (s *Store) editRecord(folder, attempt string, edit recordEdit, with ...func
 	return err == nil, err
 }
 
-// recordApplied closes the browser submission attempt, when there is one, and indexes
-// sent/ unless it already is, for an Application that has just become Applied.
-func (s *Store) recordApplied(tx *sql.Tx, folder, attempt string, id int64) error {
-	if attempt != "" {
-		res, err := tx.Exec("DELETE FROM browser_submissions WHERE application_id=? AND attempt=? AND state='verify'", id, attempt)
-		if err != nil {
-			return err
-		}
-		if n, err := res.RowsAffected(); err != nil || n != 1 {
-			return ErrSubmission
-		}
+// recordSubmitted closes the browser submission attempt and indexes sent/ unless it already is,
+// for an Application that the attempt has just made Applied.
+func (s *Store) recordSubmitted(tx *sql.Tx, folder, attempt string, id int64) error {
+	res, err := tx.Exec("DELETE FROM browser_submissions WHERE application_id=? AND attempt=? AND state='verify'", id, attempt)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return ErrSubmission
 	}
 	var indexed bool
 	prefix := s.relativePath(filepath.Join(folder, sentDir)) + "/"

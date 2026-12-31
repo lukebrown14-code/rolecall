@@ -308,11 +308,10 @@ func TestMoveDialogOffersWhatEachStatusAllows(t *testing.T) {
 	silent(t, page, `name="close_reason"`, "Recorded as sent")
 	says(t, m.get("/move?app=SWE%2Fapplied&to=Rejected"), `name="close_reason"`, "Close reason · optional", "No response", "Move to Rejected")
 
-	// A closed one keeps its reason in the field, and a kept sent/ takes no new ID.
+	// A closed one keeps its reason in the field, and one with a sent/ says what becomes of it.
 	says(t, m.get("/move?app=SWE%2Fkept&to=Withdrawn"), `name="close_reason" value="salary"`)
 	page = m.get("/move?app=SWE%2Fkept&to=Applied")
-	says(t, page, "A sent copy is already saved")
-	silent(t, page, `name="application_id"`, "Recorded as sent")
+	says(t, page, "A sent copy is already saved", `name="application_id"`, "Recorded as sent")
 
 	// What was typed is carried to the next target, and closing then asks.
 	says(t, m.get("/move?app=SWE%2Fapplied&to=Withdrawn&close_reason=moved+abroad"), `value="moved abroad"`, "data-draft hidden")
@@ -367,19 +366,21 @@ func TestSentPreviewIncludesOptionalAndOtherPDFs(t *testing.T) {
 	}
 }
 
-func TestMoveToAppliedKeepsAnEarlierSentCopy(t *testing.T) {
+func TestMoveToAppliedSaysWhereAnEarlierSentCopyIs(t *testing.T) {
 	t.Parallel()
 	m := moveStart(t, moveRecord{slug: "ready", company: "Hooli", status: "Draft",
 		files: append([]string{"sent/old.txt"}, readyFiles...)})
 
 	page := m.move("ready", "Applied", "application_id", "REQ-1")
-	says(t, page, "the application ID cannot be recorded")
-	m.wantHistory("ready", "Lead", "Draft")
-
-	says(t, m.move("ready", "Applied"), "Moved to Applied (earlier sent copy kept)")
+	const aside = "sent.earlier-2026-11-20"
+	says(t, page, "Moved to Applied · the earlier sent copy is now in "+aside)
 	m.wantHistory("ready", "Lead", "Draft", "Applied")
+	if !m.exists("ready", "sent/resume.md") || m.exists("ready", "sent/old.txt") || !m.exists("ready", aside+"/old.txt") {
+		t.Error("the earlier sent copy was not set aside")
+	}
+	says(t, m.undo(page), "its sent copy set aside")
 	if m.exists("ready", "sent/resume.md") || !m.exists("ready", "sent/old.txt") {
-		t.Error("the sent/ that was there changed")
+		t.Error("the earlier sent copy did not come back")
 	}
 }
 
@@ -753,7 +754,7 @@ func TestUndoAfterAnotherProgramEditedTheFile(t *testing.T) {
 	page := m.dismiss("", "moved")
 	m.elsewhere("moved", "Draft")
 	changed := m.meta("moved")
-	says(t, m.undo(page), "Acme · Not undone · its Status changed since the move", `class="more-undo" hidden`)
+	says(t, m.undo(page), "Acme · Not undone · it was moved, or its sent copy changed, since the move", `class="more-undo" hidden`)
 	if m.meta("moved") != changed {
 		t.Error("a refused undo wrote meta.yml")
 	}

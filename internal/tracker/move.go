@@ -264,7 +264,8 @@ func (s *Session) moveIn(tx *store.Store, a store.Application, status string, o 
 	if err != nil || !r.Wrote {
 		return r, undoEntry{}, err
 	}
-	u := undoEntry{folder: now.Folder, status: now.Status, target: status, madeSent: r.MadeSent}
+	u := undoEntry{folder: now.Folder, status: now.Status, before: len(now.StatusLog), after: len(now.StatusLog) + 1,
+		madeSent: r.MadeSent, sent: tx.SentAfter(now.Folder, r)}
 	if now.Filtered() && status != store.StatusDismissed {
 		u.filterReason, u.filterNote = now.FilterReason, now.FilterNote
 	}
