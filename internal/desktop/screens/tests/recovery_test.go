@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/url"
 	"os"
@@ -80,7 +81,7 @@ func TestRecoveryInterruptedDocument(t *testing.T) {
 	if err := ws.RecordSent(folder); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,9 +208,9 @@ func TestRecoveryPublishedBrowserAttempt(t *testing.T) {
 	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
-	const resume = "%PDF-1.7\nchosen\n%%EOF"
+	const resume, letter = "%PDF-1.7\nchosen\n%%EOF", "%PDF-1.7\nletter\n%%EOF"
 	put(t, filepath.Join(folder, "out/Resume.pdf"), resume)
-	put(t, filepath.Join(folder, "out/Cover Letter.pdf"), "%PDF-1.7\nletter\n%%EOF")
+	put(t, filepath.Join(folder, "out/Cover Letter.pdf"), letter)
 	ws := openProduction(t, root)
 	packet, err := ws.BrowserSubmission(folder, store.SubmissionRequest{Action: "prepare"})
 	if err != nil {
@@ -218,12 +219,14 @@ func TestRecoveryPublishedBrowserAttempt(t *testing.T) {
 	if _, err = ws.BrowserSubmission(folder, store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: testenv.ReviewedForm(t, ws, folder)}); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	const manifest = "schema: 1\nat: 2026-09-25T00:30:00Z\napplication_id: \"Synthetic receipt\"\nfiles: []\n"
+	// Every release that renamed the folder listed each PDF with its size.
+	manifest := fmt.Sprintf("schema: 1\nat: 2026-09-25T00:30:00Z\napplication_id: \"Synthetic receipt\"\nfiles:\n"+
+		"  - {path: \"out/Resume.pdf\", bytes: %d}\n  - {path: \"out/Cover Letter.pdf\", bytes: %d}\n", len(resume), len(letter))
 	put(t, filepath.Join(folder, ".submission-"+packet.Attempt, "manifest.yml"), manifest)
 	pin := sha256.Sum256([]byte(manifest))
 	if _, err = db.Exec("UPDATE browser_submissions SET manifest=?", pin[:]); err != nil {

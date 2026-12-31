@@ -158,6 +158,7 @@ first 61 characters hold no `-`, the cut keeps the first 60. When nothing is lef
 | `sent/` | — | every manual move to Applied: the Desktop app and the MCP server | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, the newest built PDF per Document, `form-record.md` when the Application has a [form record](#form-records), any other unclassified `out/*.pdf` files and `attached/`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it and warns |
 | `sent.tmp-*/` | — | as `sent/` | `sent/` while it is being copied. Only a crash leaves one; never read, safe to delete |
 | `sent.undone-<YYYY-MM-DD>/` | — | desktop app (undo of → Applied) | a `sent/` renamed aside when the move that made it is undone, so the next real Applied freezes a fresh `sent/`. `-2`, `-3`… when taken. Not read |
+| `sent.unfinished-<YYYY-MM-DD>/` | — | `browser_submission` | a `sent/` made by a submission that did not finish, which was changed since. `sent/` is then made again from the staged PDFs. `-2`, `-3`… when taken. The Owner is told for as long as it is there |
 
 `jd.md` has no front matter. Older folders may still have it, and readers ignore it.
 

@@ -6,9 +6,9 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -56,6 +56,8 @@ type Submission struct {
 	Attempt string `json:"attempt,omitempty"`
 	Resume  string `json:"resume,omitempty"`
 	Letter  string `json:"letter,omitempty"`
+	// SetAside names each folder that a changed, unfinished sent/ was renamed to.
+	SetAside string `json:"set_aside,omitempty" jsonschema:"a sent/ that was changed before its submission finished is now in this folder (or these); tell the Owner"`
 }
 
 var ErrSubmission = errors.New("submission refused: check status, current PDFs, attempt and explicit approval or verified outcome before proceeding")
@@ -67,7 +69,12 @@ func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submissi
 	if len(in.Sent) > 0 != (in.Action == ownerSubmitted) || slices.ContainsFunc(in.Sent, unknown) {
 		return Submission{}, ErrSubmission
 	}
-	return writing(s, func(s *Store) (Submission, error) {
+	return writing(s, func(s *Store) (out Submission, err error) {
+		defer func() {
+			if entries, unread := os.ReadDir(folder); err == nil && unread == nil {
+				out.SetAside = unfinishedSent(entries)
+			}
+		}()
 		if s.ArchivedApplication(folder) {
 			return Submission{}, ErrSubmission
 		}
@@ -384,8 +391,15 @@ func (s *Store) confirmSubmission(folder, dir string, in SubmissionRequest, cur 
 				return err
 			}
 		}
-		if !staged || s.sentWhole(folder, manifest, cur) {
+		same, err := s.sentAsPublished(folder, manifest, cur)
+		if err != nil {
+			return err
+		}
+		if same {
 			return s.finishPublished(folder, dir, in.Attempt)
+		}
+		if !staged {
+			return ErrSubmission // there is nothing to make it again from
 		}
 	}
 	form, err := s.formOf(folder)
@@ -469,30 +483,54 @@ func savedReceipt(folder, dir string, cur pendingSubmission) (string, error) {
 	return manifestReceipt(manifest)
 }
 
-// sentWhole reports that sent/ holds every file its manifest lists, each PDF as prepared.
-func (s *Store) sentWhole(folder string, manifest []byte, cur pendingSubmission) bool {
+// sentAsPublished reports that sent/ is what the attempt published: every file its manifest
+// lists with the bytes it was given, and no other.
+func (s *Store) sentAsPublished(folder string, manifest []byte, cur pendingSubmission) (bool, error) {
+	sent := filepath.Join(folder, sentDir)
 	entries, err := manifestEntries(manifest)
-	if err != nil || len(entries) == 0 {
-		return false
+	if err != nil || len(entries) == 0 || s.unlinked(sent) != nil {
+		return false, nil
+	}
+	files, err := readSent(sent)
+	if err != nil || len(files) != len(entries)+1 {
+		return false, nil // the one more is the manifest, which publishedManifest checked
 	}
 	for _, entry := range entries {
-		path := filepath.Join(folder, sentDir, filepath.FromSlash(entry["path"]))
-		if s.unlinked(path) != nil {
-			return false
-		}
-		data, err := readRegular(path)
-		if err != nil || strconv.Itoa(len(data)) != entry["bytes"] {
-			return false
-		}
 		want := cur.resume
-		if pdfOf(filepath.Base(path), AttachedCoverLetter) {
+		if entry["path"] == formRecordFile {
+			text, err := s.publishedForm(folder, entries)
+			if err != nil {
+				return false, err
+			}
+			want = sumDocument(text)
+		} else if pdfOf(path.Base(entry["path"]), AttachedCoverLetter) {
 			want = cur.letter
 		}
-		if entry["path"] != formRecordFile && !bytes.Equal(sumDocument(data), want) {
-			return false
+		size, known := wholeNumber(entry["bytes"])
+		if file, ok := files[entry["path"]]; !ok || !known || file.size != size || !bytes.Equal(file.sum[:], want) {
+			return false, nil
 		}
 	}
-	return true
+	return true, nil
+}
+
+// publishedForm is the text of the form record in a sent/ that holds entries. The record may
+// list other files by now, as the Owner can correct which the employer received, so the PDFs in
+// entries say which it listed then. It is nil when there is no record.
+func (s *Store) publishedForm(folder string, entries []map[string]string) ([]byte, error) {
+	form, err := s.formOf(folder)
+	if err != nil || form == nil {
+		return nil, err
+	}
+	form.Files = nil
+	for _, document := range slices.Sorted(slices.Values(attachedDocuments)) { // as preparedFiles sorts them
+		for _, entry := range entries {
+			if name := path.Base(entry["path"]); entry["path"] != formRecordFile && pdfOf(name, document) {
+				form.Files = append(form.Files, FormFile{Document: document, Name: name})
+			}
+		}
+	}
+	return form.markdown(), nil
 }
 
 // recordAttemptApplied appends Applied, closes the attempt and indexes sent/, all or nothing.
@@ -677,8 +715,8 @@ func (s *Store) copyStaged(dir, to string, copies []sentCopy, cur pendingSubmiss
 
 // takeBackSent removes the sent/ of an attempt that never reached Applied, once it has
 // checked that the staged PDFs it was copied from are still whole in dir. The pin stays, so
-// approve is still refused. It leaves alone a sent/ the attempt did not make, and does
-// nothing once the attempt is closed.
+// approve is still refused. One that was changed since is set aside, not removed. It leaves
+// alone a sent/ the attempt did not make, and does nothing once the attempt is closed.
 func (s *Store) takeBackSent(folder, dir string, id int64) error {
 	cur, err := s.currentSubmission(id)
 	if err != nil || cur.manifest == nil {
@@ -690,6 +728,14 @@ func (s *Store) takeBackSent(folder, dir string, id int64) error {
 	}
 	if _, err := submissionCopies(dir, cur.resume, cur.letter); err != nil {
 		return err
+	}
+	if same, err := s.sentAsPublished(folder, manifest, cur); err != nil {
+		return err
+	} else if !same {
+		if _, err := s.setAsideSent(folder, sentUnfinishedPrefix, time.Now()); err != nil {
+			return err
+		}
+		return s.fs().SyncDir(folder)
 	}
 	// Renamed first, so that an interrupted removal leaves no part of a sent/.
 	aside, err := s.mkdirStaging(folder)
