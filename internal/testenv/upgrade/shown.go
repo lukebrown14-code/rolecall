@@ -45,7 +45,7 @@ func shownFacts(root string) (found facts, err error) {
 	}
 	found = facts{}
 	for _, read := range []func(*store.Store, facts) error{
-		shownApplications, shownProfile, shownSettings, shownCVs, shownRecords,
+		shownApplications, shownProfile, shownSettings, shownCVs, shownRecords, shownImportNotes,
 	} {
 		if err := read(s, found); err != nil {
 			return nil, err
@@ -100,6 +100,11 @@ func shownApplications(s *store.Store, f facts) error {
 			return err
 		}
 		f.set(notes.Text(), "notes", rel)
+		old, err := s.OldDetails(a.Folder)
+		if err != nil {
+			return fmt.Errorf("%s old details: %w", rel, err)
+		}
+		f.set(strings.Join(old, "\n"), "olddetails", rel)
 		submission, err := s.BrowserSubmission(a.Folder, store.SubmissionRequest{Action: "status"})
 		if err != nil {
 			return fmt.Errorf("%s submission: %w", rel, err)

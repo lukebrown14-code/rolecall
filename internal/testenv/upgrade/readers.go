@@ -81,7 +81,9 @@ func sameFolder(a, b string) bool {
 func (c *check) folders() error {
 	broken, err := c.s.BrokenFolders()
 	for _, b := range broken {
-		if b.Problem != "jd.md is empty" || c.original.files[b.Folder+"/jd.md"] != emptyContent {
+		// A folder an import leaves out is still named to the Owner as no Application.
+		leftOut := strings.HasPrefix(b.Problem, "no meta.yml") && slices.Contains(strings.Split(c.original.facts["importnote/folders"], "\n"), b.Folder)
+		if !leftOut && (b.Problem != "jd.md is empty" || c.original.files[b.Folder+"/jd.md"] != emptyContent) {
 			c.found = append(c.found, "BrokenFolders names "+b.Folder+": "+b.Problem)
 		}
 	}

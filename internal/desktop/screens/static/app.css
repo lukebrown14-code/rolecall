@@ -2781,3 +2781,9 @@ input:is([type="radio"], [type="checkbox"]) {
     flex-basis: 100%;
   }
 }
+
+/* meta.yml lines as written: every space stays, and a long line wraps. */
+.old-details {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

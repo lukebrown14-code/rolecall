@@ -98,6 +98,9 @@ type detailView struct {
 	Gap        document
 	Recent     []timelineEvent
 	Latest     *noteView
+	// OldDetails are the lines of meta.yml that Rolecall does not use, shown as plain text,
+	// or OldDetailsProblem why they cannot be read.
+	OldDetails, OldDetailsProblem string
 
 	// The other tabs: Doc is the tab's file, History the Activity tab's lines.
 	Doc     document
@@ -264,6 +267,11 @@ func (a *app) detail(r store.Application, env tracker.Env, ws workspaceFacts, sp
 	switch shown {
 	case tabOverview:
 		a.overview(d, r, history, env)
+		if lines, err := a.workspace.OldDetails(r.Folder); err != nil {
+			d.OldDetailsProblem = "meta.yml can’t be read. A link is not followed."
+		} else {
+			d.OldDetails = store.DocumentText(strings.Join(lines, "\n"))
+		}
 		if len(written) > 0 {
 			last := written[len(written)-1] // a note is added at the end
 			d.Latest = &noteView{Heading: last.Heading, Body: prose([]byte(last.Body))}
