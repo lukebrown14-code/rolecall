@@ -78,7 +78,8 @@ func swap(t *testing.T, root string, data []byte) {
 		t.Skip("Windows does not let a program rename a file over one that SQLite has open")
 	}
 	staged := filepath.Join(root, databaseName+".sync")
-	if err := errors.Join(os.WriteFile(staged, data, 0o600), os.Rename(staged, filepath.Join(root, databaseName))); err != nil {
+	later := time.Now().Add(time.Second) // as in overwrite
+	if err := errors.Join(os.WriteFile(staged, data, 0o600), os.Chtimes(staged, later, later), os.Rename(staged, filepath.Join(root, databaseName))); err != nil {
 		t.Fatal(err)
 	}
 }
