@@ -5,7 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"database/sql/driver"
+
 	"errors"
 	"fmt"
 	"io/fs"
@@ -18,6 +18,8 @@ import (
 	"syscall"
 
 	"github.com/lukebrown14-code/rolecall/internal/private"
+	"modernc.org/sqlite"
+	"runtime"
 )
 
 const backupSeal = "rolecall-backup.sha256"
@@ -62,57 +64,83 @@ var sealedNames = append([]string{versionsDir, resumeSourcesDir, databaseName, o
 // they were at the snapshot: a stat of each taken with it is compared after the copy,
 // and the copy's bytes with the Workspace's, so any change since fails the backup.
 func (s *Store) Backup(dest string) error {
-	_, err := s.backup(dest)
+	_, err := s.backup(dest, nil)
 	return err
 }
 
 // BackupReport is Backup, and says what the Owner must know of who can read the backup, or "".
 func (s *Store) BackupReport(dest string) (note string, err error) {
-	exposed, err := s.backup(dest)
+	var archived bool
+	exposed, err := s.backup(dest, &archived)
 	if err != nil {
 		return "", err
 	}
-	return private.Note("This backup", exposed), nil
+	note = private.Note("This backup", exposed)
+	if archived {
+		note = strings.TrimSpace(note + " The backup kept the remaining SQLite journal as " + archivedJournalName + ".")
+	}
+	return note, nil
 }
 
-// vacuumInto copies a snapshot to an unpublished file. SQLite inherits the source
-// sync level but uses its own DELETE journal for the destination. FULL lets that
-// journal be deleted when the destination cannot sync a directory. The caller
-// still flushes the completed database and publishes it through the usual path.
-func vacuumInto(db *sql.DB, path string) error {
-	supported, err := probeDirectorySync(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	if supported {
-		_, err := db.Exec("VACUUM INTO ?", path)
-		return err
-	}
-
+// snapshotDatabase configures the destination before SQLite writes its first page.
+func snapshotDatabase(db *sql.DB, path string) error {
 	ctx := context.Background()
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = conn.Close() }()
-	var level int
-	if err := conn.QueryRowContext(ctx, "PRAGMA synchronous").Scan(&level); err != nil {
-		return err
+	query := "mode=rwc&_pragma=journal_mode(TRUNCATE)&_pragma=synchronous(EXTRA)"
+	if runtime.GOOS == "darwin" {
+		query += "&_pragma=fullfsync(ON)"
 	}
-	const synchronousExtra = 3
-	if level == synchronousExtra {
-		// Discard this connection before it can be used to write to the Workspace.
-		defer func() { _ = conn.Raw(func(any) error { return driver.ErrBadConn }) }()
-		if _, err := conn.ExecContext(ctx, "PRAGMA synchronous=FULL"); err != nil {
+	err = conn.Raw(func(raw any) error {
+		writer, ok := raw.(interface {
+			NewBackup(string) (*sqlite.Backup, error)
+		})
+		if !ok {
+			return errors.New("SQLite connection cannot take a snapshot")
+		}
+		snapshot, err := writer.NewBackup(DatabaseURL(filepath.ToSlash(path), query))
+		if err != nil {
 			return err
 		}
+		_, err = snapshot.Step(-1)
+		return errors.Join(err, snapshot.Finish())
+	})
+	if err != nil {
+		return err
 	}
-	_, err = conn.ExecContext(ctx, "VACUUM INTO ?", path)
-	return err
+	return finishStagedDatabase(filepath.Dir(path))
+}
+
+const archivedJournalName = "unapplied-sqlite-journal.bin"
+
+// archiveBackupJournal keeps data left after recovery apart from SQLite's files.
+func archiveBackupJournal(root, stage string) (bool, error) {
+	path := filepath.Join(root, databaseName+"-journal")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, fmt.Errorf("expected a regular %s", filepath.Base(path))
+	}
+	if info.Size() == 0 {
+		return false, nil
+	}
+	batch := &durableBatch{}
+	if _, err := copyHashed(path, filepath.Join(stage, archivedJournalName), batch); err != nil {
+		return false, err
+	}
+	return true, batch.sync()
 }
 
 // backup is Backup. exposed is why others may read the backup, or nil.
-func (s *Store) backup(dest string) (exposed, err error) {
+func (s *Store) backup(dest string, archived *bool) (exposed, err error) {
 	if !s.Imported() {
 		return nil, errors.New("open a complete Workspace before backing up")
 	}
@@ -120,13 +148,19 @@ func (s *Store) backup(dest string) (exposed, err error) {
 		var before map[string]fileStamp
 		err := s.exclusively(func(s *Store) error {
 			db := filepath.Join(stage, databaseName)
-			if err := vacuumInto(s.db, db); err != nil {
+			if err := snapshotDatabase(s.db, db); err != nil {
 				return err
+			}
+			kept, err := archiveBackupJournal(s.root, stage)
+			if err != nil {
+				return err
+			}
+			if archived != nil {
+				*archived = kept
 			}
 			if err := os.Chmod(db, privateFileMode); err != nil {
 				return err
 			}
-			var err error
 			before, err = workspaceStamps(s.root, backupNames...)
 			return err
 		})
@@ -327,6 +361,9 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 		if err := plan.settle(stage); err != nil {
 			return err
 		}
+		if err := finishStagedDatabase(filepath.Join(stage, originalDir)); err != nil {
+			return err
+		}
 		if report.Renamed = renamed(plan.to); len(report.Renamed) > 0 {
 			if report.RenamedList, listExposed, err = writeRenamedList(filepath.Clean(dest), report.Renamed); err != nil {
 				return err
@@ -336,7 +373,10 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 			return nil // from before the database, and so before Guardrails
 		}
 		report.GuardrailsSetToAsk, err = askInsteadOfAllow(stage)
-		return err
+		if err != nil {
+			return err
+		}
+		return finishStagedDatabase(stage)
 	})
 	if err != nil {
 		if report.RenamedList != "" {

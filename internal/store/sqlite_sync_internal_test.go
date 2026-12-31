@@ -2,36 +2,16 @@ package store
 
 import (
 	"database/sql/driver"
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 
 	"modernc.org/sqlite"
 )
 
 func TestWorkspaceConnectionsUseDurableSQLiteSettings(t *testing.T) {
-	for _, tc := range []struct {
-		mode      string
-		supported bool
-	}{
-		{"delete", true},
-		{"truncate", false},
-	} {
-		t.Run(tc.mode, func(t *testing.T) {
-			previous := probeDirectorySync
-			probeDirectorySync = func(string) (bool, error) { return tc.supported, nil }
-			t.Cleanup(func() { probeDirectorySync = previous })
-			testWorkspaceConnectionSettings(t, tc.mode)
-		})
-	}
-}
-
-func testWorkspaceConnectionSettings(t *testing.T, mode string) {
-	t.Helper()
 	beside := t.TempDir()
 	root := filepath.Join(beside, "workspace")
 	if err := os.CopyFS(root, os.DirFS("../../fixtures/restart-workspace")); err != nil {
@@ -97,7 +77,7 @@ func testWorkspaceConnectionSettings(t *testing.T, mode string) {
 			opened := 0
 			inspectConnection = func(conn sqlite.ExecQuerierContext, dsn string) {
 				opened++
-				wantMode := mode
+				wantMode := "truncate"
 				if strings.Contains(dsn, "immutable=1") {
 					wantMode = "delete"
 				}
@@ -124,22 +104,5 @@ func testWorkspaceConnectionSettings(t *testing.T, mode string) {
 		}) {
 			break
 		}
-	}
-}
-
-func TestWorkspaceOpenReportsDirectoryIOFailure(t *testing.T) {
-	root := t.TempDir()
-	if err := InitializeStarterWorkspace(root); err != nil {
-		t.Fatal(err)
-	}
-	previous := probeDirectorySync
-	probeDirectorySync = func(string) (bool, error) { return false, syscall.EIO }
-	t.Cleanup(func() { probeDirectorySync = previous })
-	s, err := OpenWorkspace(root)
-	if s != nil {
-		_ = s.Close()
-	}
-	if !errors.Is(err, syscall.EIO) {
-		t.Fatalf("OpenWorkspace error = %v, want EIO", err)
 	}
 }

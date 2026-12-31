@@ -7,8 +7,8 @@ import (
 )
 
 func TestSetUnsyncedForTestTogglesFlushHooks(t *testing.T) {
-	prevFolder, prevFile, prevProbe := flushFolder, flushFile, probeDirectorySync
-	t.Cleanup(func() { flushFolder, flushFile, probeDirectorySync = prevFolder, prevFile, prevProbe })
+	prevFolder, prevFile := flushFolder, flushFile
+	t.Cleanup(func() { flushFolder, flushFile = prevFolder, prevFile })
 
 	missing := filepath.Join(t.TempDir(), "missing")
 	SetUnsyncedForTest(true)

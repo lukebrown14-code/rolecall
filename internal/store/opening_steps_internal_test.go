@@ -59,7 +59,6 @@ func init() {
 		return err
 	}
 	flushFile = func(*os.File) error { return nil }
-	probeDirectorySync = func(string) (bool, error) { return true, nil }
 	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, dsn string) error {
 		if inspectConnection != nil {
 			inspectConnection(conn, dsn)

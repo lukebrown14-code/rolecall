@@ -521,7 +521,7 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch 
 		if s.db == nil {
 			w.partsOnly = !knownWorkspace(root)
 		} else {
-			sum, err := copyDatabase(s.db, stage)
+			sum, err := copyDatabase(s.db, stage, true)
 			if err != nil {
 				return err
 			}
@@ -580,6 +580,9 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch 
 			return err
 		}
 		if forUpdate {
+			if _, err := archiveBackupJournal(root, stage); err != nil {
+				return err
+			}
 			seal, err := readRegular(filepath.Join(stage, backupSeal))
 			if err != nil {
 				return err
@@ -617,7 +620,7 @@ var databaseFiles = []string{databaseName, databaseName + "-wal", databaseName +
 // skipping leaves out files, and a lock with nothing in it, at the folder's root.
 func skipping(files []string) func(string, fs.DirEntry) bool {
 	return func(name string, entry fs.DirEntry) bool {
-		if name == lockFile || name == updateUseFile {
+		if name == lockFile || name == updateUseFile || name == databaseName+"-journal" && !slices.Contains(files, name) {
 			info, err := entry.Info()
 			return err == nil && info.Mode().IsRegular() && info.Size() == 0
 		}
@@ -813,7 +816,7 @@ func (s *Store) databaseDigest(db *sql.DB, dir string) (string, error) {
 		return "", err
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
-	digest, err := copyDatabase(db, stage)
+	digest, err := copyDatabase(db, stage, false)
 	if err == nil && digest == "" {
 		err = errors.New("the imported database cannot be read")
 	}
@@ -843,14 +846,33 @@ func backupPrefix(root string, version int) string {
 // copyDatabase saves the database to stage as one consistent file and returns its SHA-256. It
 // returns "" and leaves nothing for one that SQLite cannot copy because it is damaged, which
 // may still open: its files are then copied as they are.
-func copyDatabase(db *sql.DB, stage string) (string, error) {
+func copyDatabase(db *sql.DB, stage string, verify bool) (string, error) {
 	path := filepath.Join(stage, databaseName)
-	if err := vacuumInto(db, path); err != nil {
+	if err := snapshotDatabase(db, path); err != nil {
 		var sqliteErr *sqlite.Error
 		if !errors.As(err, &sqliteErr) || sqliteErr.Code()&0xff == sqlite3.SQLITE_IOERR {
 			return "", err
 		}
 		return "", emptyBut(stage, nil)
+	}
+	if verify {
+		// The online backup copies pages even when their records are corrupt.
+		// Keep the original bytes in a whole backup if SQLite cannot verify the copy.
+		copyDB, err := openWorkspaceDB(stage, "&immutable=1")
+		if err != nil {
+			return "", err
+		}
+		integrity := checkIntegrity(copyDB)
+		if err := copyDB.Close(); err != nil {
+			return "", err
+		}
+		if integrity != nil {
+			var sqliteErr *sqlite.Error
+			if errors.As(integrity, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_IOERR {
+				return "", integrity
+			}
+			return "", emptyBut(stage, nil)
+		}
 	}
 	if err := os.Chmod(path, privateFileMode); err != nil {
 		return "", err
