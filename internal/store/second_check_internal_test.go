@@ -254,17 +254,19 @@ func TestAWriteGoesOnAfterAnUnconfirmedCommit(t *testing.T) {
 }
 
 func TestSavesWhoseLastFlushFailsAreMadeAndSaySo(t *testing.T) {
-	saves := map[string]func(s *Store, folder string) (made bool, err error){
-		"a Status": func(s *Store, folder string) (bool, error) { return s.AppendStatus(folder, StatusDraft, checkedAt) },
-		"a Profile": func(s *Store, _ string) (bool, error) {
+	saves := map[string]func(t *testing.T, s *Store, folder string) (made bool, err error){
+		"a Status": func(_ *testing.T, s *Store, folder string) (bool, error) {
+			return s.AppendStatus(folder, StatusDraft, checkedAt)
+		},
+		"a Profile": func(t *testing.T, s *Store, _ string) (bool, error) {
 			err := addToProfile(s, "Mine")
 			return profileHas(t, s.root, "Mine"), err
 		},
-		"a Profile file": func(s *Store, _ string) (bool, error) {
+		"a Profile file": func(_ *testing.T, s *Store, _ string) (bool, error) {
 			edit, err := s.WriteProfileFile("projects.md", "Shipped a parser.\n", "")
 			return edit.Changed(), err
 		},
-		"a setting": func(s *Store, _ string) (bool, error) {
+		"a setting": func(_ *testing.T, s *Store, _ string) (bool, error) {
 			err := s.SetSearchArea([]string{"Leeds"}, RemoteNo)
 			settings, readErr := s.Settings()
 			return settings.Remote == RemoteNo && readErr == nil, err
@@ -274,7 +276,7 @@ func TestSavesWhoseLastFlushFailsAreMadeAndSaySo(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, folder := lockBench(t)
 			mend := lastFlushFails(t, every)
-			made, err := save(s, folder)
+			made, err := save(t, s, folder)
 			saidUnconfirmed(t, name, err)
 			if !made {
 				t.Error("the change is not told")
