@@ -413,6 +413,9 @@ func (s *Store) SetSourceEnabled(name string, on bool) error {
 		for i, item := range list {
 			var src Source
 			if json.Unmarshal(item, &src) == nil && src.Name == name {
+				if src.On() == on {
+					return list, nil
+				}
 				enabled, _ := json.Marshal(on)
 				next, err := setObjectKey(item, "enabled", enabled)
 				if err != nil {
@@ -491,7 +494,11 @@ const (
 	keySourceType     = "type"
 	keySourceURL      = "url"
 	keySourceAccess   = "access"
+	keySourceRules    = "rules"
 )
+
+// sourceRuleKeys are the keys of a Source's rules.
+var sourceRuleKeys = []string{RuleMaxApplicants, RuleMaxPostingAge}
 
 // sourceFields is a Source's JSON keys and values; an empty optional key is absent.
 func sourceFields(src Source) (map[string]json.RawMessage, error) {
@@ -581,19 +588,9 @@ func (s *Store) changeSources(change func([]json.RawMessage) ([]json.RawMessage,
 		if w.ParseErr != nil {
 			return fmt.Errorf("%s is not valid JSON, not writing: %w", w.Path, w.ParseErr)
 		}
-		raw := w.Values[settingSources]
-		var list []json.RawMessage
-		if raw != nil && json.Unmarshal(raw, &list) != nil {
-			if _, _, err := orderedObject(raw); err != nil {
-				return fmt.Errorf("%s: sources is neither a list nor an object", w.Path)
-			}
-			for _, src := range decodeSources(raw) {
-				item, err := json.Marshal(src)
-				if err != nil {
-					return err
-				}
-				list = append(list, item)
-			}
+		list, err := sourceList(w.Values[settingSources])
+		if err != nil {
+			return fmt.Errorf("%s: %w", w.Path, err)
 		}
 		list, err = change(list)
 		if err != nil {
@@ -608,6 +605,25 @@ func (s *Store) changeSources(change func([]json.RawMessage) ([]json.RawMessage,
 		}
 		return s.setWorkspaceKey(settingSources, value)
 	})
+}
+
+// sourceList is the `sources` value as a list, the legacy object included.
+func sourceList(raw json.RawMessage) ([]json.RawMessage, error) {
+	var list []json.RawMessage
+	if raw == nil || json.Unmarshal(raw, &list) == nil {
+		return list, nil
+	}
+	if _, _, err := orderedObject(raw); err != nil {
+		return nil, errors.New("sources is neither a list nor an object")
+	}
+	for _, src := range decodeSources(raw) {
+		item, err := json.Marshal(src)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, item)
+	}
+	return list, nil
 }
 
 // setObjectKey sets key in a JSON object, keeping the other keys and their order; a nil

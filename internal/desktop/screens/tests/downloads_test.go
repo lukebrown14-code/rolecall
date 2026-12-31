@@ -30,6 +30,23 @@ type downloadEnv struct {
 
 func startDownloads(t *testing.T, root string, downloadsLine string, host *fakeHost) *downloadEnv {
 	t.Helper()
+	var opts []screens.Option
+	if host != nil {
+		opts = append(opts, screens.WithHost(host))
+	}
+	e := startDownloadsAt(t, root, downloadsLine, opts)
+	e.host = host
+	return e
+}
+
+// startDownloadsWith is startDownloads with a host that does something of its own.
+func startDownloadsWith(t *testing.T, root string, host screens.Host) *downloadEnv {
+	t.Helper()
+	return startDownloadsAt(t, root, "", []screens.Option{screens.WithHost(host)})
+}
+
+func startDownloadsAt(t *testing.T, root, downloadsLine string, more []screens.Option) *downloadEnv {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
 	cfgPath := config.Path(home)
@@ -48,9 +65,7 @@ func startDownloads(t *testing.T, root string, downloadsLine string, host *fakeH
 			Read: func() (config.Config, error) { return config.Load(home, root) },
 		}),
 	}
-	if host != nil {
-		opts = append(opts, screens.WithHost(host))
-	}
+	opts = append(opts, more...)
 	r := startIn(t, root, opts...)
 	s := signed{r, r.signIn()}
 	cfg, _ := config.Load(home, root)
@@ -60,7 +75,6 @@ func startDownloads(t *testing.T, root string, downloadsLine string, host *fakeH
 		home:       home,
 		configPath: cfgPath,
 		downloads:  cfg.Downloads,
-		host:       host,
 	}
 }
 

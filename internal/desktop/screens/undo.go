@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strconv"
 	"sync"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // errStaleUndo reports an Undo button drawn before the last change: a newer change has
@@ -35,11 +37,9 @@ type undoHolder struct {
 // undoFunc takes a change back. note, when not "", says what else the Owner should know.
 type undoFunc func() (note string, err error)
 
-// lostUndo is an undo that can never be done, as the file has changed since: the button
-// goes, and the text says why.
-type lostUndo string
-
-func (l lostUndo) Error() string { return string(l) }
+// lostUndo is an undo that can never be done, as what it would change has changed since:
+// the button goes, and the text says why.
+type lostUndo = store.UndoRefused
 
 func newUndoHolder(path func(string) string) *undoHolder { return &undoHolder{path: path} }
 

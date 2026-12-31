@@ -158,31 +158,56 @@ type SettingsChange struct {
 	// Confirmed says the Owner asked for the Source changes among Values.
 	Confirmed bool
 	Compile   BlockerCompiler
+	// Source changes one Source instead: Values is then empty.
+	Source *SourceEdit
 }
 
 // ChangeSettings checks and writes every value in one transaction under the Workspace
 // lock, and returns the keys that changed. One refused value writes nothing.
 func (s *Store) ChangeSettings(change SettingsChange) ([]string, error) {
+	changed, _, err := s.EditSettings(change)
+	return changed, err
+}
+
+// EditSettings is ChangeSettings for a change that can remove a Source: deleted is the
+// DeletedItem that keeps it for RestoreDeleted, or 0.
+func (s *Store) EditSettings(change SettingsChange) (changed []string, deleted int64, err error) {
 	if !s.Imported() {
-		return nil, ErrNotImported
+		return nil, 0, ErrNotImported
 	}
-	return writing(s, func(s *Store) ([]string, error) {
+	err = s.exclusively(func(s *Store) error {
 		tx, err := s.db.Begin()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		before, after, changed, err := s.checkedSettings(tx, change)
+		var before, after map[string]json.RawMessage
+		before, after, changed, err = s.checkedSettings(tx, change)
 		if err != nil {
-			return nil, err
+			return err
+		}
+		if change.Source != nil {
+			_, removed, err := change.Source.apply(before[settingSources])
+			if err != nil {
+				return err
+			}
+			if removed != nil {
+				if deleted, err = s.keepDeleted(tx, DeletedSource, change.Source.Name, removed); err != nil {
+					return err
+				}
+			}
 		}
 		for _, key := range changed {
 			if err := s.replaceSetting(tx, key, before[key], after[key]); err != nil {
-				return nil, err
+				return err
 			}
 		}
-		return changed, tx.Commit()
+		return tx.Commit()
 	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return changed, deleted, nil
 }
 
 // checkedSettings is every setting as it is and as change would leave it, and the keys that
@@ -201,7 +226,11 @@ func (s *Store) checkedSettings(tx *sql.Tx, change SettingsChange) (before, afte
 		return nil, nil, nil, &RulesError{Path: w.Path, Reason: "the settings cannot be read, so nothing was written"}
 	}
 	next := workspace{Path: w.Path, Raw: w.Raw, Values: maps.Clone(w.Values)}
-	for _, key := range slices.Sorted(maps.Keys(change.Values)) {
+	keys := slices.Sorted(maps.Keys(change.Values))
+	if change.Source != nil {
+		keys = []string{settingSources}
+	}
+	for _, key := range keys {
 		value, err := change.value(key, w)
 		if err != nil {
 			return nil, nil, nil, err
@@ -283,6 +312,14 @@ func plainSources(raw json.RawMessage) json.RawMessage {
 // value is the checked value to store for key, nil to remove it.
 func (c SettingsChange) value(key string, w workspace) (json.RawMessage, error) {
 	value, before := c.Values[key], w.Values[key]
+	if c.Source != nil {
+		// Only the entry is held to the size limit: the list may already be past it.
+		next, _, err := c.Source.apply(before)
+		if err != nil {
+			return nil, err
+		}
+		return c.sources(next, before, w.Values[settingSearchRules])
+	}
 	if !set(value) {
 		value = nil
 	}
@@ -479,18 +516,9 @@ func sourceEntries(raw json.RawMessage) []sourceEntry {
 	if !set(raw) {
 		return nil
 	}
-	var list []json.RawMessage
-	if json.Unmarshal(raw, &list) != nil {
-		keys, targets, err := orderedObject(raw)
-		if err != nil {
-			return nil
-		}
-		for _, platform := range keys {
-			item, err := json.Marshal(map[string]any{keySourceName: platform, keySourceType: SourceAPI, keySourcePlatform: platform, keySourceTargets: targets[platform]})
-			if err == nil {
-				list = append(list, item)
-			}
-		}
+	list, err := sourceItems(raw)
+	if err != nil {
+		return nil
 	}
 	var out []sourceEntry
 	for _, item := range list {
@@ -597,9 +625,7 @@ func (c SettingsChange) sources(value, before, rules json.RawMessage) (json.RawM
 		if json.Unmarshal(value, &given) == nil && len(given) != len(stored) {
 			return refuse("each Source wants a name")
 		}
-		if value, err = json.Marshal(stored); err != nil {
-			return nil, err
-		}
+		value = joinList(stored)
 	}
 	if json.Unmarshal(value, &list) == nil {
 		if _, _, err := readRegistry(list); err != nil {
@@ -662,14 +688,20 @@ func checkNewSource(entry, was sourceEntry) string {
 			return "targets is a list of board names, without commas"
 		}
 	}
-	if changed("rules") {
-		var rules map[string]int
-		if json.Unmarshal(entry.fields["rules"], &rules) != nil {
+	if changed(keySourceRules) {
+		var rules, old map[string]json.RawMessage
+		if json.Unmarshal(entry.fields[keySourceRules], &rules) != nil {
 			return "rules wants whole numbers"
 		}
-		for key := range rules {
-			if key != RuleMaxApplicants && key != RuleMaxPostingAge {
+		_ = json.Unmarshal(was.fields[keySourceRules], &old)
+		for key, value := range rules {
+			var n int
+			switch {
+			case sameSetting(old[key], value):
+			case !slices.Contains(sourceRuleKeys, key):
 				return "rules takes only max_applicants and max_posting_age_days"
+			case json.Unmarshal(value, &n) != nil:
+				return "rules wants whole numbers"
 			}
 		}
 	}

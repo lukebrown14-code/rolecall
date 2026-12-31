@@ -373,20 +373,28 @@ type saved struct {
 
 // answerSaved records a setting's Undo and answers with it beside the setting.
 func (a *app) answerSaved(w http.ResponseWriter, r *http.Request, t *template.Template, home settingsView, s saved) {
-	undo := a.undoLog.recordSetting(s.ID, s.Undo, s.Back)
+	// A change that changed nothing has no Back, and offers no Undo.
+	var undo *undoAction
+	if s.Back != nil {
+		undo = a.undoLog.recordSetting(s.ID, s.Undo, s.Back)
+	}
 	a.answerSettings(w, r, t, home, feedback{Message: s.Message, Undo: undo})
 }
 
 // refuse says on a setting's own line why nothing was saved. The page is not redrawn, so
 // what was typed stays, here and in every other field.
 func refuse(w http.ResponseWriter, t *template.Template, id string, err error) {
-	message := err.Error()
-	if err == store.ErrWorkspaceChanged {
-		message = "Your settings changed while this was saving. Try again."
-	}
 	var field fieldError
 	errors.As(err, &field)
-	draw(w, t, "setting-refused", refusal{ID: id, Error: sentence(message), Field: field.Name})
+	draw(w, t, "setting-refused", refusal{ID: id, Error: sentence(settingsError(err)), Field: field.Name})
+}
+
+// settingsError is what the Owner reads when a settings change is not made.
+func settingsError(err error) string {
+	if errors.Is(err, store.ErrWorkspaceChanged) {
+		return "Your settings changed while this was saving. Try again."
+	}
+	return err.Error()
 }
 
 // fieldError is a refusal about one field of a form with several, which is then marked.
@@ -426,17 +434,8 @@ func (a *app) currentSettings() (store.WorkspaceSettings, *store.Store, error) {
 	return ws, a.workspace.Expect(rev), err
 }
 
-// undoSettings is an undo that writes through a Store expecting the settings as they stand
-// when Undo is pressed, so it is refused rather than overwriting a change made since.
-func (a *app) undoSettings(write func(*store.Store) error) func() error {
-	return func() error {
-		rev, err := a.workspace.WorkspaceRevision()
-		if err != nil {
-			return err
-		}
-		return write(a.workspace.Expect(rev))
-	}
-}
+// staleSetting is why a setting's Undo is refused.
+const staleSetting = "That setting has changed since, or another setting now depends on it, so nothing was undone. Change it yourself if you want the old value."
 
 // formError answers a request for settings that cannot be read, naming the file and line and
 // never its contents.
