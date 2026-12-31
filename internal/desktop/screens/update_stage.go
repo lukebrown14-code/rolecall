@@ -2,10 +2,16 @@ package screens
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 const updateChunk = 256 << 10
@@ -15,15 +21,166 @@ var (
 	errUpdateChanged = errors.New("The downloaded update changed after it was checked. Rolecall stopped the installation.")
 )
 
-func downloadUpdate(ctx context.Context, client *updateDownloads, asset releaseAsset) (*os.File, error) {
+const (
+	stageFolder       = "update-downloads-v1"
+	stageRecord       = "active-download"
+	stageRecordTemp   = "active-download.tmp"
+	stagePrefix       = "rolecall-update-"
+	stageRandomLength = 26
+	maxStageRecord    = 128
+	stageDirMode      = 0o700
+	stageFileMode     = 0o600
+	stageWindows      = "windows"
+)
+
+type updateStage struct {
+	root  *os.Root
+	lease *os.File
+}
+
+func openUpdateStage() (*updateStage, error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return nil, errUpdateDisk
+	}
+	dir := filepath.Join(cache, "rolecall", stageFolder)
+	if err := os.MkdirAll(dir, stageDirMode); err != nil {
+		return nil, errUpdateDisk
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || (runtime.GOOS != stageWindows && info.Mode().Perm()&0o077 != 0) {
+		return nil, errUpdateDisk
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, errUpdateDisk
+	}
+	opened, err := root.Stat(".")
+	if err != nil || !os.SameFile(info, opened) {
+		_ = root.Close()
+		return nil, errUpdateDisk
+	}
+	lease, err := store.HoldWorkspaceUpdateUse(dir, true)
+	if err != nil {
+		_ = root.Close()
+		if errors.Is(err, store.ErrUpdateInUse) {
+			return nil, errors.New("Another copy of Rolecall is preparing an update. Try again when it finishes.")
+		}
+		return nil, errUpdateDisk
+	}
+	current, err := os.Lstat(dir)
+	if err != nil || !os.SameFile(current, opened) {
+		_ = lease.Close()
+		_ = root.Close()
+		return nil, errUpdateDisk
+	}
+	s := &updateStage{root: root, lease: lease}
+	lockInfo, err := lease.Stat()
+	if err != nil {
+		s.close()
+		return nil, errUpdateDisk
+	}
+	// The lock belongs to the staging folder, not to a downloaded package.
+	if lockInfo.Size() == 0 {
+		if _, err := lease.WriteAt([]byte("Rolecall download staging lock\n"), 0); err != nil {
+			s.close()
+			return nil, errUpdateDisk
+		}
+	}
+	if err := s.removePackage(); err != nil {
+		s.close()
+		return nil, errUpdateDisk
+	}
+	return s, nil
+}
+
+func (s *updateStage) close() {
+	_ = s.removePackage()
+	_ = s.root.Close()
+	_ = s.lease.Close()
+}
+
+func (s *updateStage) removePackage() error {
+	// A process can die before it publishes a record or after writing part of
+	// the package. Only the exact recorded regular file belongs to Rolecall.
+	if err := s.removeRegular(stageRecordTemp); err != nil {
+		return err
+	}
+	info, err := s.root.Lstat(stageRecord)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxStageRecord {
+		return errUpdateDisk
+	}
+	record, err := s.root.Open(stageRecord)
+	if err != nil {
+		return err
+	}
+	data, err := io.ReadAll(io.LimitReader(record, maxStageRecord+1))
+	if err = errors.Join(err, record.Close()); err != nil {
+		return err
+	}
+	if len(data) > maxStageRecord {
+		return errUpdateDisk
+	}
+	name, newline := strings.CutSuffix(string(data), "\n")
+	suffix, prefixed := strings.CutPrefix(name, stagePrefix)
+	if !newline || !prefixed || len(suffix) < stageRandomLength || strings.ContainsFunc(suffix, func(r rune) bool {
+		return !strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", r)
+	}) {
+		return errUpdateDisk
+	}
+	if err := s.removeRegular(name); err != nil {
+		return err
+	}
+	return s.root.Remove(stageRecord)
+}
+
+func (s *updateStage) removeRegular(name string) error {
+	info, err := s.root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return errUpdateDisk
+	}
+	if err := s.root.Remove(name); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func (s *updateStage) createPackage() (*os.File, error) {
+	name := stagePrefix + rand.Text()
+	record, err := s.root.OpenFile(stageRecordTemp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, stageFileMode)
+	if err != nil {
+		return nil, err
+	}
+	_, err = record.WriteString(name + "\n")
+	if err := errors.Join(err, record.Sync(), record.Close()); err != nil {
+		return nil, err
+	}
+	if err := s.root.Rename(stageRecordTemp, stageRecord); err != nil {
+		return nil, err
+	}
+	file, err := s.root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, stageFileMode)
+	if err != nil {
+		return nil, errors.Join(err, s.root.Remove(stageRecord))
+	}
+	return file, nil
+}
+
+func (s *updateStage) download(ctx context.Context, client *updateDownloads, asset releaseAsset) (*os.File, error) {
 	body, err := client.open(ctx, asset)
+	if errors.Is(err, errReleaseFileMissing) {
+		return nil, errUpdateDownload
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = body.Close() }()
-	// No pathname is saved or reopened. A crash can leave this temporary file, but no
-	// later run looks for it. Every attempt downloads afresh into an exclusive file.
-	file, err := os.CreateTemp("", "rolecall-update-*")
+	file, err := s.createPackage()
 	if err != nil {
 		return nil, errUpdateDisk
 	}
@@ -31,7 +188,6 @@ func downloadUpdate(ctx context.Context, client *updateDownloads, asset releaseA
 	defer func() {
 		if !keep {
 			_ = file.Close()
-			_ = os.Remove(file.Name())
 		}
 	}()
 	buf := make([]byte, updateChunk)

@@ -63,10 +63,11 @@ var (
 
 // release is one release on the stand-in for GitHub, as it is served.
 type release struct {
-	tag         string
-	unfinished  bool
-	files       map[string][]byte
-	unavailable string // a file that is listed, but cannot be fetched
+	tag                        string
+	unfinished                 bool
+	files                      map[string][]byte
+	disconnect, duplicateAsset string
+	unavailable                string // a file that is listed, but cannot be fetched
 }
 
 // contents is a file no other name shares.
@@ -224,6 +225,9 @@ func (u *updating) answer(w http.ResponseWriter, r *http.Request) {
 		for _, name := range slices.Sorted(maps.Keys(release.files)) {
 			data := release.files[name]
 			assets = append(assets, asset{name, "uploaded", len(data), fmt.Sprintf("sha256:%x", sha256.Sum256(data)), u.github.URL + "/download/" + name})
+			if name == release.duplicateAsset {
+				assets = append(assets, assets[len(assets)-1])
+			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"tag_name": release.tag, "prerelease": release.unfinished, "body": "Better lists.", "assets": assets})
 		return
@@ -234,6 +238,9 @@ func (u *updating) answer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimPrefix(r.URL.Path, "/stored/")
+	if name == release.disconnect {
+		panic(http.ErrAbortHandler)
+	}
 	data, ok := release.files[name]
 	if !ok || name == release.unavailable {
 		http.NotFound(w, r)

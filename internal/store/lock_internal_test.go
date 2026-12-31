@@ -435,11 +435,11 @@ var snapshotWriters = map[string]func(*Store, string, *bytes.Buffer) error{
 		return s.Backup(dest)
 	},
 	"BackupForUpdate": func(s *Store, _ string, out *bytes.Buffer) error {
-		path, err := s.BackupForUpdate(context.Background())
+		backup, err := s.BackupForUpdate(context.Background())
 		if err == nil {
-			_, err = os.Stat(path)
+			_, err = os.Stat(backup.path)
 			if err == nil {
-				out.WriteString(path)
+				out.WriteString(backup.path)
 			}
 		}
 		return err

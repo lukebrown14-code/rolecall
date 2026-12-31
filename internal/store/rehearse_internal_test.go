@@ -64,7 +64,7 @@ var writeAround = []string{
 	"Backup", "InitializeStarterWorkspace", "createDatabaseFile", "cutover", "makeWorkspaceDirs", "markImported",
 	"prepareOriginal", "publishCopy", "copyHashed", "copyListed", "emptyBut", "copyDatabase", "databaseDigest", "dropName", "publishWithoutRenameNew", "withdrawFromLog", "writeNew", "checkCopy", "publishImportedVersions", "selectedWorkspaceFiles", "tightenModes",
 	// Retention runs only when the Desktop app saves an update backup.
-	"retireUpdateBackup",
+	"retireOne",
 	// A copy for the Owner to open, the activity log, and feedback, which is everyday work.
 	"VersionCopy", "appendLine", "appendFeedback",
 	// These date or sync a file that the FileSystem made just before.

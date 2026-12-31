@@ -17,14 +17,28 @@ import (
 const (
 	keptUpdateBackups  = 3
 	updateBackupMarker = "rolecall-update-backup.txt"
+	updateWorkspaceID  = ".rolecall-update-id"
+	workspaceIDLength  = 26
 )
 
-// BackupForUpdate saves a fresh whole backup before retiring older update backups.
-// The marker inside each backup binds it to its original path and contents list.
-func (s *Store) BackupForUpdate(ctx context.Context) (string, error) {
-	var dest string
+// UpdateBackup is a saved, restorable copy. It stays separate from backups of
+// successful updates until the installer has accepted the package.
+type UpdateBackup struct {
+	owner    *Store
+	path     string
+	identity string
+	prefix   string
+}
+
+// BackupForUpdate saves a fresh whole backup before any update files are fetched.
+func (s *Store) BackupForUpdate(ctx context.Context) (UpdateBackup, error) {
+	var backup UpdateBackup
 	err := s.Exclusively(ctx, func(held *Store) error {
 		root, err := resolve(held.root)
+		if err != nil {
+			return err
+		}
+		identity, err := held.updateIdentity()
 		if err != nil {
 			return err
 		}
@@ -44,44 +58,84 @@ func (s *Store) BackupForUpdate(ctx context.Context) (string, error) {
 		defer func() { _ = watch.conn.Close() }()
 		// Keep one retention set across database formats.
 		prefix := strings.TrimSuffix(backupPrefix(root, 0), "v0-") + "update-"
-		dest = prefix + time.Now().UTC().Format("20060102-150405.000000000-") + rand.Text()
-		if _, err := held.saveWholeBackup(dest, version, true, watch, true); err != nil {
+		dest := prefix + time.Now().UTC().Format("20060102-150405.000000000-") + rand.Text()
+		if _, err := held.saveWholeBackup(dest, version, true, watch, identity); err != nil {
 			return err
 		}
-		return retireUpdateBackups(root, prefix, dest)
+		backup = UpdateBackup{owner: s, path: dest, identity: identity, prefix: prefix}
+		backup.retire(false)
+		return nil
 	})
-	if err != nil {
-		return "", err
-	}
-	return dest, nil
+	return backup, err
 }
 
-func retireUpdateBackups(root, prefix, latest string) error {
-	parent, stem := filepath.Dir(prefix), filepath.Base(prefix)
+func (s *Store) updateIdentity() (string, error) {
+	path := filepath.Join(s.root, updateWorkspaceID)
+	data, err := readRegular(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		id := rand.Text()
+		return id, s.atomicWrite(path, []byte(id+"\n"), privateFileMode)
+	case err != nil:
+		return "", err
+	default:
+		id, newline := strings.CutSuffix(string(data), "\n")
+		if !newline || len(id) < workspaceIDLength || strings.ContainsFunc(id, func(r rune) bool {
+			return !strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", r)
+		}) {
+			return "", errors.New("the Workspace's update ID is damaged")
+		}
+		return id, nil
+	}
+}
+
+// HandedOver records a successful handoff. Neither recording it nor retiring an
+// older copy can undo the installer's acceptance of the verified download.
+func (b UpdateBackup) HandedOver(ctx context.Context) {
+	_ = b.owner.Exclusively(ctx, func(held *Store) error {
+		id, err := readRegular(filepath.Join(held.root, updateWorkspaceID))
+		if err != nil || string(id) != b.identity+"\n" {
+			return err
+		}
+		seal, list, err := sealAndList(b.path)
+		if err != nil || !isUpdateBackup(b.identity, b.path, b.path, false) {
+			return err
+		}
+		if err := held.atomicWrite(filepath.Join(b.path, updateBackupMarker), updateBackupMark(b.identity, b.path, list, seal, true), privateFileMode); err != nil {
+			return err
+		}
+		b.retire(true)
+		return nil
+	})
+}
+
+// Retire only the excess checked copies of this Workspace and of this outcome.
+// Inaccessible or modified folders are left for the Owner.
+func (b UpdateBackup) retire(handedOver bool) {
+	parent, stem := filepath.Dir(b.prefix), filepath.Base(b.prefix)
 	entries, err := os.ReadDir(parent)
 	if err != nil {
-		return err
+		return
 	}
-	var older []string
+	slices.Reverse(entries)
+	kept := 1 // The copy from this attempt is always kept.
 	for _, entry := range entries {
 		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), stem) {
 			continue
 		}
 		path := filepath.Join(parent, entry.Name())
-		if path != latest && isUpdateBackup(root, path, path) {
-			older = append(older, path)
+		if path == b.path || !isUpdateBackup(b.identity, path, path, handedOver) {
+			continue
+		}
+		if kept < keptUpdateBackups {
+			kept++
+		} else {
+			b.retireOne(path, handedOver)
 		}
 	}
-	slices.Reverse(older)
-	for _, path := range older[min(len(older), keptUpdateBackups-1):] {
-		if err := retireUpdateBackup(root, path); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
-func isUpdateBackup(root, path, original string) bool {
+func isUpdateBackup(id, path, original string, handedOver bool) bool {
 	info, err := os.Lstat(path)
 	if err != nil || !info.IsDir() {
 		return false
@@ -90,27 +144,60 @@ func isUpdateBackup(root, path, original string) bool {
 	if err != nil {
 		return false
 	}
-	list, err := readRegular(filepath.Join(path, backupListName))
-	return err == nil && bytes.Equal(marker, updateBackupMark(root, original, list))
+	seal, data, err := sealAndList(path)
+	if err != nil || !bytes.Equal(marker, updateBackupMark(id, original, data, seal, handedOver)) {
+		return false
+	}
+	list, err := parseBackupList(data)
+	if err != nil || (string(seal) != wholeSeal && string(seal) != backupDigest(list.sums())) {
+		return false
+	}
+	extra, err := list.unlisted(path)
+	if err != nil || !slices.Equal(extra, []string{updateBackupMarker}) {
+		return false
+	}
+	for _, entry := range list.entries {
+		stored := filepath.Join(path, filepath.FromSlash(entry.stored))
+		switch entry.kind {
+		case notHeld:
+			if _, err := os.Lstat(stored); !errors.Is(err, os.ErrNotExist) {
+				return false
+			}
+		case heldFolder:
+			info, err := os.Lstat(stored)
+			if err != nil || !info.IsDir() {
+				return false
+			}
+		case heldLink:
+			link, err := os.Readlink(stored)
+			if err != nil || link != entry.is {
+				return false
+			}
+		}
+	}
+	_, err = list.checkCopy(path, "")
+	return err == nil
 }
 
-func updateBackupMark(root, dest string, list []byte) []byte {
-	return fmt.Appendf(nil, "Rolecall update backup v1\n%x\n%x\n%x\n", sha256.Sum256([]byte(root)), sha256.Sum256([]byte(dest)), sha256.Sum256(list))
+func updateBackupMark(id, dest string, list, seal []byte, handedOver bool) []byte {
+	return fmt.Appendf(nil, "Rolecall update backup v2\n%s\n%x\n%x\n%x\n%t\n", id, sha256.Sum256([]byte(dest)), sha256.Sum256(list), sha256.Sum256(seal), handedOver)
 }
 
-func retireUpdateBackup(root, path string) error {
+func (b UpdateBackup) retireOne(path string, handedOver bool) {
+	if info, err := os.Lstat(path); err != nil || info.Mode().Perm()&0o200 == 0 {
+		return
+	}
 	pending, err := os.MkdirTemp(filepath.Dir(path), ".rolecall-retiring-")
 	if err != nil {
-		return err
+		return
 	}
 	defer func() { _ = os.Remove(pending) }()
 	moved := filepath.Join(pending, filepath.Base(path))
 	if err := publishNew(path, moved); err != nil {
-		return err
+		return
 	}
-	// Recheck after the rename. The Owner may have put a different backup at path.
-	if !isUpdateBackup(root, moved, path) {
-		return errors.Join(errors.New("a backup moved while Rolecall was tidying old update backups"), publishNew(moved, path))
+	// Recheck after the rename in case the Owner put a different backup at path.
+	if !isUpdateBackup(b.identity, moved, path, handedOver) || os.RemoveAll(moved) != nil {
+		_ = publishNew(moved, path)
 	}
-	return os.RemoveAll(moved)
 }

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -32,12 +33,13 @@ const (
 var updatePublicKeys = [2]ed25519.PublicKey{}
 
 var (
-	errUpdateKey      = errors.New("This copy of Rolecall has no release signing key. It cannot verify or install updates.")
-	errUpdateProof    = errors.New("Rolecall could not prove that this update is genuine. The update stopped.")
-	errUpdateDownload = errors.New("The update could not finish downloading. Check your internet connection and try again.")
-	errUpdateAddress  = errors.New("Rolecall stopped the download because the release sent it to an insecure address.")
-	errUpdateSize     = errors.New("The download was a different size than the release listed. Rolecall stopped the update.")
-	errUpdateStopped  = errors.New("The update stopped or took too long. Open Rolecall and try again.")
+	errUpdateKey          = errors.New("This copy of Rolecall has no release signing key. It cannot verify or install updates.")
+	errUpdateProof        = errors.New("Rolecall could not prove that this update is genuine. The update stopped.")
+	errReleaseFileMissing = errors.New("release file is missing")
+	errUpdateDownload     = errors.New("The update could not finish downloading. Check your internet connection and try again.")
+	errUpdateAddress      = errors.New("Rolecall stopped the download because the release sent it to an insecure address.")
+	errUpdateSize         = errors.New("The download was a different size than the release listed. Rolecall stopped the update.")
+	errUpdateStopped      = errors.New("The update stopped or took too long. Open Rolecall and try again.")
 )
 
 type updateInstallAnswer struct {
@@ -118,11 +120,15 @@ func (a *app) prepareUpdate(request context.Context) (err error) {
 	if found.Tag != offered {
 		return errors.New("The available version changed. Check for updates and review it before trying again.")
 	}
-	if _, err := a.workspace.BackupForUpdate(ctx); err != nil {
-		if errors.Is(err, os.ErrPermission) {
-			return errors.New("Rolecall could not save a backup beside your Workspace. Check that you can write to that folder.")
-		}
-		return errors.New("Rolecall could not save and check a backup beside your Workspace. Check the free space and save any open edits, then try again.")
+	stage, err := openUpdateStage()
+	if err != nil {
+		return err
+	}
+	defer stage.close()
+
+	backup, err := a.workspace.BackupForUpdate(ctx)
+	if err != nil {
+		return updateBackupProblem(a.workspace.Root(), err)
 	}
 	client := updateDownloadClient(u.endpoint)
 	sum, err := signedUpdateSum(ctx, client, found, installer.File, keys)
@@ -133,14 +139,11 @@ func (a *app) prepareUpdate(request context.Context) (err error) {
 	if !ok {
 		return errors.New("This release has no usable download for your copy of Rolecall.")
 	}
-	file, err := downloadUpdate(ctx, client, asset)
+	file, err := stage.download(ctx, client, asset)
 	if err != nil {
 		return err
 	}
-	defer func() {
-		_ = file.Close()
-		_ = os.Remove(file.Name())
-	}()
+	defer func() { _ = file.Close() }()
 	update, err := verifyStagedUpdate(ctx, file, asset.Size, sum)
 	if err != nil {
 		return err
@@ -170,19 +173,38 @@ func (a *app) prepareUpdate(request context.Context) (err error) {
 	} else if err != nil || !update.complete() {
 		return errors.New("The installer could not take the full update. Your current copy of Rolecall is still available.")
 	}
+	backup.HandedOver(context.WithoutCancel(ctx))
 	return nil
+}
+
+func updateBackupProblem(root string, err error) error {
+	parent := filepath.Dir(root)
+	separator := string(filepath.Separator)
+	paths := []string{root + separator, "", root, "the Workspace"}
+	if filepath.Dir(parent) != parent {
+		paths = append(paths, parent+separator, "", parent, "the folder beside the Workspace")
+	}
+	reason := strings.NewReplacer(paths...).Replace(err.Error())
+	return errors.New("Rolecall could not save a backup beside your Workspace. " + store.DisplayText(reason))
 }
 
 func holdUpdateHandoff(path string) (*os.File, error) {
 	lease, err := store.HoldWorkspaceUpdateUse(path, true)
-	switch {
-	case errors.Is(err, store.ErrUpdateInUse):
-		return nil, errors.New("Close your AI client before updating Rolecall, then choose Try again.")
-	case err != nil:
-		return nil, errors.New("Rolecall could not check whether an AI client is open. Check that you can write to your Workspace folder.")
-	default:
+	if err == nil {
 		return lease, nil
 	}
+	if errors.Is(err, store.ErrUpdateInUse) {
+		// A shared probe can coexist with AI clients, but not an exclusive handoff.
+		shared, probeErr := store.HoldWorkspaceUpdateUse(path, false)
+		switch {
+		case errors.Is(probeErr, store.ErrUpdateInUse):
+			return nil, errors.New("Another copy of Rolecall is handing an update to the installer. Try again when it finishes.")
+		case probeErr == nil:
+			_ = shared.Close()
+			return nil, errors.New("Close your AI client before updating Rolecall, then choose Try again.")
+		}
+	}
+	return nil, errors.New("Rolecall could not check whether an AI client is open. Check that your Workspace folder allows file locks.")
 }
 
 // GitHub serves release assets through redirects. Only the explicitly configured loopback
@@ -233,6 +255,9 @@ func (d *updateDownloads) open(ctx context.Context, asset releaseAsset) (io.Read
 		return nil, errUpdateAddress
 	case err != nil:
 		return nil, errUpdateDownload
+	case resp.StatusCode == http.StatusNotFound:
+		_ = resp.Body.Close()
+		return nil, errReleaseFileMissing
 	case resp.StatusCode != http.StatusOK:
 		_ = resp.Body.Close()
 		return nil, errUpdateDownload
@@ -250,12 +275,18 @@ func (d *updateDownloads) smallFile(ctx context.Context, release releaseInfo, na
 		return nil, errUpdateProof
 	}
 	body, err := d.open(ctx, asset)
-	if err != nil {
+	if errors.Is(err, errReleaseFileMissing) || errors.Is(err, errUpdateSize) {
 		return nil, errUpdateProof
+	}
+	if err != nil {
+		return nil, err
 	}
 	defer func() { _ = body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(body, asset.Size+1))
-	if err != nil || int64(len(data)) != asset.Size {
+	if err != nil {
+		return nil, errUpdateDownload
+	}
+	if int64(len(data)) != asset.Size {
 		return nil, errUpdateProof
 	}
 	return data, nil

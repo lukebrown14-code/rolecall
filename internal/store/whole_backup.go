@@ -491,15 +491,16 @@ func (s *Store) backupWhole(version int, upgrading bool, watch *databaseWatch) (
 	if err != nil {
 		return nil, err
 	}
-	return s.saveWholeBackup(dest, version, upgrading, watch, false)
+	return s.saveWholeBackup(dest, version, upgrading, watch, "")
 }
 
-func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch *databaseWatch, forUpdate bool) (*savedBackup, error) {
+func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch *databaseWatch, updateID string) (*savedBackup, error) {
 	root, err := resolve(s.root)
 	if err != nil {
 		return nil, err
 	}
 	saved := &savedBackup{path: dest}
+	forUpdate := updateID != ""
 	var reserved []string
 	if forUpdate {
 		reserved = []string{updateBackupMarker}
@@ -567,7 +568,11 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading bool, watch 
 			return err
 		}
 		if forUpdate {
-			if err := writeNew(filepath.Join(stage, updateBackupMarker), updateBackupMark(root, dest, list)); err != nil {
+			seal, err := readRegular(filepath.Join(stage, backupSeal))
+			if err != nil {
+				return err
+			}
+			if err := writeNew(filepath.Join(stage, updateBackupMarker), updateBackupMark(updateID, dest, list, seal, false)); err != nil {
 				return err
 			}
 		}
@@ -601,7 +606,7 @@ func skipping(files []string) func(string, fs.DirEntry) bool {
 			info, err := entry.Info()
 			return err == nil && info.Mode().IsRegular() && info.Size() == 0
 		}
-		return entry.Type().IsRegular() && slices.Contains(files, name)
+		return entry.Type().IsRegular() && (name == updateWorkspaceID || slices.Contains(files, name))
 	}
 }
 
