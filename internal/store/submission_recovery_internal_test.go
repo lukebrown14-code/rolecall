@@ -467,3 +467,164 @@ func wantOnlyListedRecorded(t *testing.T, s *Store, folder string) {
 		t.Errorf("recorded %v, want %v", got, want)
 	}
 }
+
+// A manifest that was changed is as much an edit as any other: the copy is kept, and the attempt
+// goes on from the staged files, with the receipt first given.
+func TestAChangedManifestDoesNotBlockTheAttempt(t *testing.T) {
+	t.Parallel()
+	const receipt = "SIM-42"
+	for name, change := range map[string]func(path string) error{
+		"edited": func(path string) error {
+			was, err := os.ReadFile(path)
+			return errors.Join(err, os.WriteFile(path, append(was, '\n'), 0o600))
+		},
+		"removed": os.Remove,
+	} {
+		for _, finish := range []string{submissionConfirm, ownerSubmitted, submissionCancel} {
+			t.Run(name+" then "+finish, func(t *testing.T) {
+				t.Parallel()
+				first := confirmWith(receipt)
+				if finish != submissionConfirm {
+					first = ownerSent("", AttachedResume, AttachedCoverLetter)
+					first.Receipt = receipt
+				}
+				s, folder, in := killPublished(t, finish == submissionConfirm, first)
+				was := readSentManifest(t, folder)
+				if err := change(filepath.Join(folder, sentDir, sentManifest)); err != nil {
+					t.Fatal(err)
+				}
+				if finish == submissionCancel {
+					in = SubmissionRequest{Action: submissionCancel, Attempt: in.Attempt}
+				} else {
+					in.Receipt = ""
+				}
+				if finish == submissionConfirm {
+					other := in
+					other.Receipt = "SIM-43"
+					if _, err := s.BrowserSubmission(folder, other); !errors.Is(err, ErrSubmission) {
+						t.Errorf("another receipt = %v, want ErrSubmission", err)
+					}
+				}
+				got, err := s.BrowserSubmission(folder, in)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantTold(t, s, folder, got)
+				if name == "edited" {
+					if kept := keptAside(t, folder, sentManifest); kept != was+"\n" {
+						t.Errorf("kept manifest = %s", kept)
+					}
+				}
+				if finish == submissionCancel {
+					return
+				}
+				wantSent(t, s, folder, AttachedResume, AttachedCoverLetter)
+				if now := readSentManifest(t, folder); now != was {
+					t.Errorf("manifest = %s, want %s", now, was)
+				}
+			})
+		}
+	}
+}
+
+// With the staged files gone too, a sent/ with a changed manifest is the only copy: it is left.
+func TestAChangedManifestIsRefusedWithoutTheStagedFiles(t *testing.T) {
+	t.Parallel()
+	for name, first := range interruptedSubmissions() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, folder, in := killPublished(t, name == submissionConfirm, first)
+			if err := os.RemoveAll(filepath.Join(folder, submissionPrefix+in.Attempt)); err != nil {
+				t.Fatal(err)
+			}
+			edited := readSentManifest(t, folder) + "\n"
+			if err := os.WriteFile(filepath.Join(folder, sentDir, sentManifest), []byte(edited), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.BrowserSubmission(folder, in); err == nil {
+				t.Error("recorded with no staged files")
+			}
+			if now := readSentManifest(t, folder); now != edited {
+				t.Errorf("manifest = %s", now)
+			}
+		})
+	}
+}
+
+// Making sent/ again does not change when it says the Application was sent.
+func TestARemadeSentKeepsItsTime(t *testing.T) {
+	t.Parallel()
+	for name, first := range interruptedSubmissions() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, folder, in := killPublished(t, name == submissionConfirm, first)
+			// As if the interruption was long ago.
+			lines := strings.SplitAfter(readSentManifest(t, folder), "\n")
+			i := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, "at: ") })
+			lines[i] = "at: 2026-01-02T03:04:05Z\n"
+			was := strings.Join(lines, "")
+			for _, dir := range []string{sentDir, submissionPrefix + in.Attempt} {
+				if err := os.WriteFile(filepath.Join(folder, dir, sentManifest), []byte(was), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := s.db.Exec("UPDATE browser_submissions SET manifest=?", sumDocument([]byte(was))); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(folder, sentDir, ".DS_Store"), []byte("finder"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.BrowserSubmission(folder, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantTold(t, s, folder, got)
+			wantSent(t, s, folder, AttachedResume, AttachedCoverLetter)
+			if now := readSentManifest(t, folder); now != was {
+				t.Errorf("manifest = %s, want %s", now, was)
+			}
+		})
+	}
+}
+
+// Whichever step of the retry is killed, a changed manifest still does not block the next one,
+// also when the retry corrects which files were received.
+func TestAChangedManifestSurvivesAnInterruptedRetry(t *testing.T) {
+	t.Parallel()
+	for fail := 1; ; fail++ {
+		s, folder, in := killPublished(t, false, ownerSent("", AttachedResume))
+		edited := readSentManifest(t, folder) + "\n"
+		if err := os.WriteFile(filepath.Join(folder, sentDir, sentManifest), []byte(edited), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		in.Sent = []string{AttachedResume, AttachedCoverLetter}
+		killed, n, step := filepath.Join(t.TempDir(), "killed"), 0, ""
+		s.files = steppedFiles{before: func(op, path string) error {
+			if n++; n != fail {
+				return nil
+			}
+			step = op + " " + filepath.Base(path)
+			return os.CopyFS(killed, os.DirFS(s.root))
+		}}
+		if _, err := s.BrowserSubmission(folder, in); err != nil {
+			t.Fatal(err)
+		}
+		if n < fail {
+			return
+		}
+		again, err := OpenWorkspace(killed)
+		if err != nil {
+			t.Fatalf("killed before %q: %v", step, err)
+		}
+		at := filepath.Join(killed, s.relativePath(folder))
+		if _, err := again.BrowserSubmission(at, in); err != nil {
+			t.Errorf("killed before %q: %v", step, err)
+		} else {
+			if got := keptAside(t, at, sentManifest); got != edited {
+				t.Errorf("killed before %q: kept manifest = %s", step, got)
+			}
+			wantSent(t, again, at, AttachedResume, AttachedCoverLetter)
+		}
+		_ = again.Close()
+	}
+}

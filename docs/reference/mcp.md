@@ -923,9 +923,9 @@ receipt, with the form record as text, in the sent packet and records Applied. I
 interrupted, repeat `confirm`. Once the sent packet is saved, its receipt and time stand: a
 repeat may leave `receipt` out, but one with a different receipt is refused.
 
-If the sent packet of an interrupted submission was changed or had a file added, the next
+If the sent packet of an interrupted submission, its manifest included, was changed or had a file added, the next
 `confirm`, `owner_submitted` or `cancel` keeps it whole in `sent.unfinished-<date>/`. The first two
-then make the packet again from the staged PDFs. Only files its manifest lists are recorded as
+then make the packet again from the staged PDFs, with its first receipt and time. Only files its manifest lists are recorded as
 sent. If the staged PDFs are gone too, the call is refused and nothing changes. While such a folder
 is there, `set_aside` names it: tell the Owner.
 

@@ -260,7 +260,13 @@ func (s *Store) sentAt(folder string) time.Time {
 	if err != nil {
 		return time.Time{}
 	}
-	for line := range strings.Lines(string(b)) {
+	return manifestTime(b)
+}
+
+// manifestTime is when a manifest says the Application was sent, or zero when it says none
+// that can be read.
+func manifestTime(manifest []byte) time.Time {
+	for line := range strings.Lines(string(manifest)) {
 		if value, ok := strings.CutPrefix(line, "at: "); ok {
 			at, _ := time.Parse(time.RFC3339, strings.Trim(strings.TrimSpace(value), `"`))
 			return at
