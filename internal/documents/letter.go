@@ -112,12 +112,15 @@ func (g Gates) letterErrors(text, company string) []string {
 	return errs
 }
 
-// foldName is s as names are compared: case folded, a curly apostrophe read as straight.
-func foldName(s string) string { return fold(strings.ReplaceAll(s, "’", "'")) }
+// foldName is s as names are compared: case folded, a curly apostrophe read as straight,
+// and each run of spaces or underscores, of any kind, read as one space.
+func foldName(s string) string {
+	return fold(nameWordBreak.ReplaceAllString(strings.ReplaceAll(s, "’", "'"), " "))
+}
 
 // employerStem is the employer's name without its Pty/Ltd ending, which a letter may omit.
 func employerStem(company string) string {
-	return strip(companySuffix.ReplaceAllString(strip(company), ""))
+	return strip(companySuffix.ReplaceAllString(strip(nameWordBreak.ReplaceAllString(company, " ")), ""))
 }
 
 // employerMentions is the [start, end) byte spans where folded, a text passed through
@@ -125,7 +128,7 @@ func employerStem(company string) string {
 // mention: neither "Insight-Corp" nor "Clear-Sight-Corp" names "Sight-Corp". The name's
 // own punctuation ("Yahoo!") is part of it.
 func employerMentions(folded, company string) [][2]int {
-	name := foldName(nameWordBreak.ReplaceAllString(employerStem(company), " "))
+	name := foldName(employerStem(company))
 	if name == "" {
 		return nil
 	}

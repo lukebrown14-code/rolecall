@@ -87,7 +87,7 @@ func numberErrors(text, facts string, letter bool, company string) []string {
 	text = foldName(dropAddresses(text))
 	// A name with no letter in it cannot be told from a figure, so it exempts nothing.
 	var exempt [][2]int
-	if strings.IndexFunc(company, unicode.IsLetter) >= 0 {
+	if strings.IndexFunc(employerStem(company), unicode.IsLetter) >= 0 {
 		exempt = employerMentions(text, company)
 	}
 	var errs []string

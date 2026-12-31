@@ -450,6 +450,8 @@ func TestLetterNamesTheEmployerWhole(t *testing.T) {
 		{"a dash after the name", "Sight-Corp", "I'd like to join Sight-Corp - and soon.", true},
 		{"a legal suffix omitted", "4-Sight Australia Pty Ltd", "I'd like to join 4-Sight Australia.", true},
 		{"extra space in the saved name", "Sight  Corp", "I'd like to join Sight Corp.", true},
+		{"a non-breaking space copied from the saved name", "Sight\u00a0Corp", "I'd like to join Sight\u00a0Corp.", true},
+		{"an underscore copied from the saved name", "Sight_Corp", "I'd like to join Sight_Corp.", true},
 		{"a link whose path has a year", "Acme", "My Acme work: https://example.org/projects/2024", true},
 		{"a link beside a numbered name", "4-Sight", "For 4-Sight: HTTPS is at https://example.org/projects/2024", true},
 		{"a name ending in a number, before a comma", "Studio 54", "I'd like to join Studio 54, soon.", true},
@@ -490,6 +492,15 @@ func TestEmployerDigitsAreNotClaims(t *testing.T) {
 		text := "4-Sight Australia — Developer (Ref 123)\n\nDear Sam,\n\n" + claim + "\n"
 		notes, err := g.CheckLetter(text, "4-Sight Australia")
 		checkResult(t, notes, err, []string{short(), noNote}, factFailure("cover-letter.md", number("4")))
+	}
+}
+
+// A name that is only a number once its legal suffix is gone cannot be told from a claim.
+func TestANumberOnlyEmployerExemptsNoNumber(t *testing.T) {
+	g := gates(documents.Profile{Master: "# Master Profile\n"})
+	_, err := g.CheckLetter("Dear Sam,\n\nAt 100 Pty Ltd I supported 100 clients.\n", "100 Pty Ltd")
+	if err == nil || !strings.Contains(err.Error(), number("100")) {
+		t.Fatalf("CheckLetter = %v, want the number refused", err)
 	}
 }
 
