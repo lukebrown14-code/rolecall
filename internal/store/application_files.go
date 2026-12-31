@@ -107,9 +107,37 @@ func (a Application) BuiltPDFs(document string) []string {
 	return names
 }
 
-// pdfOf reports that a PDF's name says it is that Document's. It is never both: a company
-// or job title can hold the other's words, as in "Resume Writer".
+// CurrentBuiltPDF is the newest build of the given Document, or empty.
+func (a Application) CurrentBuiltPDF(document string) string {
+	switch document {
+	case AttachedResume:
+		return a.currentResumePDF
+	case AttachedCoverLetter:
+		return a.currentLetterPDF
+	}
+	return ""
+}
+
+// PDFsToFreeze lists the current builds and any unclassified PDFs copied on a manual move to Applied.
+func (a Application) PDFsToFreeze() []string {
+	var names []string
+	for _, name := range a.PDFs {
+		if name == a.currentResumePDF || name == a.currentLetterPDF ||
+			(!pdfOf(name, AttachedResume) && !pdfOf(name, AttachedCoverLetter)) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// pdfOf identifies the Document from the current prefix or the legacy naming convention.
 func pdfOf(name, document string) bool {
+	if strings.HasPrefix(name, "resume-") {
+		return document == AttachedResume
+	}
+	if strings.HasPrefix(name, "cover-letter-") {
+		return document == AttachedCoverLetter
+	}
 	stem := strings.TrimSuffix(name, filepath.Ext(name))
 	resume, letter := strings.Contains(stem, "Resume"), strings.Contains(stem, "Cover Letter")
 	if resume && letter {
@@ -180,7 +208,7 @@ func (s *Store) SentCopy(folder string) (*Sent, error) {
 		return nil, err
 	}
 	for _, name := range pdfs {
-		if filepath.Ext(name) != pdfExt {
+		if !strings.EqualFold(filepath.Ext(name), pdfExt) {
 			continue
 		}
 		file := SentFile{Path: path.Join(sentDir, outDir, name), Name: name}

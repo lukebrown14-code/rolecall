@@ -28,8 +28,8 @@ func TestTemplatePresetsWithRealPDFs(t *testing.T) {
 		t.Fatal(err)
 	}
 	builder := documents.Builder{Store: s, Plugin: plugin}
-	resume := filepath.Join(folder, "out", "Alex Quinn Resume Acme Developer.pdf")
-	letter := filepath.Join(folder, "out", "Alex Quinn Acme Developer Cover Letter.pdf")
+	resume := filepath.Join(folder, "out", "resume-acme.pdf")
+	letter := filepath.Join(folder, "out", "cover-letter-acme.pdf")
 
 	buildResume := func(target *int) (float64, int, string) {
 		t.Helper()

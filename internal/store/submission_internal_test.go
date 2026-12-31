@@ -165,3 +165,160 @@ func TestBrowserSubmissionRefusesOutOfTurn(t *testing.T) {
 		t.Errorf("the attempt's copies remain: %v", err)
 	}
 }
+
+// The employer sees the built PDFs' own names, and sent/ keeps them.
+func TestBrowserSubmissionKeepsPDFNames(t *testing.T) {
+	for _, tc := range []struct{ name, resume, letter string }{
+		{"current PDF names", "resume-fern.pdf", "cover-letter-fern.pdf"},
+		{"earlier PDF names", "Alex Quinn Resume Fern.pdf", "Alex Quinn Fern Resume Writer Cover Letter.pdf"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resume, letter := tc.resume, tc.letter
+			s, folder := submissionBench(t)
+			for _, name := range []string{resume, letter} {
+				if _, err := s.PublishPDF(folder, name, []byte("%PDF-1.7\n"+name+"\n%%EOF")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			packet, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "prepare"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if filepath.Base(packet.Resume) != resume || filepath.Base(packet.Letter) != letter {
+				t.Fatalf("staged %q and %q", packet.Resume, packet.Letter)
+			}
+			submitPacket(t, s, folder, packet.Attempt)
+			for _, name := range []string{resume, letter} {
+				if _, err := os.Stat(filepath.Join(folder, sentDir, outDir, name)); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+}
+
+// An attempt an earlier version staged as Resume.pdf and Cover Letter.pdf still completes.
+func TestBrowserSubmissionAcceptsEarlierStagedNames(t *testing.T) {
+	s, folder := submissionBench(t)
+	for _, name := range []string{"Alex Quinn Resume Fern.pdf", "Alex Quinn Fern Cover Letter.pdf"} {
+		if _, err := s.PublishPDF(folder, name, []byte("%PDF-1.7\n"+name+"\n%%EOF")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	packet, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "prepare"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(packet.Resume)
+	for from, to := range map[string]string{packet.Resume: "Resume.pdf", packet.Letter: "Cover Letter.pdf"} {
+		if err := os.Rename(from, filepath.Join(dir, to)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	submitPacket(t, s, folder, packet.Attempt)
+}
+
+func submitPacket(t *testing.T, s *Store, folder, attempt string) {
+	t.Helper()
+	for _, in := range []SubmissionRequest{
+		{Action: "approve", Attempt: attempt, Approved: true},
+		{Action: "confirm", Attempt: attempt, Confirmed: true},
+	} {
+		if _, err := s.BrowserSubmission(folder, in); err != nil {
+			t.Fatalf("%s: %v", in.Action, err)
+		}
+	}
+}
+
+func TestBrowserSubmissionListsUppercaseAttachedPDF(t *testing.T) {
+	s, folder := submissionBench(t)
+	slot, err := ApplicationSlot(folder, AttachedResume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "Jane Resume.PDF"
+	if _, _, err := s.Attach(slot, Upload{name: name, data: []byte("%PDF-1.7\nattachment\n%%EOF")}, ""); err != nil {
+		t.Fatal(err)
+	}
+	packet, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "prepare", AttachedResume: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	submitPacket(t, s, folder, packet.Attempt)
+	sent, err := s.SentCopy(folder)
+	if err != nil || sent == nil {
+		t.Fatalf("SentCopy = %v, %v", sent, err)
+	}
+	for _, file := range sent.Files {
+		if file.Name == name && file.Document == AttachedResume && !file.Attached {
+			return
+		}
+	}
+	t.Errorf("submitted resume %q missing from %v", name, sent.Files)
+}
+
+func TestUploadName(t *testing.T) {
+	for _, c := range []struct{ name, document, want string }{
+		{"resume-acme.pdf", AttachedResume, "resume-acme.pdf"},
+		{"cover-letter-acme.pdf", AttachedCoverLetter, "cover-letter-acme.pdf"},
+		{"resume-cover-letter-co.pdf", AttachedResume, "resume-cover-letter-co.pdf"},
+		{"Alex Quinn Resume Acme.pdf", AttachedResume, "Alex Quinn Resume Acme.pdf"},
+		{"final v2.pdf", AttachedResume, "fallback.pdf"},
+		{"Resume and Cover Letter.pdf", AttachedResume, "fallback.pdf"},
+		{"Resume.pdf", AttachedCoverLetter, "fallback.pdf"},
+	} {
+		if got := uploadName(c.name, c.document, "fallback.pdf"); got != c.want {
+			t.Errorf("uploadName(%q, %s) = %q, want %q", c.name, c.document, got, c.want)
+		}
+	}
+	for _, forbidden := range "<>:\"|?*\\\x00\x1f\x7f\u0085" {
+		name := "Alex Quinn Resume Engineer " + string(forbidden) + " Platform.pdf"
+		if got := uploadName(name, AttachedResume, "Resume.pdf"); got != "Resume.pdf" {
+			t.Errorf("uploadName(%q) = %q, want Resume.pdf", name, got)
+		}
+	}
+}
+
+// A backup needs both staged PDFs whole, whatever they are called.
+func TestBackupChecksStagedPDFs(t *testing.T) {
+	s, folder := submissionBench(t)
+	const letter = "cover-letter-fern.pdf"
+	if _, err := s.PublishPDF(folder, letter, []byte("%PDF-1.7\nletter\n%%EOF")); err != nil {
+		t.Fatal(err)
+	}
+	packet, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "prepare"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Backup(filepath.Join(t.TempDir(), "whole")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(packet.Letter, []byte("damaged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Backup(filepath.Join(t.TempDir(), "damaged")); err == nil {
+		t.Fatal("backed up a damaged staged PDF")
+	}
+}
+
+// A second copy of the resume does not stand in for the letter.
+func TestBrowserSubmissionRefusesARepeatedResume(t *testing.T) {
+	s, folder := submissionBench(t)
+	packet, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "prepare"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(packet.Letter); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(packet.Resume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(packet.Resume), "Resume 2.pdf"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); !errors.Is(err, ErrSubmission) {
+		t.Errorf("approve = %v, want ErrSubmission", err)
+	}
+}

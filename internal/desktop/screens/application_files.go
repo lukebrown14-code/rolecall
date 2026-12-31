@@ -200,7 +200,7 @@ func (a *app) files(r store.Application, id string, sent *store.Sent) filesView 
 	}
 	if sent != nil {
 		v.Title = "Working files"
-		v.Collapsed = a.sameAsSent(r.Folder, v.Slots, sent.Files)
+		v.Collapsed = a.sameAsSent(r, v.Slots, sent.Files)
 	}
 	for _, name := range markdownFiles {
 		text, problem := a.readingText(r.Folder, name)
@@ -214,7 +214,7 @@ func (a *app) files(r store.Application, id string, sent *store.Sent) filesView 
 
 // sameAsSent reports that each working slot matches the files archived for that Document.
 // Markdown sources have their own disclosure.
-func (a *app) sameAsSent(folder string, slots []slotView, sent []store.SentFile) bool {
+func (a *app) sameAsSent(record store.Application, slots []slotView, sent []store.SentFile) bool {
 	budget := int64(maxComparedPDFBytes)
 	for _, file := range sent {
 		if file.Document != "" && (file.Attached || strings.HasPrefix(file.Path, "sent/out/")) &&
@@ -238,26 +238,21 @@ func (a *app) sameAsSent(folder string, slots []slotView, sent []store.SentFile)
 			if len(attachments) != 1 {
 				return false
 			}
-			same, err := a.workspace.SameAsSent(folder, slot.Document)
+			same, err := a.workspace.SameAsSent(record.Folder, slot.Document)
 			if err != nil || !same {
 				return false
 			}
 			continue
 		}
-		if len(attachments) != 0 || len(slot.PDFs) == 0 || len(slot.PDFs) != len(pdfs) {
+		name := record.CurrentBuiltPDF(slot.Document)
+		if len(attachments) != 0 || name == "" || len(pdfs) != 1 || pdfs[0].Name != name {
 			return false
 		}
-		for _, pdf := range slot.PDFs {
-			i := slices.IndexFunc(pdfs, func(f store.SentFile) bool { return f.Name == pdf.Name })
-			if i < 0 {
-				return false
-			}
-			size, same := a.sameKeptPDF(folder, pdf.Name, pdfs[i].Path, budget)
-			if !same {
-				return false
-			}
-			budget -= size
+		size, same := a.sameKeptPDF(record.Folder, name, pdfs[0].Path, budget)
+		if !same {
+			return false
 		}
+		budget -= size
 	}
 	return len(slots) > 0
 }

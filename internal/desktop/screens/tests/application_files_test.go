@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -204,6 +205,7 @@ status_log:
 		"attached/resume/Sam résumé.txt":      "attached",
 		"attached/cover-letter/page.md":       "<script>alert(1)</script>",
 		"out/Sam Resume Fern.pdf":             "%PDF built",
+		"out/Sam Fern Cover Letter.pdf":       "%PDF letter",
 		"sent/manifest.yml":                   "schema: 1\nat: 2026-10-03T01:00:00Z\n",
 		"sent/attached/resume/Sam résumé.txt": "attached",
 		"sent/resume.md":                      "# sent\n",
@@ -250,7 +252,7 @@ status_log:
 		got[params["filename"]] = content
 	}
 	for name, content := range map[string]string{"Sam résumé.txt": "attached", "Sam Resume Fern.pdf": "%PDF built",
-		"page.md": "<script>alert(1)</script>", "resume.md": "# sent\n"} {
+		"Sam Fern Cover Letter.pdf": "%PDF letter", "page.md": "<script>alert(1)</script>", "resume.md": "# sent\n"} {
 		if got[name] != content {
 			t.Errorf("%s downloads %q", name, got[name])
 		}
@@ -303,6 +305,24 @@ func TestAnIDOutsideJobsOpensNothing(t *testing.T) {
 	if got := files(t, elsewhere); !slices.Equal(got, []string{"meta.yml", "out"}) {
 		t.Errorf("written outside jobs/: %v", got)
 	}
+}
+
+func TestWorkingFilesCollapseWithAnOlderBuild(t *testing.T) {
+	t.Parallel()
+	root := workspaceWith(t, record{"SWE/sample", bulkMeta("Applied", "Acme"), map[string]string{
+		"out/Ada Resume Role.pdf":        "older",
+		"out/resume-acme.pdf":            "resume",
+		"sent/out/resume-acme.pdf":       "resume",
+		"out/cover-letter-acme.pdf":      "letter",
+		"sent/out/cover-letter-acme.pdf": "letter",
+		"sent/manifest.yml":              "schema: 1\nat: 2026-10-03T01:00:00Z\n",
+	}})
+	at := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(root, "jobs", "SWE", "sample", "out", "Ada Resume Role.pdf"), at, at); err != nil {
+		t.Fatal(err)
+	}
+	s := startLists(t, root)
+	says(t, pane(t, s.get("/pipeline", "")), "Same as submitted")
 }
 
 func TestWorkingFilesCollapseOnlyForVerifiedMatches(t *testing.T) {
