@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -99,7 +100,12 @@ func openWorkspaceDB(root, options string) (*sql.DB, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errors.New("expected regular rolecall.sqlite")
 	}
-	return sql.Open("sqlite", DatabaseURL(filepath.ToSlash(path), "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=busy_timeout(5000)"+options))
+	// EXTRA syncs the directory after SQLite removes a rollback journal.
+	query := "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=busy_timeout(5000)&_pragma=synchronous(EXTRA)"
+	if runtime.GOOS == "darwin" {
+		query += "&_pragma=fullfsync(ON)"
+	}
+	return sql.Open("sqlite", DatabaseURL(filepath.ToSlash(path), query+options))
 }
 
 // DatabaseURL is the SQLite address of the file at an absolute, slash-separated path. A

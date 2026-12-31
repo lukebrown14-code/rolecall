@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"testing"
 )
 
 // AtomicFile is a same-directory temporary file used to publish metadata.
@@ -88,6 +89,9 @@ var (
 // folders when testenv.Main runs with ROLECALL_UNSYNCED_TEST_FS=1. Production binaries never
 // call it, and dir_sync_*_test.go tests flushDir directly.
 func SetUnsyncedForTest(v bool) {
+	if !testing.Testing() {
+		return
+	}
 	if v {
 		flushFolder = func(path string) error {
 			_, err := os.Stat(path)
