@@ -433,6 +433,8 @@ func refusedFile(err error) string {
 	case errors.Is(err, store.ErrAttachedName), errors.Is(err, store.ErrAttachedType),
 		errors.Is(err, store.ErrAttachedEmpty), errors.Is(err, store.ErrAttachedTooLarge):
 		return err.Error()
+	case errors.Is(err, store.ErrNotDurable):
+		return store.ErrNotDurable.Error()
 	}
 	return "rolecall could not change the file in this Workspace"
 }

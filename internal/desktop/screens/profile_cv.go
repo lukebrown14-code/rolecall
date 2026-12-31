@@ -150,7 +150,7 @@ func (a *app) profileCVRemoving(q *http.Request) (removeView, bool) {
 	if err != nil || held == nil {
 		return removeView{}, false
 	}
-	text := held.Name + " will be detached from your Profile. Your original file stays on this device."
+	text := held.Name + " will be detached from your Profile. A copy stays in the Workspace, in cv/attached/.previous. Your original file stays on this device."
 	return removeView{Title: "Remove general CV?", Text: text,
 		Action:  a.addressOf(profileCVRemovePath, profileWas, q.URL.Query().Get(profileWas)),
 		Actions: dialogActions{Commit: "Remove file"}}, true
