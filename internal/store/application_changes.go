@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"maps"
+	"path/filepath"
 	"slices"
 )
 
@@ -200,20 +201,16 @@ func (s *Store) EditNotes(folder string, data []byte, was, reason string) (versi
 		}
 		if before.has && bytes.Equal(before.data, data) {
 			now = was
-			return nil
+			return s.alreadySaved(filepath.Join(folder, notesFile), keptInHistory)
 		}
 		if before.has {
-			row, err := s.applicationRow(folder)
-			if err != nil {
-				return err
-			}
-			if version, err = s.keepChange(s.db, row.id, notesFile, before.data, reason); err != nil {
+			if version, err = s.keepNotes(folder, before, reason); err != nil {
 				return err
 			}
 		}
 		after := Notes{data: data, has: true}
 		now = after.Revision()
-		return s.writeNotes(folder, after, was)
+		return s.writeNotes(folder, after, was, keptInHistory)
 	})
 	if err != nil {
 		return 0, "", err

@@ -72,6 +72,9 @@ func (e *UnfinishedError) Error() string {
 	if e.InUse != "" {
 		inUse = "In use now: " + e.InUse
 	}
+	if e.Kept != "" {
+		return "not finished: the new file is in place, but a later step failed. " + inUse + ". The one it replaces is in " + e.Kept
+	}
 	return "not finished: the file was saved, but the one it replaces could not be checked or removed, so both may be there. " + inUse
 }
 
@@ -273,20 +276,25 @@ func openAttached(dir string, a *Attached) (*os.File, error) {
 // ErrAttachedChanged and is left alone. before is the file replaced, for Attach to put back
 // as it was, or nil.
 //
-// The new file appears whole, and only then does the old one go, so the Slot is never
-// empty in between. Two calls at once run one after the other. Should two files be left all
-// the same, the newest is the one that counts, and the next change to the Slot clears the other.
+// The file replaced is first copied to the Application's history, or for the general CV to
+// .previous/, and the disk has confirmed that copy. The new file then appears whole, and only
+// once the disk has confirmed it does the old one go, so the Slot is never empty in between.
+// When it does not, the old one is in use again and the error is ErrNotDurable. Two calls at once
+// run one after the other. Should two files be left all the same, the newest is the one that
+// counts, and the next change to the Slot clears the other.
 // The error is then an UnfinishedError, and now is the file that counts, or the new one when
 // that cannot be read.
 func (s *Store) Attach(slot Slot, u Upload, was string) (before *Upload, now *Attached, err error) {
 	err = s.exclusively(func(s *Store) error {
-		before, now, err = s.attach(slot, u, was)
+		before, now, err = s.attach(slot, u, was, "")
 		return err
 	})
 	return before, now, err
 }
 
-func (s *Store) attach(slot Slot, u Upload, was string) (before *Upload, now *Attached, err error) {
+// attach is Attach. kept is where the caller has put a confirmed copy of every file in the Slot,
+// or "" for attach to make them.
+func (s *Store) attach(slot Slot, u Upload, was, kept string) (before *Upload, now *Attached, err error) {
 	if u.name == "" {
 		return nil, nil, ErrAttachedEmpty
 	}
@@ -306,12 +314,17 @@ func (s *Store) attach(slot Slot, u Upload, was string) (before *Upload, now *At
 	if before, err = readBack(dir, newest(held)); err != nil {
 		return nil, nil, err
 	}
-	history, version, err := s.stageAttachment(slot, before, &u)
+	path := filepath.Join(dir, u.name)
+	old, err := displaced(path, held)
+	if err != nil {
+		return nil, nil, err
+	}
+	history, version, kept, err := s.stageAttachment(slot, dir, held, before, &u, kept)
 	if err != nil {
 		return nil, nil, err
 	}
 	var written os.FileInfo
-	err = atomicWriteIf(s.files, filepath.Join(dir, u.name), u.data, privateFileMode, func(temp string) error {
+	err = s.exchange(path, u.data, privateFileMode, old, kept, func(temp string) error {
 		// Where the disk has no locks another process may have written meanwhile.
 		again, _, err := s.held(slot)
 		if err != nil {
@@ -323,19 +336,26 @@ func (s *Store) attach(slot Slot, u Upload, was string) (before *Upload, now *At
 		written, err = stamp(temp, u, newest(held))
 		return err
 	})
-	if err != nil {
+	if err != nil && !unfinished(err) {
 		return nil, nil, err
 	}
-	var unfinished error
-	if err := s.clear(dir, held); err != nil {
-		there, lookErr := stillThere(dir, held[0])
-		if there && s.fs().Remove(filepath.Join(dir, u.name)) == nil {
-			// The old file will not go: the new one was taken away again rather than keep two.
-			return nil, nil, err
+	stopped := err // why the change is not finished
+	if stopped == nil {
+		if err := s.clear(dir, held); err != nil {
+			there, lookErr := stillThere(dir, held[0])
+			if there && s.fs().Remove(path) == nil {
+				// The old file will not go: the new one was taken away again rather than keep two.
+				return nil, nil, err
+			}
+			if there || lookErr != nil {
+				stopped = err // a file that is not identified is left
+			}
+		} else if len(held) > 0 {
+			stopped = s.confirm(path) // or the old file may be back after a power cut
 		}
-		if there || lookErr != nil {
-			unfinished = err // a file that is not identified is left
-		}
+	}
+	if old == nil {
+		kept = "" // the file replaced had another name, so it may still be there
 	}
 	// The folder is listed because the disk may spell the name otherwise: one that ignores
 	// case can keep the capitals of the file replaced.
@@ -343,29 +363,50 @@ func (s *Store) attach(slot Slot, u Upload, was string) (before *Upload, now *At
 	if err != nil {
 		// The new file is there, but a pending version stays so: the next look at the history
 		// settles it by what the Slot then holds.
-		info, lookErr := os.Lstat(filepath.Join(dir, u.name))
+		info, lookErr := os.Lstat(path)
 		if lookErr != nil {
 			return nil, nil, err
 		}
 		now = &Attached{Name: u.name, Size: info.Size(), At: info.ModTime(), info: info}
-		return before, now, &UnfinishedError{Cause: errors.Join(unfinished, err)}
+		return before, now, &UnfinishedError{Kept: kept, Cause: errors.Join(stopped, err)}
 	}
 	i := slices.IndexFunc(files, func(a *Attached) bool { return os.SameFile(a.info, written) })
 	if i < 0 {
 		return nil, nil, ErrAttachedChanged // another process replaced it just now
 	}
-	if unfinished != nil && i > 0 {
-		return before, newest(files), &UnfinishedError{InUse: newest(files).Name, Cause: unfinished}
+	if stopped != nil && i > 0 {
+		return before, newest(files), &UnfinishedError{InUse: newest(files).Name, Kept: kept, Cause: stopped}
 	}
 	if history != nil {
-		if err := history.finish(version, true); err != nil {
-			return nil, nil, err
-		}
+		// A version left pending is settled by the next look at the history.
+		stopped = errors.Join(stopped, history.finish(version, true))
 	}
-	if unfinished != nil {
-		return before, files[i], &UnfinishedError{InUse: files[i].Name, Cause: unfinished}
+	if stopped != nil {
+		return before, files[i], &UnfinishedError{InUse: files[i].Name, Kept: kept, Cause: stopped}
 	}
 	return before, files[i], nil
+}
+
+// displaced is the file of held that a new one at path takes the place of, or nil. A file there
+// that the Slot does not hold, such as one that is too large, is not Rolecall's to replace.
+func displaced(path string, held []*Attached) (*earlierFile, error) {
+	info, err := identify(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range held {
+		if os.SameFile(info, a.info) {
+			// The disk may spell the name otherwise.
+			return readEarlier(filepath.Join(filepath.Dir(path), a.Name))
+		}
+	}
+	if info.Mode().IsRegular() && info.Size() > 0 {
+		return nil, fmt.Errorf("%w: a file that Rolecall did not attach has it. Move that file away first", ErrAttachedName)
+	}
+	return nil, nil
 }
 
 // RemoveAttached deletes the Workspace's copy of the file a Slot holds; was is as for
@@ -389,7 +430,7 @@ func (s *Store) removeAttached(slot Slot, was string) (before *Upload, err error
 	if before, err = readBack(dir, held[0]); err != nil {
 		return nil, err
 	}
-	if _, _, err = s.stageAttachment(slot, before, nil); err != nil {
+	if _, _, _, err = s.stageAttachment(slot, dir, held, before, nil, ""); err != nil {
 		return nil, err
 	}
 	if err := s.clear(dir, held); err != nil {

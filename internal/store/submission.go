@@ -320,7 +320,7 @@ func (s *Store) confirmSubmission(folder, dir string, in SubmissionRequest, resu
 			return err
 		}
 	}
-	if err = s.fs().SyncDir(folder); err != nil {
+	if err = s.confirm(sent); err != nil {
 		return err
 	}
 	_, err = s.editRecord(folder, in.Attempt, func(r *applicationColumnsRow, _ Application) error {

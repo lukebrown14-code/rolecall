@@ -136,12 +136,16 @@ func TestAttachReplaceAndRemove(t *testing.T) {
 			}
 		})
 		second := attach(t, s, tc.slot, "Second.docx", "two!")
-		if got := names(t, tc.dir); !slices.Equal(got, []string{"Second.docx"}) {
+		// The general CV has no history, so its copies are in .previous/.
+		visible := func() []string {
+			return slices.DeleteFunc(names(t, tc.dir), func(name string) bool { return name == ".previous" })
+		}
+		if got := visible(); !slices.Equal(got, []string{"Second.docx"}) {
 			t.Errorf("%s after a replacement: %v", tc.dir, got)
 		}
 		holds(t, s, tc.slot, "Second.docx", "two!")
 		removed, err := s.RemoveAttached(tc.slot, second.Version())
-		if err != nil || len(names(t, tc.dir)) != 0 || attached(t, s, tc.slot) != nil {
+		if err != nil || len(visible()) != 0 || attached(t, s, tc.slot) != nil {
 			t.Fatalf("%s after a removal: %v, %v", tc.dir, names(t, tc.dir), err)
 		}
 		// What was removed goes back as it was, the same version included.

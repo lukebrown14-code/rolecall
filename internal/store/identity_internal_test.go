@@ -125,7 +125,7 @@ func TestAnOldFileThatCannotBeIdentifiedIsLeftBehind(t *testing.T) {
 					looks++
 					return lasting || looks <= 2
 				})
-				before, now, err := s.attach(CVSlot(), u, old.Version())
+				before, now, err := s.attach(CVSlot(), u, old.Version(), "")
 				return before, now, show, err
 			}
 			want := func(name string) string {
@@ -142,7 +142,7 @@ func TestAnOldFileThatCannotBeIdentifiedIsLeftBehind(t *testing.T) {
 					}
 				}
 			}
-			_, old, err := s.attach(CVSlot(), testUpload(t, "Old.pdf"), "")
+			_, old, err := s.attach(CVSlot(), testUpload(t, "Old.pdf"), "", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -174,7 +174,7 @@ func TestAnOldFileThatCannotBeIdentifiedIsLeftBehind(t *testing.T) {
 			serves(t, s, "New.pdf")
 
 			// Undone again, it is finished.
-			if _, _, err := s.attach(CVSlot(), *before, now.Version()); err != nil {
+			if _, _, err := s.attach(CVSlot(), *before, now.Version(), ""); err != nil {
 				t.Fatal(err)
 			}
 			serves(t, s, "Old.pdf")

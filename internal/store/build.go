@@ -3,6 +3,7 @@ package store
 // What the Build (internal/documents) reads from a Workspace and writes back to it.
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -177,15 +178,22 @@ func (s *Store) PublishPDF(folder, name string, data []byte) (string, error) {
 		if err := s.unlinked(filepath.Join(folder, metaFile)); err != nil {
 			return "", err
 		}
-		return s.publish(filepath.Join(folder, outDir), name, data, folder)
+		return s.publishPDF(folder, name, data)
 	})
 }
 
 // PublishCVPDF writes cv/out/<cv>/name and removes that folder's other PDFs: a CV has
-// one, so an older one (a renamed Owner) is replaced. On Windows the returned path
-// can accompany a cleanup error when the new file was written but the old one remains.
+// one, so an older one (a renamed Owner) is replaced. Each PDF that goes is first copied to
+// .previous/ there. On Windows the returned path can accompany a cleanup error when the new file
+// was written but the old one remains.
 func (s *Store) PublishCVPDF(cv, name string, data []byte) (string, error) {
 	return writing(s, func(s *Store) (string, error) { return s.publishCVPDF(cv, name, data) })
+}
+
+// builtPDF is a PDF that a new one replaces, as it was when it was copied.
+type builtPDF struct {
+	path string
+	info os.FileInfo
 }
 
 func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
@@ -193,42 +201,115 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 		return "", fmt.Errorf("invalid CV name %q", cv)
 	}
 	dir := filepath.Join(s.root, cvDir, outDir, cv)
-	path, err := s.publish(dir, name, data, "")
+	if err := s.makePDFFolder(dir, name); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, name)
+	olds, err := s.keepBuiltPDFs(dir)
 	if err != nil {
 		return "", err
 	}
-	written, err := os.Stat(path)
-	if err != nil {
-		return "", err
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return "", err
-	}
-	for _, entry := range entries {
-		if entry.Name() == name || !strings.HasSuffix(entry.Name(), pdfExt) {
-			continue
-		}
-		old := filepath.Join(dir, entry.Name())
-		// On a filesystem that ignores case, a differently spelled name is the new file.
-		if info, err := os.Lstat(old); err != nil || os.SameFile(info, written) {
-			continue
-		}
-		if err := s.fs().Remove(old); err != nil {
-			if runtime.GOOS == windowsOS {
-				return path, err
+	// On a filesystem that ignores case, the one replaced may be spelled otherwise.
+	var before *earlierFile
+	if was, err := identify(path); err == nil {
+		for _, old := range olds {
+			if os.SameFile(was, old.info) {
+				if before, err = readEarlier(old.path); err != nil {
+					return "", err
+				}
 			}
-			return "", err
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	var written os.FileInfo
+	err = s.exchange(path, data, privateFileMode, before, keptBeside, func(temp string) (err error) {
+		now, err := readIfPresent(path)
+		if err == nil && before != nil && !bytes.Equal(now, before.data) {
+			err = &os.PathError{Op: opWrite, Path: path, Err: ErrReplacedChanged}
+		}
+		if err != nil {
+			return err
+		}
+		written, err = identify(temp) // before the rename takes the temporary name away
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	if err := s.removeBuiltPDFs(olds, written); err != nil {
+		if runtime.GOOS == windowsOS {
+			return path, err
+		}
+		return "", &UnfinishedError{InUse: name, Cause: err}
 	}
 	return path, nil
 }
 
-// publish writes a PDF into dir, which it makes private if it is new. dir must lie in
-// the Workspace and be reached through no symlink.
-func (s *Store) publish(dir, name string, data []byte, folder string) (string, error) {
+// keepBuiltPDFs makes a confirmed copy of every PDF in dir and returns them.
+func (s *Store) keepBuiltPDFs(dir string) ([]builtPDF, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var olds []builtPDF
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), pdfExt) {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		info, err := identify(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode().IsRegular() {
+			old, err := readEarlier(path)
+			if err != nil {
+				return nil, err
+			}
+			if old == nil {
+				continue
+			}
+			if err := s.keepBeside(old); err != nil {
+				return nil, err
+			}
+		}
+		olds = append(olds, builtPDF{path, info})
+	}
+	return olds, nil
+}
+
+// removeBuiltPDFs removes the PDFs that written replaces. One that is not the file that was
+// copied, because another has taken its name since, stays.
+func (s *Store) removeBuiltPDFs(olds []builtPDF, written os.FileInfo) error {
+	for _, old := range olds {
+		now, err := identify(old.path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if os.SameFile(now, written) || !os.SameFile(now, old.info) || now.Size() != old.info.Size() || !now.ModTime().Equal(old.info.ModTime()) {
+			continue
+		}
+		if err := s.fs().Remove(old.path); err != nil {
+			return err
+		}
+		// Best effort: the file is gone; this only makes that durable.
+		_ = s.confirm(old.path)
+	}
+	return nil
+}
+
+// makePDFFolder makes dir, private if it is new, for a PDF called name. dir must lie in the
+// Workspace and be reached through no symlink.
+func (s *Store) makePDFFolder(dir, name string) error {
 	if name != filepath.Base(name) || !strings.HasSuffix(name, pdfExt) {
-		return "", fmt.Errorf("invalid PDF name %q", name)
+		return fmt.Errorf("invalid PDF name %q", name)
 	}
 	// The nearest folder that exists is checked first, so nothing is made outside.
 	existing := dir
@@ -239,36 +320,34 @@ func (s *Store) publish(dir, name string, data []byte, folder string) (string, e
 		existing = filepath.Dir(existing)
 	}
 	if _, err := s.inside(existing); err != nil {
-		return "", err
+		return err
 	}
 	if err := s.unlinked(dir); err != nil {
+		return err
+	}
+	return s.fs().MkdirAll(dir, privateDirMode)
+}
+
+// publishPDF writes a PDF to the out/ of an Application folder. Its history keeps the one there.
+func (s *Store) publishPDF(folder, name string, data []byte) (string, error) {
+	if err := s.makePDFFolder(filepath.Join(folder, outDir), name); err != nil {
 		return "", err
 	}
-	if err := s.fs().MkdirAll(dir, privateDirMode); err != nil {
+	d, err := s.document(folder, outDir+"/"+name)
+	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, name)
-	if folder != "" {
-		d, err := s.document(folder, outDir+"/"+name)
+	if draft := exportDraft(name); draft != "" {
+		source, err := readIfPresent(filepath.Join(folder, draft))
 		if err != nil {
 			return "", err
 		}
-		if draft := exportDraft(name); draft != "" {
-			source, err := readIfPresent(filepath.Join(folder, draft))
-			if err != nil {
-				return "", err
-			}
-			d.source = sumDocument(source)
-		}
-		if err = d.publish(data, "Rolecall", "Generated PDF", privateFileMode); err != nil {
-			return "", err
-		}
-		return path, nil
+		d.source = sumDocument(source)
 	}
-	if err := s.atomicWrite(path, data, privateFileMode); err != nil {
+	if err = d.publish(data, "Rolecall", "Generated PDF", privateFileMode); err != nil {
 		return "", err
 	}
-	return path, nil
+	return filepath.Join(folder, outDir, name), nil
 }
 
 // AppendDraft records that an Application's Documents were built: a Lead or Shortlisted Application becomes a

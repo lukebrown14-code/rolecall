@@ -18,7 +18,7 @@ type attachUndo struct {
 }
 
 // maxUndoBytes is the most the undo stack keeps of files replaced, removed or edited. They
-// are held in memory, so that replacing a file leaves no hidden copy in the Workspace.
+// are held in memory. The Workspace has its own copy of each, which outlasts the Session.
 const maxUndoBytes = 5 * store.MaxAttachedSize
 
 // Attach copies the file the Owner picked into slot, replacing the one there, and can be

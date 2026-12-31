@@ -136,7 +136,17 @@ func (s *Store) putBack(folder, name string, to, was FileBytes) error {
 		})
 		return err
 	}
-	path := filepath.Join(folder, name)
+	d, err := s.document(folder, name)
+	if err != nil {
+		return err
+	}
+	if !(FileBytes{data: d.before, has: d.before != nil}).same(was) {
+		return &EditChangedError{File: name}
+	}
+	if err := d.confirmKept(d.before); err != nil {
+		return err
+	}
+	path := d.file
 	unchanged := func(string) error {
 		data, err := readIfPresent(path)
 		if err != nil {
@@ -153,11 +163,15 @@ func (s *Store) putBack(folder, name string, to, was FileBytes) error {
 		}
 		return s.fs().Remove(path)
 	}
-	mode, err := preserveMode(path, privateFileMode)
+	old, err := readEarlier(path)
 	if err != nil {
 		return err
 	}
-	return atomicWriteIf(s.files, path, to.data, mode, unchanged)
+	mode := privateFileMode
+	if old != nil {
+		mode = old.mode
+	}
+	return s.exchange(path, to.data, mode, old, keptInHistory, unchanged)
 }
 
 // withoutKey is meta.yml without the top-level scalar key; every other byte stays.

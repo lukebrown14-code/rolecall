@@ -44,7 +44,7 @@ func (s *Store) WriteDocument(folder, name string, data []byte) error {
 		}
 		// A retry after recovery may already have published this edit.
 		if d.before != nil && slices.Equal(d.before, data) {
-			return nil
+			return s.alreadySaved(path, keptInHistory)
 		}
 		return d.publish(data, s.versionActor(), "Edited", mode)
 	})
@@ -98,8 +98,8 @@ func (s *Store) replaceDescribed(folder, file string, data []byte, key, was, val
 		}
 	}
 	if err := s.WriteDocument(folder, file, data); err != nil {
-		if was == "" || was == value {
-			return err // the record was not touched
+		if was == "" || was == value || unfinished(err) {
+			return err // the record was not touched, or the new text is there and it says nothing of it
 		}
 		return errors.Join(err, mark(was))
 	}

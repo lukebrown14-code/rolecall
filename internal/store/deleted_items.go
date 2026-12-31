@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -575,8 +576,40 @@ func (s *Store) keepReplacedCV(name, path string, data []byte) ([]byte, error) {
 	if bytes.Equal(text.Data, data) {
 		return nil, nil
 	}
+	if s.keepsPrevious {
+		if err := s.keepOlderCV(name, path); err != nil {
+			return nil, err
+		}
+	}
+	if _, err = s.keepDeleted(s.db, DeletedCV, name, cvSnapshot{Text: text}); err != nil {
+		return nil, err
+	}
+	return text.Data, s.confirmRecords()
+}
+
+// keepOlderCV keeps the copy of a CV in .previous/, which this change will replace, unless it is
+// kept already: a release from before deleted_items made that copy only.
+func (s *Store) keepOlderCV(name, path string) error {
+	older := filepath.Join(filepath.Dir(path), previousDir, filepath.Base(path))
+	if err := s.unlinked(older); err != nil {
+		return err
+	}
+	text, err := readKept(older)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil || len(bytes.TrimSpace(text.Data)) == 0 {
+		return err
+	}
+	var known bool
+	// A []byte is base64 in the snapshot's JSON.
+	err = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM deleted_items WHERE kind=? AND name=? AND json_extract(CAST(snapshot AS TEXT),'$.text.data')=?)",
+		DeletedCV, name, base64.StdEncoding.EncodeToString(text.Data)).Scan(&known)
+	if err != nil || known {
+		return err
+	}
 	_, err = s.keepDeleted(s.db, DeletedCV, name, cvSnapshot{Text: text})
-	return text.Data, err
+	return err
 }
 
 // removeKept removes the file at path only while it still holds what was kept.
@@ -595,7 +628,7 @@ func (s *Store) removeKept(path string, kept []byte) error {
 		return err
 	}
 	// Best effort: the file is gone; this only makes that durable.
-	_ = s.fs().SyncDir(filepath.Dir(path))
+	_ = s.confirm(path)
 	return nil
 }
 
@@ -635,6 +668,9 @@ func (s *Store) DeleteCV(name string, was Revision) (int64, error) {
 		if err != nil {
 			return 0, err
 		}
+		if err := s.confirmRecords(); err != nil {
+			return 0, err
+		}
 		// The CV goes last, so it stays listed, and can be deleted again, if a removal fails.
 		for _, built := range kept.Built {
 			if err := s.removeKept(filepath.Join(out, built.Name), built.Data); err != nil {
@@ -642,19 +678,6 @@ func (s *Store) DeleteCV(name string, was Revision) (int64, error) {
 			}
 		}
 		return item, s.removeKept(path, kept.Text.Data)
-	})
-}
-
-// publishKept writes f at path with the time it had. check is asked just before the rename.
-func (s *Store) publishKept(path string, f keptFile, keepTime bool, check func() error) error {
-	return atomicWriteIf(s.files, path, f.Data, privateFileMode, func(temp string) error {
-		if keepTime {
-			at := time.Unix(0, f.At)
-			if err := os.Chtimes(temp, at, at); err != nil {
-				return err
-			}
-		}
-		return check()
 	})
 }
 
@@ -671,8 +694,12 @@ func (s *Store) restoreCV(name string, kept cvSnapshot, was Revision) error {
 		return ErrItemChanged
 	}
 	unchanged := current == nil || bytes.Equal(current, kept.Text.Data)
+	var before *earlierFile
 	if !unchanged {
 		if _, err := s.keepReplacedCV(name, path, kept.Text.Data); err != nil {
+			return err
+		}
+		if before, err = readEarlier(path); err != nil {
 			return err
 		}
 	}
@@ -687,7 +714,12 @@ func (s *Store) restoreCV(name string, kept cvSnapshot, was Revision) error {
 	if current == nil || !unchanged {
 		// Over other text the file gets the time now, so that what was built from that
 		// text shows as stale.
-		err := s.publishKept(path, kept.Text, current == nil, func() error {
+		err := s.exchange(path, kept.Text.Data, privateFileMode, before, keptDeleted, func(temp string) error {
+			if current == nil {
+				if err := dateFile(temp, time.Unix(0, kept.Text.At)); err != nil {
+					return err
+				}
+			}
 			now, err := readIfPresent(path)
 			if err == nil && revisionOf(now) != was {
 				err = ErrItemChanged
@@ -697,11 +729,22 @@ func (s *Store) restoreCV(name string, kept cvSnapshot, was Revision) error {
 		if err != nil {
 			return err
 		}
+	} else if err := s.alreadySaved(path, keptDeleted); err != nil {
+		return err
 	}
 	if !restoresBuilt {
 		return nil
 	}
-	for _, built := range kept.Built {
+	if err := s.restoreBuilt(out, kept.Built); err != nil {
+		// The text is there, and another restore of the same item goes on from here.
+		return &UnfinishedError{InUse: filepath.Base(path), Kept: keptDeleted, Cause: err}
+	}
+	return nil
+}
+
+// restoreBuilt puts back what had been built from a CV in the folder out.
+func (s *Store) restoreBuilt(out string, files []keptFile) error {
+	for _, built := range files {
 		if !builtName(built.Name) {
 			return fmt.Errorf("%w: unexpected built file name", ErrRestoreBlocked)
 		}
@@ -711,16 +754,23 @@ func (s *Store) restoreCV(name string, kept cvSnapshot, was Revision) error {
 			if err != nil {
 				return err
 			}
+			// Or an earlier try left it, unconfirmed.
+			if err := s.confirm(target); err != nil {
+				return err
+			}
 			continue
 		}
-		if err := s.publishKept(target, built, true, func() error { return nil }); err != nil {
+		err := s.exchange(target, built.Data, privateFileMode, nil, keptDeleted, func(temp string) error {
+			return dateFile(temp, time.Unix(0, built.At))
+		})
+		if err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// keepCVFiles keeps every file in the general CV's Slot, once it holds what was read
+// keepCVFiles keeps every file in the general CV's Slot, confirmed, once it holds what was read
 // there, and returns them, newest first, with their folder and the newest's ID.
 func (s *Store) keepCVFiles(was string) (held []*Attached, dir string, item int64, err error) {
 	s.attachMu.Lock()
@@ -743,7 +793,7 @@ func (s *Store) keepCVFiles(was string) (held []*Attached, dir string, item int6
 			return nil, "", 0, err
 		}
 	}
-	return held, dir, item, nil
+	return held, dir, item, s.confirmRecords()
 }
 
 // AttachCVFile is Attach for the general CV, keeping the file it replaces as a
@@ -753,7 +803,7 @@ func (s *Store) AttachCVFile(u Upload, was string) (now *Attached, item int64, e
 		if _, _, item, err = s.keepCVFiles(was); err != nil {
 			return err
 		}
-		_, now, err = s.attach(CVSlot(), u, was)
+		_, now, err = s.attach(CVSlot(), u, was, keptDeleted)
 		return err
 	})
 	return now, item, err
@@ -787,6 +837,6 @@ func (s *Store) restoreCVFile(kept keptFile, was string) error {
 	if _, _, _, err := s.keepCVFiles(was); err != nil {
 		return err
 	}
-	_, _, err := s.attach(CVSlot(), Upload{name: kept.Name, data: kept.Data, at: time.Unix(0, kept.At)}, was)
+	_, _, err := s.attach(CVSlot(), Upload{name: kept.Name, data: kept.Data, at: time.Unix(0, kept.At)}, was, keptDeleted)
 	return err
 }
