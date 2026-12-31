@@ -144,19 +144,42 @@ func (s *Store) EditApplication(folder string, edit ApplicationEdit, reason stri
 		if err != nil {
 			return 0, err
 		}
-		version, err := s.keepChange(was.id, recordChangesName, data, reason)
-		if err != nil {
-			return 0, err
+		var version int64
+		done := false
+		// keep writes, in one transaction with the record, what is kept of it and the new
+		// Interest: all of an edit is made or none, and it waits for the disk only once, while
+		// other programs wait for the Workspace lock.
+		keep := func(tx *sql.Tx) (err error) {
+			if version, err = s.keepChange(tx, was.id, recordChangesName, data, reason); err != nil {
+				return err
+			}
+			if old.Interest != nil {
+				if err = s.assess(tx, folder, ownerInterestSQL, *edit.Interest, s.relativePath(folder)); err != nil {
+					return err
+				}
+			}
+			done = true
+			return nil
 		}
 		if record {
-			if err = s.update(folder, func(r *applicationColumnsRow, _ Application) error { return edit.apply(r) }); err != nil {
+			apply := func(r *applicationColumnsRow, _ Application) error { return edit.apply(r) }
+			if _, err = s.editRecord(folder, "", apply, keep); err != nil {
 				return 0, err
 			}
 		}
-		if old.Interest != nil {
-			err = s.SetOwnerInterest(folder, *edit.Interest, *old.Interest)
+		if done {
+			return version, nil
 		}
-		return version, err
+		// The record is not written: Interest is no column of it.
+		tx, err := s.db.Begin()
+		if err != nil {
+			return 0, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if err = keep(tx); err != nil {
+			return 0, err
+		}
+		return version, tx.Commit()
 	})
 }
 
@@ -184,7 +207,7 @@ func (s *Store) EditNotes(folder string, data []byte, was, reason string) (versi
 			if err != nil {
 				return err
 			}
-			if version, err = s.keepChange(row.id, notesFile, before.data, reason); err != nil {
+			if version, err = s.keepChange(s.db, row.id, notesFile, before.data, reason); err != nil {
 				return err
 			}
 		}
@@ -199,9 +222,9 @@ func (s *Store) EditNotes(folder string, data []byte, was, reason string) (versi
 }
 
 // keepChange stores data, what a change to the Application appID replaced, as a version.
-func (s *Store) keepChange(appID int64, name string, data []byte, reason string) (int64, error) {
+func (s *Store) keepChange(db execer, appID int64, name string, data []byte, reason string) (int64, error) {
 	d := managedDocument{s: s, appID: appID, name: name}
-	return d.record(s.db, data, s.versionActor(), reason, false)
+	return d.record(db, data, s.versionActor(), reason, false)
 }
 
 // ApplicationChanges lists what edits of the Application in folder replaced, newest first.

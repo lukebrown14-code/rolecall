@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"os"
 	"strings"
@@ -104,6 +105,12 @@ ON CONFLICT(application_id) DO UPDATE SET fit_level=excluded.fit_level, fit_evid
 	})
 }
 
+// ownerInterestSQL sets the Interest of the Application in a folder.
+const ownerInterestSQL = `
+INSERT INTO application_assessments(application_id,owner_interest)
+SELECT id,? FROM applications WHERE folder=?
+ON CONFLICT(application_id) DO UPDATE SET owner_interest=excluded.owner_interest`
+
 // SetOwnerInterest changes only the Owner's rating. Blank returns to the prediction.
 func (s *Store) SetOwnerInterest(folder string, rating, expected Rating) error {
 	if !rating.valid() {
@@ -120,10 +127,7 @@ func (s *Store) SetOwnerInterest(folder string, rating, expected Rating) error {
 		if record.app.OwnerInterest != expected && record.app.OwnerInterest != rating {
 			return ErrInterestChanged
 		}
-		return s.writeAssessment(folder, `
-INSERT INTO application_assessments(application_id,owner_interest)
-SELECT id,? FROM applications WHERE folder=?
-ON CONFLICT(application_id) DO UPDATE SET owner_interest=excluded.owner_interest`, rating, s.relativePath(folder))
+		return s.writeAssessment(folder, ownerInterestSQL, rating, s.relativePath(folder))
 	})
 }
 
@@ -139,6 +143,14 @@ func (s *Store) writeAssessment(folder, query string, args ...any) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := s.assess(tx, folder, query, args...); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// assess is the write of writeAssessment in a transaction that is the caller's.
+func (s *Store) assess(tx *sql.Tx, folder, query string, args ...any) error {
 	result, err := tx.Exec(query, args...)
 	if err != nil {
 		return err
@@ -150,8 +162,6 @@ func (s *Store) writeAssessment(folder, query string, args ...any) error {
 	if changed == 0 {
 		return os.ErrNotExist
 	}
-	if _, err := tx.Exec("UPDATE applications SET revision=revision+1 WHERE folder=?", s.relativePath(folder)); err != nil {
-		return err
-	}
-	return tx.Commit()
+	_, err = tx.Exec("UPDATE applications SET revision=revision+1 WHERE folder=?", s.relativePath(folder))
+	return err
 }

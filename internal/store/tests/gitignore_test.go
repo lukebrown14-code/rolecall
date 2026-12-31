@@ -31,7 +31,7 @@ func TestInitWritesAGitignoreForTheLockAndKeptCopies(t *testing.T) {
 
 	lines := gitignoreLines(t, root)
 
-	for _, want := range []string{"*", ".rolecall-lock", ".previous/"} {
+	for _, want := range []string{"*", ".rolecall-lock", ".rolecall-update-use", ".rolecall-update-id", ".previous/"} {
 		if !slices.Contains(lines, want) {
 			t.Errorf(".gitignore = %q, want a %q line", lines, want)
 		}
@@ -62,11 +62,11 @@ func TestIgnoreLockAndKeptAppendsToAnExistingGitignore(t *testing.T) {
 
 	added, err := s.IgnoreLockAndKept()
 
-	if err != nil || !slices.Equal(added, []string{".rolecall-lock", ".previous/"}) {
+	if err != nil || !slices.Equal(added, []string{".rolecall-lock", ".rolecall-update-use", ".rolecall-update-id", ".previous/"}) {
 		t.Fatalf("added = %q, %v", added, err)
 	}
 	got, _ := os.ReadFile(path)
-	if want := mine + "\n.rolecall-lock\n.previous/\n"; string(got) != want {
+	if want := mine + "\n.rolecall-lock\n.rolecall-update-use\n.rolecall-update-id\n.previous/\n"; string(got) != want {
 		t.Errorf(".gitignore = %q, want %q", got, want)
 	}
 	testenv.PrivateFiles(t, func(t *testing.T) {
@@ -89,7 +89,7 @@ func TestIgnoreLockAndKeptCountsTheOwnersSpelling(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, ".gitignore")
-	mine := "/.rolecall-lock\n**/.previous\n"
+	mine := "/.rolecall-lock\n/.rolecall-update-use\n**/.rolecall-update-id\n**/.previous\n"
 	if err := os.WriteFile(path, []byte(mine), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestIgnoreLockAndKeptCountsTheOwnersSpelling(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = bs.Close() })
-	if added, err := bs.IgnoreLockAndKept(); err != nil || len(added) != 2 {
+	if added, err := bs.IgnoreLockAndKept(); err != nil || len(added) != 4 {
 		t.Fatalf("added = %q, %v", added, err)
 	}
 	if lines := gitignoreLines(t, bare); !slices.Contains(lines, ".rolecall-lock") || !slices.Contains(lines, ".previous/") {

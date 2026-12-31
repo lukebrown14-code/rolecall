@@ -143,7 +143,8 @@ func rowFromText(folder string, text []byte) (*applicationColumnsRow, Applicatio
 // history it had and add to its end, and leave the Status alone while a browser submission
 // is open unless attempt is that submission's. A record another writer changed since it
 // was read is ErrConflict.
-func (s *Store) editRecord(folder, attempt string, edit recordEdit) (bool, error) {
+// with is run in the same transaction, so what it writes stays only if the edit does.
+func (s *Store) editRecord(folder, attempt string, edit recordEdit, with ...func(*sql.Tx) error) (bool, error) {
 	was, err := s.applicationRow(folder)
 	if err != nil {
 		return false, err
@@ -185,6 +186,12 @@ func (s *Store) editRecord(folder, attempt string, edit recordEdit) (bool, error
 	}
 	if a.Status == StatusApplied && was.app.Status != StatusApplied {
 		if err = s.recordApplied(tx, folder, attempt, was.id); err != nil {
+			return false, err
+		}
+	}
+	// Last, as it may change the revision that the update above matched.
+	for _, also := range with {
+		if err = also(tx); err != nil {
 			return false, err
 		}
 	}

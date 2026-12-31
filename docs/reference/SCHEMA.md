@@ -69,6 +69,8 @@ defined in `GLOSSARY.md`.
 <workspace>/
 ├─ workspace.json              # tracks, gates, Search rules, Source registry
 ├─ .rolecall-lock              # empty; held by the program that is writing (see below)
+├─ .rolecall-update-use        # update handoff lock shared by AI clients
+├─ .rolecall-update-id         # random identity for this Workspace’s automatic update backups
 ├─ templates/                  # optional document Template overrides (see below)
 │  ├─ brand.typ
 │  ├─ resume.typ
@@ -115,6 +117,14 @@ except on Windows, where the write is refused and the Owner is told to copy the 
 this computer ([the guide](../guide.md#this-disk-cannot-lock-files)). Windows locks one byte at offset `0x7fffffff` × 4 GiB,
 far past the end of the file, so the file can still be read and copied. While another program has the
 file open without sharing it, a write waits as it does for the lock.
+
+Waiting programs ask for the lock one at a time, through a second lock that is their place in line:
+`flock` on the Workspace folder, or the byte after the lock's own on Windows. A program coming back
+for the lock lets waiting ones go first where it can see them: after a write during which another was
+in line, or before which it had to wait itself, it stays out of line for 100 ms. This is not a strict
+queue. A program can occasionally be passed, and among several, who gets the place next is chance.
+The place only orders the waiting: a program that has not had it after 5 seconds asks for the lock
+without it.
 
 On Windows, nothing can rename over or remove a file while another program, or a reader that takes
 no lock, has it open. Such a rename, removal or look at an attached file is tried again for up to
@@ -971,6 +981,18 @@ Workspace, but the backup does not have it:
 - a file changed while it is compared, after it was read, or before the mark is committed. The
   database cannot change then: the comparison holds its write lock.
 - a database changed while an upgrade step runs
+
+### Update backup retention
+
+Rolecall saves a whole backup before downloading update files. It tracks this Workspace by a
+random ID in `.rolecall-update-id`. The ID is local metadata and is excluded from backups, so
+a restore can have its own ID without changing the SQLite schema. Rolecall keeps the latest
+three successful handoff backups and up to three unmodified failed-attempt backups. It leaves
+moved or edited backups and backups it cannot tidy for the Owner.
+
+`.rolecall-update-use` coordinates a handoff with AI clients using this Workspace. The update
+holds an exclusive lock while it hands over the package. AI clients hold a shared lock while
+connected. Both update metadata files are ignored by the Workspace’s `.gitignore`.
 
 ### The first backup
 
