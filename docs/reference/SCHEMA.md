@@ -550,6 +550,7 @@ It reads an entry in its own box when the entry has this layout, which it also w
 **Dates:** 2022 – Present
 **Canonical title:** Software Engineer
 **Approved variants:** Backend Engineer, Platform Engineer
+**Work schedule:** Part-time
 
 - One thing done, which may wrap
   onto indented lines.
@@ -566,6 +567,28 @@ It reads an entry in its own box when the entry has this layout, which it also w
 
 - **Name** — What it is.
 ```
+
+Use a month and year (such as `Apr 2020`) or a year alone for each end of a date range.
+Use `Present` for an ongoing role. Mark part-time work with `**Work schedule:** Part-time`.
+To scope a stated figure, add an entry under `## Experience totals`:
+
+```markdown
+## Experience totals
+
+### Backend engineering
+
+**Years:** 6+
+**Roles:** Employer — Place | Another employer — Place
+```
+
+The optional Roles field lists full Experience headings separated by `|`. Omit it to include
+all roles. Rolecall counts overlapping months once, reports part-time months separately, and
+shows a range for year-only dates. The total is unchecked if any selected role has unreadable
+dates or if a named role has no matching Experience heading.
+
+When the Owner keeps an unsupported figure, Rolecall writes a
+`<!-- rolecall:keep-experience <fingerprint> -->` comment before the first section. This is an
+acknowledgement of the figure and covered dates. The fact gate excludes it from approved facts.
 
 Every part but the name may be left out. The layout is not required: an entry that holds
 anything else is kept as it is, and is edited as its own Markdown. That text may not hold a
