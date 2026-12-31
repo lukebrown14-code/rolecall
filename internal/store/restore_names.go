@@ -97,34 +97,17 @@ func restoreNames(names []string, used map[string]bool, folds bool) map[string]s
 		}
 		return to
 	}
-	// The names each folder keeps for what Rolecall reads, by their spelling in capitals.
-	kept := map[string]map[string]string{}
-	keep := func(name string) {
-		dir := path.Dir(name)
-		if kept[dir] == nil {
-			kept[dir] = map[string]string{}
-		}
-		kept[dir][strings.ToUpper(path.Base(name))] = path.Base(name)
-	}
-	folders := map[string]bool{".": true}
-	for _, name := range names {
-		for dir := path.Dir(name); !folders[dir]; dir = path.Dir(dir) {
-			folders[dir] = true
-		}
-	}
-	for dir := range folders {
-		for _, name := range managedNames(dir) {
-			keep(path.Join(dir, name))
-		}
-	}
+	// What each folder keeps for the used names, in capitals.
+	kept := map[string]bool{}
+	keep := func(name, part string) string { return path.Dir(name) + "/" + strings.ToUpper(part) }
 	for name := range used {
-		keep(name)
+		kept[keep(name, path.Base(name))] = true
 	}
 	rank := func(name string) int {
 		switch {
 		case !holds(path.Base(name)):
 			return rankUnheld
-		case used[name] || kept[path.Dir(name)][strings.ToUpper(path.Base(name))] == path.Base(name):
+		case used[name]:
 			return rankUsed
 		}
 		return rankHeld
@@ -144,7 +127,7 @@ func restoreNames(names []string, used map[string]bool, folds bool) map[string]s
 		if taken[strings.ToUpper(at)] {
 			return false
 		}
-		if other, ok := kept[path.Dir(name)][strings.ToUpper(part)]; ok && rank(name) != rankUsed && other != path.Base(name) {
+		if !used[name] && kept[keep(name, part)] {
 			return false
 		}
 		taken[strings.ToUpper(at)], to[name] = true, at

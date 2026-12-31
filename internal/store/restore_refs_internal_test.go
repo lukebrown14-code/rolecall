@@ -251,6 +251,13 @@ func TestEveryRenameCanBeSeen(t *testing.T) {
 // firstBackup is the backup with a list that the first open of a folder saves, after add.
 func firstBackup(t *testing.T, add func(root string)) string {
 	t.Helper()
+	_, backup := firstOpened(t, add)
+	return backup
+}
+
+// firstOpened is a folder after its first open, and the backup that saved of it before.
+func firstOpened(t *testing.T, add func(root string)) (string, string) {
+	t.Helper()
 	if runtime.GOOS != "linux" {
 		t.Skip("made with names and links as Linux has them")
 	}
@@ -272,7 +279,7 @@ func firstBackup(t *testing.T, add func(root string)) string {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	return backup
+	return root, backup
 }
 
 func TestRestoreReadsOnlyInsideTheBackup(t *testing.T) {

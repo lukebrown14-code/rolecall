@@ -910,6 +910,9 @@ letter case. The backup is never written.
   `cv/out/<name>/`, the Profile files, templates, `.versions/` snapshots, imported Resumes,
   manual Sweeps, and every path in the database or a sent `manifest.yml`. Only another file
   is renamed, with `_` for a character or `-2` for a clash.
+- A name Rolecall looks up is kept free even when nothing has it, so another spelling of it
+  is renamed. On a disk that ignores letter case, each such name finds what had exactly that
+  name in the backup, or nothing. `internal/store/restore_lookups.go` lists them.
 - If two such paths clash, or one has a name the computer cannot keep, nothing is restored.
   Restore names the files. The Owner renames one in the original Workspace and saves another
   backup.

@@ -795,7 +795,7 @@ func workspaceFiles(root, dest string, extra ...string) (map[string][sha256.Size
 
 // workspaceNames are the parts of the Workspace contract at its root.
 func workspaceNames() []string {
-	return []string{legacyWorkspaceFile, profileDir, jobsSegment, cvDir, templatesDir, "brand.typ", gitignoreFile}
+	return []string{legacyWorkspaceFile, profileDir, jobsSegment, cvDir, templatesDir, brandFile, gitignoreFile}
 }
 
 // selectedWorkspaceFiles hashes the named parts of the Workspace at root, and copies them

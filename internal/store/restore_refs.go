@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -45,46 +46,18 @@ const (
 var snapshotName = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // TemplateNames are the files of templates/ that a build reads.
-var TemplateNames = []string{"brand.typ", "resume.typ", "cover-letter.typ"}
+var TemplateNames = []string{brandFile, "resume.typ", "cover-letter.typ"}
 
 const templatesDir = "templates"
 
-// inApplication are the files and folders Rolecall reads by name in an Application folder.
-var inApplication = []string{
-	jdFile, fitFile, gapsFile, resumeFile, coverLetterFile, "follow-up.md", "prep.md", answersFile,
-	"notes.md", metaFile, outDir, sentDir, attachedDir, previousDir,
-}
+// brandFile is the brand override at the root, and rolesFile the Sweep's catalogue in jobs/.
+const (
+	brandFile = "brand.typ"
+	rolesFile = "roles.json"
+)
 
 // builtPDFs are the names the built Documents have.
 var builtPDFs = []string{"Resume.pdf", "Cover Letter.pdf"}
-
-// managedNames are the names Rolecall reads in the folder dir, a restored folder's old path.
-func managedNames(dir string) []string {
-	parts := strings.Split(dir, "/")
-	switch {
-	case dir == ".":
-		return append(workspaceNames(), sealedNames...)
-	case dir == jobsSegment:
-		return []string{ArchiveDir, ManualSweepsDir, "roles.json", sweepReportFile}
-	case dir == profileDir:
-		return []string{masterProfileName}
-	case parts[0] != jobsSegment:
-		return nil
-	case len(parts) == applicationDepth:
-		return inApplication
-	case len(parts) != applicationDepth+1:
-		return nil
-	}
-	switch last := parts[applicationDepth]; {
-	case last == outDir:
-		return builtPDFs
-	case last == sentDir || strings.HasPrefix(last, submissionPrefix):
-		return []string{sentManifest, outDir}
-	case last == attachedDir:
-		return attachedDocuments
-	}
-	return nil
-}
 
 // recordedPaths are the paths, with slashes, that the database db and the manifests among
 // names lead to, as they are written there. db is nil when there is no database, and read
@@ -134,45 +107,20 @@ func recordedPaths(db *sql.DB, names []string, read func(string) ([]byte, error)
 		}
 		return rows.Err()
 	}
-	// Attachments came later than the versions of Documents.
-	attachment := "''"
-	var has bool
-	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('document_versions') WHERE name='attachment_name')").Scan(&has); err != nil {
-		return nil, err
-	}
-	if has {
-		attachment = "coalesce(v.attachment_name,'')"
-	}
-	versions := "SELECT a.folder,v.name," + attachment + " FROM document_versions v JOIN applications a ON a.id=v.application_id"
 	err := errors.Join(
-		each("applications", "SELECT folder,'','' FROM applications", func(folder, _, _ string) {
-			add(folder)
-			for _, name := range inApplication {
-				add(folder, name)
-			}
-			for _, name := range builtPDFs {
-				add(folder, outDir, name)
-			}
-		}),
+		each("applications", "SELECT folder,'','' FROM applications", func(folder, _, _ string) { add(folder) }),
 		each("application_sent_files", "SELECT path,'','' FROM application_sent_files", func(at, _, _ string) { add(at) }),
 		each("resume_sources", "SELECT path,'','' FROM resume_sources", func(at, _, _ string) { add(resumeSourcesDir, at) }),
-		each("document_versions", versions, func(folder, name, attached string) {
-			if doc := attachmentDocument(name); doc != "" {
-				if attached != "" {
-					add(folder, attachedDir, doc, attached)
+		// An attachment's earlier name is only remembered: the file in its folder is read.
+		each("document_versions", "SELECT a.folder,v.name,'' FROM document_versions v JOIN applications a ON a.id=v.application_id",
+			func(folder, name, _ string) {
+				if attachmentDocument(name) == "" {
+					add(folder, name)
 				}
-				return
-			}
-			add(folder, name)
-		}),
+			}),
 		each("browser_submissions", `SELECT a.folder,b.attempt,'' FROM browser_submissions b
  JOIN applications a ON a.id=b.application_id`, func(folder, attempt, _ string) {
-			for _, dir := range []string{submissionPrefix + attempt, sentDir} {
-				add(folder, dir, sentManifest)
-				for _, name := range builtPDFs {
-					add(folder, dir, outDir, name)
-				}
-			}
+			add(folder, submissionPrefix+attempt, sentManifest)
 		}),
 		each("profile_versions", "SELECT DISTINCT application,'','' FROM profile_versions WHERE application<>''", func(id, _, _ string) {
 			add(jobsSegment, id)
@@ -195,7 +143,7 @@ func usedPaths(names, recorded []string) map[string]bool {
 			used[at] = true
 		}
 	}
-	for _, at := range recorded {
+	for _, at := range slices.Concat(recorded, reservedPaths(names, recorded)) {
 		use(at)
 	}
 	for _, name := range names {
@@ -229,12 +177,12 @@ func readsByName(name string, held map[string]bool) bool {
 		case len(parts) == applicationDepth && parts[1] == attachedDir:
 			return checkAttachedName(base) == nil
 		case len(parts) == applicationDepth+1 && parts[1] == outDir:
-			return strings.EqualFold(path.Ext(base), pdfExt) && held[path.Join(cvDir, parts[2]+documentExt)]
+			return builtName(base) && held[path.Join(cvDir, parts[2]+documentExt)]
 		}
 	case jobsSegment:
 		switch {
 		case len(parts) == inFolder:
-			return base == "roles.json" || base == sweepReportFile
+			return base == rolesFile || base == sweepReportFile
 		case len(parts) == applicationDepth && parts[1] == ManualSweepsDir:
 			return !strings.HasPrefix(base, ".") && strings.HasSuffix(base, ".json")
 		case len(parts) > applicationDepth:
@@ -249,7 +197,7 @@ func readsInApplication(parts []string) bool {
 	base := parts[len(parts)-1]
 	switch dir := parts[0]; {
 	case len(parts) == 1:
-		return slices.Contains(inApplication, base)
+		return slices.Contains(applicationLookups(), base)
 	case dir == outDir:
 		return len(parts) == inFolder && path.Ext(base) == pdfExt
 	case dir == previousDir:
@@ -355,7 +303,26 @@ func (p restorePlan) check(used map[string]bool) error {
 		held[name], staged[p.to[name]] = true, true
 		from[strings.ToUpper(p.to[name])] = name
 	}
-	for _, at := range slices.Sorted(maps.Keys(used)) {
+	cv := func(name string) bool { return path.Dir(name) == cvDir && path.Ext(name) == documentExt }
+	// What the backup holds is looked at first, and its CVs before their folders, so that
+	// a refusal names files that are there.
+	const (
+		heldCV = iota
+		heldOther
+		absent
+	)
+	rank := func(name string) int {
+		switch {
+		case !held[name]:
+			return absent
+		case cv(name):
+			return heldCV
+		}
+		return heldOther
+	}
+	for _, at := range slices.SortedFunc(maps.Keys(used), func(a, b string) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), strings.Compare(a, b))
+	}) {
 		was := ""
 		if held[at] {
 			was = at
@@ -363,12 +330,17 @@ func (p restorePlan) check(used map[string]bool) error {
 		switch now := from[strings.ToUpper(restoredPath(at, p.to))]; {
 		case now == was:
 		case was != "" && now != "":
-			return bothNames(was, now)
+			err := bothNames(was, now)
+			if cv(was) && cv(now) {
+				err = fmt.Errorf("%w. Give each CV's folder in %s the new name too", err, path.Join(cvDir, outDir))
+			}
+			return err
 		case was != "":
 			return fmt.Errorf("this backup holds %s, which this computer cannot keep under that name, and %w. Nothing was restored. Rename it %s",
 				DisplayText(was), ErrRecordedName, restoreAdvice)
 		default:
-			return bothNames(at, now)
+			return fmt.Errorf("this backup holds %s, which this computer would also read as %s, where Rolecall looks for a file of its own, and %w. Nothing was restored. Rename it %s",
+				DisplayText(now), DisplayText(at), ErrRecordedName, restoreAdvice)
 		}
 	}
 	for _, name := range p.names {
@@ -486,8 +458,8 @@ func whyRenamed(name string) string {
 	if len(parts) != applicationDepth+1 || parts[0] != jobsSegment {
 		return ""
 	}
-	for _, document := range inApplication {
-		if base := parts[applicationDepth]; base != document && strings.EqualFold(base, document) && managedName(document) {
+	for _, document := range documentFiles {
+		if base := parts[applicationDepth]; base != document && strings.EqualFold(base, document) {
 			return ". Rolecall uses the name " + strconv.Quote(document) + " for the active Document, and this file is not it."
 		}
 	}
