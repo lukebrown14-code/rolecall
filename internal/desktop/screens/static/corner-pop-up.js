@@ -36,12 +36,13 @@
       started = performance.now();
       timer = setTimeout(close, remaining);
     }
-    function close(restoreFocus) {
+    function close(restoreFocus, navigate = false) {
       pause();
       const focused = element.contains(document.activeElement);
       element.remove();
       closeCurrent = undefined;
       saveCurrent = undefined;
+      notices.dispatchEvent(new CustomEvent("rolecall:pop-up-closed", { detail: { navigate } }));
       if (restoreFocus && focused) {
         const anchor = element.dataset.returnFocus;
         (document.getElementById(anchor) || document.getElementById("main"))?.focus();
@@ -95,7 +96,8 @@
   notices.addEventListener("rolecall:show-pop-up", event => showPopUp(event.detail));
   notices.addEventListener("rolecall:dismiss-pop-up", () => closeCurrent?.());
   notices.addEventListener("click", event => {
-    if (event.target.closest("[data-pop-up-close]")) closeCurrent?.(true);
+    if (event.target.closest("[data-pop-up-link]")) closeCurrent?.(false, true);
+    else if (event.target.closest("[data-pop-up-close]")) closeCurrent?.(true);
   });
   notices.addEventListener("keydown", event => {
     if (event.key === "Escape") {
@@ -103,5 +105,4 @@
       closeCurrent?.(true);
     }
   });
-  restore();
 })();

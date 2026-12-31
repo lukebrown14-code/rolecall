@@ -18,6 +18,7 @@ function setup() {
     listeners: {},
     addEventListener(name, listener) { this.listeners[name] = listener; },
     replaceChildren(element) { this.firstElementChild = element; },
+    dispatchEvent(event) { this.listeners[event.type]?.(event); },
   };
   const document = {
     activeElement: {},
@@ -30,6 +31,7 @@ function setup() {
   const context = {
     document,
     window,
+    CustomEvent: class CustomEvent { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },
     performance: { now: () => now },
     sessionStorage: { setItem() {}, getItem() { return null; }, removeItem() {} },
     setTimeout(callback, delay) {

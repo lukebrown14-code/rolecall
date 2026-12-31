@@ -78,7 +78,7 @@ func releaseNoteAvailable(version, current string) bool {
 
 func hasDraftNote(body string) bool {
 	for line := range strings.SplitSeq(body, "\n") {
-		if strings.TrimSpace(line) == "**Draft**" {
+		if strings.EqualFold(strings.TrimSpace(line), "**Draft**") {
 			return true
 		}
 	}

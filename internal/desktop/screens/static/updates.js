@@ -12,6 +12,11 @@
   let pendingCard = false;
   let attemptedClaim = "";
   let checkedAfterOpen = false;
+  let afterOpenComplete = false;
+  let pendingNotice = null;
+  let noticeClaimPending = false;
+  let noticeClaimPromise = Promise.resolve(true);
+  let updateRequestPending = false;
 
   function rememberedCard(version) {
     try {
@@ -39,6 +44,49 @@
 
   function setExpanded(expanded) {
     trigger()?.setAttribute("aria-expanded", String(expanded));
+  }
+
+  function claimNotice(receipt) {
+    noticeClaimPending = true;
+    noticeClaimPromise = fetch(corner.dataset.claimUrl, {
+      method: "POST",
+      headers: { "X-Rolecall-Token": corner.dataset.postToken },
+      body: new URLSearchParams({ receipt }),
+    }).then(response => response.ok && response.status !== 204).catch(() => {
+      if (attemptedClaim === receipt) attemptedClaim = "";
+      return false;
+    }).finally(() => {
+      noticeClaimPending = false;
+      void showPendingNotice().then(shown => {
+        if (!shown && !pendingNotice) offerUpdate();
+      });
+    });
+    return noticeClaimPromise;
+  }
+
+  function showNotice(element) {
+    if (!element) return false;
+    const receipt = element.dataset.noticeReceipt;
+    if (!receipt || receipt === attemptedClaim) return false;
+    if (notices.firstElementChild || card() || pendingCard || noticeClaimPending) {
+      pendingNotice = element;
+      return false;
+    }
+    attemptedClaim = receipt;
+    notices.dispatchEvent(new CustomEvent("rolecall:show-pop-up", { detail: element }));
+    void claimNotice(receipt).then(claimed => {
+      if (!claimed && notices.firstElementChild === element) {
+        notices.dispatchEvent(new Event("rolecall:dismiss-pop-up"));
+      }
+    });
+    return true;
+  }
+
+  async function showPendingNotice() {
+    if (!pendingNotice || notices.firstElementChild || card() || pendingCard || noticeClaimPending) return false;
+    const element = pendingNotice;
+    pendingNotice = null;
+    return showNotice(element);
   }
 
   async function openCard(focus) {
@@ -76,11 +124,14 @@
     rememberedCard("");
     setExpanded(false);
     (trigger() || document.getElementById("main")).focus();
+    notices.dispatchEvent(new Event("rolecall:corner-cleared"));
   }
 
   async function offerUpdate() {
+    if (!afterOpenComplete || pendingNotice || noticeClaimPending || updateRequestPending) return;
     const button = trigger();
     if (!button) return;
+    if (pendingCard) return;
     if (card()) {
       if (card().dataset.version !== button.dataset.version) await openCard(false);
       setExpanded(true);
@@ -92,35 +143,41 @@
       return;
     }
     if (document.hidden || notices.firstElementChild || claim === attemptedClaim) return;
-    attemptedClaim = claim;
+    updateRequestPending = true;
     try {
       const element = await fragment(corner.dataset.popUpUrl, {
         method: "POST",
         headers: { "X-Rolecall-Token": corner.dataset.postToken },
         body: new URLSearchParams({ version }),
       });
-      if (element && !card() && !pendingCard && trigger()?.dataset.claim === claim) {
-        notices.dispatchEvent(new CustomEvent("rolecall:show-pop-up", { detail: element }));
+      if (element && trigger()?.dataset.claim === claim) {
+        if (notices.firstElementChild || card() || pendingCard) pendingNotice = element;
+        else await showNotice(element);
       }
     } catch {
-      attemptedClaim = "";
+      // A later refresh can offer the notice again.
+    } finally {
+      updateRequestPending = false;
     }
   }
 
   async function offerAfterOpen() {
     if (checkedAfterOpen || document.hidden) return;
     checkedAfterOpen = true;
+    let element;
     try {
-      const element = await fragment(corner.dataset.afterOpenUrl, {
+      element = await fragment(corner.dataset.afterOpenUrl, {
         method: "POST",
         headers: { "X-Rolecall-Token": corner.dataset.postToken },
       });
-      if (element && !notices.firstElementChild && !card()) {
-        notices.dispatchEvent(new CustomEvent("rolecall:show-pop-up", { detail: element }));
-      }
     } catch {
       // The app stays usable if local Settings cannot record the opened version.
+    } finally {
+      afterOpenComplete = true;
     }
+    if (element) pendingNotice = element;
+    const shown = await showPendingNotice();
+    if (!shown && !pendingNotice) offerUpdate();
   }
 
   document.addEventListener("click", async event => {
@@ -145,6 +202,14 @@
     }
   });
 
+  document.addEventListener("click", event => {
+    const link = event.target.closest("[data-pop-up-link]");
+    if (!link) return;
+    event.preventDefault();
+    const href = link.href;
+    void noticeClaimPromise.finally(() => location.assign(href));
+  });
+
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open], :popover-open")) return;
     if (card() && (event.target === document.body || card().contains(event.target) || trigger() === event.target)) {
@@ -154,7 +219,6 @@
   });
 
   document.addEventListener("htmx:afterSettle", offerUpdate);
-  window.addEventListener("DOMContentLoaded", offerAfterOpen, { once: true });
   document.addEventListener("visibilitychange", () => {
     offerUpdate();
     offerAfterOpen();
@@ -166,6 +230,18 @@
       setExpanded(false);
     }
     offerUpdate();
+    offerAfterOpen();
+  });
+  notices.addEventListener("rolecall:pop-up-closed", event => {
+    if (event.detail?.navigate) return;
+    void showPendingNotice().then(shown => {
+      if (!shown && !pendingNotice) offerUpdate();
+    });
+  });
+  notices.addEventListener("rolecall:corner-cleared", () => {
+    void showPendingNotice().then(shown => {
+      if (!shown && !pendingNotice) offerUpdate();
+    });
   });
   offerUpdate();
   offerAfterOpen();

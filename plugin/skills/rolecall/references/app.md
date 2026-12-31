@@ -114,6 +114,7 @@ Machine settings live in `~/.config/rolecall/config.toml`, outside the Workspace
   1 day before. Desktop must be running to send the reminder.
 - `automatic_update_checks` starts off. Change it in Settings or answer the first-run question.
   Rolecall writes `last_automatic_update_check` itself to record when it last tried an automatic check.
+  Rolecall writes `last_opened_version` itself so it can show What's new once after an update. Do not set it by hand.
   It records which update pop-ups it has shown in `update-notices/` beside `config.toml`.
   The last update offer is cached in `update-offer.json` in the same folder.
 - `plugin` names the Plugin folder when the executable is not beside it;

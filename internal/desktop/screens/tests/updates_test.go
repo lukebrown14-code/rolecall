@@ -320,17 +320,40 @@ func TestOnlyOneWindowClaimsAnUpdatePopUp(t *testing.T) {
 				go func() { results <- s.post("/updates/pop-up", url.Values{"version": {"v1.2.0"}}) }()
 			}
 			shown := 0
+			var receipt string
 			for range 2 {
-				if strings.Contains(<-results, "See what changes") {
+				popup := <-results
+				if strings.Contains(popup, "See what changes") {
 					shown++
+					receipt = popupReceipt(t, popup)
 				}
 			}
-			if shown != 1 {
-				t.Fatalf("wanted one pop-up across windows, got %d", shown)
+			if shown != 2 {
+				t.Fatalf("wanted both windows to receive a display candidate, got %d", shown)
+			}
+			firstClaim := first.answer(first.request("/updates/notice/claim", url.Values{"receipt": {receipt}}))
+			if firstClaim.Code != http.StatusOK {
+				t.Fatalf("first visible notice claim = %d", firstClaim.Code)
+			}
+			secondClaim := second.answer(second.request("/updates/notice/claim", url.Values{"receipt": {receipt}}))
+			if secondClaim.Code != http.StatusNoContent {
+				t.Fatalf("second visible notice claim = %d", secondClaim.Code)
 			}
 			tomorrow := open(now.Add(time.Hour))
-			if got := strings.Contains(tomorrow.post("/updates/pop-up", url.Values{"version": {"v1.2.0"}}), "See what changes"); got != security {
-				t.Fatalf("pop-up next day = %v, security = %v", got, security)
+			candidate := tomorrow.post("/updates/pop-up", url.Values{"version": {"v1.2.0"}})
+			if got := strings.Contains(candidate, "See what changes"); !got {
+				t.Fatalf("next-day display candidate missing, security = %v", security)
+			}
+			claim := tomorrow.answer(tomorrow.request("/updates/notice/claim", url.Values{"receipt": {popupReceipt(t, candidate)}}))
+			if security {
+				if !strings.Contains(candidate, "Security update") {
+					t.Fatal("security warning lost its message")
+				}
+				if claim.Code != http.StatusOK {
+					t.Fatalf("next-day security notice claim = %d", claim.Code)
+				}
+			} else if claim.Code != http.StatusNoContent {
+				t.Fatalf("regular notice repeated next day: %d", claim.Code)
 			}
 		})
 	}

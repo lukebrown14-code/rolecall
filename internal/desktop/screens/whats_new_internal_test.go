@@ -24,8 +24,10 @@ func TestVersionAfterOpen(t *testing.T) {
 }
 
 func TestDraftReleaseNotesAreNotEligibleForWhatsNew(t *testing.T) {
-	if !hasDraftNote("**Draft**\nNotes not approved yet") {
-		t.Fatal("draft release notes were eligible for display")
+	for _, heading := range []string{"**Draft**", "**DRAFT**", "  **draft**  "} {
+		if !hasDraftNote(heading + "\nNotes not approved yet") {
+			t.Errorf("draft marker %q was eligible for display", heading)
+		}
 	}
 	if hasDraftNote("Approved notes\n\n**Security update**") {
 		t.Fatal("approved release notes were mistaken for a draft")
