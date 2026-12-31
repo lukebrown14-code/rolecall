@@ -530,8 +530,9 @@ func TestUpdateRefusesValuesAKeyDoesNotTake(t *testing.T) {
 func TestCaptureLeadCreatesTheFolder(t *testing.T) {
 	t.Parallel()
 	session, root := workspaceCopy(t)
+	posted := time.Now().AddDate(0, 0, -14).Format(time.DateOnly) // recent, so no Search rule refuses it
 	out := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{
-		"title": "Backend Engineer\n(Remote)", "closes": "2026-12-31", "posted": "2026-12-10", "applicants": 0, "source": "greenhouse", "recruiter": "Wattle Talent",
+		"title": "Backend Engineer\n(Remote)", "closes": "2099-12-31", "posted": posted, "applicants": 0, "source": "greenhouse", "recruiter": "Wattle Talent",
 		"employment_type": "contract", "term_months": 6, "pay_min": 95.5, "pay_unit": "hour", "currency": "AUD", "search_query": "backend",
 		"location": "Melbourne, VIC", "work_arrangement": "on-site",
 	})))
@@ -544,8 +545,8 @@ track: "SWE"
 title: "Backend Engineer \(Remote\)"
 company: "Acme"
 url: "https://example.test/acme/4821"
-closes: "2026-12-31"
-posted: "2026-12-10"
+closes: "2099-12-31"
+posted: "` + posted + `"
 applicants: "0"
 source: "greenhouse"
 location: "Melbourne, VIC"
