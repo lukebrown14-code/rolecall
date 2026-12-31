@@ -341,33 +341,44 @@ async function openExternal(raw) {
   }
 }
 
-// One native message at a time, even if a page attempts several new windows.
-const linkMessages = new WeakSet();
+const maxPageLinkLength = 8000;
 
-async function explainLink(window, raw) {
-  const result = await openExternal(raw);
-  if (!result.error || window.isDestroyed() || linkMessages.has(window)) return;
-  linkMessages.add(window);
-  try {
-    const url = URL.parse(raw);
-    if (url) url.username = url.password = "";
-    const address = (url?.href ?? raw).replace(/[\p{Cc}\p{Cf}]/gu, "");
-    const detail = address.length > 200 ? address.slice(0, 200) + "…" : address;
+async function showPageLink(window, raw, confirm, refuse) {
+  const url = externalURL(raw);
+  const tooLong = raw.length > maxPageLinkLength;
+  if (confirm && (!url || tooLong)) return;
+  if (confirm) {
     const { response } = await dialog.showMessageBox(window, {
-      type: "info",
+      type: "question",
       title: "Rolecall",
-      message: externalURL(raw) ? result.error : "Rolecall opens only secure https links without sign-in details.",
-      detail,
-      buttons: ["Close", "Copy address"],
+      message: "Open this link?",
+      detail: url.href,
+      buttons: ["Cancel", "Open link"],
       defaultId: 0,
       cancelId: 0,
     });
-    if (response === 1) clipboard.writeText(address);
-  } catch {
-    // The window may close while the message is opening.
-  } finally {
-    linkMessages.delete(window);
+    if (response !== 1) {
+      refuse();
+      return;
+    }
+    if (window.isDestroyed()) return;
   }
+
+  const result = tooLong ? { error: "This link is too long to open." } : await openExternal(raw);
+  if (!result.error || window.isDestroyed()) return;
+  const addressURL = URL.parse(raw);
+  if (addressURL) addressURL.username = addressURL.password = "";
+  const address = (addressURL?.href ?? raw).replace(/[\p{Cc}\p{Cf}]/gu, "");
+  const { response } = await dialog.showMessageBox(window, {
+    type: "info",
+    title: "Rolecall",
+    message: tooLong || url ? result.error : "Rolecall opens only secure https links without sign-in details.",
+    detail: address.length > 200 ? address.slice(0, 200) + "…" : address,
+    buttons: ["Close", "Copy address"],
+    defaultId: 0,
+    cancelId: 0,
+  });
+  if (response === 1) clipboard.writeText(address);
 }
 
 async function pickFolder(window, { title, initial }) {
@@ -409,18 +420,35 @@ function openWindow(origin, hold, sessionEnded) {
 
   // Only input delivered by Electron can authorize an external navigation.
   let inputExpires = 0;
-  const recordInput = () => { inputExpires = performance.now() + 1000; };
+  let refusals = 0;
+  let linkPending = false;
+  const recordInput = () => {
+    inputExpires = performance.now() + 1000;
+    refusals = 0;
+  };
   contents.on("before-input-event", (_event, input) => {
-    if (input.type === "keyDown" && !input.isAutoRepeat) recordInput();
+    if (input.type === "keyDown" && input.key === "Enter" && !input.isAutoRepeat) recordInput();
   });
   contents.on("before-mouse-event", (_event, input) => {
     if (input.type === "mouseUp" && ["left", "middle"].includes(input.button)) recordInput();
   });
+  contents.on("input-event", (_event, input) => {
+    if (input.type === "gestureTap") recordInput();
+  });
   contents.on("did-navigate", () => { inputExpires = 0; });
-  const openFromPage = (url) => {
-    if (performance.now() >= inputExpires) return;
+  const openFromPage = async (url) => {
+    if (linkPending) return;
+    const confirm = performance.now() >= inputExpires;
     inputExpires = 0;
-    if (url.length <= 2048) void explainLink(window, url);
+    if (confirm && refusals >= 2) return;
+    linkPending = true;
+    try {
+      await showPageLink(window, url, confirm, () => { refusals++; });
+    } catch {
+      // The window may close while the message is opening.
+    } finally {
+      linkPending = false;
+    }
   };
 
   // Copy buttons write plain text. Pages need no other device or system access.
@@ -430,12 +458,12 @@ function openWindow(origin, hold, sessionEnded) {
   const navigate = (event) => {
     if (event.isMainFrame && localAddress(event.url, origin)) return;
     event.preventDefault();
-    if (event.isMainFrame) openFromPage(event.url);
+    if (event.isMainFrame) void openFromPage(event.url);
   };
   contents.on("will-frame-navigate", navigate);
   contents.on("will-redirect", navigate);
   contents.setWindowOpenHandler(({ url }) => {
-    openFromPage(url);
+    void openFromPage(url);
     return { action: "deny" };
   });
   session.on("will-download", (event) => event.preventDefault());
@@ -792,8 +820,12 @@ function startDesktop() {
         saves = guardSaves(window, signIn.origin);
         Object.assign(window, saves);
         window.once("show", closeNotice);
-        window.webContents.on("did-navigate", (_event, url) => {
+        const recoverNavigation = (url) => {
           if (!localAddress(url, signIn.origin)) load(signIn.origin + signIn.pathname);
+        };
+        window.webContents.on("did-navigate", (_event, url) => recoverNavigation(url));
+        window.webContents.on("did-fail-load", (_event, code, _description, url, isMainFrame) => {
+          if (isMainFrame && code !== -3 && url) recoverNavigation(url);
         });
         window.webContents.on("render-process-gone", () => {
           queuedReload = undefined;

@@ -239,7 +239,14 @@ async function switchWorkspace(window) {
 }
 
 async function openJobLink(contents) {
-  dialog.showMessageBox = async () => ({ response: 0 });
+  const messages = [];
+  let answer = 0;
+  let held;
+  dialog.showMessageBox = async (_window, options) => {
+    messages.push(options);
+    if (held) await held;
+    return { response: answer };
+  };
   const opened = [];
   shell.openExternal = async (url) => { opened.push(url); };
   let childWindows = 0;
@@ -259,9 +266,22 @@ async function openJobLink(contents) {
       return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
     })()`);
     const link = 'document.getElementById("external-link-test")';
-    await contents.executeJavaScript(`void ${link}.click()`);
+    const requestLink = () => contents.executeJavaScript(`void ${link}.click()`);
+    let release;
+    held = new Promise(resolve => { release = resolve; });
+    await requestLink();
+    await requestLink();
     assert.equal(childWindows, 0, "The app created a new window");
-    assert.deepEqual(opened, [], "A link opened without physical input");
+    assert.deepEqual(opened, [], "A link opened before confirmation");
+    assert.deepEqual(messages.map(m => m.message), ["Open this link?"]);
+    assert.equal(messages[0].buttons[messages[0].defaultId], "Cancel");
+    assert.equal(messages[0].cancelId, messages[0].defaultId);
+    assert.equal(messages[0].detail, "https://example.test/jobs/observatory");
+    held = undefined;
+    release();
+    await requestLink();
+    await requestLink();
+    assert.equal(messages.length, 2, "Two refusals must suspend confirmations");
 
     async function expectLink(label, activate) {
       await activate();
@@ -286,12 +306,46 @@ async function openJobLink(contents) {
       contents.sendInputEvent({ type: "keyUp", keyCode: "Enter" });
     });
 
-    await contents.executeJavaScript(`void ${link}.click()`);
-    assert.deepEqual(opened, [], "Input was reused for another link");
-    await contents.executeJavaScript(`void (${link}.href = "https://example.test/" + "a".repeat(2048))`);
-    click("left");
-    await delay(100);
-    assert.deepEqual(opened.map(url => url.length), [], "An oversized link opened");
+    async function expectConfirmation(label) {
+      const before = messages.length;
+      await requestLink();
+      assert.equal(messages.length, before + 1, label);
+      assert.equal(messages.at(-1).message, "Open this link?", label);
+      assert.deepEqual(opened, [], label);
+    }
+    const input = (key, isAutoRepeat = false) =>
+      contents.emit("before-input-event", {}, { type: "keyDown", key, isAutoRepeat });
+    await expectConfirmation("An input grant must be single use");
+    input("Enter");
+    await delay(1100);
+    await expectConfirmation("Input must expire");
+    contents.emit("input-event", {}, { type: "gestureTap" });
+    await expectLink("Tap", requestLink);
+    input("Enter", true);
+    await expectConfirmation("Auto-repeat must not grant input");
+    input("Enter");
+    contents.emit("did-navigate", {}, contents.getURL());
+    await expectConfirmation("Navigation must clear the input grant");
+    input("Enter");
+    await expectLink("Enter grant", requestLink);
+    input("a");
+    await expectConfirmation("Typing must not grant input");
+    answer = 1;
+    await expectLink("Confirmed link", requestLink);
+    answer = 0;
+
+    for (const length of [8000, 8001]) {
+      const url = "https://example.test/".padEnd(length, "a");
+      await contents.executeJavaScript(`void (${link}.href = ${JSON.stringify(url)})`);
+      click("left");
+      if (length === 8000) {
+        await until(() => opened.length > 0, "An 8,000-character link did not open");
+        assert.equal(opened.pop().length, length);
+      } else {
+        await until(() => messages.at(-1).buttons.includes("Copy address"), "No long-link message");
+        assert.deepEqual(opened, [], "An oversized link opened");
+      }
+    }
 
     // Keep checking the URL rules with input, so the input guard cannot mask a regression.
     for (const url of ["http://example.test/", "https://user:pass" + "@example.test/"]) {
@@ -304,7 +358,7 @@ async function openJobLink(contents) {
   } finally {
     contents.off("did-create-window", countWindow);
   }
-  console.log("External links require fresh input and a short, secure address.");
+  console.log("External links respect input, confirmation, and the address limit.");
 }
 
 async function changeTheme(window, mode) {
@@ -485,7 +539,8 @@ async function readAd(contents, href) {
   console.log("The hostile job ad stayed text. No file, download or browser opened.");
 }
 
-async function checkNetwork(contents) {
+async function checkNetwork(window) {
+  const contents = window.webContents;
   const server = createServer((_request, response) => response.end("control"));
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -509,6 +564,11 @@ async function checkNetwork(contents) {
     assert.equal(await contents.executeJavaScript(
       'navigator.permissions.query({ name: "clipboard-read" }).then(p => p.state)'), "denied",
     "Clipboard reading must be denied");
+    window.focus();
+    contents.focus();
+    assert.equal(await contents.executeJavaScript(
+      'navigator.clipboard.readText().then(() => "allowed", error => error.name)', true),
+    "NotAllowedError", "An activated page must not read the clipboard");
   } finally {
     server.close();
     server.closeAllConnections();
@@ -635,7 +695,7 @@ async function test(window) {
 
   const hasLead = `Boolean(${leadLink})`;
   assert.ok(!await contents.executeJavaScript(hasLead), "The fictional Lead already exists");
-  await checkNetwork(contents);
+  await checkNetwork(window);
   await captureLead();
   const href = await waitFor(contents, `${leadLink}?.href`, "The Lead link did not appear through live refresh");
   console.log("Leads refreshed after an MCP write.");
@@ -643,15 +703,29 @@ async function test(window) {
   await contents.executeJavaScript('document.querySelector(\'nav[aria-label="Work"] a[href$="/today"]\').click()');
   await waitFor(contents, screen("Today"), "Navigation back to Today did not work");
   await openJobLink(contents);
-  const today = contents.getURL();
+  const today = new URL(contents.getURL());
+  const isToday = (address) => {
+    const url = new URL(address);
+    return url.origin === today.origin && url.pathname === today.pathname;
+  };
   const blankNavigation = once(contents, "did-navigate");
   const blankLoad = window.loadURL("about:blank").catch(error => {
     if (error.code !== "ERR_ABORTED") throw error;
   });
   assert.equal((await blankNavigation)[1], "about:blank");
   await blankLoad;
-  await until(() => contents.getURL() === today, "The window did not return to Today", 2000);
+  await until(() => isToday(contents.getURL()), "The window did not return to Today", 2000);
   await waitFor(contents, screen("Today"), "Today did not render after recovery");
+  let recovered = false;
+  const recordRecovery = (_event, url) => { recovered ||= isToday(url); };
+  contents.on("did-navigate", recordRecovery);
+  try {
+    await assert.rejects(window.loadURL("about:srcdoc"));
+    await until(() => recovered, "The window did not recover from a failed navigation", 2000);
+    await waitFor(contents, screen("Today"), "Today did not render after a failed navigation");
+  } finally {
+    contents.off("did-navigate", recordRecovery);
+  }
   await switchWorkspace(window);
   await downloadFiles(window);
 }
