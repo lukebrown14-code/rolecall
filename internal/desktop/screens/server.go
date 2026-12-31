@@ -48,8 +48,12 @@ type Server struct {
 	app     *app
 	watcher *watch.Watcher
 	closed  bool
+	// changes counts the POSTs being answered. One is added only under mu while active is
+	// set, so none starts once stop has cleared it.
+	changes sync.WaitGroup
 
-	close sync.Once
+	stopping sync.Once
+	close    sync.Once
 }
 
 // Option tunes a Server before it serves. Production uses the defaults; tests use it to
@@ -148,7 +152,8 @@ func ListenRecovery(rec Recovery, options ...Option) (*Server, error) {
 
 // SwitchWorkspace binds workspace as the active Workspace for this running Server,
 // replacing any previous Workspace (or recovery view) and closing the previous watcher
-// and live-refresh hub. On success the Server owns the Store and keeps the port, path, token and session cookie.
+// and live-refresh hub. The previous Workspace closes once the saves made to it have ended,
+// which may be after this returns. On success the Server owns the Store and keeps the port, path, token and session cookie.
 func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 	if workspace == nil {
 		return errors.New("Workspace is required")
@@ -226,6 +231,10 @@ func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 	}
 	prev := s.app
 	prevWatcher := s.watcher
+	replaced := prev != nil && prev.workspace != workspace
+	if replaced {
+		s.changes.Add(1) // so Close waits for the previous Workspace to close
+	}
 	s.active = nextHandler
 	s.app = a
 	s.watcher = watcher
@@ -235,11 +244,23 @@ func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 		prev.handoffs.cancel()
 		prev.hub.stop()
 		prevWatcher.Close()
-		if prev.workspace != workspace {
+	}
+	if replaced {
+		// In the background, as a save may wait for another writer and the switch must not.
+		go func() {
+			defer s.changes.Done()
+			prev.saves.Wait()
 			_ = prev.workspace.Close()
-		}
+		}()
 	}
 	return nil
+}
+
+// saveInProgress reports whether a save to the active Workspace is still being answered.
+func (s *Server) saveInProgress() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.app != nil && s.app.saving.Load() > 0
 }
 
 // WorkspaceRoot returns the currently bound Workspace root, or "" while in recovery mode.
@@ -254,7 +275,19 @@ func (s *Server) WorkspaceRoot() string {
 
 func (s *Server) serveActive(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
-	h := s.active
+	h, a := s.active, s.app
+	if h != nil && r.Method == http.MethodPost {
+		s.changes.Add(1)
+		defer s.changes.Done()
+		if a != nil && r.URL.Path != a.path(settingsWorkspaceSwitchPath) {
+			a.saves.Add(1)
+			a.saving.Add(1)
+			defer func() {
+				a.saving.Add(-1)
+				a.saves.Done()
+			}()
+		}
+	}
 	s.mu.RUnlock()
 	if h == nil {
 		http.Error(w, cannotDraw, http.StatusServiceUnavailable)
@@ -263,21 +296,37 @@ func (s *Server) serveActive(w http.ResponseWriter, r *http.Request) {
 	h.ServeHTTP(w, r)
 }
 
-// Close ends live refresh, so the watcher stops and every open /events stream returns,
-// invalidates single-use sign-in tokens, and removes the page BrowserFile wrote. Serve
-// calls it when the run ends. It is safe to call more than once.
-func (s *Server) Close() {
-	s.close.Do(func() {
+// stop takes no more requests, and ends live refresh, so the watcher stops and every open
+// /events stream returns. It invalidates single-use sign-in tokens and removes the page
+// BrowserFile wrote. The Workspace stays open for the requests in progress.
+func (s *Server) stop() {
+	s.stopping.Do(func() {
 		s.gate.dropLinks()
 		s.mu.Lock()
 		s.closed = true
 		a, watcher := s.app, s.watcher
-		s.app, s.watcher, s.active = nil, nil, nil
+		s.active = nil
 		s.mu.Unlock()
 		if a != nil {
 			a.handoffs.cancel()
 			a.hub.stop()
 			watcher.Close()
+		}
+	})
+}
+
+// Close ends the run: it takes no more requests, waits for every change in progress to
+// finish, then closes the Workspace. Serve calls it when the run ends. It is safe to call
+// more than once.
+func (s *Server) Close() {
+	s.stop()
+	s.close.Do(func() {
+		s.changes.Wait()
+		s.mu.Lock()
+		a := s.app
+		s.app, s.watcher = nil, nil
+		s.mu.Unlock()
+		if a != nil {
 			_ = a.workspace.Close()
 		}
 	})
@@ -316,7 +365,8 @@ func (s *Server) httpServer() *http.Server {
 }
 
 // Serve answers requests until ctx ends, then lets requests in progress finish for a
-// short time and closes every connection.
+// short time and closes every connection. A change that is still waiting to be written
+// goes on without its page, and Serve returns when it is done.
 func (s *Server) Serve(ctx context.Context) error {
 	server := s.httpServer()
 	failed := make(chan error, 1)
@@ -329,7 +379,8 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 	// End the live-refresh streams before shutting down, so Shutdown does not wait on
 	// them; then ctx has already ended, so the grace period needs a context of its own.
-	s.Close()
+	s.stop()
+	defer s.Close()
 	grace, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	err := server.Shutdown(grace)

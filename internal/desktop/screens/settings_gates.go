@@ -87,20 +87,21 @@ func (a *app) saveGate(t *template.Template) http.HandlerFunc {
 			return
 		}
 		now := make([]string, len(g.Gates))
-		texts, old := map[string]string{}, map[string]string{}
+		texts := map[string]string{}
 		for i, gate := range g.Gates {
 			now[i] = strings.TrimSpace(r.FormValue(gate.Key))
-			texts[gate.Key], old[gate.Key] = now[i], was[i]
+			texts[gate.Key] = now[i]
 		}
+		var back func() error
 		if err = g.check(now); err == nil {
-			err = expected.SetGates(texts)
+			back, err = expected.Undoable(func(s *store.Store) error { return s.SetGates(texts) }, staleSetting)
 		}
 		if err != nil {
 			refuse(w, t, g.ID, err)
 			return
 		}
 		a.answerSaved(w, r, t, settingsView{Page: pageDocuments}, saved{ID: g.ID, Message: "Saved · " + g.Label + ": " + g.words(now),
-			Undo: g.Label + " back to " + g.words(was), Back: a.undoSettings(func(s *store.Store) error { return s.SetGates(old) })})
+			Undo: g.Label + " back to " + g.words(was), Back: back})
 	}
 }
 
