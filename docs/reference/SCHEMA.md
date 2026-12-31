@@ -34,7 +34,7 @@ export serves it.
 
 `.rolecall-fetched/` holds the ads `fetch_ad` read, so `capture_lead` can save one by its
 `ad_ref` ([MCP](mcp.md)): at most 20 private (`0600`) JSON files of up to 2 MiB, each usable
-for an hour. It is a cache: old files go when the next ad is kept, deleting it loses nothing
+for an hour. It is a cache: old files that hold just what Rolecall wrote go when the next ad is kept, any other file there stays, deleting it loses nothing
 saved, and backups leave it out, other than the first one ([below](#the-first-backup)). Its own `.gitignore` (`*`) keeps it out of Git, and
 `rolecall doctor` checks its permissions.
 

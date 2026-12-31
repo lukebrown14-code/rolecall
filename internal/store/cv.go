@@ -197,10 +197,10 @@ func (s *Store) writeCV(name string, data []byte, replace bool) (replaced bool, 
 		replaced = true
 		return nil
 	})
-	if err != nil {
+	if err != nil && !unfinished(err) {
 		return false, err
 	}
-	return replaced, nil
+	return replaced, err
 }
 
 // OpenCVPDF opens a CV's built PDF for download, never through a link. A CV with no PDF,

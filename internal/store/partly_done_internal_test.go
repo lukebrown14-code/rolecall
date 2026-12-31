@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -447,24 +448,118 @@ func TestASavedBuildGivesItsPath(t *testing.T) {
 	}
 }
 
-// The cache of fetched ads drops its own files, and no other that is in its folder.
+// The cache of fetched ads drops what it wrote itself, and nothing else that is in its folder.
 func TestTheFetchedAdCacheDeletesOnlyItsOwn(t *testing.T) {
 	s, _ := sqliteFern(t)
-	ref, err := s.SaveFetchedAd([]byte("an ad"))
+	save := func() string {
+		t.Helper()
+		ref, err := s.SaveFetchedAd([]byte("an ad"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(s.root, FetchedAdsDir, ref)
+	}
+	own, edited := save(), save()
+	dir := filepath.Dir(own)
+	theirs := map[string]string{
+		filepath.Join(dir, "my notes.txt"):          "mine",
+		filepath.Join(dir, strings.Repeat("A", 32)): "mine",
+		filepath.Join(dir, strings.Repeat("a", 32)): "mine",
+		edited: "an ad, and what I think of it",
+	}
+	for path, text := range theirs {
+		if err := errors.Join(os.WriteFile(path, []byte(text), privateFileMode), os.Chtimes(path, time.Unix(1, 0), time.Unix(1, 0))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chtimes(own, time.Unix(1, 0), time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	save()
+	for path, text := range theirs {
+		holdsText(t, path, text)
+	}
+	if there, _ := lexists(own); there {
+		t.Error("the expired ad was kept")
+	}
+}
+
+// A .gitignore in that folder with other text is somebody's, so it stays.
+func TestTheFetchedAdCacheKeepsAnotherIgnoreFile(t *testing.T) {
+	s, _ := sqliteFern(t)
+	path := filepath.Join(s.root, FetchedAdsDir, gitignoreFile)
+	for _, text := range []string{"*\n", "*\n!keep.txt\n"} {
+		if text != "*\n" {
+			if err := os.WriteFile(path, []byte(text), privateFileMode); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.SaveFetchedAd([]byte("an ad")); err != nil {
+			t.Fatal(err)
+		}
+		holdsText(t, path, text)
+	}
+}
+
+// When neither PDF will go and the folder cannot be listed, nobody knows which file is in use.
+func TestAnUnknownActiveFileIsNotFinished(t *testing.T) {
+	if runtime.GOOS == windowsOS || os.Geteuid() == 0 {
+		t.Skip("needs a folder that cannot be listed")
+	}
+	s, folder := sqliteFern(t)
+	slot := slotForResume(t, folder)
+	if _, _, err := s.Attach(slot, textUpload(t, "Old.pdf", "old file"), ""); err != nil {
+		t.Fatal(err)
+	}
+	before, _, err := s.Attach(slot, textUpload(t, "New.pdf", "new file"), heldIn(t, s, slot))
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(s.root, FetchedAdsDir)
-	theirs, own := filepath.Join(dir, "my notes.txt"), filepath.Join(dir, ref)
-	if err := errors.Join(os.WriteFile(theirs, []byte("mine"), privateFileMode),
-		os.Chtimes(theirs, time.Unix(1, 0), time.Unix(1, 0)), os.Chtimes(own, time.Unix(1, 0), time.Unix(1, 0))); err != nil {
+	was := heldIn(t, s, slot)
+	dir, err := s.slotDir(slot, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SaveFetchedAd([]byte("another ad")); err != nil {
+	const enterOnly = 0o300
+	t.Cleanup(func() { _ = os.Chmod(dir, privateDirMode) })
+	s.files = brokenDisk{says: func(step, path string) error {
+		if step == "remove" && filepath.Ext(path) == ".pdf" {
+			return errors.Join(errDiskFailed, os.Chmod(dir, enterOnly))
+		}
+		return nil
+	}}
+	_, _, err = s.Attach(slot, *before, was)
+	says(t, err, "cannot read which one is in use", "Make the same change again")
+	if Made(err) {
+		t.Error("it counts as made, so the Undo is used up")
+	}
+	s.files = nil
+	if err := os.Chmod(dir, privateDirMode); err != nil {
 		t.Fatal(err)
 	}
-	holdsText(t, theirs, "mine")
-	if there, _ := lexists(own); there {
-		t.Error("the expired ad was kept")
+	if _, now, err := s.Attach(slot, *before, was); err != nil || now.Name != "Old.pdf" {
+		t.Errorf("the same change again gave %+v, %v", now, err)
+	}
+}
+
+// A built PDF that cannot be read is not called another file, and the restore can be finished.
+func TestARestoreSaysWhichPDFCannotBeRead(t *testing.T) {
+	if runtime.GOOS == windowsOS || os.Geteuid() == 0 {
+		t.Skip("needs a file that cannot be read")
+	}
+	s, _, pdf := deletedCV(t)
+	if err := os.WriteFile(pdf, testPDF("old build"), 0); err != nil {
+		t.Fatal(err)
+	}
+	err := restoreFirst(t, s, "")
+	says(t, err, "could not be read: Old.pdf", "Make Old.pdf readable", "restore item 1 once more")
+	if Made(err) || strings.Contains(err.Error(), "another file") {
+		t.Errorf("the restore gave %v", err)
+	}
+	if err := os.Chmod(pdf, privateFileMode); err != nil {
+		t.Fatal(err)
+	}
+	if err := restoreFirst(t, s, ""); err != nil {
+		t.Error(err)
 	}
 }

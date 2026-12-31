@@ -429,11 +429,18 @@ func (s *Store) attach(slot Slot, u Upload, was, kept string) (before *Upload, n
 		// The new file is there, but a pending version stays so: the next look at the history
 		// settles it by what the Slot then holds.
 		info, lookErr := os.Lstat(path)
-		if lookErr != nil {
+		if lookErr != nil && !both {
 			return nil, nil, err
 		}
-		now = &Attached{Name: u.name, Size: info.Size(), At: info.ModTime(), info: info}
-		return before, now, notFinished("", errors.Join(stopped, err))
+		left := notFinished("", errors.Join(stopped, err))
+		if both {
+			// The older file may still be the one that counts.
+			left.Next = "Check that its folder can be read. Make the same change again if the other file is still in use"
+		}
+		if lookErr != nil {
+			return before, nil, left
+		}
+		return before, &Attached{Name: u.name, Size: info.Size(), At: info.ModTime(), info: info}, left
 	}
 	i := slices.IndexFunc(files, func(a *Attached) bool { return os.SameFile(a.info, written) })
 	if i < 0 {

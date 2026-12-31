@@ -828,6 +828,7 @@ type cvRestore struct {
 	other       []string // left alone, as a file with something else has its name
 	blocked     []string // a link or a folder has its name
 	missing     []string // the disk did not save it
+	unread      []string // a file has its name, but cannot be read and so compared
 	cause       error
 }
 
@@ -843,7 +844,7 @@ func (r *cvRestore) placed(name string, err error) {
 // result is nil when every file is back and confirmed. text is the CV's own file, back from the
 // item id, over other text when replaced is set.
 func (r *cvRestore) result(text string, id int64, replaced bool) error {
-	if len(r.unconfirmed)+len(r.other)+len(r.blocked)+len(r.missing) == 0 {
+	if len(r.unconfirmed)+len(r.other)+len(r.blocked)+len(r.missing)+len(r.unread) == 0 {
 		return nil
 	}
 	var say []string
@@ -856,6 +857,7 @@ func (r *cvRestore) result(text string, id int64, replaced bool) error {
 		{"Not put back, because another file is there, such as a newer build: ", r.other},
 		{"Not put back, because a link or a folder has its place: ", r.blocked},
 		{"Not back, because the disk did not save it: ", r.missing},
+		{"There, but it could not be read: ", r.unread},
 	} {
 		if len(part.names) > 0 {
 			say = append(say, part.what+strings.Join(part.names, ", "))
@@ -871,6 +873,9 @@ func (r *cvRestore) result(text string, id int64, replaced bool) error {
 	}
 	if len(r.blocked) > 0 {
 		next += "Move away what has the place of " + strings.Join(r.blocked, ", ") + ". "
+	}
+	if len(r.unread) > 0 {
+		next += "Make " + strings.Join(r.unread, ", ") + " readable. "
 	}
 	if next != "" {
 		next += fmt.Sprintf("Then read the CV again and restore item %d once more, with the revision the CV has now", id)
@@ -901,7 +906,12 @@ func (s *Store) restoreBuilt(out string, files []keptFile, r *cvRestore) {
 			r.blocked = append(r.blocked, built.Name)
 			continue
 		}
-		if now, err := readRegular(target); err != nil || !bytes.Equal(now, built.Data) {
+		now, err := readRegular(target)
+		if err != nil {
+			r.unread, r.cause = append(r.unread, built.Name), err
+			continue
+		}
+		if !bytes.Equal(now, built.Data) {
 			r.other = append(r.other, built.Name)
 			continue
 		}
