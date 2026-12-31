@@ -185,7 +185,7 @@ func (s *Store) SentCopy(folder string) (*Sent, error) {
 		return nil, err
 	}
 	for _, name := range pdfs {
-		if filepath.Ext(name) != pdfExt {
+		if !strings.EqualFold(filepath.Ext(name), pdfExt) {
 			continue
 		}
 		file := SentFile{Path: path.Join(sentDir, outDir, name), Name: name}

@@ -5,7 +5,9 @@ or a search never grants permission to submit. Never run unattended or in bulk.
 
 1. Identify one Application with `get_application`. Check `browser_submission` with
    its `id` and `action: status`. For `verify`, go straight to reconciliation. For
-   `prepared`, ask whether to discard that review with `cancel` before starting over.
+   `prepared`, ask whether the Owner submitted it themselves. If so, follow
+   [the Owner submitted it](#the-owner-submitted-it). Otherwise ask whether to discard
+   that review with `cancel` before starting over.
    Include the same id and returned attempt on every subsequent action.
 2. If browser tools, local file upload or the MCP tool are unavailable, let the Owner
    apply manually and record it with Desktop’s “I've applied” after checking success.
@@ -31,7 +33,8 @@ or a search never grants permission to submit. Never run unattended or in bulk.
    inputs. Verify the filenames and previews. Stop if the form requires other files.
 6. Present the final destination, employer, role, every answer, consent and the exact
    uploads for review. Ask “Submit this application now?” Wait for explicit approval
-   of this single submission. On refusal call `cancel`, clear the form where safe and
+   of this single submission. If the Owner submits it themselves, follow
+   [the Owner submitted it](#the-owner-submitted-it). On refusal call `cancel`, clear the form where safe and
    stop. If anything changes, cancel and repeat review with a fresh attempt.
 7. Call `approve` with `approved: true` only after that approval. Only a fresh
    `submit_once` response permits one click. Click Submit once. Never replay the
@@ -39,6 +42,26 @@ or a search never grants permission to submit. Never run unattended or in bulk.
 8. Require an unambiguous success page or matching employer record. Call `confirm`
    with `confirmed: true` and the optional `receipt` reference. Check Applied.
    Never use `move_application` to report a browser outcome.
+
+## The Owner submitted it
+
+When the Owner says they submitted a `prepared` form themselves, call `owner_submitted`
+once instead of `cancel` and `move_application`. Their word is enough, so no success page
+is needed. Never infer it from the page or from silence.
+
+- Ask which prepared files the employer received. Many forms take only a resume.
+- Pass `confirmed: true` and those files as `sent`: `["resume"]`, `["cover-letter"]` or
+  both. Only they are saved as sent. Add the optional `receipt` reference.
+- If the employer received a file Rolecall did not prepare, or none of the prepared files,
+  stop and ask the Owner how to record it.
+- Expect `applied`. If the call fails or its answer is lost, repeat the same call with
+  the same `attempt`, `sent` and `receipt`. It never records the Application twice.
+- After any error or lost answer, never `approve`, click Submit or `cancel` to start again.
+  Rolecall blocks `approve` once it saves that the Owner submitted, but it cannot if the
+  call never ran, was refused, found the Workspace locked or unreadable, was stopped
+  before its first write, or could write to neither the staged folder nor the database.
+  If repeating keeps failing, tell the Owner that the form was sent but is not recorded.
+- An attempt in `verify` is refused here. Use reconciliation.
 
 ## Reconciliation
 

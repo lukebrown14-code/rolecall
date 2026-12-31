@@ -342,20 +342,30 @@ func validateSubmissionFiles(db *sql.DB, files map[string][sha256.Size]byte) err
 	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='browser_submissions')").Scan(&exists); err != nil || !exists {
 		return err
 	}
-	rows, err := db.Query(`SELECT a.folder,b.attempt,b.resume,b.letter,b.manifest
+	rows, err := db.Query(`SELECT a.folder,b.attempt,b.state,b.resume,b.letter,b.manifest
  FROM browser_submissions b JOIN applications a ON a.id=b.application_id`)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var folder, attempt string
+		var folder, attempt, state string
 		var resume, letter, manifest []byte
-		if err := rows.Scan(&folder, &attempt, &resume, &letter, &manifest); err != nil {
+		if err := rows.Scan(&folder, &attempt, &state, &resume, &letter, &manifest); err != nil {
 			return err
 		}
 		dir := filepath.Join(folder, submissionPrefix+attempt)
 		sent := filepath.Join(folder, sentDir)
+		if state == SubmissionPrepared && manifest != nil {
+			// An interrupted owner_submitted: sent/ may not be published yet, and the staged
+			// copies are still in dir.
+			_, published := files[sent+string(filepath.Separator)]
+			path := filepath.Join(sent, sentManifest)
+			if got := files[path]; published && !bytes.Equal(got[:], manifest) {
+				return fmt.Errorf("missing or damaged browser submission file: %s", path)
+			}
+			manifest = nil
+		}
 		if _, published := files[sent+string(filepath.Separator)]; published && manifest != nil {
 			dir = sent
 		}

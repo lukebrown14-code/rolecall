@@ -230,6 +230,33 @@ func submitPacket(t *testing.T, s *Store, folder, attempt string) {
 	}
 }
 
+func TestBrowserSubmissionListsUppercaseAttachedPDF(t *testing.T) {
+	s, folder := submissionBench(t)
+	slot, err := ApplicationSlot(folder, AttachedResume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "Jane Resume.PDF"
+	if _, _, err := s.Attach(slot, Upload{name: name, data: []byte("%PDF-1.7\nattachment\n%%EOF")}, ""); err != nil {
+		t.Fatal(err)
+	}
+	packet, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "prepare", AttachedResume: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	submitPacket(t, s, folder, packet.Attempt)
+	sent, err := s.SentCopy(folder)
+	if err != nil || sent == nil {
+		t.Fatalf("SentCopy = %v, %v", sent, err)
+	}
+	for _, file := range sent.Files {
+		if file.Name == name && file.Document == AttachedResume && !file.Attached {
+			return
+		}
+	}
+	t.Errorf("submitted resume %q missing from %v", name, sent.Files)
+}
+
 func TestUploadName(t *testing.T) {
 	for _, c := range []struct{ name, document, want string }{
 		{"resume-acme.pdf", AttachedResume, "resume-acme.pdf"},
@@ -242,6 +269,12 @@ func TestUploadName(t *testing.T) {
 	} {
 		if got := uploadName(c.name, c.document, "fallback.pdf"); got != c.want {
 			t.Errorf("uploadName(%q, %s) = %q, want %q", c.name, c.document, got, c.want)
+		}
+	}
+	for _, forbidden := range "<>:\"|?*\\\x00\x1f\x7f\u0085" {
+		name := "Alex Quinn Resume Engineer " + string(forbidden) + " Platform.pdf"
+		if got := uploadName(name, AttachedResume, "Resume.pdf"); got != "Resume.pdf" {
+			t.Errorf("uploadName(%q) = %q, want Resume.pdf", name, got)
 		}
 	}
 }
