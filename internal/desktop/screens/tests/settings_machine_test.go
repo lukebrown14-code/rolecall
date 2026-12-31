@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/url"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,7 +33,6 @@ func startMachineSettingsWith(t *testing.T, lines string, opts ...screens.Option
 	t.Helper()
 	root := testenv.ImportedFixture(t, fixture)
 	home := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
 	path := config.Path(home)
 	if err := config.Ensure(path); err != nil {
 		t.Fatal(err)
@@ -74,6 +72,7 @@ func (r *machineSettingsRun) setConfig(text string) {
 }
 
 func TestSettingsAppearanceRowsAndRootClass(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	page := s.get("/settings?page=appearance")
 	for id, want := range map[string]string{"config-theme": "System", "config-text_size": "100%", "config-compact_rows": "Comfortable"} {
@@ -117,6 +116,7 @@ func TestSettingsAppearanceRowsAndRootClass(t *testing.T) {
 
 // The theme can be changed under More from any screen, and undone, without leaving it.
 func TestThemeUnderMoreFromAnotherScreen(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	menu := between(t, s.get("/today"), `<div id="more-theme"`, "</form>")
 	if got := pressed(menu); got != "System" {
@@ -142,6 +142,7 @@ func TestThemeUnderMoreFromAnotherScreen(t *testing.T) {
 
 // A hand edit of config.toml while a field is being typed in is not overwritten.
 func TestSettingsConfigOvertakenByAHandEdit(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	row := settingRow(t, s.get("/settings?page=reminders"), "config-follow_up_days")
 	s.setConfig(strings.Replace(s.configText(), "follow_up_days = 14", "follow_up_days = 21", 1))
@@ -162,6 +163,7 @@ func TestSettingsDensityChangesListRows(t *testing.T) {
 }
 
 func TestSettingsAppearanceRefusals(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	before := s.configText()
 	if out := s.post("/settings/config", url.Values{"key": {"follow_up_days"}, "value": {"200"}}); !strings.Contains(out, "Enter whole days, 1 to 90") || !strings.Contains(out, "#status-config-follow_up_days") {
@@ -179,6 +181,7 @@ func TestSettingsAppearanceRefusals(t *testing.T) {
 }
 
 func TestSettingsFoldersAndEditor(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	page := s.get("/settings?page=folders-and-editor")
 	workspace := settingRow(t, page, "workspace")
@@ -204,6 +207,7 @@ func TestSettingsFoldersAndEditor(t *testing.T) {
 // The desktop Settings offer no Harness or Plugin control, even by a hand-typed address: a
 // value already in config.toml stays, but nothing here can change it.
 func TestSettingsHasNoHarnessOrPluginControl(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	before := s.configText()
 	for _, key := range []string{"harness", "plugin"} {
@@ -218,6 +222,7 @@ func TestSettingsHasNoHarnessOrPluginControl(t *testing.T) {
 
 // The Editor setting warns when the Editor in effect cannot open a file from here.
 func TestSettingsEditorWarnsOfTerminalEditors(t *testing.T) {
+	t.Parallel()
 	onPath := screens.WithExternal(screens.External{Lookup: func(string) bool { return true }})
 	page := func(editor string) string {
 		t.Helper()
@@ -236,6 +241,7 @@ func TestSettingsEditorWarnsOfTerminalEditors(t *testing.T) {
 // A save of any config row leaves the hidden keys byte-identical: the desktop never rewrites
 // a harness, plugin or downloads value it does not draw.
 func TestSettingsSaveLeavesHiddenConfigKeys(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettingsWith(t, "editor = \"code\"\nharness = \"claude --print\"\nplugin = \"/opt/rolecall/plugin\"\ndownloads = \"/tmp/rolecall-downloads\"\n")
 	before := s.configText()
 	if out := s.post("/settings/config", url.Values{"key": {"editor"}, "value": {"code --wait"}}); !strings.Contains(out, "Saved · Open files with") {
@@ -260,6 +266,7 @@ func TestSettingsSaveLeavesHiddenConfigKeys(t *testing.T) {
 }
 
 func TestSettingsConfigBrokenReported(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	const bad = "theme = [\n"
 	s.setConfig(bad)
@@ -280,6 +287,7 @@ func TestSettingsConfigBrokenReported(t *testing.T) {
 // A hand-edited value no page can use falls back to its default and is reported, without
 // leaving the page unreadable.
 func TestSettingsInvalidConfigValuesFallBack(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	s.setConfig("workspace = " + strconv.Quote(s.root) + "\ntheme = \"blue\"\ntext_size = 99\nfollow_up_days = 200\nnotes = \"keep me\"\n")
 	page := s.get("/settings?page=appearance")
@@ -329,6 +337,7 @@ func TestSettingsEditorWarnsWhenNotOnPath(t *testing.T) {
 }
 
 func TestSettingsThemeWriteTellsTheHost(t *testing.T) {
+	t.Parallel()
 	h := &fakeHost{}
 	s := startMachineSettingsWith(t, "editor = \"nvim\"\n", screens.WithHost(h))
 
@@ -355,6 +364,7 @@ func TestSettingsThemeWriteTellsTheHost(t *testing.T) {
 }
 
 func TestSettingsThemeWriteSurvivesAHostError(t *testing.T) {
+	t.Parallel()
 	h := &fakeHost{appearanceErr: errors.New("no window")}
 	s := startMachineSettingsWith(t, "editor = \"nvim\"\n", screens.WithHost(h))
 	if out := s.post("/settings/config", url.Values{"key": {"theme"}, "value": {"light"}}); !strings.Contains(out, "Saved · Theme: Light") {
@@ -369,6 +379,7 @@ func TestSettingsThemeWriteSurvivesAHostError(t *testing.T) {
 }
 
 func TestSettingsThemeWriteWithoutAHost(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	if out := s.post("/settings/config", url.Values{"key": {"theme"}, "value": {"dark"}}); !strings.Contains(out, "Saved · Theme: Dark") {
 		t.Errorf("the theme write answered %q", out)

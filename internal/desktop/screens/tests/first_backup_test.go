@@ -13,6 +13,7 @@ import (
 // The Owner is told where the backup from before the first open is: a notice until they
 // dismiss it, and Settings › Backup and export after that.
 func TestTheOwnerIsToldWhereTheFirstOpenBackupIs(t *testing.T) {
+	t.Parallel()
 	root := testenv.BeforeV1Workspace(t, "../../../../fixtures")
 	r := startIn(t, root)
 	backups := testenv.BackupsBeside(t, root)
@@ -35,6 +36,7 @@ func TestTheOwnerIsToldWhereTheFirstOpenBackupIs(t *testing.T) {
 
 // The notice stays true once the backup is gone.
 func TestTheNoticeSaysWhenTheBackupIsGone(t *testing.T) {
+	t.Parallel()
 	root := testenv.BeforeV1Workspace(t, "../../../../fixtures")
 	r := startIn(t, root)
 	owner := signedInMover(t, r, root)
@@ -47,6 +49,7 @@ func TestTheNoticeSaysWhenTheBackupIsGone(t *testing.T) {
 }
 
 func TestTheNoticeNamesWhatTheBackupDoesNotHold(t *testing.T) {
+	t.Parallel()
 	root := testenv.BeforeV1Workspace(t, "../../../../fixtures")
 	if err := os.Symlink(t.TempDir(), filepath.Join(root, "papers")); err != nil {
 		t.Skip("this system makes no symbolic links:", err)
@@ -59,6 +62,7 @@ func TestTheNoticeNamesWhatTheBackupDoesNotHold(t *testing.T) {
 }
 
 func TestTheNoticeNamesAFileThatDiffers(t *testing.T) {
+	t.Parallel()
 	root := testenv.BeforeV1Workspace(t, "../../../../fixtures")
 	const sent = "jobs/SWE/ironbark-energy-software-engineer-grid-systems-2026-09-29/sent/resume.md"
 	writeFile(t, filepath.Join(root, sent), "# Edited by hand\n")

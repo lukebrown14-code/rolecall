@@ -12,6 +12,7 @@ import (
 // config.toml's other writer is a hand editor. Undo compares what the file says, not what
 // Rolecall makes of it: 90 and 91 days both load as 90.
 func TestUndoConfigAfterAHandEdit(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		lines, key, value string
 		from, to          string
@@ -45,6 +46,7 @@ func TestUndoConfigAfterAHandEdit(t *testing.T) {
 }
 
 func TestSettingsEditorOnTwoLinesLeavesAFileThatLoads(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	s.post("/settings/config", url.Values{"key": {"editor"}, "value": {"code\n--wait"}})
 	says(t, s.get("/settings?page=folders-and-editor"), "--wait")
@@ -66,6 +68,7 @@ func (h *hookHost) SetAppearance(mode string) error {
 }
 
 func TestUndoConfigDoesNotTakeAHandEditForItsOwn(t *testing.T) {
+	t.Parallel()
 	host := &hookHost{fakeHost: &fakeHost{}}
 	s := startMachineSettingsWith(t, "", screens.WithHost(host))
 	host.onAppearance = func() {
@@ -79,6 +82,7 @@ func TestUndoConfigDoesNotTakeAHandEditForItsOwn(t *testing.T) {
 // A config.toml that breaks while the app is open is never written, and each refusal says how
 // to repair it. Undo is there once it is.
 func TestUndoConfigAfterTheFileBreaks(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	before := s.configText()
 	out := s.post("/settings/config", url.Values{"key": {"follow_up_days"}, "value": {"90"}})
@@ -100,6 +104,7 @@ func TestUndoConfigAfterTheFileBreaks(t *testing.T) {
 
 // The file breaks while the folder picker is open, after the screen has read it.
 func TestDownloadsFolderSaysHowToRepairABrokenConfig(t *testing.T) {
+	t.Parallel()
 	host := &mutatingHost{fakeHost: &fakeHost{picks: []folderPick{{path: t.TempDir(), ok: true}}}}
 	e := startDownloadsWith(t, workspaceWith(t), host)
 	host.onPick = func() {
@@ -112,6 +117,7 @@ func TestDownloadsFolderSaysHowToRepairABrokenConfig(t *testing.T) {
 // The folder picker stays open while another writer chooses a folder: Undo goes back to
 // theirs, and once they have chosen again it leaves that.
 func TestUndoDownloadsFolder(t *testing.T) {
+	t.Parallel()
 	theirs, mine := t.TempDir(), t.TempDir()
 	inFile := func(path string) string { return strings.ReplaceAll(path, `\`, `\\`) } // as TOML holds a Windows path
 	host := &mutatingHost{fakeHost: &fakeHost{picks: []folderPick{{path: mine, ok: true}, {path: mine, ok: true}, {path: mine, ok: true}}}}
@@ -141,6 +147,7 @@ func TestUndoDownloadsFolder(t *testing.T) {
 }
 
 func TestUnchangedProfileSectionKeepsTheEarlierUndo(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, starterMaster, nil)
 	s := startLists(t, root)
 	save := func() string {

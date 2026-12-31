@@ -143,6 +143,7 @@ var listScreens = []struct {
 }
 
 func TestEveryViewListsAndCountsWhatTheRulesDo(t *testing.T) {
+	t.Parallel()
 	root := testenv.ImportedFixture(t, fixture)
 	s := startLists(t, root)
 	apps, env, tracks := facts(t, root)
@@ -190,6 +191,7 @@ func TestEveryViewListsAndCountsWhatTheRulesDo(t *testing.T) {
 }
 
 func TestSearchAllListsEveryGroupAndGoesBack(t *testing.T) {
+	t.Parallel()
 	root := testenv.ImportedFixture(t, fixture)
 	s := startLists(t, root)
 	apps, env, _ := facts(t, root)
@@ -219,6 +221,7 @@ func TestSearchAllListsEveryGroupAndGoesBack(t *testing.T) {
 }
 
 func TestTodayListsWhatTheRulesDo(t *testing.T) {
+	t.Parallel()
 	root := testenv.ImportedFixture(t, fixture)
 	s := startLists(t, root)
 	apps, env, _ := facts(t, root)
@@ -251,6 +254,7 @@ func TestTodayListsWhatTheRulesDo(t *testing.T) {
 }
 
 func TestAnUnreadableApplicationKeepsItsPlaceAndNoCount(t *testing.T) {
+	t.Parallel()
 	root := testenv.ImportedFixture(t, fixture)
 	s := startLists(t, root)
 	damage(t, root, "SWE/fern")

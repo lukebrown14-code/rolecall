@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,7 +30,6 @@ type switchDuringSave struct {
 func startSwitchDuringSave(t *testing.T) *switchDuringSave {
 	t.Helper()
 	root, next, home := newNamedWorkspace(t, "ws-a", "Alpha Corp"), newNamedWorkspace(t, "ws-b", "Beta Labs"), t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
 	path := config.Path(home)
 	must(t, config.Ensure(path))
 	must(t, os.WriteFile(path, []byte("workspace = "+strconv.Quote(root)+"\n"), 0o600))
@@ -97,6 +95,7 @@ func (s *switchDuringSave) wantSwitched() {
 // A switch is refused while a save waits for another program, and changes nothing. Once the
 // save has ended the same switch is made: it does not count itself as a save.
 func TestSwitchWorkspaceIsRefusedDuringASave(t *testing.T) {
+	t.Parallel()
 	s := startSwitchDuringSave(t)
 	before := s.configText()
 	s.save()
@@ -118,6 +117,7 @@ func TestSwitchWorkspaceIsRefusedDuringASave(t *testing.T) {
 // A save that arrives when the switch is past its check is still made, and the switch does
 // not wait for it: the lock is held until the switch has answered.
 func TestSwitchWorkspaceKeepsASaveThatArrivesLate(t *testing.T) {
+	t.Parallel()
 	s := startSwitchDuringSave(t)
 	s.patched = s.save
 	s.wantSwitched()

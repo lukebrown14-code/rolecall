@@ -16,6 +16,7 @@ import (
 )
 
 func TestWhatsNewAfterOpenUsesMachineVersionAndShowsOfflineNotes(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	path := config.Path(home)
 	machine := screens.Machine{Path: path, Read: func() (config.Config, error) { return config.Load(home, "") }}
