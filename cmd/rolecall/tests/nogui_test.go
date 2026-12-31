@@ -318,8 +318,8 @@ func TestApproveEditorCommand(t *testing.T) {
 	if out, err := run(true, ""); err != nil || !strings.Contains(out, "$EDITOR") || !strings.Contains(out, "code --fallback") {
 		t.Fatal("missing fallback source", out)
 	}
-	editor = "code " + strings.Repeat("x", 296)
-	if out, err := run(true, "yes"); err == nil || !strings.Contains(out, "300 characters") || config.EditorApproved(config.Path(home), editor) {
+	editor = "code " + strings.Repeat("x", 596)
+	if out, err := run(true, "yes"); err == nil || !strings.Contains(out, "600 or fewer") || config.EditorApproved(config.Path(home), editor) {
 		t.Fatal("accepted long command", out)
 	}
 	if err := os.WriteFile(config.Path(home), []byte("editor = \"code --configured\"\n"), 0o600); err != nil {
@@ -327,5 +327,15 @@ func TestApproveEditorCommand(t *testing.T) {
 	}
 	if out, err := run(true, "yes"); err != nil || !strings.Contains(out, "config.toml") || !config.EditorApproved(config.Path(home), "code --configured") {
 		t.Fatal("missing configured source", out)
+	}
+	approval := filepath.Join(filepath.Dir(config.Path(home)), ".editor-approval")
+	if err := os.Remove(approval); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(approval, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(true, "yes"); err == nil || !strings.Contains(out, approval) || strings.Contains(out, "Editor approved.") {
+		t.Fatal("a failed approval does not name its file", out)
 	}
 }

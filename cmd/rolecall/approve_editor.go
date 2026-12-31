@@ -42,7 +42,7 @@ func approveEditorCommand(args []string) error {
 		return input.Err()
 	}
 	if err := config.ApproveEditor(config.Path(home), editor); err != nil {
-		return fmt.Errorf("could not save Editor approval: %w", err)
+		return err
 	}
 	fmt.Println("Editor approved.")
 	return nil

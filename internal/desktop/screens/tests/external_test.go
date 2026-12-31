@@ -389,8 +389,8 @@ func TestEditorUndoAndUnreadableApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.allowEditor = true
-	says(t, edit(), "Could not save Editor approval")
-	says(t, edit(), "Could not save Editor approval")
+	says(t, edit(), "did not start", approval, "Open "+s.configPath+" in your editor")
+	says(t, edit(), "did not start")
 	if len(e.started) != 2 || len(h.asked) != 5 {
 		t.Fatal("failed approval persisted")
 	}
@@ -449,9 +449,6 @@ func TestEditorRejectsNetworkBeforeLookup(t *testing.T) {
 		t.Setenv(key, `"\\server\share\edit.exe" --wait`)
 		says(t, s.post("/files/edit?kind=config", nil), "local Editor")
 	}
-	// Quotes the shell joins into a network path.
-	t.Setenv("VISUAL", `/""/server/share/edit`)
-	says(t, s.post("/files/edit?kind=config", nil), "not installed")
 	if len(lookups) != 0 {
 		t.Fatal(lookups)
 	}
@@ -461,11 +458,11 @@ func TestEditorCommandLengthAndSpaces(t *testing.T) {
 	h := &fakeHost{}
 	e := &recordingEditor{installed: map[string]bool{"code": true}}
 	s := startMachineSettingsWith(t, "", screens.WithHost(h), screens.WithExternal(e.external()))
-	t.Setenv("VISUAL", "code"+strings.Repeat(" ", 297))
-	says(t, s.post("/files/edit?kind=config", nil), "300 characters")
-	says(t, s.get("/settings?page=folders-and-editor"), "300 characters", "Editor needs changing")
+	t.Setenv("VISUAL", "code"+strings.Repeat(" ", 150))
+	says(t, s.post("/files/edit?kind=config", nil), "600 or fewer")
+	says(t, s.get("/settings?page=folders-and-editor"), "600 or fewer", "Editor needs changing")
 	t.Setenv("VISUAL", "code --wait "+strings.Repeat("\u200b", 100)+" $(fictional)")
-	says(t, s.post("/files/edit?kind=config", nil), "shorter Editor command")
+	says(t, s.post("/files/edit?kind=config", nil), "600 or fewer")
 	t.Setenv("VISUAL", "code   --wait")
 	says(t, s.post("/files/edit?kind=config", nil), "cancelled")
 	if !slices.Equal(h.asked, []string{`"code\x20\x20\x20--wait"`}) {

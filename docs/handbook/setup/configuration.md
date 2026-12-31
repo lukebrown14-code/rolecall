@@ -8,7 +8,7 @@ Launching `rolecall` creates `~/.rolecall/workspace` with private permissions (`
 
 - **Switch or create a Workspace:** Open **More › Settings › Folders and editor** and choose **Switch Workspace…**.
 - **Open another folder once:** Pass `--dir PATH` to `rolecall`, `rolecall mcp`, `rolecall doctor`, or `rolecall export`.
-- **Configure a windowed Editor:** Set a GUI Editor command with a wait flag—such as `code --wait`—under **More › Settings › Folders and editor**. Terminal editors such as `vi` cannot open from the desktop window; unset falls back to `$VISUAL`, `$EDITOR`, then `vi`. Choose a program on this computer, and keep the command within 300 characters.
+- **Configure a windowed Editor:** Set a GUI Editor command with a wait flag—such as `code --wait`—under **More › Settings › Folders and editor**. Terminal editors such as `vi` cannot open from the desktop window; unset falls back to `$VISUAL`, `$EDITOR`, then `vi`. Choose a program on this computer, and keep the command within 600 characters as Rolecall shows it. Plain letters, digits and single spaces count as one; an accented letter or symbol counts as six, an emoji as ten, and repeated spaces make every space count as four.
 
 ## Approve your Editor
 

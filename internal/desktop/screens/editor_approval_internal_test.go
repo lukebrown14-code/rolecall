@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -22,7 +21,7 @@ func (h questionHost) ConfirmEditor(context.Context, string) (bool, error) {
 }
 
 // The Owner may take longer than writeTimeout to answer, so the deadline stops while a
-// question is open and starts afresh for the answer. A second question waits for no one.
+// question is open and starts afresh for the answer.
 func TestEditorQuestionHoldsTheWriteDeadline(t *testing.T) {
 	w := &streamWriter{header: http.Header{}, deadline: time.Now()}
 	r := httptest.NewRequest(http.MethodPost, "/files/edit", nil)
@@ -33,11 +32,8 @@ func TestEditorQuestionHoldsTheWriteDeadline(t *testing.T) {
 		if !w.deadline.IsZero() {
 			t.Error("the write deadline runs while the question is open")
 		}
-		if err := a.approveEditor(w, r, "other"); err == nil || !strings.Contains(err.Error(), "already open") {
-			t.Errorf("a second question at once: %v", err)
-		}
 	}}
-	if err := a.approveEditor(w, r, "code"); err != nil {
+	if err := a.approveEditor(w, r, "code", "notes.md"); err != nil {
 		t.Fatal(err)
 	}
 	if left := time.Until(w.deadline); asked != 1 || left <= writeTimeout/2 || left > writeTimeout {

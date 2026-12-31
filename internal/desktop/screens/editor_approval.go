@@ -2,6 +2,7 @@ package screens
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 
 	configfile "github.com/lukebrown14-code/rolecall/internal/config"
@@ -13,8 +14,9 @@ const maxEditorRefusals = 2
 
 // approveEditor returns nil once the Owner has approved this exact Editor command, now or
 // before. Only a native message or `rolecall approve-editor` can approve one: no page request
-// answers the question or writes the approval.
-func (a *app) approveEditor(w http.ResponseWriter, r *http.Request, editor string) error {
+// answers the question or writes the approval. file is the one to open, for the Owner to open
+// another way when an approval cannot be saved.
+func (a *app) approveEditor(w http.ResponseWriter, r *http.Request, editor, file string) error {
 	if a.machine == nil || a.machine.Path == "" {
 		return errors.New("Could not locate Editor settings")
 	}
@@ -46,7 +48,7 @@ func (a *app) approveEditor(w http.ResponseWriter, r *http.Request, editor strin
 		return errors.New("Opening the Editor was cancelled")
 	}
 	if err := configfile.ApproveEditor(path, editor); err != nil {
-		return errors.New("Could not save Editor approval. The Editor did not start")
+		return fmt.Errorf("%w The Editor did not start. Open %s in your editor", err, file)
 	}
 	return nil
 }
