@@ -53,8 +53,9 @@ func (f Fetcher) CheckSource(ctx context.Context, s *store.Store, name string) (
 // that fails is named in the note; the check still works when another board answers.
 func (f Fetcher) checkAPI(ctx context.Context, src ListedSource) (SourceCheck, error) {
 	get := func(url string) (string, error) { return f.Get(ctx, url, boardTimeout) }
+	boardGet := func(url string) (string, error) { return f.GetBoard(ctx, url, boardTimeout) }
 	quiet := func(url string) string { return f.GetQuiet(ctx, url, adTimeout) }
-	platforms := Platforms(ctx, get, quiet, func(string) bool { return false })
+	platforms := Platforms(ctx, boardGet, get, quiet, func(string) bool { return false })
 	i := slices.IndexFunc(platforms, func(p Platform) bool { return p.Name == src.Platform })
 	if i < 0 {
 		return SourceCheck{}, fmt.Errorf("%s: unknown platform %q", src.Name, src.Platform)
