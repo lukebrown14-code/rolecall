@@ -23,7 +23,8 @@ skipped-ads.json for Skipped ads, applications.csv in a spreadsheet, and profile
 The documents/ directory contains byte-for-byte copies under their Workspace paths.
 
 Handle this archive as private. It can contain contact details, career evidence
-and its sources, application history, event revisions, notes, reusable answers and original Documents.
+and its sources, application history, event revisions, the answers entered in
+employers' forms, notes, reusable answers and original Documents.
 CSV values beginning with a formula character are prefixed with an apostrophe for
 spreadsheet safety. The JSON preserves the original values.
 
@@ -42,6 +43,7 @@ type portableApplication struct {
 	AggregatorURL          string
 	CoverLetterRequirement string
 	Events                 []ApplicationEvent `json:"events,omitempty"`
+	Form                   *FormRecord        `json:"form,omitempty"`
 	// OldDetails are the lines of meta.yml that Rolecall does not use.
 	OldDetails []string `json:"old_details,omitempty"`
 }
@@ -164,6 +166,13 @@ func (s *Store) portableApplications() ([]portableApplication, error) {
 			row.Events, err = s.ApplicationEvents(strings.TrimPrefix(row.Folder, "jobs/"))
 			if err != nil {
 				return nil, err
+			}
+			form, err := s.FormRecord(app.Folder)
+			if err != nil && !errors.Is(err, ErrNoFormRecord) {
+				return nil, err
+			}
+			if err == nil {
+				row.Form = &form
 			}
 		}
 		rows = append(rows, row)

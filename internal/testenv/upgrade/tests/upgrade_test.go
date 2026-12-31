@@ -26,7 +26,9 @@ const fixtures = "../../../../fixtures"
 const (
 	fullDatabase = "v0.11.2, every place filled"
 	fullLast     = "v0.12, every place filled"
-	fullFiles    = "before the database, every place filled"
+	// The same at version 4, as main wrote it before v0.12 kept form records.
+	beforeForms = "v0.12 before form records"
+	fullFiles   = "before the database, every place filled"
 	// Made from v0.7.4's, with Applications added that kept no Status history.
 	emptyHistories = "before the database, an empty Status history"
 )
@@ -70,6 +72,13 @@ func collected() map[string]func(testing.TB) string {
 			fixTimes(t, root)
 			return root
 		}
+	}
+	found[beforeForms] = func(t testing.TB) string {
+		t.Helper()
+		root := found[fullLast](t)
+		write(t, root, "DROP TABLE application_form_files", "DROP TABLE application_form_items", "DROP TABLE application_forms", "PRAGMA user_version=4")
+		fixTimes(t, root)
+		return root
 	}
 	return found
 }
@@ -214,7 +223,7 @@ func nothing(t *testing.T, what string, differences []string) {
 // a name missing here, or a folder missing, or a test that skips, fails.
 var oldReleases = []string{
 	"v0.7.4", "v0.8.0", "v0.9.0", "v0.10.1", "v0.11.2", "last release before V1", "without its recovery folder",
-	"before the database", fullDatabase, fullLast, fullFiles, emptyHistories, allOldDetails,
+	"before the database", fullDatabase, fullLast, beforeForms, fullFiles, emptyHistories, allOldDetails,
 	"before the database, " + testenv.UnknownKeys, "before the database, " + testenv.OddFollowUp,
 	"before the database, " + testenv.UnlistedOnly, "before the database, " + testenv.NoRecord,
 }

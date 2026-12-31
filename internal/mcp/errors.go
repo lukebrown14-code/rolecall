@@ -129,6 +129,7 @@ func toError(err error) *Error {
 	var rules *store.RulesError
 	var answers *store.FormAnswersError
 	var unfinished *store.UnfinishedError
+	var form *store.FormRecordError
 	switch {
 	case errors.As(err, &own):
 		return own
@@ -148,6 +149,13 @@ func toError(err error) *Error {
 		return &Error{Code: Refused, Path: path.Path, Reason: store.ErrReplacedChanged.Error()}
 	case errors.As(err, &changed):
 		return &Error{Code: Refused, Path: changed.Folder, Reason: "changed since it was read, so nothing was done. Read the Application again and retry"}
+	case errors.As(err, &form):
+		if form.Invalid {
+			return &Error{Code: Invalid, Reason: form.Reason}
+		}
+		return &Error{Code: Refused, Reason: form.Reason}
+	case errors.Is(err, store.ErrNoFormRecord):
+		return &Error{Code: NotFound, Reason: store.ErrNoFormRecord.Error()}
 	case errors.Is(err, store.ErrSubmission):
 		return &Error{Code: Refused, Reason: store.ErrSubmission.Error()}
 	case errors.Is(err, store.ErrNoNewSent):

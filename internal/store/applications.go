@@ -47,7 +47,7 @@ CREATE TABLE application_contacts (
  position INTEGER NOT NULL CHECK(position>=0), name TEXT NOT NULL, role TEXT NOT NULL,
  email TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY(application_id,position)
 ) STRICT;
-` + applicationHistorySchema + applicationEventSchema + interviewPreparationSchema + assessmentSchema + documentSchema + submissionSchema
+` + applicationHistorySchema + applicationEventSchema + interviewPreparationSchema + assessmentSchema + documentSchema + submissionSchema + formRecordSchema
 
 // Only these fixed identifiers enter SQL. The existing edit operations work on
 // a transient schema 1 projection, never on the retired metadata file.

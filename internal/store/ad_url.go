@@ -38,7 +38,7 @@ var (
 // anything else.
 func WebURL(raw string) *url.URL {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil || !webAddress(u) {
 		return nil
 	}
 	return u
@@ -238,4 +238,9 @@ func isSearchURL(u *url.URL) bool {
 		return true
 	}
 	return slices.Contains(listSegments, last) && in(names, listParams)
+}
+
+// webAddress reports that u is an http or https address with a host.
+func webAddress(u *url.URL) bool {
+	return (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }

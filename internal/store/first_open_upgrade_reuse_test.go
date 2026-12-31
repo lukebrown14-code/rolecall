@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -107,5 +108,43 @@ func TestUpgradeReusesBackupWithAnEmptyJournal(t *testing.T) {
 	}
 	if backups := testenv.BackupsBeside(t, root); len(backups) != 1 {
 		t.Errorf("backups = %v, want the earlier one alone", backups)
+	}
+}
+
+// A staged PDF that is damaged or missing does not keep the Owner out of a current Workspace.
+// The backup's list names it, by the name v0.12 gave it when it is still there.
+func TestAFirstOpenNamesADamagedStagedPDF(t *testing.T) {
+	t.Parallel()
+	const out = "jobs/Reliability/boronia-sugar-condition-monitoring-engineer-2026-11-09/.submission-*/out"
+	for name, c := range map[string]struct {
+		harm func(path string) error
+		want string
+	}{
+		"edited":  {func(path string) error { return os.WriteFile(path, []byte("%PDF-1.4 edited"), 0o600) }, "Alex Quinn Resume Condition Monitoring Engineer.pdf"},
+		"missing": {os.Remove, "Resume.pdf"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := fixtureCopy(t, "old-releases/v0.12-full")
+			found, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(out), "*.pdf"))
+			if err != nil || len(found) != 1 {
+				t.Fatal(found, err)
+			}
+			if err := c.harm(found[0]); err != nil {
+				t.Fatal(err)
+			}
+			s, err := store.OpenWorkspace(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = s.Close() }()
+			rel, err := filepath.Rel(root, filepath.Join(filepath.Dir(found[0]), c.want))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := s.FirstOpenBackup().Differs; !slices.Equal(got, []string{filepath.ToSlash(rel)}) {
+				t.Errorf("differs = %q, want %q", got, filepath.ToSlash(rel))
+			}
+		})
 	}
 }
