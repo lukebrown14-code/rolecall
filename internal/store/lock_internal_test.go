@@ -218,10 +218,8 @@ var writers = map[string]func(s *Store, folder string) error{
 	"Move":           func(s *Store, f string) error { return only(s.Move(f, "Draft", lockDay)) },
 	"MoveWithID":     func(s *Store, f string) error { return only(s.MoveWithID(f, "Applied", lockDay, "REQ-1")) },
 	"RecordSent":     func(s *Store, f string) error { return s.RecordSent(sibling(f, "sent")) },
-	"SetAsideSent":   func(s *Store, f string) error { return setAside(s, f) },
 	"UndoMove": func(s *Store, f string) error {
-		_, _, err := s.UndoMove(f, "Draft", lockDay, true)
-		return err
+		return only(s.UndoMove(f, "Draft", lockDay, SentUndo{}))
 	},
 	"WriteDocument": func(s *Store, f string) error { return s.WriteDocument(f, "resume.md", []byte("New.\n")) },
 	"SaveFetchedAd": func(s *Store, _ string) error { return only(s.SaveFetchedAd([]byte("{}"))) },
@@ -367,11 +365,6 @@ var writers = map[string]func(s *Store, folder string) error{
 
 func sibling(folder, name string) string { return filepath.Join(filepath.Dir(folder), name) }
 
-// setAside has a sent/ to set aside first, made by hand so that it takes no lock.
-func setAside(s *Store, f string) error {
-	return only(s.SetAsideSent(sibling(f, "sent"), lockDay))
-}
-
 func attachOne(s *Store, f string) error {
 	u, err := ReadUpload("Mine.pdf", strings.NewReader("mine"))
 	if err != nil {
@@ -432,7 +425,6 @@ func prepare(t *testing.T, s *Store, name, folder string) {
 		}
 	}
 	path := map[string]string{
-		"SetAsideSent":   filepath.Join(sibling(folder, "sent"), "sent", "resume.md"),
 		"RemoveAttached": filepath.Join(folder, "attached", "resume", "Mine.pdf"),
 		"RemoveCVFile":   filepath.Join(s.root, cvDir, attachedDir, "Mine.pdf"),
 	}[name]

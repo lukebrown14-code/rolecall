@@ -917,8 +917,8 @@ func (w *wholeCopy) earlier(dest string, version int, database map[string]backup
 }
 
 // disagreements are the files the list holds under stage that are not as its database records
-// them. copied is false for a database that SQLite could not copy. With upgrading, the first
-// one is an error.
+// them. copied is false for a database that SQLite could not copy. With upgrading, one
+// that opening the Workspace does not put right is an error.
 func disagreements(stage string, list backupList, copied, upgrading bool) ([]string, error) {
 	if !copied {
 		if upgrading {
@@ -933,7 +933,7 @@ func disagreements(stage string, list backupList, copied, upgrading bool) ([]str
 	defer func() { _ = db.Close() }()
 	files := list.sums()
 	if upgrading {
-		return nil, validateSnapshot(db, files)
+		return stoppedMoves(db, files)
 	}
 	var found []string
 	if checkIntegrity(db) != nil {
@@ -948,6 +948,31 @@ func disagreements(stage string, list backupList, copied, upgrading bool) ([]str
 	}
 	slices.Sort(found)
 	return slices.Compact(found), nil
+}
+
+// stoppedMoves is validateSnapshot that lets through, and returns, the sent files of a move to
+// Applied or an Undo that stopped part way: opening the Workspace puts those right.
+func stoppedMoves(db *sql.DB, files map[string][sha256.Size]byte) ([]string, error) {
+	if err := errors.Join(checkDatabase(db, true), checkIntegrity(db)); err != nil {
+		return nil, err
+	}
+	wrong, err := mismatches(db, files)
+	if err != nil || len(wrong) == 0 {
+		return nil, err
+	}
+	stopped, err := stoppedSent(db, files)
+	if err != nil {
+		return nil, err
+	}
+	var found []string
+	for _, m := range wrong {
+		if !stopped[filepath.ToSlash(m.path)] {
+			return nil, m.refusal()
+		}
+		found = append(found, filepath.ToSlash(m.path))
+	}
+	slices.Sort(found)
+	return found, nil
 }
 
 // sealWhole writes the seal that a release from before the list checks, when that release

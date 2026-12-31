@@ -90,7 +90,7 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress), writing fu
 				continue // every step starts again from what is there now
 			}
 			if err == nil {
-				locked.settleAllSent()
+				locked.checkAllSent()
 				s.db, s.unrecorded = locked.db, first
 			}
 			return err

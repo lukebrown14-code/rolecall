@@ -631,7 +631,10 @@ func (w *writer) moveApplication(in moveApplicationInput) (moveApplicationOutput
 	}
 	out = moveApplicationOutput{ID: in.ID, Status: in.Status, Moved: moved.Wrote, SentSaved: moved.MadeSent}
 	if moved.KeptSent {
-		out.Warning = "sent/ was already there and is unchanged, so it may not match what was sent now"
+		out.Warning = "sent/ was already there with the same documents, so it was kept and no new copy was made"
+	}
+	if moved.SetAside != "" {
+		out.Warning = "an earlier sent/ is now in " + moved.SetAside + "/, because its documents are not the ones recorded now. Tell the Owner"
 	}
 	return out, nil
 }

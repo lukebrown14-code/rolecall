@@ -321,6 +321,11 @@ func (a *app) bulkMessage(picks []bulkPick, to string, reached []tracker.BulkMov
 		}
 	}
 	message := bulkLabel(wroteBulk(reached), to)
+	for _, m := range reached {
+		if m.SetAside != "" {
+			message += " · the earlier sent copy of " + name(a.id(m.App.Folder), m.App) + " is now in " + m.SetAside
+		}
+	}
 	if len(changed) > 0 {
 		message += " · " + strings.Join(changed, ", ") + " changed since it was listed"
 	}

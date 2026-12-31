@@ -45,6 +45,8 @@ type privacyNote struct {
 	// comes back at the next start for as long as it is true.
 	once      bool
 	dismissed bool
+	// still, when it is not nil, reports that the note is still true. One that is not is not shown.
+	still func() bool
 	// left has a leftoverKey for each leftover that the note about them names, and full is that
 	// note with all their names. Only that note has either.
 	left []string
@@ -71,15 +73,20 @@ type privacyNotes struct {
 
 // NotePrivacy adds a note for the Owner, unless it is "" or there already.
 func (s *Store) NotePrivacy(text string, once bool) {
-	if text == "" {
-		return
+	if text != "" {
+		s.note(privacyNote{text: text, once: once})
 	}
+}
+
+// note adds n, unless there is one with its text.
+func (s *Store) note(n privacyNote) {
 	s.privacy.mu.Lock()
 	defer s.privacy.mu.Unlock()
-	if slices.ContainsFunc(s.privacy.notes, func(n privacyNote) bool { return n.text == text }) {
+	if slices.ContainsFunc(s.privacy.notes, func(was privacyNote) bool { return was.text == n.text }) {
 		return
 	}
-	s.privacy.notes = append(s.privacy.notes, privacyNote{text: text, once: once, dismissed: once && s.seenBefore(text)})
+	n.dismissed = n.once && s.seenBefore(n.text)
+	s.privacy.notes = append(s.privacy.notes, n)
 }
 
 // NoteSettingsPrivacy notes for the Owner why others may read Rolecall's settings, unless err is nil.
@@ -111,7 +118,7 @@ func (s *Store) noteLeftovers(names, keys []string) {
 
 // PrivacyNotes are what an AI client is told on asking: every note, dismissed or not, but for the
 // one about leftovers, which follows the Owner's choice. They name no
-// file of the Owner's, only the Application whose sent copy was set aside.
+// file of the Owner's, only the folder of a sent copy to look at.
 func (s *Store) PrivacyNotes() []string {
 	return s.privacyTexts(func(n privacyNote, seen seenPrivacy, readable bool) (string, bool) {
 		return n.text, n.left == nil || !n.hidden(seen, readable)
@@ -143,7 +150,7 @@ func (s *Store) privacyTexts(say func(n privacyNote, seen seenPrivacy, readable 
 	seen, readable := s.privacySeen()
 	var texts []string
 	for _, n := range s.privacy.notes {
-		if text, ok := say(n, seen, readable); ok {
+		if text, ok := say(n, seen, readable); ok && (n.still == nil || n.still()) {
 			texts = append(texts, text)
 		}
 	}

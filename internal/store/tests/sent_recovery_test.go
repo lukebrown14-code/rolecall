@@ -3,7 +3,7 @@ package store_test
 import (
 	"errors"
 	"fmt"
-	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,199 +15,59 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
-// A move to Applied and its Undo change a folder and the database, so Rolecall can stop
-// between the two (#675). These open what each stop leaves.
+const lastResume = "the resume of a move after the stop"
 
-const (
-	firstResume  = "the resume as first sent"
-	secondResume = "the resume as sent later"
-)
-
-var stopDay = time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
-
-// stopFS is the OS, copying the Workspace at root as it is before and after each change: what
-// Rolecall leaves when it stops there.
-type stopFS struct {
-	t     *testing.T
-	root  string
-	stops *[]stop
-}
-
-type stop struct{ name, root string }
-
-func (f stopFS) stop(name string) {
-	f.t.Helper()
-	to := filepath.Join(f.t.TempDir(), "stopped")
-	copyWorkspace(f.t, f.root, to)
-	*f.stops = append(*f.stops, stop{fmt.Sprintf("%02d %s", len(*f.stops), name), to})
-}
-
-func (f stopFS) around(name string, change func() error) error {
-	f.stop("before " + name)
-	err := change()
-	f.stop("after " + name)
-	return err
-}
-
-func (f stopFS) CreateTemp(dir, pattern string) (file store.AtomicFile, err error) {
-	err = f.around("making a file", func() (err error) { file, err = os.CreateTemp(dir, pattern); return err })
-	return file, err
-}
-func (f stopFS) Rename(from, to string) error {
-	return f.around("naming "+filepath.Base(to), func() error { return os.Rename(from, to) })
-}
-func (f stopFS) Remove(p string) error {
-	return f.around("removing a file", func() error { return os.Remove(p) })
-}
-func (f stopFS) MkdirAll(p string, mode os.FileMode) error {
-	return f.around("making folders", func() error { return os.MkdirAll(p, mode) })
-}
-func (f stopFS) Mkdir(p string, mode os.FileMode) error {
-	return f.around("making a folder", func() error { return os.Mkdir(p, mode) })
-}
-func (f stopFS) RemoveAll(p string) error {
-	return f.around("removing a folder", func() error { return os.RemoveAll(p) })
-}
-func (f stopFS) SyncDir(string) error { f.stop("at a flush"); return nil }
-
-// copyWorkspace copies the Workspace at from, with a journal that SQLite has open, to to.
-func copyWorkspace(t *testing.T, from, to string) {
-	t.Helper()
-	err := filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(from, path)
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return os.MkdirAll(filepath.Join(to, rel), 0o700)
-		}
-		if d.Name() == ".rolecall-lock" {
-			return nil // held, and Windows lets no one read it
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(filepath.Join(to, rel), data, 0o600)
-	})
-	if err != nil {
-		t.Fatal(err)
+// texts are the resumes of the copies, whatever their folders are called.
+func texts(copies []string) []string {
+	var out []string
+	for _, c := range copies {
+		_, text, _ := strings.Cut(c, ": ")
+		out = append(out, text)
 	}
+	slices.Sort(out)
+	return out
 }
 
-// roleIn is the one Application's folder in the Workspace at root.
-func roleIn(root string) string { return filepath.Join(root, "jobs", "SWE", "role") }
-
-// recoveryWorkspace is a Workspace with an Application at status that has a resume.
-func recoveryWorkspace(t *testing.T, status string) string {
+// recovers opens a Workspace that Rolecall stopped in, twice, and checks that it still has each
+// copy once, that an Applied Application has the one with applied, that backups work and that a
+// later move to Applied makes its own.
+func recovers(t *testing.T, root, applied string) {
 	t.Helper()
-	root, folder := sentWorkspace(t, map[string]string{"resume.md": firstResume})
-	meta := strings.Replace(sentDraftMeta, "status: Draft", "status: "+status, 1)
-	if err := os.WriteFile(filepath.Join(folder, "meta.yml"), []byte(meta), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	importWorkspace(t, root)
-	return root
-}
-
-func roleNow(t *testing.T, s *store.Store, root string) store.Application {
-	t.Helper()
-	a, err := s.Rescan(roleIn(root))
-	if err != nil || a == nil || a.Malformed != nil {
-		t.Fatalf("Rescan = %+v, %v", a, err)
-	}
-	return *a
-}
-
-// sentCopies is the resume in each folder a sent copy can be in, by that folder's name.
-func sentCopies(t *testing.T, root string) map[string]string {
-	t.Helper()
-	copies := map[string]string{}
-	for _, pattern := range []string{"sent", "sent.un*"} {
-		dirs, err := filepath.Glob(filepath.Join(roleIn(root), pattern))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, dir := range dirs {
-			data, err := os.ReadFile(filepath.Join(dir, "resume.md"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			copies[filepath.Base(dir)] = string(data)
-		}
-	}
-	return copies
-}
-
-func backupWorks(t *testing.T, s *store.Store) {
-	t.Helper()
-	if err := s.Backup(filepath.Join(t.TempDir(), "backup")); err != nil {
-		t.Errorf("Backup: %v", err)
-	}
-}
-
-// sentIs checks sent/ through the Store, which refuses a copy that is not the recorded one.
-func sentIs(t *testing.T, s *store.Store, root, want string) {
-	t.Helper()
-	if got, err := s.ReadText(roleIn(root), "sent/resume.md"); err != nil || string(got) != want {
-		t.Errorf("sent/resume.md = %q, %v; want %q", got, err, want)
-	}
-}
-
-// recovers opens a Workspace that Rolecall stopped in, twice, and checks that the sent copy is
-// what was sent, now and after a later move to Applied, that backups work and no copy is lost.
-func recovers(t *testing.T, root string) {
-	t.Helper()
-	before := sentCopies(t, root)
+	before := copiesOf(t, roleIn(root))
 	s := openWorkspace(t, root)
-	settled := sentCopies(t, root)
-	for name, text := range before {
-		if !slices.Contains(mapValues(settled), text) {
-			t.Errorf("the copy in %s is lost: %v", name, settled)
-		}
+	settled := copiesOf(t, roleIn(root))
+	if !slices.Equal(texts(settled), texts(before)) {
+		t.Errorf("copies were %q, now %q", before, settled)
 	}
 	backupWorks(t, s)
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	was := everyFile(t, root)
 	s = openWorkspace(t, root)
-	if again := sentCopies(t, root); !equalTree(again, settled) {
-		t.Errorf("a second open changed %v to %v", settled, again)
+	if now := everyFile(t, root); !maps.Equal(now, was) {
+		t.Error("a second open changed files")
 	}
 	if roleNow(t, s, root).Status == store.StatusApplied {
-		sentIs(t, s, root, firstResume)
+		sentIs(t, s, root, applied)
 		return
 	}
-	if _, there := settled["sent"]; there {
-		t.Errorf("sent/ is there and the Application is not Applied: %v", settled)
-	}
-	if err := s.WriteDocument(roleIn(root), "resume.md", []byte(secondResume)); err != nil {
-		t.Fatal(err)
-	}
+	rewrite(t, s, root, lastResume)
 	if _, err := s.Move(roleIn(root), store.StatusApplied, stopDay.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	sentIs(t, s, root, secondResume)
-	backupWorks(t, s)
-}
-
-func mapValues(m map[string]string) []string {
-	var out []string
-	for _, v := range m {
-		out = append(out, v)
+	sentIs(t, s, root, lastResume)
+	want := append(texts(before), lastResume)
+	slices.Sort(want)
+	if got := texts(copiesOf(t, roleIn(root))); !slices.Equal(got, want) {
+		t.Errorf("copies = %q, want %q", got, want)
 	}
-	return out
+	backupWorks(t, s)
 }
 
 func TestAMoveToAppliedAndItsUndoRecoverFromEveryStop(t *testing.T) {
 	t.Parallel()
-	for _, status := range []string{store.StatusDraft, store.StatusLead, store.StatusRejected} {
-		t.Run(status, func(t *testing.T) {
+	for name, step := range map[string]time.Duration{"a minute apart": time.Minute, "in one second": 0} {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			root := recoveryWorkspace(t, status)
+			root := recoveryWorkspace(t, store.StatusDraft)
 			var stops []stop
 			files := stopFS{t: t, root: root, stops: &stops}
 			s, err := store.OpenWithFileSystem(root, files)
@@ -215,92 +75,273 @@ func TestAMoveToAppliedAndItsUndoRecoverFromEveryStop(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = s.Close() })
-			// One time for all, as two moves can share a second.
-			session := tracker.NewSession(s, func() time.Time { return stopDay })
-			for range 2 {
-				if r, err := session.Move(roleNow(t, s, root), store.StatusApplied, tracker.MoveOptions{Force: true}); err != nil || !r.MadeSent {
-					t.Fatalf("Move = %+v, %v", r, err)
+			now := stopDay
+			r := round{tracker.NewSession(s, func() time.Time { now = now.Add(step); return now }), t, s, root}
+			applied := map[string]string{} // the copy an Applied Application has, by the Workspace stopped in
+			does := func(resume string, change func()) {
+				from := len(stops)
+				change()
+				files.stop("done")
+				for _, at := range stops[from:] {
+					applied[at.root] = resume
 				}
-				files.stop("moved")
-				if r, err := session.Undo(); err != nil || !r.Items[0].SentSetAside {
-					t.Fatalf("Undo = %+v, %v", r, err)
-				}
-				files.stop("undone")
 			}
-			if len(stops) < 20 {
-				t.Fatalf("only %d stops", len(stops))
+			does(firstResume, func() { r.to(store.StatusApplied) })
+			does(firstResume, func() { r.back(store.StatusDraft) })
+			rewrite(t, s, root, secondResume)
+			does(secondResume, func() { r.to(store.StatusApplied) })
+			does(secondResume, func() { r.to(store.StatusDraft) })
+			rewrite(t, s, root, thirdResume)
+			does(thirdResume, func() { r.to(store.StatusApplied) }) // sets the second aside
+			does(thirdResume, func() { r.back(store.StatusDraft) }) // and brings it back
+			does(secondResume, func() { r.back(store.StatusApplied) })
+			does(secondResume, func() { r.back(store.StatusDraft) })
+			wantCopies(t, root, "sent.undone: "+firstResume, "sent.undone: "+secondResume, "sent.undone: "+thirdResume)
+			if len(applied) < 30 {
+				t.Fatalf("only %d stops", len(applied))
 			}
 			for _, at := range stops {
-				t.Run(at.name, func(t *testing.T) { recovers(t, at.root) })
+				if resume := applied[at.root]; resume != "" {
+					t.Run(at.name, func(t *testing.T) { recovers(t, at.root, resume) })
+				}
 			}
 		})
 	}
 }
 
-// movedAndTakenBack leaves the record of a move to Applied and its Undo with sent/ still there:
-// where an earlier Rolecall stopped in Undo before it renamed sent/.
-func movedAndTakenBack(t *testing.T, root string) {
-	t.Helper()
-	s := openWorkspace(t, root)
-	defer func() { _ = s.Close() }()
-	if _, err := s.Move(roleIn(root), store.StatusApplied, stopDay); err != nil {
-		t.Fatal(err)
+// flushFS is the OS with a disk that fails the failAt-th flush of the Application's folder.
+type flushFS struct {
+	sentFS
+	folder string
+	left   *int
+}
+
+var errFlush = errors.New("injected flush failure")
+
+func (f flushFS) SyncDir(path string) error {
+	if path == f.folder {
+		if *f.left--; *f.left == 0 {
+			return errFlush
+		}
 	}
-	if _, err := s.AppendStatus(roleIn(root), store.StatusDraft, stopDay.Add(time.Minute)); err != nil {
-		t.Fatal(err)
+	return nil
+}
+
+// A flush that fails is reported, leaves the Status and sent/ as they were and loses no copy, and
+// the same can be done again.
+func TestAFailedFlushIsReportedAndTakenBack(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		flushes int // how many the change makes
+		start   func(r round)
+		change  func(r round) error
+		status  string
+		sent    string
+		after   []string
+	}{
+		"move to Applied": {flushes: 1, start: func(round) {}, status: store.StatusDraft, change: applyNow,
+			after: []string{"sent: " + firstResume, "sent.unfinished: " + firstResume}},
+		"move that sets a copy aside": {flushes: 2, status: store.StatusDraft, sent: firstResume, change: applyNow,
+			start: func(r round) {
+				r.to(store.StatusApplied)
+				r.to(store.StatusDraft)
+				rewrite(r.t, r.s, r.root, secondResume)
+			}},
+		"Undo": {flushes: 1, start: func(r round) { r.to(store.StatusApplied) }, status: store.StatusApplied, sent: firstResume, change: undoNow,
+			after: []string{"sent.undone: " + firstResume}},
+		"Undo that brings a copy back": {flushes: 1, status: store.StatusApplied, sent: secondResume, change: undoNow,
+			start: func(r round) {
+				r.to(store.StatusApplied)
+				r.to(store.StatusDraft)
+				rewrite(r.t, r.s, r.root, secondResume)
+				r.to(store.StatusApplied)
+			}, after: []string{"sent: " + firstResume, "sent.undone: " + secondResume}},
+	} {
+		for at := 1; at <= tc.flushes; at++ {
+			t.Run(fmt.Sprintf("%s, flush %d", name, at), func(t *testing.T) {
+				t.Parallel()
+				root := recoveryWorkspace(t, store.StatusDraft)
+				n, left := 0, 0
+				s, err := store.OpenWithFileSystem(root, flushFS{sentFS{n: &n}, roleIn(root), &left})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = s.Close() })
+				now := stopDay
+				r := round{tracker.NewSession(s, func() time.Time { now = now.Add(time.Minute); return now }), t, s, root}
+				tc.start(r)
+				before := texts(copiesOf(t, roleIn(root)))
+				left = at
+				if err := tc.change(r); !errors.Is(err, errFlush) {
+					t.Fatalf("err = %v, want the flush failure", err)
+				}
+				if got := roleNow(t, s, root).Status; got != tc.status {
+					t.Errorf("Status = %s, want %s", got, tc.status)
+				}
+				if tc.sent != "" {
+					sentIs(t, s, root, tc.sent)
+				}
+				now2 := texts(copiesOf(t, roleIn(root)))
+				for _, text := range before {
+					if !slices.Contains(now2, text) {
+						t.Errorf("lost %q: %q", text, now2)
+					}
+				}
+				backupWorks(t, s)
+				if err := tc.change(r); err != nil {
+					t.Fatalf("again: %v", err)
+				}
+				if tc.after != nil {
+					wantCopies(t, root, tc.after...)
+				}
+				backupWorks(t, openWorkspace(t, root))
+			})
+		}
 	}
 }
 
-func renameSent(t *testing.T, root, from, to string) {
+func applyNow(r round) error {
+	_, err := r.Move(roleNow(r.t, r.s, r.root), store.StatusApplied, tracker.MoveOptions{Force: true})
+	return err
+}
+
+func undoNow(r round) error {
+	u, err := r.Undo()
+	if err == nil && !u.Items[0].Wrote {
+		err = fmt.Errorf("not undone: %+v", u)
+	}
+	return err
+}
+
+// The same for a commit that fails: both folders are back, and the Undo can be tried again.
+func TestAFailedCommitPutsBothCopiesBack(t *testing.T) {
+	t.Parallel()
+	root := recoveryWorkspace(t, store.StatusDraft)
+	r := newRound(t, root, time.Minute)
+	r.to(store.StatusApplied)
+	r.to(store.StatusDraft)
+	rewrite(t, r.s, root, secondResume)
+	allow := refuseCommits(t, root)
+	if err := applyNow(r); err == nil {
+		t.Fatal("the commit was not refused")
+	}
+	allow()
+	sentIs(t, r.s, root, firstResume)
+	wantCopies(t, root, "sent: "+firstResume, "sent.unfinished: "+secondResume)
+	r.to(store.StatusApplied)
+	allow = refuseCommits(t, root)
+	if err := undoNow(r); err == nil {
+		t.Fatal("the commit was not refused")
+	}
+	allow()
+	sentIs(t, r.s, root, secondResume)
+	wantCopies(t, root, "sent: "+secondResume, "sent.earlier: "+firstResume, "sent.unfinished: "+secondResume)
+	backupWorks(t, r.s)
+	r.back(store.StatusDraft)
+	r.back(store.StatusApplied)
+	sentIs(t, r.s, root, firstResume)
+	wantCopies(t, root, "sent: "+firstResume, "sent.undone: "+secondResume, "sent.unfinished: "+secondResume)
+}
+
+// An Undo that needs a copy the Owner has changed since is refused, and changes nothing.
+func TestAnUndoIsRefusedWhenItsCopyChanged(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		file string
+		to   []string
+	}{
+		"the copy it made":             {"sent/resume.md", []string{store.StatusApplied}},
+		"the copy it goes back to":     {"sent/resume.md", []string{store.StatusApplied, store.StatusDraft}},
+		"the copy that move set aside": {"sent.earlier-2026-10-01/resume.md", []string{store.StatusApplied, store.StatusDraft, store.StatusApplied}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := recoveryWorkspace(t, store.StatusDraft)
+			r := newRound(t, root, time.Minute)
+			for i, status := range tc.to {
+				rewrite(t, r.s, root, fmt.Sprintf("round %d %s", i, firstResume))
+				r.to(status)
+			}
+			putText(t, filepath.Join(roleIn(root), filepath.FromSlash(tc.file)), handEdited)
+			was := everyFile(t, root)
+			u, err := r.Undo()
+			if err != nil || !u.Items[0].Changed || u.Items[0].Wrote {
+				t.Errorf("Undo = %+v, %v", u, err)
+			}
+			if got := roleNow(t, r.s, root).Status; got != tc.to[len(tc.to)-1] {
+				t.Errorf("Status = %s", got)
+			}
+			if now := everyFile(t, root); !maps.Equal(now, was) {
+				t.Error("files changed")
+			}
+		})
+	}
+}
+
+// A move to Applied keeps a sent/ with the same documents, unless it has an application ID to
+// record, and the Undo of either gives back what was there.
+func TestAMoveKeepsASentCopyWithTheSameDocuments(t *testing.T) {
+	t.Parallel()
+	root := recoveryWorkspace(t, store.StatusDraft)
+	r := newRound(t, root, time.Minute)
+	r.to(store.StatusApplied)
+	r.to(store.StatusDraft)
+	was := everyFile(t, root)
+	m, err := r.Move(roleNow(t, r.s, root), store.StatusApplied, tracker.MoveOptions{Force: true})
+	if err != nil || !m.KeptSent || m.MadeSent || m.SetAside != "" {
+		t.Fatalf("Move = %+v, %v", m, err)
+	}
+	if now := everyFile(t, root); !maps.Equal(now, was) {
+		t.Error("files changed")
+	}
+	r.back(store.StatusDraft)
+	m, err = r.Move(roleNow(t, r.s, root), store.StatusApplied, tracker.MoveOptions{Force: true, ApplicationID: "REF-9"})
+	if err != nil || m.KeptSent || !m.MadeSent || m.SetAside != "sent.earlier-2026-10-01" {
+		t.Fatalf("Move = %+v, %v", m, err)
+	}
+	if !strings.Contains(readManifest(t, roleIn(root)), `application_id: "REF-9"`) {
+		t.Error("the application ID is lost")
+	}
+	r.back(store.StatusDraft)
+	r.back(store.StatusApplied)
+	if strings.Contains(readManifest(t, roleIn(root)), "REF-9") {
+		t.Error("sent/ is not the first copy")
+	}
+	wantCopies(t, root, "sent: "+firstResume, "sent.undone: "+firstResume)
+	backupWorks(t, r.s)
+}
+
+func rename(t *testing.T, root, from, to string) {
 	t.Helper()
 	if err := os.Rename(filepath.Join(roleIn(root), from), filepath.Join(roleIn(root), to)); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// What earlier Rolecalls left, and what a power cut can: a rename lost although the record of it
-// was kept.
-func TestStoppedMovesAreRepairedOnOpen(t *testing.T) {
+// A power cut can lose a rename although the record of it was kept.
+func TestALostRenameIsPutRight(t *testing.T) {
 	t.Parallel()
 	const undone = "sent.undone-2026-10-01"
-	for name, leave := range map[string]func(t *testing.T, root string){
-		"undo stopped before the rename": movedAndTakenBack,
-		"undo stopped after the rename": func(t *testing.T, root string) {
-			movedAndTakenBack(t, root)
-			renameSent(t, root, "sent", undone)
-		},
-		"undo stopped, then a new Status": func(t *testing.T, root string) {
-			movedAndTakenBack(t, root)
-			s := openWorkspaceUnsettled(t, root)
-			if _, err := s.AppendStatus(roleIn(root), store.StatusShortlisted, stopDay.Add(2*time.Minute)); err != nil {
-				t.Fatal(err)
-			}
-		},
-		"undo recorded, rename lost": func(t *testing.T, root string) {
-			s := openWorkspace(t, root)
-			if _, err := s.Move(roleIn(root), store.StatusApplied, stopDay); err != nil {
-				t.Fatal(err)
-			}
-			if _, _, err := s.UndoMove(roleIn(root), store.StatusDraft, stopDay, true); err != nil {
-				t.Fatal(err)
-			}
-			renameSent(t, root, undone, "sent")
-		},
-		"move recorded, rename lost": func(t *testing.T, root string) {
-			s := openWorkspace(t, root)
-			if _, err := s.Move(roleIn(root), store.StatusApplied, stopDay); err != nil {
-				t.Fatal(err)
-			}
-			renameSent(t, root, "sent", "sent.tmp-0a1b2c3d")
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			root := recoveryWorkspace(t, store.StatusDraft)
-			leave(t, root)
-			recovers(t, root)
-		})
-	}
+	t.Run("of the Undo", func(t *testing.T) {
+		t.Parallel()
+		root := recoveryWorkspace(t, store.StatusDraft)
+		r := newRound(t, root, time.Minute)
+		r.to(store.StatusApplied)
+		r.back(store.StatusDraft)
+		rename(t, root, undone, "sent")
+		s := openWorkspace(t, root)
+		wantCopies(t, root, "sent.undone: "+firstResume)
+		backupWorks(t, s)
+	})
+	t.Run("of the move", func(t *testing.T) {
+		t.Parallel()
+		root := recoveryWorkspace(t, store.StatusDraft)
+		newRound(t, root, 0).to(store.StatusApplied)
+		rename(t, root, "sent", "sent.tmp-0a1b2c3d")
+		s := openWorkspace(t, root)
+		sentIs(t, s, root, firstResume)
+		backupWorks(t, s)
+	})
 }
 
 // openWorkspaceUnsettled opens a Workspace without the repair an ordinary open makes.
@@ -314,21 +355,20 @@ func openWorkspaceUnsettled(t *testing.T, root string) *store.Store {
 	return s
 }
 
-// An earlier Rolecall that stopped after Undo's rename then recorded the next sent/ under the
+// An earlier Rolecall that stopped after Undo's rename then let the next move make sent/ under the
 // first one's digests, so neither could be backed up nor the new one opened.
 func TestASentCopyMadeAfterAStoppedUndoCanBeOpened(t *testing.T) {
 	t.Parallel()
 	const undone = "sent.undone-2026-10-01"
 	root := recoveryWorkspace(t, store.StatusDraft)
-	movedAndTakenBack(t, root)
+	r := newRound(t, root, time.Minute)
+	r.to(store.StatusApplied)
+	r.to(store.StatusDraft)
 	folder, again := roleIn(root), stopDay.Add(time.Hour)
-	renameSent(t, root, "sent", undone)
-	manifest := fmt.Sprintf("schema: 1\nat: %s\nfiles:\n  - {path: \"resume.md\", bytes: %d}\n", again.Format(time.RFC3339), len(secondResume))
-	if err := errors.Join(os.Mkdir(filepath.Join(folder, "sent"), 0o700),
-		os.WriteFile(filepath.Join(folder, "sent", "resume.md"), []byte(secondResume), 0o600),
-		os.WriteFile(filepath.Join(folder, "sent", "manifest.yml"), []byte(manifest), 0o600)); err != nil {
-		t.Fatal(err)
-	}
+	rename(t, root, "sent", undone)
+	putText(t, filepath.Join(folder, "sent", "resume.md"), secondResume)
+	putText(t, filepath.Join(folder, "sent", "manifest.yml"),
+		fmt.Sprintf("schema: 1\nat: %s\nfiles:\n  - {path: \"resume.md\", bytes: %d}\n", again.Format(time.RFC3339), len(secondResume)))
 	old := openWorkspaceUnsettled(t, root)
 	if _, err := old.AppendStatus(folder, store.StatusApplied, again); err != nil {
 		t.Fatal(err)
@@ -339,29 +379,37 @@ func TestASentCopyMadeAfterAStoppedUndoCanBeOpened(t *testing.T) {
 	s := openWorkspace(t, root)
 	sentIs(t, s, root, secondResume)
 	backupWorks(t, s)
-	if got, want := sentCopies(t, root), map[string]string{"sent": secondResume, undone: firstResume}; !equalTree(got, want) {
-		t.Errorf("copies = %v, want %v", got, want)
+	wantCopies(t, root, "sent: "+secondResume, "sent.undone: "+firstResume)
+	if notes := s.NewPrivacyNotes(); len(notes) != 0 {
+		t.Errorf("notes = %q", notes)
 	}
 }
 
-// The Owner is told of a copy no finished move owns, until they say they know, by any program
-// that opens the Workspace; it can be read; and a repaired Workspace says nothing.
+// The Owner is told of each copy a move set aside, by any program that opens the Workspace, until
+// they say they know or the copy is gone from there.
 func TestTheOwnerIsToldOfACopySetAside(t *testing.T) {
 	t.Parallel()
-	const said = "set it aside"
+	const said = "`jobs/SWE/role/sent.earlier-2026-10-01/`"
 	root := recoveryWorkspace(t, store.StatusDraft)
-	movedAndTakenBack(t, root)
-	first := openWorkspace(t, root)
-	name := "sent.unfinished-" + time.Now().Format(time.DateOnly)
-	for _, s := range []*store.Store{first, openWorkspace(t, root)} {
-		if note := withText(s.NewPrivacyNotes(), said); !strings.Contains(note, "SWE/role/"+name) {
+	r := newRound(t, root, time.Minute)
+	r.to(store.StatusApplied)
+	r.to(store.StatusDraft)
+	rewrite(t, r.s, root, secondResume)
+	r.to(store.StatusApplied)
+	for _, s := range []*store.Store{r.s, openWorkspace(t, root)} {
+		if withText(s.NewPrivacyNotes(), said) == "" {
 			t.Errorf("notes = %q", s.NewPrivacyNotes())
 		}
-		if got, err := s.ReadText(roleIn(root), name+"/resume.md"); err != nil || string(got) != firstResume {
+		if got, err := s.ReadText(roleIn(root), "sent.earlier-2026-10-01/resume.md"); err != nil || string(got) != firstResume {
 			t.Errorf("the copy reads %q, %v", got, err)
 		}
 	}
-	if err := first.DismissPrivacyNotes(); err != nil {
+	r.back(store.StatusDraft)
+	if note := withText(r.s.NewPrivacyNotes(), said); note != "" {
+		t.Errorf("said after the copy was put back: %s", note)
+	}
+	r.to(store.StatusApplied)
+	if err := r.s.DismissPrivacyNotes(); err != nil {
 		t.Fatal(err)
 	}
 	if note := withText(openWorkspace(t, root).NewPrivacyNotes(), said); note != "" {
@@ -369,118 +417,49 @@ func TestTheOwnerIsToldOfACopySetAside(t *testing.T) {
 	}
 }
 
-// What a finished move or the Owner's own choice left stays: a copy still owned, one from before
-// manifests, and one of an Application that went on after it was sent.
-func TestOpeningLeavesAnOwnedSentCopyAlone(t *testing.T) {
+// A stop while Rolecall runs on, in another program, leaves a sent/ with no record. It is said on
+// open, and neither the next move to Applied nor a browser submission reuses or loses it.
+func TestAnUnrecordedSentStopsNoMoveOrSubmission(t *testing.T) {
 	t.Parallel()
-	for name, statuses := range map[string][]string{
-		"applied":                      {store.StatusApplied},
-		"interviewing":                 {store.StatusApplied, store.StatusInterviewing},
-		"back to Draft, but sent":      {store.StatusApplied, store.StatusInterviewing, store.StatusDraft},
-		"taken back, then interviewed": {store.StatusApplied, store.StatusDraft, store.StatusInterviewing},
+	for name, tc := range map[string]struct {
+		send  func(s *store.Store, folder string) error
+		aside string
+	}{
+		"move": {aside: "sent.earlier", send: func(s *store.Store, folder string) error {
+			r, err := s.MoveWithID(folder, store.StatusApplied, stopDay, "REF-1")
+			if err == nil && (!r.MadeSent || r.SetAside == "") {
+				err = fmt.Errorf("kept it: %+v", r)
+			}
+			return err
+		}},
+		"browser submission": {aside: "sent.unfinished", send: func(s *store.Store, folder string) error {
+			sub, err := s.BrowserSubmission(folder, store.SubmissionRequest{Action: "prepare", AttachedResume: true, AttachedLetter: true})
+			if err == nil && (sub.State != store.SubmissionPrepared || sub.SetAside == "") {
+				err = fmt.Errorf("submission = %+v", sub)
+			}
+			return err
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			root := recoveryWorkspace(t, store.StatusDraft)
+			attachPDFs(t, openWorkspace(t, root), roleIn(root))
+			putText(t, filepath.Join(roleIn(root), "sent", "resume.md"), secondResume)
 			s := openWorkspace(t, root)
-			for i, status := range statuses {
-				if _, err := s.Move(roleIn(root), status, stopDay.Add(time.Duration(i)*time.Minute)); err != nil {
-					t.Fatal(err)
-				}
+			const said = "`jobs/SWE/role/sent/` that it has no record of"
+			if withText(s.NewPrivacyNotes(), said) == "" {
+				t.Errorf("notes = %q", s.NewPrivacyNotes())
 			}
-			s = openWorkspace(t, root)
-			sentIs(t, s, root, firstResume)
-			if notes := s.PrivacyNotes(); len(notes) != 0 {
+			if err := tc.send(s, roleIn(root)); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(copiesOf(t, roleIn(root)), tc.aside+": "+secondResume) {
+				t.Errorf("copies = %q", copiesOf(t, roleIn(root)))
+			}
+			if notes := s.NewPrivacyNotes(); withText(notes, said) != "" || withText(notes, "jobs/SWE/role/"+tc.aside) == "" {
 				t.Errorf("notes = %q", notes)
 			}
-		})
-	}
-	root, folder := sentWorkspace(t, map[string]string{"resume.md": "new", "sent/resume.md": firstResume})
-	importWorkspace(t, root)
-	s := openWorkspace(t, root)
-	sentIs(t, s, root, firstResume)
-	if _, err := s.Move(folder, store.StatusApplied, stopDay); err != nil {
-		t.Fatal(err)
-	}
-	sentIs(t, s, root, firstResume)
-}
-
-// The Undo of a move away from Applied brings back the copy that an open meanwhile set aside.
-func TestUndoToAppliedBringsItsSentCopyBack(t *testing.T) {
-	t.Parallel()
-	root := recoveryWorkspace(t, store.StatusDraft)
-	s := openWorkspace(t, root)
-	now := stopDay
-	session := tracker.NewSession(s, func() time.Time { now = now.Add(time.Minute); return now })
-	for _, status := range []string{store.StatusApplied, store.StatusDraft} {
-		if _, err := session.Move(roleNow(t, s, root), status, tracker.MoveOptions{Force: true}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if copies := sentCopies(t, openRoot(t, root)); copies["sent"] != "" {
-		t.Fatalf("copies = %v", copies)
-	}
-	if _, err := session.Undo(); err != nil {
-		t.Fatal(err)
-	}
-	sentIs(t, s, root, firstResume)
-	backupWorks(t, s)
-	sentIs(t, openWorkspace(t, root), root, firstResume)
-}
-
-func openRoot(t *testing.T, root string) string {
-	t.Helper()
-	openWorkspace(t, root)
-	return root
-}
-
-// A stop while Rolecall runs on, in another program, is put right by the next move to Applied and
-// does not stop a browser submission.
-func TestALeftoverSentStopsNoMoveOrSubmission(t *testing.T) {
-	t.Parallel()
-	const pdf = "%PDF-1.7\nfictional\n%%EOF"
-	for name, send := range map[string]func(s *store.Store, folder string) error{
-		"move": func(s *store.Store, folder string) error {
-			r, err := s.MoveWithID(folder, store.StatusApplied, stopDay, "REF-1")
-			if err == nil && !r.MadeSent {
-				err = fmt.Errorf("kept the leftover: %+v", r)
-			}
-			return err
-		},
-		"browser submission": func(s *store.Store, folder string) error {
-			sub, err := s.BrowserSubmission(folder, store.SubmissionRequest{Action: "prepare", AttachedResume: true, AttachedLetter: true})
-			if err == nil && sub.State != store.SubmissionPrepared {
-				err = fmt.Errorf("state %q", sub.State)
-			}
-			return err
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			root := recoveryWorkspace(t, store.StatusDraft)
-			s, folder := openWorkspace(t, root), roleIn(root)
-			for _, document := range []string{store.AttachedResume, store.AttachedCoverLetter} {
-				slot, err := store.ApplicationSlot(folder, document)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, _, err := s.Attach(slot, upload(t, document+".pdf", pdf), ""); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := errors.Join(os.Mkdir(filepath.Join(folder, "sent"), 0o700),
-				os.WriteFile(filepath.Join(folder, "sent", "resume.md"), []byte(secondResume), 0o600)); err != nil {
-				t.Fatal(err)
-			}
-			if err := send(s, folder); err != nil {
-				t.Fatal(err)
-			}
-			if !slices.Contains(mapValues(sentCopies(t, root)), secondResume) {
-				t.Error("the leftover is lost")
-			}
-			if withText(s.NewPrivacyNotes(), "set it aside") == "" {
-				t.Error("the Owner is not told")
-			}
+			backupWorks(t, s)
 		})
 	}
 }
@@ -489,7 +468,8 @@ func TestALeftoverSentStopsNoMoveOrSubmission(t *testing.T) {
 func TestOpeningAtOnceRepairsOnce(t *testing.T) {
 	t.Parallel()
 	root := recoveryWorkspace(t, store.StatusDraft)
-	movedAndTakenBack(t, root)
+	newRound(t, root, 0).to(store.StatusApplied)
+	rename(t, root, "sent", "sent.undone-2026-10-01")
 	const programs = 6
 	errs := make(chan error, programs)
 	for range programs {
@@ -506,72 +486,6 @@ func TestOpeningAtOnceRepairsOnce(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if copies := sentCopies(t, root); len(copies) != 1 || copies["sent"] != "" {
-		t.Errorf("copies = %v", copies)
-	}
-	recovers(t, root)
-}
-
-// A database that refuses the change only at the end, after the folder was renamed, leaves both
-// as they were.
-func TestACommitThatFailsPutsTheSentCopyBack(t *testing.T) {
-	t.Parallel()
-	root := recoveryWorkspace(t, store.StatusDraft)
-	s, db := openWorkspace(t, root), sqliteDB(t, root)
-	refuse := func() {
-		t.Helper()
-		if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS later (id INTEGER REFERENCES applications(id) DEFERRABLE INITIALLY DEFERRED);
- CREATE TRIGGER refuse_commit AFTER INSERT ON status_history BEGIN INSERT INTO later VALUES(-1); END`); err != nil {
-			t.Fatal(err)
-		}
-	}
-	allow := func() {
-		t.Helper()
-		if _, err := db.Exec("DROP TRIGGER refuse_commit"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	refuse()
-	if _, err := s.Move(roleIn(root), store.StatusApplied, stopDay); err == nil {
-		t.Fatal("the commit was not refused")
-	}
-	if copies := sentCopies(t, root); len(copies) != 0 || roleNow(t, s, root).Status != store.StatusDraft {
-		t.Errorf("copies after a refused move = %v", copies)
-	}
-	noStaging(t, roleIn(root))
-	allow()
-	if _, err := s.Move(roleIn(root), store.StatusApplied, stopDay); err != nil {
-		t.Fatal(err)
-	}
-	refuse()
-	if _, _, err := s.UndoMove(roleIn(root), store.StatusDraft, stopDay, true); err == nil {
-		t.Fatal("the commit was not refused")
-	}
-	allow()
-	if copies := sentCopies(t, root); len(copies) != 1 || roleNow(t, s, root).Status != store.StatusApplied {
-		t.Errorf("copies after a refused undo = %v", copies)
-	}
-	sentIs(t, s, root, firstResume)
-	backupWorks(t, s)
-}
-
-// An update that changes the database's format saves a backup first, which a stopped Undo
-// refused, so the Workspace could not be opened at all.
-func TestAStoppedUndoDoesNotStopAnUpgrade(t *testing.T) {
-	t.Parallel()
-	root := recoveryWorkspace(t, store.StatusDraft)
-	movedAndTakenBack(t, root)
-	renameSent(t, root, "sent", "sent.undone-2026-10-01")
-	db := sqliteDB(t, root)
-	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version=%d", version-1)); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	recovers(t, root)
+	wantCopies(t, root, "sent: "+firstResume)
+	recovers(t, root, firstResume)
 }

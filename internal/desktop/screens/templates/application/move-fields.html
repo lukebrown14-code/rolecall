@@ -1,8 +1,5 @@
 {{- /* move-sent (sentPlan): what a move to Applied records as sent. */}}
 {{define "move-sent"}}
-{{- if .Kept}}
-<p class="warning">A sent copy is already saved. It is kept as it is, and nothing new is copied into it.</p>
-{{- else}}
 <fieldset>
 <legend>Recorded as sent</legend>
 <dl class="move-files">
@@ -10,8 +7,8 @@
 </dl>
 <small>Rolecall keeps a read-only copy alongside the job ad, Fit and any drafts.</small>
 </fieldset>
+{{- if .Kept}}<p class="warning">A sent copy is already saved. If its files are not the same as these, it moves to another folder of this Application and a new copy is made.</p>{{end}}
 {{- with .Missing}}<p class="warning">Missing {{.}}. Only the files there are will be recorded.</p>{{end}}
-{{- end}}
 {{- end}}
 
 {{- /* move-force (moveForm): the yes to a move that isn't Ready. Never ticked for the

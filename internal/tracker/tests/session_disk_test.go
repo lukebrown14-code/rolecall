@@ -380,14 +380,17 @@ func TestUndoThatCannotSetSentAsideUndoesNothing(t *testing.T) {
 	t.Parallel()
 	b := newMoveBench(t)
 	b.move(b.add("role", store.StatusDraft, "", ready...), store.StatusApplied)
-	b.failOn("role", "sent.undone-2026-10-01")
 	before := b.tree()
-	for range 2 {
-		res, err := b.Undo()
-		if !diskFull(err) || res.Items[0].Wrote || res.Items[0].SentSetAside || b.tree() != before || b.UndoCount() != 1 {
-			t.Fatalf("%+v %v, %d left", res, err, b.UndoCount())
+	// The rename fails, and then the flush after it, which has to take the rename back.
+	for _, at := range []string{"sent.undone-2026-10-01", ""} {
+		b.failOn("role", at)
+		for range 2 {
+			res, err := b.Undo()
+			if !diskFull(err) || res.Items[0].Wrote || res.Items[0].SentSetAside || b.tree() != before || b.UndoCount() != 1 {
+				t.Fatalf("%+v %v, %d left", res, err, b.UndoCount())
+			}
+			b.wantStatus("role", store.StatusApplied)
 		}
-		b.wantStatus("role", store.StatusApplied)
 	}
 	b.heal()
 	if u := b.undo1(); !u.Wrote || !u.SentSetAside || b.exists("role", "sent") {

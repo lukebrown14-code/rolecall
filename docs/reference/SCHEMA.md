@@ -245,10 +245,11 @@ first 61 characters hold no `-`, the cut keeps the first 60. When nothing is lef
 | `attached/<document>/<file>` | — | desktop app | a file the Owner attached to send ([Attached files](#attached-files)). `<document>` is `resume` or `cover-letter`, and each holds at most one file, under its own name. A current valid PDF counts toward Ready |
 | `.previous/<file>` | — | MCP server | `resume.md`, `jd.md`, `fit.md` or another file as it was before an MCP client last replaced it: one copy of each, private (`0700`, the file `0600`). A server's rewrite of its own text keeps the older copy. Not a Document: never read, listed or frozen into `sent/`. The Owner may copy a file back, or delete the folder |
 | `.submission-<attempt>/` | — | `browser_submission` | Private staging for the selected Resume and optional Cover letter PDFs. SQLite pins their digests and tracks the attempt. Keep this folder until reconciliation. Confirmation adds the manifest and renames the folder to `sent/` without copying unrelated drafts or attachments. |
-| `sent/` | — | every manual move to Applied: the Desktop app and the MCP server | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, `out/*.pdf` and `attached/`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it and warns |
+| `sent/` | — | every manual move to Applied: the Desktop app and the MCP server | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, `out/*.pdf` and `attached/`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it when it has the same documents and no application ID is given, and otherwise renames it to `sent.earlier-*` first and says so |
 | `sent.tmp-*/` | — | as `sent/` | `sent/` while it is being copied. Only a crash leaves one; never read, safe to delete |
 | `sent.undone-<YYYY-MM-DD>/` | — | desktop app (undo of → Applied) | a `sent/` renamed aside when the move that made it is undone, so the next real Applied freezes a fresh `sent/`. `-2`, `-3`… when taken. Not read |
-| `sent.unfinished-<YYYY-MM-DD>/` | — | opening the Workspace, a move to Applied, or `browser_submission` | a `sent/` that no finished move owns, set aside whole when Rolecall stopped part way through a move to Applied or its undo (below). `-2`, `-3`… when taken. Not read. The Owner is told, and may delete it |
+| `sent.earlier-<YYYY-MM-DD>/` | — | a move to Applied | a `sent/` with other documents than the ones sent now, renamed whole before the new one is made. The undo of that move puts it back. `-2`, `-3`… when taken. The Owner is told |
+| `sent.unfinished-<YYYY-MM-DD>/` | — | a move to Applied, or `browser_submission` | a `sent/` made by a move that failed at its database commit, or that `browser_submission` found with no submission of its own. `-2`, `-3`… when taken. The Owner is told |
 
 `jd.md` has no front matter. Older folders may still have it, and readers ignore it.
 
@@ -303,16 +304,23 @@ copied file by its path in `sent/` with its size; with none it is `files: []`.
 
 ### A move that stopped
 
-A move to Applied and its undo change a folder and the database. The folder is renamed first, and
-the database commit decides. Opening the Workspace, a move to Applied and preparing a browser
-submission put right what a stop between the two left:
+A move to Applied and its undo change a folder and the database. They rename whole folders first,
+and the database commit decides. The database has the digest of every sent file, so a stop between
+the two leaves recorded files in a folder with another name. Opening the Workspace, or the next
+move to Applied, puts right only what the digests prove:
 
-- A `sent/` with no recorded files that no `Applied` entry owns becomes `sent.unfinished-<date>/`.
-- Recorded files whose folder has another name than the database says are matched by their digests.
-  The folder or the record is renamed, whichever finishes or reverses the stopped step.
-- A `sent/` whose `Applied` entry is followed by a return to the Lead, Shortlisted or Draft it left,
-  with nothing sent since, becomes `sent.unfinished-<date>/`. An undo that an earlier Rolecall
-  stopped in and a move back by hand look the same in the history, so the Owner is told.
+- The folder that the database names is missing, and exactly one `sent` or `sent.*` folder beside it
+  has every recorded file. That folder gets the name back.
+- `sent/` has another manifest than the recorded one, and exactly one folder beside it has every
+  recorded file. The records move to that folder, and `sent/` is recorded when the Application was
+  sent. Only Rolecall before V1 left this.
+
+Everything else stays as it is, and the Owner is told which folder to look at: a sent file that was
+changed or is missing, copies that match twice, and a `sent/` with no record. A Status or a date
+never decides, and no sent copy is deleted.
+
+An upgrade saves its backup first. One that finds a stopped move holds it as it is, and its list
+names those files as different. A sent file that is missing or edited still refuses the upgrade.
 
 ### Documents state
 

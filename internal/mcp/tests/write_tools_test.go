@@ -773,11 +773,16 @@ func TestMoveToAppliedFreezesWhatWasSent(t *testing.T) {
 	if again.Moved || again.SentSaved {
 		t.Errorf("a repeat = %+v, want nothing written", again)
 	}
-	// docs-ready is Ready and already has a sent/: it is kept, and an id has nowhere to go.
-	refuses(t, session, root, "move_application", map[string]any{"id": "SWE/docs-ready", "status": "Applied", "application_id": "X-1"}, mcp.Refused)
+	// docs-ready is Ready and already has a sent/ of other documents, which the client is told of.
+	aside := decode[moveOut](t, callTool(t, session, "move_application", map[string]any{"id": "SWE/docs-ready", "status": "Applied", "application_id": "X-1"}))
+	if !aside.Moved || !aside.SentSaved || !strings.Contains(aside.Warning, "sent.earlier-") {
+		t.Errorf("move with a sent/ = %+v, want a warning", aside)
+	}
+	// Moved back and again with nothing changed, the copy is kept.
+	callOK(t, session, "move_application", map[string]any{"id": "SWE/docs-ready", "status": "Draft"})
 	kept := decode[moveOut](t, callTool(t, session, "move_application", map[string]any{"id": "SWE/docs-ready", "status": "Applied"}))
-	if !kept.Moved || kept.SentSaved || kept.Warning == "" {
-		t.Errorf("move with a sent/ = %+v, want a warning", kept)
+	if !kept.Moved || kept.SentSaved || !strings.Contains(kept.Warning, "same documents") {
+		t.Errorf("a repeat of the same documents = %+v, want it kept", kept)
 	}
 	refuses(t, session, root, "move_application", map[string]any{"id": "SWE/fern", "status": "Draft", "application_id": "X-1"}, mcp.Invalid)
 	refuses(t, session, root, "move_application", map[string]any{"id": "SWE/fern", "status": "Hired"}, mcp.Invalid)

@@ -11,11 +11,15 @@ import (
 // attached file, an Edit or a bulk move.
 type undoEntry struct {
 	folder string
-	// status is the Status the move left and goes back to, and target the one it went to: an
-	// undo is refused once the Application is elsewhere.
-	status, target string
-	// madeSent marks a move that created sent/, which the undo sets aside.
+	// status is the Status the move left and goes back to.
+	status string
+	// before and after are how many entries the Status history had then. It only grows, so an
+	// undo is refused once it has any other number: something was moved since.
+	before, after int
+	// madeSent marks a move that created sent/, which the undo sets aside, and sent says which
+	// copies the undo must find.
 	madeSent bool
+	sent     store.SentUndo
 	// filterReason and filterNote are the Search rule a restore overruled, and closeReason
 	// the one a reopen removed. The undo puts them back.
 	filterReason, filterNote string
@@ -65,7 +69,7 @@ type Undone struct {
 	// this Undo or by an earlier try at it that failed later on. It is false when another
 	// writer had put the Status back first.
 	Wrote bool
-	// Changed says the Application had moved on since the move, had another follow-up since
+	// Changed says the Application had moved since the move, or its sent copy changed, had another follow-up since
 	// the one recorded, another file since the one attached or another meta.yml or jd.md
 	// since the Edit, so nothing was undone.
 	Changed bool
@@ -100,7 +104,7 @@ type UndoResult struct {
 // reporting.UndoWindow (15 minutes) every reader takes the pair as no move at all, and after
 // it the log shows a move and a move back.
 //
-// A move is not undone once the file is at another Status than the move went to, nor a
+// A move is not undone once the Application was moved again or its sent copy changed, nor a
 // follow-up once another is recorded, nor a file once the Slot holds another, nor anything
 // whose folder is gone: each is dropped, so the next Undo reaches the one before it. An undo that fails stays on the stack with the
 // steps it did, and the next Undo does the rest. A bulk move is undone newest first; it stops
@@ -135,9 +139,36 @@ func (s *Session) undoTop() (Undone, error) {
 	top := len(s.undo) - 1
 	u, err := s.takeBack(&s.undo[top])
 	if err == nil {
+		e := s.undo[top]
 		s.undo = s.undo[:top]
+		if e.statusBack {
+			movedBack(s.undo, e)
+		}
 	}
 	return u, err
+}
+
+// movedBack tells the move that undone's came right after that the history has two entries more
+// now, the move and its undo, so that it can be undone next. It reports whether it found one of
+// that Application.
+func movedBack(entries []undoEntry, undone undoEntry) bool {
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := &entries[i]
+		if e.bulk != nil {
+			if movedBack(e.bulk, undone) {
+				return true
+			}
+			continue
+		}
+		if e.folder != undone.folder || e.after == 0 {
+			continue
+		}
+		if e.after == undone.before {
+			e.after = undone.after
+		}
+		return true
+	}
+	return false
 }
 
 // takeBack does what is left of one undo, noting each step in e.done as it is done.
@@ -192,10 +223,8 @@ func (e *undoEntry) movedOn(now store.Application) bool {
 	switch {
 	case e.followUp:
 		return now.FollowedUp != e.recorded
-	case e.statusBack:
-		return now.Status != e.status
 	}
-	return now.Status != e.target
+	return len(now.StatusLog) != e.after
 }
 
 // undoMove is takeBack for a move whose Application, now, is where it was left.
@@ -206,11 +235,16 @@ func (s *Session) undoMove(tx *store.Store, e *undoEntry, now store.Application)
 	if !e.statusBack {
 		// A move back to Applied freezes nothing new. The sent/ this move made is set aside in
 		// the same step, so that a later real Applied freezes what is really sent.
-		wrote, setAside, err := tx.UndoMove(e.folder, e.status, s.now(), e.madeSent)
+		// The copy that the move set aside comes back.
+		wrote, err := tx.UndoMove(e.folder, e.status, s.now(), e.sent)
+		if errors.Is(err, store.ErrSentChanged) {
+			return Undone{Folder: e.folder, Status: e.status, Changed: true}, nil
+		}
 		if err != nil {
 			return *u, err
 		}
-		u.Wrote, u.SentSetAside, e.statusBack, e.reasonThen = wrote, setAside, true, now.CloseReason
+		u.Wrote, u.SentSetAside, e.statusBack, e.reasonThen = wrote, e.madeSent, true, now.CloseReason
+		e.after++
 	}
 	if e.filterReason != "" && !u.FilterRestored {
 		if err := tx.SetFilter(e.folder, e.filterReason, e.filterNote); err != nil {

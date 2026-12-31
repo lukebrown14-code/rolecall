@@ -560,16 +560,20 @@ func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
 	if err != nil || len(wrong) == 0 {
 		return err
 	}
-	if wrong[0].browser {
-		return fmt.Errorf("missing or damaged browser submission file: %s", wrong[0].path)
-	}
-	return fmt.Errorf("missing or damaged submitted file, Document version or imported Resume: %s", wrong[0].path)
+	return wrong[0].refusal()
 }
 
 // mismatch is one file that is not as the database records it.
 type mismatch struct {
 	path    string
 	browser bool
+}
+
+func (m mismatch) refusal() error {
+	if m.browser {
+		return fmt.Errorf("missing or damaged browser submission file: %s", m.path)
+	}
+	return fmt.Errorf("missing or damaged submitted file, Document version or imported Resume: %s", m.path)
 }
 
 // mismatches are every file the database records that files lacks or holds differently.

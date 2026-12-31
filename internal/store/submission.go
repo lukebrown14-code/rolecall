@@ -46,6 +46,8 @@ type Submission struct {
 	Attempt string `json:"attempt,omitempty"`
 	Resume  string `json:"resume,omitempty"`
 	Letter  string `json:"letter,omitempty"`
+	// SetAside is the folder that a sent/ no submission made was renamed to.
+	SetAside string `json:"set_aside,omitempty" jsonschema:"an earlier sent/ that no submission made is now in this folder; tell the Owner"`
 }
 
 var ErrSubmission = errors.New("submission refused: check status, current PDFs, attempt and explicit approval or verified outcome before proceeding")
@@ -75,9 +77,6 @@ func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submissi
 			return cur.Submission, ErrSubmission
 		}
 		if in.Action == "prepare" && cur.State == submissionIdle && in.Attempt == "" {
-			if err := s.settleSent(folder); err != nil {
-				return cur.Submission, err
-			}
 			return s.prepareSubmission(r, in)
 		}
 		if err := checkAttempt(folder, in, cur); err != nil {
@@ -184,7 +183,11 @@ func (s *Store) prepareSubmission(r applicationRecordRow, in SubmissionRequest) 
 	if err := s.readFolder(&a); err != nil {
 		return out, err
 	}
-	if exists, err := lexists(filepath.Join(a.Folder, sentDir)); err != nil || exists || a.Documents != DocsReady || a.ResumeOnly && in.AttachedLetter {
+	left, err := lexists(filepath.Join(a.Folder, sentDir))
+	if err != nil {
+		return out, err
+	}
+	if a.Documents != DocsReady || a.ResumeOnly && in.AttachedLetter {
 		return out, ErrSubmission
 	}
 	out.Attempt = rand.Text()
@@ -235,6 +238,11 @@ func (s *Store) prepareSubmission(r applicationRecordRow, in SubmissionRequest) 
 		}
 	}
 	out.State = SubmissionPrepared
+	if left {
+		if out.SetAside, err = s.setAsideSent(a.Folder, sentUnfinishedPrefix, time.Now()); err != nil {
+			return out, err
+		}
+	}
 	_, err = s.db.Exec("INSERT INTO browser_submissions(application_id,attempt,revision,state,resume,letter) VALUES(?,?,?,?,?,?)", r.id, out.Attempt, r.revision, out.State, resume, letter)
 	done = err == nil
 	return out, err
