@@ -47,6 +47,7 @@ func ownerFiles(t *testing.T, root string) map[string][sha256.Size]byte {
 // Upgrading each earlier shape keeps every Owner file, and first saves a backup that
 // restores at the version the database had.
 func TestAnUpgradeBacksUpAndKeepsEveryFile(t *testing.T) {
+	t.Parallel()
 	for name, shape := range map[string][]string{
 		"f10a597": shapeF10a597, "before settings": shapeBeforeSettings,
 		"before events": shapeBeforeEvents, "narrow history": shapeNarrowHistory,
@@ -84,6 +85,7 @@ func TestAnUpgradeBacksUpAndKeepsEveryFile(t *testing.T) {
 }
 
 func TestACurrentDatabaseIsNotBackedUp(t *testing.T) {
+	t.Parallel()
 	root := currentDatabase(t)
 	s, err := OpenWorkspace(root)
 	if err != nil {
@@ -99,6 +101,7 @@ func TestACurrentDatabaseIsNotBackedUp(t *testing.T) {
 
 // Without a backup there is no upgrade: here a link among the managed files stops it.
 func TestAFailedBackupStopsTheUpgrade(t *testing.T) {
+	t.Parallel()
 	root := currentDatabase(t)
 	execAll(t, root, shapeF10a597...)
 	if err := os.MkdirAll(filepath.Join(root, "cv"), 0o700); err != nil {

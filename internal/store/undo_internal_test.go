@@ -10,6 +10,7 @@ import (
 // The change and what its Undo needs are one transaction: when the read after the change
 // fails, the change is not there either, so a refusal is never of a change that landed.
 func TestUndoableSavesNothingItCannotUndo(t *testing.T) {
+	t.Parallel()
 	s, _ := lockBench(t)
 	back, err := s.Undoable(func(s *Store) error {
 		if err := s.SetTracks([]string{"SWE", "Data", "Design"}); err != nil {
@@ -28,6 +29,7 @@ func TestUndoableSavesNothingItCannotUndo(t *testing.T) {
 
 // Only a change to the Sources needs the settings history, so damage to it stops no other.
 func TestUndoableReadsTheHistoryOnlyForSources(t *testing.T) {
+	t.Parallel()
 	s, _ := lockBench(t)
 	if _, err := s.db.Exec("INSERT INTO preferences VALUES(?,'5') ON CONFLICT(name) DO UPDATE SET value='5'", settingsHistoryKey); err != nil {
 		t.Fatal(err)
@@ -46,6 +48,7 @@ func TestUndoableReadsTheHistoryOnlyForSources(t *testing.T) {
 
 // An Undo that would not know all a Track held is never made.
 func TestUndoableRefusesATrackItWasNotTold(t *testing.T) {
+	t.Parallel()
 	s, _ := lockBench(t)
 	back, err := s.Undoable(func(s *Store) error { return s.AddTrack("Design") }, "changed since")
 	if names, _ := s.Tracks(); err == nil || back != nil || len(names) != 2 {
@@ -54,6 +57,7 @@ func TestUndoableRefusesATrackItWasNotTold(t *testing.T) {
 }
 
 func TestRevertKeepsNullAndEmpty(t *testing.T) {
+	t.Parallel()
 	object := func(values ...any) map[string]any {
 		out := map[string]any{}
 		for i := 0; i < len(values); i += 2 {
@@ -71,6 +75,7 @@ func TestRevertKeepsNullAndEmpty(t *testing.T) {
 }
 
 func TestUndoableStillRefusesAChangeOverALaterOne(t *testing.T) {
+	t.Parallel()
 	s, _ := lockBench(t)
 	rev, err := s.WorkspaceRevision()
 	if err != nil {
@@ -86,6 +91,7 @@ func TestUndoableStillRefusesAChangeOverALaterOne(t *testing.T) {
 
 // 0 stands for every Track in the indexes of the search preferences.
 func TestANewTracksIDIsAboveZero(t *testing.T) {
+	t.Parallel()
 	s, _ := lockBench(t)
 	for _, random := range []string{"0", "1", "-1", "9223372036854775807", "(-9223372036854775807-1)"} {
 		var id int64

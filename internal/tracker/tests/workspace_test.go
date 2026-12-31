@@ -13,6 +13,7 @@ import (
 )
 
 func TestCreateWorkspaceCreatesStarterFilesAndConfig(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	target := filepath.Join(home, "rolecall")
 
@@ -80,6 +81,7 @@ func TestCreateWorkspaceCreatesStarterFilesAndConfig(t *testing.T) {
 }
 
 func TestCreateWorkspaceRefusesNonEmptyNonWorkspaceAndChangesNothing(t *testing.T) {
+	t.Parallel()
 	for _, switchOpt := range []bool{false, true} {
 		name := "default"
 		if switchOpt {
@@ -131,6 +133,7 @@ func TestCreateWorkspaceRefusesNonEmptyNonWorkspaceAndChangesNothing(t *testing.
 }
 
 func TestCreateWorkspaceRefusesNonEmptyWithoutExistingConfig(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	target := filepath.Join(home, "rolecall")
 	if err := os.MkdirAll(target, 0o700); err != nil {
@@ -149,6 +152,7 @@ func TestCreateWorkspaceRefusesNonEmptyWithoutExistingConfig(t *testing.T) {
 }
 
 func TestCreateWorkspaceNeverOverwritesBrokenConfig(t *testing.T) {
+	t.Parallel()
 	for _, switchOpt := range []bool{false, true} {
 		name := "default"
 		if switchOpt {
@@ -186,6 +190,7 @@ func TestCreateWorkspaceNeverOverwritesBrokenConfig(t *testing.T) {
 }
 
 func TestCreateWorkspaceAcceptsEmptyDirectory(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	target := filepath.Join(home, "empty-ws")
 	if err := os.MkdirAll(target, 0o755); err != nil {
@@ -208,6 +213,7 @@ func TestCreateWorkspaceAcceptsEmptyDirectory(t *testing.T) {
 }
 
 func TestCreateWorkspaceRefusesRegularFileTarget(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	target := filepath.Join(home, "not-a-dir")
 	if err := os.WriteFile(target, []byte("file"), 0o600); err != nil {
@@ -223,6 +229,7 @@ func TestCreateWorkspaceRefusesRegularFileTarget(t *testing.T) {
 }
 
 func TestCreateWorkspaceExistingWorkspaceHandling(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	first := filepath.Join(home, "first")
 	if _, err := tracker.CreateWorkspace(home, first, tracker.CreateWorkspaceOptions{}); err != nil {
@@ -280,6 +287,7 @@ func TestCreateWorkspaceExistingWorkspaceHandling(t *testing.T) {
 }
 
 func TestCreateWorkspaceReplacesMissingConfiguredWorkspace(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	cfgPath := config.Path(home)
 	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
@@ -344,6 +352,7 @@ func TestCreateWorkspaceWithoutGit(t *testing.T) {
 }
 
 func TestCreateWorkspaceValidatesInputsAndIsWorkspace(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	if _, err := tracker.CreateWorkspace("", filepath.Join(home, "ws"), tracker.CreateWorkspaceOptions{}); err == nil {
 		t.Error("expected error for empty home")
@@ -368,6 +377,7 @@ func TestCreateWorkspaceValidatesInputsAndIsWorkspace(t *testing.T) {
 }
 
 func TestLegacyWorkspaceRecognisedWithoutMigration(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "workspace.json"), []byte("{}"), 0600); err != nil {
 		t.Fatal(err)

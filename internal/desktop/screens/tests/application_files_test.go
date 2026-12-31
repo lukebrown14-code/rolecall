@@ -306,6 +306,7 @@ func TestAnIDOutsideJobsOpensNothing(t *testing.T) {
 }
 
 func TestWorkingFilesCollapseOnlyForVerifiedMatches(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, letter, contents string
 		match                  bool

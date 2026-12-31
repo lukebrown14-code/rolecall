@@ -183,6 +183,7 @@ func TestBulkDialogNamesEveryRecordAndMovesThem(t *testing.T) {
 }
 
 func TestBulkRejectsAnInvalidOrMissingTarget(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/draft", bulkMeta("Draft", "Acme"), nil})
 	s := startLists(t, root)
 
