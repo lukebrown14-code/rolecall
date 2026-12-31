@@ -20,6 +20,7 @@ const (
 	SubmissionVerify   = "verify"
 	submissionIdle     = "idle"
 	submissionApplied  = "applied"
+	ownerSubmittedMark = "owner-submitted"
 	submissionPrefix   = ".submission-"
 	receiptLimit       = 512
 )
@@ -58,6 +59,10 @@ var ErrSubmission = errors.New("submission refused: check status, current PDFs, 
 // BrowserSubmission never contacts an employer. Persist verify BEFORE granting a
 // single click so even a lost response or interrupted browser requires reconciliation.
 func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submission, error) {
+	unknown := func(document string) bool { return !slices.Contains(attachedDocuments, document) }
+	if len(in.Sent) > 0 != (in.Action == ownerSubmitted) || slices.ContainsFunc(in.Sent, unknown) {
+		return Submission{}, ErrSubmission
+	}
 	return writing(s, func(s *Store) (Submission, error) {
 		if s.ArchivedApplication(folder) {
 			return Submission{}, ErrSubmission
@@ -75,10 +80,6 @@ func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submissi
 				cur.State = submissionApplied
 			}
 			return cur.Submission, nil
-		}
-		unknown := func(document string) bool { return !slices.Contains(attachedDocuments, document) }
-		if len(in.Sent) > 0 != (in.Action == ownerSubmitted) || slices.ContainsFunc(in.Sent, unknown) {
-			return cur.Submission, ErrSubmission
 		}
 		if in.Action == ownerSubmitted && cur.State == submissionIdle && r.app.EverSent() {
 			return s.repeatOwnerSubmitted(folder, in)
@@ -123,7 +124,14 @@ func checkAttempt(folder string, in SubmissionRequest, cur pendingSubmission) er
 	if in.Attempt == "" || in.Attempt != cur.Attempt || filepath.Base(cur.Attempt) != cur.Attempt {
 		return ErrSubmission
 	}
-	if cur.manifest != nil {
+	blocked := cur.manifest != nil
+	if !blocked {
+		var err error
+		if blocked, err = lexists(filepath.Join(folder, submissionPrefix+cur.Attempt, ownerSubmittedMark)); err != nil {
+			return err
+		}
+	}
+	if blocked {
 		finish := []string{submissionConfirm}
 		if cur.State == SubmissionPrepared {
 			finish = []string{ownerSubmitted, submissionCancel}
@@ -152,7 +160,8 @@ func (s *Store) advanceSubmission(folder string, r applicationRecordRow, in Subm
 			return cur.Submission, err
 		}
 	case ownerSubmitted:
-		if cur.State != SubmissionPrepared || !in.Confirmed || !validReceipt(in.Receipt) {
+		if cur.State != SubmissionPrepared || !in.Confirmed || !validReceipt(in.Receipt) ||
+			cur.letter == nil && slices.Contains(in.Sent, AttachedCoverLetter) {
 			return cur.Submission, ErrSubmission
 		}
 		if err := s.recordOwnerSubmitted(folder, dir, in, cur, r.id); err != nil {
@@ -282,6 +291,9 @@ func submissionCopies(dir string, resume, letter []byte) ([]sentCopy, error) {
 		return nil, err
 	}
 	for _, entry := range entries {
+		if entry.Name() == ownerSubmittedMark && entry.IsDir() {
+			continue
+		}
 		if entry.Name() != outDir && (entry.Name() != sentManifest || !entry.Type().IsRegular()) {
 			return nil, ErrSubmission
 		}
@@ -371,11 +383,15 @@ func (s *Store) recordAttemptApplied(folder, attempt string, at time.Time) error
 }
 
 // recordOwnerSubmitted records a prepared attempt the Owner submitted themselves, saving
-// only the staged PDFs named in in.Sent. It first pins the manifest's digest, which from
-// then on refuses approve, so no failure or interruption lets the form be sent again. sent/
-// is a copy and dir stays whole until the Application is Applied, so the call can be
-// repeated from any point, and the pin tells the next one which sent/ to take back.
+// only the staged PDFs named in in.Sent. It first refuses approve from then on, so no
+// failure or interruption lets the form be sent again. sent/ is a copy and dir stays whole
+// until the Application is Applied, so the call can be repeated from any point. The
+// manifest's digest, pinned before sent/ is published, tells the next one which sent/ to
+// take back.
 func (s *Store) recordOwnerSubmitted(folder, dir string, in SubmissionRequest, cur pendingSubmission, id int64) (err error) {
+	if err := s.blockApproval(dir, cur, id); err != nil {
+		return err
+	}
 	copies, err := stagedCopies(dir, in.Sent, cur)
 	if err != nil {
 		return err
@@ -419,6 +435,23 @@ func (s *Store) recordOwnerSubmitted(folder, dir string, in SubmissionRequest, c
 	// Best effort: the record is saved, and what is left is only the staged copies.
 	_ = s.fs().RemoveAll(dir)
 	return nil
+}
+
+// blockApproval durably refuses approve for an attempt the Owner says they submitted, both
+// on disk and in the database, so that either one is enough when the other fails. It tries
+// both even so, and reports a failure of either. The mark is an empty folder because making
+// one is a single step, which leaves nothing half written.
+func (s *Store) blockApproval(dir string, cur pendingSubmission, id int64) error {
+	if cur.manifest != nil {
+		return nil
+	}
+	marked := s.fs().Mkdir(filepath.Join(dir, ownerSubmittedMark), privateDirMode)
+	if marked == nil || errors.Is(marked, os.ErrExist) {
+		marked = s.fs().SyncDir(dir)
+	}
+	// No manifest has this digest: it only fills the pin until there is one.
+	_, pinned := s.db.Exec("UPDATE browser_submissions SET manifest=? WHERE application_id=?", sumDocument([]byte(cur.Attempt)), id)
+	return errors.Join(marked, pinned)
 }
 
 // stagedCopies is the staged PDFs of documents, each known by its Document and digest,

@@ -232,3 +232,24 @@ func TestBrowserSubmissionOwnerSubmitted(t *testing.T) {
 		t.Fatalf("wrong sent bytes: %v", err)
 	}
 }
+
+// Whatever goes wrong, the client is told not to submit the form again.
+func TestBrowserSubmissionOwnerSubmittedErrorForbidsResubmitting(t *testing.T) {
+	t.Parallel()
+	s, folder := browserWorkspace(t)
+	session := connect(t, mcp.Tools(s, defaultDays))
+	packet, err := s.BrowserSubmission(folder, store.SubmissionRequest{Action: "prepare"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(packet.Letter, []byte("damaged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for why, id := range map[string]string{"damaged file": "SWE/fern", "unknown Application": "SWE/none"} {
+		result := callTool(t, session, "browser_submission", map[string]any{
+			"id": id, "action": "owner_submitted", "attempt": packet.Attempt, "confirmed": true, "sent": []string{"resume"}})
+		if !result.IsError || !strings.Contains(errorText(t, result), "do not approve or submit it again") {
+			t.Errorf("%s: %s", why, errorText(t, result))
+		}
+	}
+}

@@ -55,8 +55,12 @@ is needed. Never infer it from the page or from silence.
 - If the employer received a file Rolecall did not prepare, or none of the prepared files,
   stop and ask the Owner how to record it.
 - Expect `applied`. If the call fails or its answer is lost, repeat the same call with
-  the same `attempt`, `sent` and `receipt`. It never records the
-  Application twice. Do not `approve` or click Submit.
+  the same `attempt`, `sent` and `receipt`. It never records the Application twice.
+- After any error or lost answer, never `approve`, click Submit or `cancel` to start again.
+  Rolecall blocks `approve` once it saves that the Owner submitted, but it cannot if the
+  call never ran, was refused, found the Workspace locked or unreadable, was stopped
+  before its first write, or could write to neither the staged folder nor the database.
+  If repeating keeps failing, tell the Owner that the form was sent but is not recorded.
 - An attempt in `verify` is refused here. Use reconciliation.
 
 ## Reconciliation

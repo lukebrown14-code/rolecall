@@ -925,9 +925,17 @@ closes the attempt and moves the Application to Applied in one call.
 | `sent` | Required: each prepared file the employer received, `resume`, `cover-letter` or both. Only those staged PDFs are saved in the sent packet. Refused with any other action |
 | `receipt` | Optional, as for `confirm` |
 
-An attempt in `verify` is refused and still needs `confirm` or `not_received`. If saving
-fails or is interrupted, the attempt stays prepared but `approve` is refused, so the form
-cannot be submitted twice: repeat `owner_submitted` or `cancel`. Repeating a call that
+An attempt in `verify` is refused and still needs `confirm` or `not_received`.
+
+Before anything else, a valid call blocks `approve` for that attempt twice: with a mark in
+the staged folder and in SQLite. Either one is enough, and it lasts until the record is
+finished or cancelled. If saving then fails or is interrupted, the attempt stays prepared:
+repeat `owner_submitted`. `approve` can still be granted if neither was saved: Rolecall
+refused or never received the call, could not get the Workspace lock or read the attempt,
+was stopped before its first write, or both writes failed. Every `owner_submitted` error
+therefore tells the client not to approve or submit again.
+
+Repeating a call that
 succeeded returns `applied` only for the same attempt, files and receipt. Anything else is
 refused and changes nothing.
 

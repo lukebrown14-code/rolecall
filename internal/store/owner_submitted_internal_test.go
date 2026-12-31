@@ -245,7 +245,10 @@ func TestOwnerSubmittedKilledAtAnyStep(t *testing.T) {
 		if a.Unsent() {
 			sent = append(sent, AttachedCoverLetter)
 			published = published || a.HasSent
-			wantNoApproval(t, s, folder, packet.Attempt)
+			// Only a kill before the block's first write leaves nothing to know it by.
+			if i > 0 {
+				wantNoApproval(t, s, folder, packet.Attempt)
+			}
 		} else {
 			applied = true
 		}
@@ -465,4 +468,90 @@ func TestBackupChecksAnInterruptedOwnerSubmission(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// The block on approve does not hang on the database taking the first write.
+func TestOwnerSubmittedBlocksApprovalWhenTheDatabaseFails(t *testing.T) {
+	t.Parallel()
+	for name, finish := range map[string]func(attempt string) SubmissionRequest{
+		"repeat": func(attempt string) SubmissionRequest { return ownerSent(attempt, AttachedResume) },
+		"cancel": func(attempt string) SubmissionRequest { return SubmissionRequest{Action: "cancel", Attempt: attempt} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, folder := submissionBench(t)
+			packet := preparePacket(t, s, folder)
+			if _, err := s.db.Exec("CREATE TRIGGER refuse BEFORE UPDATE ON browser_submissions BEGIN SELECT RAISE(ABORT,'refused'); END"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.BrowserSubmission(folder, ownerSent(packet.Attempt, AttachedResume)); err == nil {
+				t.Fatal("recorded despite the trigger")
+			}
+			if _, err := s.db.Exec("DROP TRIGGER refuse"); err != nil {
+				t.Fatal(err)
+			}
+			wantPrepared(t, s, folder, packet.Attempt)
+			wantNoApproval(t, s, folder, packet.Attempt)
+
+			root := filepath.Join(t.TempDir(), "backup")
+			if err := s.Backup(root); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(root, s.relativePath(folder), submissionPrefix+packet.Attempt, ownerSubmittedMark)); err != nil {
+				t.Errorf("the backup lost the block: %v", err)
+			}
+			if _, err := s.BrowserSubmission(folder, finish(packet.Attempt)); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if left, _ := filepath.Glob(filepath.Join(folder, submissionPrefix+"*")); len(left) != 0 {
+				t.Errorf("staged files remain: %v", left)
+			}
+		})
+	}
+}
+
+// The block comes before the staged PDFs are read, which may fail too.
+func TestOwnerSubmittedBlocksApprovalWhenStagedFilesFail(t *testing.T) {
+	t.Parallel()
+	s, folder := submissionBench(t)
+	packet := preparePacket(t, s, folder)
+	whole, err := os.ReadFile(packet.Letter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(packet.Letter, []byte("damaged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BrowserSubmission(folder, ownerSent(packet.Attempt, AttachedResume)); err == nil {
+		t.Fatal("recorded a damaged packet")
+	}
+	if err := os.WriteFile(packet.Letter, whole, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantNoApproval(t, s, folder, packet.Attempt)
+}
+
+func TestSentIsRefusedWithAnyOtherAction(t *testing.T) {
+	t.Parallel()
+	s, folder := submissionBench(t)
+	refused := func(when, attempt string, actions ...string) {
+		t.Helper()
+		for _, action := range actions {
+			in := SubmissionRequest{Action: action, Attempt: attempt, Approved: true, Confirmed: true, Sent: []string{AttachedResume}}
+			if _, err := s.BrowserSubmission(folder, in); !errors.Is(err, ErrSubmission) {
+				t.Errorf("%s: %s with sent = %v, want ErrSubmission", when, action, err)
+			}
+		}
+	}
+	refused("idle", "", "status", "prepare")
+	packet := preparePacket(t, s, folder)
+	refused("prepared", packet.Attempt, "status", "approve", "cancel")
+	if _, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); err != nil {
+		t.Fatal(err)
+	}
+	refused("verify", packet.Attempt, "status", "confirm", "not_received")
+	if _, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "confirm", Attempt: packet.Attempt, Confirmed: true}); err != nil {
+		t.Fatal(err)
+	}
+	refused("applied", packet.Attempt, "status", "confirm")
 }
