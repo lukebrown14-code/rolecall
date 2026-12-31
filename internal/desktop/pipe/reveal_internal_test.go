@@ -3,6 +3,7 @@ package pipe
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -17,11 +18,12 @@ func TestRevealPathsAreAbsoluteRegularFilesWithoutControlCharacters(t *testing.T
 		t.Fatalf("valid file: %v", err)
 	}
 	controlFile := filepath.Join(dir, "valid\nname.pdf")
-	if err := os.WriteFile(controlFile, []byte("fictional"), 0o600); err != nil {
+	// Windows cannot hold such a name, so there the path is refused without a file.
+	if err := os.WriteFile(controlFile, []byte("fictional"), 0o600); err != nil && runtime.GOOS != "windows" {
 		t.Fatal(err)
 	}
-	if err := validateRevealPaths([]string{controlFile}); err == nil {
-		t.Fatal("existing file with a newline was accepted")
+	if err := validateRevealPaths([]string{controlFile}); err == nil || err.Error() != "invalid reveal path" {
+		t.Fatalf("path with a newline: %v, want refused as invalid", err)
 	}
 	for _, paths := range [][]string{
 		nil,
