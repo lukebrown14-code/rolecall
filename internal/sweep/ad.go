@@ -191,7 +191,6 @@ var adFailureReasons = map[string]string{
 	KindNonHTML:     "it is not a web page",
 	KindUnreachable: "the site could not be reached",
 	KindLocal:       "not fetched: a local network address",
-	KindTooLarge:    "it is larger than the limit",
 }
 
 var schemeRe = regexp.MustCompile(`(?i)^https?://`)

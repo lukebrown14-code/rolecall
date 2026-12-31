@@ -42,34 +42,64 @@ func (r *repeatReader) Read(p []byte) (int, error) {
 	return int(n), nil
 }
 
-// A board source is read past the 2 MB shared ad guard, so a feed of 10 MB loads in full
-// instead of being cut off and misread as bad JSON.
-func TestGetReadsABoardFeedOverTheAdLimit(t *testing.T) {
-	const size = int64(10_000_000) // sweep.BoardMaxBytes
+// A per-ad fetch keeps the ordinary page limit: a page just over 2 MB is cut there, not
+// read up to the board cap.
+func TestGetQuietReadsAnAdPageBounded(t *testing.T) {
+	const adBytes = 3_000_000 // just over MaxBytes, well under BoardMaxBytes
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.Copy(w, &repeatReader{left: size})
+		_, _ = io.Copy(w, &repeatReader{left: adBytes})
 	}))
 	defer server.Close()
 	web := openTestServer(server)
-	body, err := web.Get(t.Context(), server.URL+"/feed", time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if int64(len(body)) != size {
-		t.Fatalf("read %d bytes, want %d (a board feed is not cut at the ad limit)", len(body), size)
+	body := web.GetQuiet(t.Context(), server.URL+"/ad", time.Minute)
+	if int64(len(body)) != sweep.MaxBytes {
+		t.Fatalf("read %d bytes, want it cut at the %d-byte ad limit", len(body), sweep.MaxBytes)
 	}
 }
 
-// A body past a board source's own limit fails naming the limit, not as bad JSON.
-func TestGetRefusesABoardFeedOverTheBoardLimit(t *testing.T) {
+// A board API feed over the 2 MB ad guard loads as valid JSON and yields postings, instead
+// of being cut off and misread as bad JSON. It goes through GetBoard, so a feed of several
+// MB is read in full and a posting comes back through the Sweep collector.
+func TestGetBoardReadsALargeFeed(t *testing.T) {
+	var payload strings.Builder
+	payload.WriteString(`{"jobs":[`)
+	for i := 0; i < 3000; i++ {
+		if i > 0 {
+			payload.WriteByte(',')
+		}
+		fmt.Fprintf(&payload,
+			`{"title":"Fictional Engineer %d","company_name":"Acme","location":{"name":"Brisbane"},"content":"%s"}`,
+			i, strings.Repeat("x", 700))
+	}
+	payload.WriteString(`]}`)
+	if int64(payload.Len()) <= sweep.MaxBytes {
+		t.Fatalf("test payload is %d bytes; want over %d", payload.Len(), sweep.MaxBytes)
+	}
+	web := serve(func(r *http.Request) (*http.Response, error) {
+		return ok(r, payload.String()), nil
+	})
+	get := func(url string) (string, error) { return web.GetBoard(t.Context(), url, time.Minute) }
+	jobs, err := sweep.FromGreenhouse("acme", get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != sweep.MaxPostings {
+		t.Fatalf("got %d jobs, want %d", len(jobs), sweep.MaxPostings)
+	}
+	if jobs[0].Title != "Fictional Engineer 0" {
+		t.Fatalf("title = %q", jobs[0].Title)
+	}
+}
+
+// A board feed past the board cap fails naming the 10 MB limit, not as bad JSON.
+func TestGetBoardRefusesAnOverLargeFeed(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.Copy(w, &repeatReader{left: sweep.BoardMaxBytes + 1})
 	}))
 	defer server.Close()
 	web := openTestServer(server)
-	_, err := web.Get(t.Context(), server.URL+"/feed", time.Minute)
+	_, err := web.GetBoard(t.Context(), server.URL+"/feed", time.Minute)
 	if err == nil || !strings.Contains(err.Error(), "10 MB") || !strings.Contains(err.Error(), "larger") {
 		t.Fatalf("err = %v, want a too-large message naming the 10 MB limit", err)
 	}
@@ -348,7 +378,7 @@ func TestMichaelPageDedupesAndSortsPaths(t *testing.T) {
 }
 
 func TestPlatformsRegistryCoversEveryPlatform(t *testing.T) {
-	platforms := sweep.Platforms(t.Context(), getterReturning("{}"), func(string) string { return "" }, func(string) bool { return false })
+	platforms := sweep.Platforms(t.Context(), getterReturning("{}"), getterReturning("{}"), func(string) string { return "" }, func(string) bool { return false })
 	if len(platforms) != 5 {
 		t.Fatalf("got %d platforms", len(platforms))
 	}
@@ -377,7 +407,7 @@ func TestPlatformsRegistryCoversEveryPlatform(t *testing.T) {
 
 func TestPlatformsBindTheCollectors(t *testing.T) {
 	get := getterReturning(`{"jobs": [{"title": "Dev", "content": ""}]}`)
-	platforms := sweep.Platforms(t.Context(), get, quietOf(get), func(string) bool { return false })
+	platforms := sweep.Platforms(t.Context(), get, get, quietOf(get), func(string) bool { return false })
 	var greenhouse sweep.Platform
 	for _, p := range platforms {
 		if p.Name == "greenhouse" {

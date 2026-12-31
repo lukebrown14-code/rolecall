@@ -128,6 +128,10 @@ type FetchOptions struct {
 	UserAgent string
 	// HTMLOnly refuses a page whose Content-Type is not a web page (a PDF, an image).
 	HTMLOnly bool
+	// RefuseOverLimit refuses a body over MaxBytes with a too_large error naming the limit.
+	// Without it a larger body is read up to MaxBytes and cut off, as an ordinary page is.
+	// Only board API feeds set it.
+	RefuseOverLimit bool
 }
 
 func (o FetchOptions) withDefaults() FetchOptions {
@@ -145,9 +149,9 @@ func (o FetchOptions) withDefaults() FetchOptions {
 
 // Fetch returns the decoded body of raw: at most opts.MaxBytes bytes, read within
 // opts.Timeout and until ctx is done, following redirects as urllib does. A body over
-// opts.MaxBytes is refused as a FetchError naming the limit, never cut short and misread.
-// An address that holds a user name or password is refused, and no Referer is sent on.
-// Every failure is a *FetchError.
+// opts.MaxBytes is read up to the limit and cut off unless RefuseOverLimit is set, when it
+// is refused as a FetchError naming the limit. An address that holds a user name or
+// password is refused, and no Referer is sent on. Every failure is a *FetchError.
 //
 // It connects only to public addresses (documents.PublicTransport): the address is checked
 // as each connection is dialled, after the name is resolved, so a loopback, private or link-local one is refused however it was reached, a redirect or a
@@ -204,7 +208,7 @@ func (f Fetcher) fetchPage(ctx context.Context, raw string, opts FetchOptions) (
 		}
 	}
 	body, over, err := readCapped(resp.Body, opts.MaxBytes)
-	if over {
+	if over && opts.RefuseOverLimit {
 		return none, &FetchError{Kind: KindTooLarge,
 			Message: fmt.Sprintf("%s -- the page is larger than %s and was not read", raw, humanBytes(opts.MaxBytes))}
 	}
@@ -291,11 +295,15 @@ func charsetOf(contentType string) string {
 	return defaultCharset
 }
 
-// readCapped reads at most limit bytes. A body over limit is reported with over = true so
-// the caller can refuse it by name instead of cutting it off and misreading it as bad JSON.
+// readCapped reads at most limit bytes, returning the first limit when a body is larger.
+// over reports that truncation so the caller can refuse an over-long feed by name instead
+// of misreading it as bad JSON.
 func readCapped(r io.Reader, limit int64) (body []byte, over bool, err error) {
 	body, err = io.ReadAll(io.LimitReader(r, limit+1))
-	return body, err == nil && int64(len(body)) > limit, err
+	if err != nil || int64(len(body)) <= limit {
+		return body, false, err
+	}
+	return body[:limit], true, nil
 }
 
 const (
