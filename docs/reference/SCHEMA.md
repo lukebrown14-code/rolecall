@@ -294,9 +294,13 @@ normalising (lower case, a trailing `(…)` dropped, punctuation to spaces, the 
 `the`, `a` and `an` dropped) and they share an employer (`company` or `recruiter`, lower case
 with `pty`, `ltd`, `limited`, `inc`, `group` and `australia` dropped), or when their `jd.md`
 texts match (sha256 of the text lower-cased with whitespace collapsed, for texts of 200
-characters or more). `capture_lead` refuses a likely duplicate unless given
+characters or more). Two different ad `url`s on the same host are distinct postings, so the
+same employer and title then does not make them one role; with no ad `url` on either side —
+or when one is a search page — there is no way to tell them apart and the employer-and-title
+match still does. `capture_lead` refuses a likely duplicate unless given
 `allow_duplicate`; desktop Add asks before saving one; `apply_rules` dismisses the later
-of two duplicate Leads; the Sweep skips a role whose employer and title are already saved.
+of two duplicate Leads; the Sweep skips a role whose employer and title are already saved
+unless its URL is a different posting on the same host.
 
 **Ad URL.** Two web addresses are the same when their keys match: the host in lower case without
 `www.`, the path without its trailing slash, and the query parameters sorted, without the scheme,

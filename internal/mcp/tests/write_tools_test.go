@@ -582,12 +582,31 @@ func TestCaptureLeadRefusesALikelyDuplicate(t *testing.T) {
 	first := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{"jd_markdown": ad})))
 	for name, changes := range map[string]map[string]any{
 		"same url":                {"title": "Other", "company": "Other", "url": "http://www.example.test/acme/4821/?utm_source=x"},
-		"same title and employer": {"company": "Acme Pty Ltd", "title": "The Backend Engineer (Sydney)", "url": "https://example.test/other/9999"},
-		"same ad text":            {"title": "Other", "company": "Other", "url": "https://example.test/other/9999", "jd_markdown": strings.ToUpper(ad)},
+		"same title and employer": {"company": "Acme Pty Ltd", "title": "The Backend Engineer (Sydney)", "url": "https://boards.example.test/other/9999"},
+		"same ad text":            {"title": "Other", "company": "Other", "url": "https://boards.example.test/other/9999", "jd_markdown": strings.ToUpper(ad)},
 	} {
 		if got := refuses(t, session, root, "capture_lead", newLead(changes), mcp.Refused); !strings.Contains(got.Message, first.ID) {
 			t.Errorf("%s: %q does not name %s", name, got.Message, first.ID)
 		}
+	}
+}
+
+// The same employer and title on two different job URLs of one host, with different ad
+// text, are distinct postings, so both are saved (issue 628).
+func TestCaptureLeadAllowsDistinctPostingsOnOneHost(t *testing.T) {
+	t.Parallel()
+	session, _ := workspaceCopy(t)
+	ad := strings.Repeat("Build and run the services behind our hosting platform. ", 10)
+	first := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{"jd_markdown": ad})))
+	if first.ID == "" {
+		t.Fatal("the first posting was not saved")
+	}
+	// A different job URL on the same host, and a different ad text.
+	out := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{
+		"url": "https://example.test/acme/9999", "jd_markdown": strings.Repeat("A separate role on the team. ", 20),
+	})))
+	if out.ID == "" || out.ID == first.ID {
+		t.Errorf("a distinct posting on the same host was refused: %+v", out)
 	}
 }
 

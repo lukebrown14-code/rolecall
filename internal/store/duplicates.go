@@ -71,6 +71,8 @@ func sameEmployer(a, b employer) bool {
 // adKey is what a Likely duplicate compares of one ad.
 type adKey struct {
 	address, title, hash string
+	// host is the ad URL's host, "www." dropped, or "" for no web address or a search page.
+	host string
 	// search marks a url that is a page of search results.
 	search bool
 	who    employer
@@ -79,18 +81,40 @@ type adKey struct {
 func adKeyOf(company, recruiter, title, jdText, adURL string) adKey {
 	return adKey{
 		address: URLKey(adURL), title: TitleKey(title), hash: JDHash(jdText),
-		search: IsSearchURL(adURL), who: employerOf(company, recruiter),
+		host: adHost(adURL), search: IsSearchURL(adURL), who: employerOf(company, recruiter),
 	}
 }
 
+// adHost is the host of an ad URL, "www." dropped and lower-cased, or "" when the address
+// is not a web ad or names a search page. Two ads on one host are not the same posting.
+func adHost(raw string) string {
+	u := WebURL(raw)
+	if u == nil || IsSearchURL(raw) {
+		return ""
+	}
+	return strings.TrimPrefix(strings.ToLower(u.Host), "www.")
+}
+
+// distinctOnSameHost reports two ads that are different postings on one host: neither is a
+// search page, both name an ad URL, the URL keys differ, and they share a host. The same
+// employer and title is then no proof they are one role, so it no longer makes a duplicate.
+func distinctOnSameHost(wanted, theirs adKey) bool {
+	return !wanted.search && !theirs.search &&
+		wanted.address != "" && theirs.address != "" &&
+		wanted.address != theirs.address &&
+		wanted.host != "" && wanted.host == theirs.host
+}
+
 // sameAd is why the saved ad theirs looks like the ad wanted, or nil.
-// A search page is shared by many roles, so wanted's address is not compared when it is one.
+// A search page is shared by many roles, so wanted's address is not compared when it is one,
+// and two different ad URLs on one host are distinct postings, not one role.
 func sameAd(wanted, theirs adKey) []string {
 	var why []string
 	if !wanted.search && wanted.address != "" && theirs.address == wanted.address {
 		why = append(why, "same ad URL")
 	}
-	if wanted.title != "" && theirs.title == wanted.title && sameEmployer(wanted.who, theirs.who) {
+	if wanted.title != "" && theirs.title == wanted.title && sameEmployer(wanted.who, theirs.who) &&
+		!distinctOnSameHost(wanted, theirs) {
 		why = append(why, "same employer and title")
 	}
 	if wanted.hash != "" && theirs.hash == wanted.hash {

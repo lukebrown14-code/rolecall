@@ -284,12 +284,17 @@ func line(text string, limit int) string {
 }
 
 // capturedSet is what the Workspace already holds, so a Sweep never offers a role twice.
-type capturedSet struct{ urls, roles map[string]bool }
+// roles maps company|title to the hosts a posting was captured from; the empty host means
+// a saved ad with no ad URL, which a later posting cannot be told apart from.
+type capturedSet struct {
+	urls  map[string]bool
+	roles map[string]map[string]bool
+}
 
 // capturedRoles reads every Application, whatever its Status: a Dismissed one is still a
 // role the Owner has dealt with.
 func capturedRoles(s *store.Store) (capturedSet, error) {
-	out := capturedSet{urls: map[string]bool{}, roles: map[string]bool{}}
+	out := capturedSet{urls: map[string]bool{}, roles: map[string]map[string]bool{}}
 	apps, err := s.Scan()
 	if err != nil {
 		return out, err
@@ -309,11 +314,40 @@ func capturedRoles(s *store.Store) (capturedSet, error) {
 		// For an agency ad the employer is the company and the recruiter too.
 		for _, employer := range []string{a.Company, a.Recruiter} {
 			if company := store.CompanyKey(employer); company != "" {
-				out.roles[company+"|"+title] = true
+				key := company + "|" + title
+				if out.roles[key] == nil {
+					out.roles[key] = map[string]bool{}
+				}
+				out.roles[key][adURLHost(a.URL)] = true
 			}
 		}
 	}
 	return out, nil
+}
+
+// adURLHost is an ad URL's host, "www." dropped and lower-cased, or "" for none or a
+// search page. Two postings on one host with different URLs are distinct roles, not one to
+// skip.
+func adURLHost(raw string) string {
+	u := store.WebURL(raw)
+	if u == nil || store.IsSearchURL(raw) {
+		return ""
+	}
+	return strings.ToLower(strings.TrimPrefix(u.Host, "www."))
+}
+
+// capturedRolesMatch reports a candidate the Workspace already holds by employer and
+// title. Like the store's duplicate rule, a different posting on the same host is not the
+// saved role; a role captured with no ad URL, or a candidate with none, always is.
+func capturedRolesMatch(captured capturedSet, j Candidate) bool {
+	hosts, ok := captured.roles[store.CompanyKey(j.Company)+"|"+store.TitleKey(j.Title)]
+	if !ok {
+		return false
+	}
+	if hosts[""] {
+		return true
+	}
+	return !hosts[adURLHost(j.URL)]
 }
 
 // adURLKey is the store's ad URL key, or the text itself when it is not a web address.
@@ -358,7 +392,7 @@ func sift(out *Result, jobs []Candidate, view workspaceView, places *area, captu
 		matches := view.roles.roleMatches(j.Title, out.Tracks)
 		count(matches, func(r *coverageRow) { r.matched++ })
 		known := !store.IsSearchURL(j.URL) && captured.urls[url] ||
-			captured.roles[store.CompanyKey(j.Company)+"|"+store.TitleKey(j.Title)]
+			capturedRolesMatch(captured, j)
 		if known {
 			count(matches, func(r *coverageRow) { r.known++ })
 			out.Known++
