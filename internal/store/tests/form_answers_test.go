@@ -187,7 +187,7 @@ func TestABrokenLineFailsNamingItButNotTheAnswer(t *testing.T) {
 			if err == nil {
 				t.Fatalf("imported a file with a broken line %d", c.line)
 			}
-			if want := fmt.Sprintf("profile/form-answers.yml:%d: ", c.line); !strings.Contains(err.Error(), want) {
+			if want := fmt.Sprintf("profile/form-answers.yml:%d: ", c.line); !strings.Contains(filepath.ToSlash(err.Error()), want) {
 				t.Errorf("err = %q, want it to contain %q", err, want)
 			}
 			for _, secret := range []string{"400 000 000", "Alex", "maybe", "guess", "Accept", "Mx"} {
