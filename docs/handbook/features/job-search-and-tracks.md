@@ -29,7 +29,30 @@ Under **More › Settings › Job boards**, enable, test, or add Sources of thre
 - **`browser`:** Sites your AI client searches in a browser (such as LinkedIn or Seek), optionally carrying a `{location}` `search_url` template, posting-age format, and per-board applicant cap.
 - **`manual`:** Boards you or your AI client search by hand and log with `record_manual_search`.
 
-Use **Check** on a board row to test live reachability (`works`, `403`, `login wall`, or `cloudflare`). Adding or enabling a Source over MCP requires `confirmed: true` from an explicit Owner request.
+### When each board was searched
+
+Each row shows when the board was last searched, how many jobs passed your rules, and one label:
+
+| Label | Meaning |
+| --- | --- |
+| **Checked by Rolecall** | Rolecall read every board of this `api` Source at the last Sweep |
+| **Unconfirmed** | You have not compared a search with the site, or Rolecall has not read the board successfully |
+| **Confirmed by you**, with a date | You compared a search with the site and it matched |
+| **Check again** | You confirmed it over 30 days ago, or its address, search link or type changed since |
+
+To confirm a board your AI client searches:
+
+1. Select **Check this source**. Rolecall shows the last recorded search and the jobs reported.
+2. Open the results link and compare.
+3. Choose **It matches** or **Jobs are missing**. **Jobs are missing** makes the board **Unconfirmed**.
+
+A search needs a results link before you can confirm it. If there is none, ask your AI client to search again and record it. Only you can confirm a board; your AI client cannot, whatever your AI guardrails allow. If you change a board's address and undo it, the board still needs another check.
+
+A blocked, skipped or failed search shows as a problem on the row and keeps the last successful date and count.
+
+### Access checks and changes
+
+Use **Check access** on a board row to test live reachability (`works`, `403`, `login wall`, or `cloudflare`). Adding or enabling a Source over MCP requires `confirmed: true` from an explicit Owner request.
 
 ## Listing limits and blockers
 

@@ -11,6 +11,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -211,19 +212,31 @@ func healthLines(health []SourceHealth, failed int) []string {
 		lines = append(lines, fmt.Sprintf("**%d of %d sources FAILED** — their jobs are missing from this "+
 			"sweep, not absent from the market.", failed, len(health)), "")
 	}
-	lines = append(lines, "| Source | Target | Status | Jobs | Note |", "| :-- | :-- | :-- | --: | :-- |")
+	lines = append(lines, "Jobs found passed every rule: a Track, the Search area, the Search rules and the blockers. Saved ones count.", "",
+		"| Source | Target | Status | Jobs | Jobs found | Label | Note |", "| :-- | :-- | :-- | --: | --: | :-- | :-- |")
 	for _, h := range health {
-		status := "ok"
+		status, label := "ok", LabelChecked
 		switch {
 		case !h.OK && h.Access != accessError:
 			status = "**FAILED** (" + h.Access + ")"
 		case !h.OK:
 			status = "**FAILED**"
+		case h.Incomplete != nil && h.Incomplete.Missing > 0:
+			status = fmt.Sprintf("ok, **%d missing**", h.Incomplete.Missing)
+		case h.Incomplete != nil:
+			status = "ok, **some missing**"
 		case h.Count == 0:
 			status = "ok (0 posted)"
 		}
-		lines = append(lines, fmt.Sprintf("| %s | %s | %s | %d | %s |",
-			h.Platform, cell(inline(flat(h.Target))), status, h.Count, cell(inline(h.Note))))
+		if !h.OK || h.Incomplete != nil {
+			label = LabelUnconfirmed
+		}
+		found := strconv.Itoa(h.Found)
+		if !h.OK {
+			found = "—"
+		}
+		lines = append(lines, fmt.Sprintf("| %s | %s | %s | %d | %s | %s | %s |",
+			h.Platform, cell(inline(flat(h.Target))), status, h.Count, found, label, cell(inline(h.Note))))
 	}
 	return append(lines, "")
 }
@@ -279,13 +292,16 @@ func manualLines(entries []ManualSource, rules store.SearchRules) []string {
 			lines = append(lines, fmt.Sprintf("- ~~%s~~ (disabled)", flat(e.Name)))
 			continue
 		}
-		bits := []string{e.Type, "access: " + e.AccessText()}
+		bits := []string{e.Type, "access: " + e.AccessText(), e.Trust.labelText()}
 		if e.URL != "" {
 			bits = append(bits, flat(e.URL))
 		}
 		lines = append(lines, fmt.Sprintf("- **%s** — %s", flat(e.Name), strings.Join(bits, " · ")))
-		if e.Searched != "" {
-			lines = append(lines, "  - last swept: "+e.Searched)
+		if e.Trust.SucceededOn != "" {
+			lines = append(lines, "  - last swept: "+e.Trust.SucceededOn)
+		}
+		if e.Trust.Problem != "" {
+			lines = append(lines, "  - **problem**: "+inline(e.Trust.Problem))
 		}
 		for _, link := range e.SearchLinks {
 			lines = append(lines, fmt.Sprintf("  - %s: %s", flat(link.Place), flat(link.URL)))

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
 // Job boards are the Source registry: where a search looks. A board is on or off; one that is
@@ -44,8 +45,17 @@ func (a *app) jobBoardsValue(read *settingsRead) string {
 }
 
 func (a *app) jobBoardsPage(page *settingsPage, read *settingsRead) error {
+	listed, err := sweep.JobBoards(a.workspace)
+	if err != nil {
+		// The boards can still be changed, which may be what puts it right.
+		page.Settings = append(page.Settings, setting{ID: "board-searches", Label: "Search records", Warning: "Rolecall could not read when each job board was searched: " + sentence(err.Error())})
+	}
 	for _, src := range read.ws.SourceList {
-		page.Settings = append(page.Settings, a.sourceSetting(read, src))
+		row := a.sourceSetting(read, src)
+		if board, ok := findBoard(listed.Sources, src.Name); ok {
+			a.addTrust(&row, board)
+		}
+		page.Settings = append(page.Settings, row)
 	}
 	// A limit can outlive the board it was for. It is shown so that it can be lifted.
 	for _, name := range slices.Sorted(maps.Keys(read.ws.Rules.MaxApplicants)) {
@@ -53,6 +63,14 @@ func (a *app) jobBoardsPage(page *settingsPage, read *settingsRead) error {
 			row := setting{ID: sourceID(name), Label: name, Why: "This board is no longer listed, but its applicant limit is still saved."}
 			row.Controls = []control{a.sourceCap(row.ID, name, read.ws)}
 			page.Settings = append(page.Settings, row)
+		}
+	}
+	heading := "Searched by default"
+	for _, board := range listed.Sources {
+		if _, ok := findSource(read.ws, board.Name); !ok {
+			row := setting{ID: "default-" + sourceID(board.Name), Heading: heading, Label: board.Name, Why: sourceHow(board.Source)}
+			a.addTrust(&row, board)
+			page.Settings, heading = append(page.Settings, row), ""
 		}
 	}
 	if len(read.ws.SourceList) == 0 {

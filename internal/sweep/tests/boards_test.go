@@ -80,8 +80,9 @@ func TestGetBoardReadsALargeFeed(t *testing.T) {
 	})
 	get := func(url string) (string, error) { return web.GetBoard(t.Context(), url, time.Minute) }
 	jobs, err := sweep.FromGreenhouse("acme", get)
-	if err != nil {
-		t.Fatal(err)
+	var short *sweep.IncompleteError
+	if !errors.As(err, &short) || short.Missing != 3000-sweep.MaxPostings {
+		t.Fatalf("err = %v, want one naming the jobs past the cap", err)
 	}
 	if len(jobs) != sweep.MaxPostings {
 		t.Fatalf("got %d jobs, want %d", len(jobs), sweep.MaxPostings)

@@ -19,16 +19,18 @@ they are before saving them.
 
 **3 of 8 sources FAILED** — their jobs are missing from this sweep, not absent from the market.
 
-| Source | Target | Status | Jobs | Note |
-| :-- | :-- | :-- | --: | :-- |
-| greenhouse | exampleco | ok | 8 |  |
-| greenhouse | gone-board | **FAILED** | 0 | https://boards-api.greenhouse.io/v1/boards/gone-board/jobs?content=true -- HTTP Error 404: Not Found |
-| ashby | fictional-labs | ok | 8 |  |
-| ashby | broken-json | **FAILED** | 0 | ashby:broken-json: bad JSON |
-| lever | made-up-co | ok | 2 |  |
-| lever | no-such-co | **FAILED** | 0 | lever:no-such-co: Document not found |
-| smartrecruiters | InventedPty | ok | 3 |  |
-| michaelpage | https://www.michaelpage.com.au/jobs/technology | ok | 2 |  |
+Jobs found passed every rule: a Track, the Search area, the Search rules and the blockers. Saved ones count.
+
+| Source | Target | Status | Jobs | Jobs found | Label | Note |
+| :-- | :-- | :-- | --: | --: | :-- | :-- |
+| greenhouse | exampleco | ok | 8 | 3 | Checked by Rolecall |  |
+| greenhouse | gone-board | **FAILED** | 0 | — | Unconfirmed | https://boards-api.greenhouse.io/v1/boards/gone-board/jobs?content=true -- HTTP Error 404: Not Found |
+| ashby | fictional-labs | ok | 8 | 4 | Checked by Rolecall |  |
+| ashby | broken-json | **FAILED** | 0 | — | Unconfirmed | ashby:broken-json: bad JSON |
+| lever | made-up-co | ok | 2 | 1 | Checked by Rolecall |  |
+| lever | no-such-co | **FAILED** | 0 | — | Unconfirmed | lever:no-such-co: Document not found |
+| smartrecruiters | InventedPty | ok | 3 | 1 | Checked by Rolecall |  |
+| michaelpage | https://www.michaelpage.com.au/jobs/technology | ok | 2 | 2 | Checked by Rolecall |  |
 
 ## Filtered by Search rules
 
@@ -135,16 +137,17 @@ Visa, citizenship or clearance signals found in the ad text.
 
 ## Not reachable by the Sweep
 
-- **LinkedIn** — browser · access: login wall · https://www.linkedin.com/jobs/search/
+- **LinkedIn** — browser · access: login wall · Unconfirmed · https://www.linkedin.com/jobs/search/
   - posting age reads like: 2 weeks ago
   - applicant count reads like: Over 100 applicants
   - rules: at most 100 applicants, posted under 14 days ago
-- **Example Board** — browser · access: unknown
+- **Example Board** — browser · access: unknown · Unconfirmed
   - last swept: 2026-01-05
+  - **problem**: blocked on 2026-02-01: Sign-in
   - Australia: https://jobs.example.test/search?where=Australia
   - rules: posted under 30 days ago
   - Use the site filter.
-- **Careers** — manual · access: unknown · https://careers.example.test/
+- **Careers** — manual · access: unknown · Unconfirmed · https://careers.example.test/
   - last swept: 2026-02-01
   - rules: posted under 30 days ago
 - ~~Old Site~~ (disabled)

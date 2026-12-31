@@ -95,7 +95,9 @@ Change what to search for, Job boards, Tracks and document lengths in **More ›
 setting is changed where it is shown. **Listing limits** sets the age limit for postings, the
 preferred contract length and how borderline labels such as "1mo ago" are decided. **Job boards**
 lists every place the Sweep or the AI client searches, with its applicant limit; add, edit, turn off or check one there (a check records its access
-status: works, 403, login wall or cloudflare, and makes one network request). A changed rule
+status: works, 403, login wall or cloudflare, and makes one network request). Each board shows when
+it was last searched, the jobs found and a label. **Check this source** lets the Owner compare the
+last recorded search with the site and confirm it, which only they can do. A changed rule
 removes nothing by itself: the search workflow runs a dry run (`check_rules`) and asks before
 dismissing.
 

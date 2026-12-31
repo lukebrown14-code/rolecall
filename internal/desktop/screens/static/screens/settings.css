@@ -59,6 +59,10 @@
   overflow-wrap: anywhere;
 }
 
+.source-compare {
+  overflow-wrap: anywhere;
+}
+
 /* Back up and restore */
 
 .backup-form {
