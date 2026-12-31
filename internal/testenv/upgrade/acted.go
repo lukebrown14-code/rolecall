@@ -209,7 +209,11 @@ func changed(root, after string, want facts, grown map[string][]string) (found [
 	if err != nil {
 		return []string{"V1 cannot read the copy after " + after + ": " + err.Error()}
 	}
-	for _, name := range slices.Sorted(maps.Keys(merged(want, now))) {
+	names := merged(want, now)
+	for name := range grown {
+		names[name] = "" // a first entry that was never made is in neither
+	}
+	for _, name := range slices.Sorted(maps.Keys(names)) {
 		a, b := want[name], now[name]
 		if len(grown[name]) > 0 && strings.HasPrefix(b, a) {
 			a, b = strings.Join(grown[name], "\n"), untimed(b[len(a):])
