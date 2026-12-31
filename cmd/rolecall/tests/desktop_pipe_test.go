@@ -685,10 +685,8 @@ func openBrowser(t *testing.T, workspace string) *parent {
 	return p
 }
 
-// The Electron app's Go program sends reminders, also when --dir names the Workspace and config.toml
-// does not.
-func TestDesktopPipeRunsDueRemindersThroughTheSystemCommand(t *testing.T) {
-	testenv.SkipOnWindows(t, "Windows notifications are a separate ticket (#509)")
+func workspaceWithDueInterview(t *testing.T) (string, string) {
+	t.Helper()
 	workspace := filepath.Join(t.TempDir(), "workspace")
 	if err := os.CopyFS(workspace, os.DirFS("../../../fixtures/restart-workspace")); err != nil {
 		t.Fatal(err)
@@ -705,7 +703,7 @@ func TestDesktopPipeRunsDueRemindersThroughTheSystemCommand(t *testing.T) {
 	if err := ws.Close(); err != nil {
 		t.Fatal(err)
 	}
-	home, commands := t.TempDir(), t.TempDir()
+	home := t.TempDir()
 	configPath := filepath.Join(home, ".config", "rolecall", "config.toml")
 	if err := os.MkdirAll(filepath.Dir(configPath), 0700); err != nil {
 		t.Fatal(err)
@@ -713,6 +711,15 @@ func TestDesktopPipeRunsDueRemindersThroughTheSystemCommand(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte("interview_alert = \"15\"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	return workspace, home
+}
+
+// The Electron app's Go program sends reminders, also when --dir names the Workspace and config.toml
+// does not.
+func TestDesktopPipeRunsDueRemindersThroughTheSystemCommand(t *testing.T) {
+	testenv.SkipOnWindows(t, "the stand-in is a Unix shell script; reminders_windows_test.go covers the Windows script")
+	workspace, home := workspaceWithDueInterview(t)
+	commands := t.TempDir()
 	logPath := filepath.Join(t.TempDir(), "args")
 	command := "notify-send"
 	if runtime.GOOS == "darwin" {
