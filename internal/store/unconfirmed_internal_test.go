@@ -622,7 +622,7 @@ func TestAnUnconfirmedDeletionIsTold(t *testing.T) {
 		"attached file":        guardedDeletion("remove an attached file", "Old.pdf", "", keptInHistory),
 		"general CV":           guardedDeletion("remove the general CV", "Old.pdf", "", keptBeside),
 		"client's general CV":  guardedDeletion("client removes the general CV", "Old.pdf", "", keptDeleted),
-		"CV":                   guardedDeletion("delete a CV", "general.md", "", keptDeleted),
+		"CV":                   guardedDeletion("delete a CV", "general.md", "", "deleted item 1, which an AI client can restore"),
 		"first note":           guardedDeletion("undo a first note", notesFile, "", keptInHistory),
 		"older build":          guardedDeletion("build a CV under another name", "Old.pdf", "New.pdf", keptBeside),
 		"attachment, new name": guardedDeletion("attach over another name", "Old.pdf", "New.pdf", keptInHistory),
@@ -687,7 +687,7 @@ func TestAStoppedRestoreSaysHowToGoOn(t *testing.T) {
 	}
 	s.files = &replaceFails{name: "Old.pdf"}
 	err := c.change(t, s, "")
-	if !unfinished(err) || !strings.Contains(err.Error(), "general.md was restored") || !strings.Contains(err.Error(), "did not save Old.pdf") || !strings.Contains(err.Error(), "eleted item 1") {
+	if !unfinished(err) || !strings.Contains(err.Error(), "Back: general.md") || !strings.Contains(err.Error(), "did not save it: Old.pdf") || !strings.Contains(err.Error(), "eleted item 1") {
 		t.Errorf("the restore gave %v", err)
 	}
 	s.files = nil

@@ -62,7 +62,14 @@ func (s *Store) SaveFetchedAd(data []byte) (string, error) {
 	})
 }
 
-// pruneFetchedAds leaves room in dir for one more.
+// isFetchedRef reports a name that SaveFetchedAd gives.
+func isFetchedRef(name string) bool {
+	raw, err := hex.DecodeString(name)
+	return err == nil && len(raw) == fetchedRefBytes
+}
+
+// pruneFetchedAds leaves room in dir for one more. A file with any other name is not Rolecall's, so
+// it stays.
 func (s *Store) pruneFetchedAds(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -71,7 +78,7 @@ func (s *Store) pruneFetchedAds(dir string) error {
 	var kept []fs.FileInfo
 	for _, entry := range entries {
 		info, err := entry.Info()
-		if err != nil || !info.Mode().IsRegular() || info.Name() == gitignoreFile {
+		if err != nil || !info.Mode().IsRegular() || !isFetchedRef(info.Name()) {
 			continue
 		}
 		kept = append(kept, info)
@@ -91,7 +98,7 @@ func (s *Store) pruneFetchedAds(dir string) error {
 // FetchedAd is the ad kept under ref, or ErrNoFetchedAd. ref comes from a client, so only
 // the shape SaveFetchedAd gives is looked for.
 func (s *Store) FetchedAd(ref string) ([]byte, error) {
-	if raw, err := hex.DecodeString(ref); err != nil || len(raw) != fetchedRefBytes {
+	if !isFetchedRef(ref) {
 		return nil, ErrNoFetchedAd
 	}
 	dir := filepath.Join(s.root, FetchedAdsDir)

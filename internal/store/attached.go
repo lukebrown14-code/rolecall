@@ -58,9 +58,10 @@ var (
 	errLinkedFolder = errors.New("is not a folder, or is a link to one")
 )
 
-// UnfinishedError reports a change that was made while a step after it failed: the file replaced
-// could not be cleared, or put back when the disk did not confirm the new one, or the disk did not
-// confirm that a file was deleted. An Undo is such a change too.
+// UnfinishedError reports a change that was made, all of it or a part, while a step failed: the
+// file replaced could not be cleared, or put back when the disk did not confirm the new one, or the
+// disk did not confirm that a file was deleted. An Undo is such a change too. It is the one way the
+// store says "done, but": Made tells whether the change is to be made again.
 type UnfinishedError struct {
 	InUse string // the name of the file in use, or "" when that cannot be read
 	// Kept is where a copy of the file replaced or deleted is, or "" when there was none.
@@ -71,11 +72,26 @@ type UnfinishedError struct {
 	Deleted string
 	// Detail, when set, says what happened in place of the rest.
 	Detail string
-	Cause  error // not unwrapped: its kind would say that nothing was changed
+	// Next is what is left to do, as a sentence, or "" when all of the change was made.
+	Next  string
+	Cause error // not unwrapped: its kind would say that nothing was changed
+}
+
+// Made reports that err is from a change that was made all the same, so it is not to be made
+// again. The text of err is then a warning.
+func Made(err error) bool {
+	left, ok := errors.AsType[*UnfinishedError](err)
+	return ok && left.Next == ""
 }
 
 func (e *UnfinishedError) Error() string {
-	const notFinished = "not finished: "
+	if e.Next != "" {
+		return "not finished: " + e.what() + ". " + e.Next
+	}
+	return "done, but not finished: " + e.what()
+}
+
+func (e *UnfinishedError) what() string {
 	inUse := "Rolecall cannot read which one is in use"
 	if e.InUse != "" {
 		inUse = "In use now: " + e.InUse
@@ -86,9 +102,9 @@ func (e *UnfinishedError) Error() string {
 	}
 	switch {
 	case e.Detail != "":
-		return notFinished + e.Detail
+		return e.Detail
 	case e.Deleted != "":
-		text := notFinished + e.Deleted + " was deleted, but the disk did not confirm it, so it may be back after a power cut"
+		text := "the disk did not confirm the deletion of " + e.Deleted + ", so a power cut may undo it"
 		if e.InUse != "" {
 			text += ". " + inUse
 		}
@@ -97,11 +113,18 @@ func (e *UnfinishedError) Error() string {
 		}
 		return text
 	case e.Both:
-		return notFinished + "the file was saved, but the one it replaces could not be checked or removed, so both may be there. " + inUse + copied
+		return "the file was saved, but the one it replaces could not be checked or removed, so both may be there. " + inUse + copied
 	case e.Kept != "":
-		return notFinished + "the new file is in place, but a later step failed. " + inUse + ". The one it replaces is in " + e.Kept
+		return "the new file is in place, but a later step failed. " + inUse + ". The one it replaces is in " + e.Kept
 	}
-	return notFinished + "the file was saved, but a later step failed. " + inUse
+	return "the file was saved, but a later step failed. " + inUse
+}
+
+// partlyDeleted is a deletion that stopped at the file left, with those of gone deleted.
+func partlyDeleted(gone []string, left, kept, next string, cause error) error {
+	names := strings.Join(gone, " and ")
+	return &UnfinishedError{InUse: left, Deleted: names, Kept: kept, Next: next, Cause: cause, Detail: fmt.Sprintf(
+		"%s could not be deleted, so it is still there. Deleted already: %s. A copy is in %s", left, names, kept)}
 }
 
 // Slot is one place that holds an attached file: a Document of an Application, or the
@@ -371,10 +394,14 @@ func (s *Store) attach(slot Slot, u Upload, was, kept string) (before *Upload, n
 	}
 	deleted, both := "", stopped != nil && old == nil && len(held) > 0
 	if stopped == nil {
-		if err := s.clear(dir, held); err != nil {
+		if gone, err := s.clear(dir, held); err != nil {
 			there, lookErr := stillThere(dir, held[0])
-			if there && s.fs().Remove(path) == nil {
-				// The old file will not go: the new one was taken away again rather than keep two.
+			if there && s.putFileBack(path, u.data, old) == nil {
+				// The old file will not go: the new one was taken away again, and what it had
+				// replaced is back, rather than keep two.
+				if len(gone) > 0 {
+					err = partlyDeleted(gone, held[0].Name, kept, "The new file was not attached. Attach it again", err)
+				}
 				return nil, nil, err
 			}
 			// A file that is not identified is left, and so is another one the Slot had.
@@ -392,7 +419,7 @@ func (s *Store) attach(slot Slot, u Upload, was, kept string) (before *Upload, n
 			}
 		}
 	}
-	notFinished := func(inUse string, cause error) error {
+	notFinished := func(inUse string, cause error) *UnfinishedError {
 		return &UnfinishedError{InUse: inUse, Kept: kept, Both: both, Deleted: deleted, Cause: cause}
 	}
 	// The folder is listed because the disk may spell the name otherwise: one that ignores
@@ -413,7 +440,9 @@ func (s *Store) attach(slot Slot, u Upload, was, kept string) (before *Upload, n
 		return nil, nil, ErrAttachedChanged // another process replaced it just now
 	}
 	if stopped != nil && i > 0 {
-		return before, newest(files), notFinished(newest(files).Name, stopped)
+		err := notFinished(newest(files).Name, stopped)
+		err.Next = "Make the same change again once that file can be removed"
+		return before, newest(files), err
 	}
 	if history != nil {
 		// A version left pending is settled by the next look at the history.
@@ -437,9 +466,30 @@ func displaced(path string, held []*Attached) (*earlierFile, error) {
 	}
 	i := sameEntry(path, info, len(held), func(i int) (string, os.FileInfo) { return held[i].Name, held[i].info })
 	if i < 0 {
-		return nil, fmt.Errorf("%w: something that Rolecall did not attach has it. Move that away first", ErrAttachedName)
+		return nil, takenName(path, info)
 	}
 	return readEarlier(filepath.Join(filepath.Dir(path), held[i].Name))
+}
+
+// takenName refuses the name of path, which the entry info has, and suggests a free one.
+func takenName(path string, info os.FileInfo) error {
+	kind := "a file"
+	switch {
+	case info.Mode()&os.ModeSymlink != 0:
+		kind = "a link"
+	case info.IsDir():
+		kind = "a folder"
+	}
+	ext := filepath.Ext(path)
+	free := path
+	for n := 2; ; n++ {
+		free = fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(path, ext), n, ext)
+		if there, err := lexists(free); err != nil || !there {
+			break
+		}
+	}
+	return fmt.Errorf("%w: %s that Rolecall did not attach is called %s already. Give yours another name, such as %s, or move that one away",
+		ErrAttachedName, kind, filepath.Base(path), filepath.Base(free))
 }
 
 // RemoveAttached deletes the Workspace's copy of the file a Slot holds; was is as for
@@ -467,7 +517,10 @@ func (s *Store) removeAttached(slot Slot, was string) (before *Upload, err error
 	if err != nil {
 		return nil, err
 	}
-	if err := s.clear(dir, held); err != nil {
+	if gone, err := s.clear(dir, held); err != nil {
+		if len(gone) > 0 {
+			err = partlyDeleted(gone, held[0].Name, where, removeAgain, err)
+		}
 		return nil, err
 	}
 	return before, s.confirmDeleted(filepath.Join(dir, held[0].Name), where)
@@ -522,21 +575,26 @@ func stillThere(dir string, a *Attached) (bool, error) {
 	return os.SameFile(info, a.info), nil
 }
 
-// clear deletes the files of held that are still there, the one that counts last.
-func (s *Store) clear(dir string, held []*Attached) error {
+// removeAgain is what is left to do when only an older file of a Slot was removed.
+const removeAgain = "Remove the attached file again"
+
+// clear deletes the files of held that are still there, the one that counts last. With an error,
+// gone are those it had deleted.
+func (s *Store) clear(dir string, held []*Attached) (gone []string, err error) {
 	for _, a := range slices.Backward(held) {
 		there, err := stillThere(dir, a)
 		if err != nil {
-			return err
+			return gone, err
 		}
 		if !there {
 			continue
 		}
 		if err := s.fs().Remove(filepath.Join(dir, a.Name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+			return gone, err
 		}
+		gone = append(gone, a.Name)
 	}
-	return nil
+	return nil, nil
 }
 
 // held lists the attached files of a Slot, newest first, and where they are. More than one

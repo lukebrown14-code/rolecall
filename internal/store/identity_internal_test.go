@@ -52,7 +52,7 @@ func TestAFailedLookupDeletesNothing(t *testing.T) {
 	real := identify
 	t.Cleanup(func() { identify = real })
 	identify = func(string) (os.FileInfo, error) { return nil, refused }
-	if err := s.clear(dir, []*Attached{{Name: "Old.pdf", info: info}}); !errors.Is(err, refused) {
+	if _, err := s.clear(dir, []*Attached{{Name: "Old.pdf", info: info}}); !errors.Is(err, refused) {
 		t.Errorf("clear = %v, want the lookup's failure", err)
 	}
 	if _, err := os.Stat(path); err != nil {

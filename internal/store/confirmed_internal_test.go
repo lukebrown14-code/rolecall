@@ -682,6 +682,16 @@ func guardedChanges() map[string]guardedChange {
 			loses: []string{"old notes with a note"},
 			now:   "old notes",
 		},
+		"replace a Fit": {
+			prepare: func(_ *testing.T, s *Store, folder string) error {
+				return s.ReplaceFit(folder, []byte("old reasons"), "Good")
+			},
+			change: func(_ *testing.T, s *Store, folder string) error {
+				return s.ReplaceFit(folder, []byte("new reasons"), "Poor")
+			},
+			loses: []string{"old reasons"},
+			now:   "new reasons",
+		},
 		"undo a job ad": {
 			prepare: func(_ *testing.T, s *Store, folder string) error {
 				return s.WriteDocument(folder, jdFile, []byte("new ad"))
@@ -827,7 +837,7 @@ func (c guardedChange) failsAt(t *testing.T, prepared string, at int, lasting bo
 	default:
 		c.checkDone(complain, after)
 	}
-	c.retry(t, s, disk, complain, err == nil || told)
+	c.retry(t, s, disk, complain, err == nil || Made(err))
 	return true
 }
 
@@ -877,7 +887,7 @@ func (w *watchedDisk) keptIn(place, text string) bool {
 	records := recordsOf(w.t, w.db)
 	folder := map[string]string{keptInHistory: versionsDir, keptBeside: previousDir}[place]
 	if folder == "" {
-		return place == keptDeleted && strings.Contains(records, base64.StdEncoding.EncodeToString([]byte(text)))
+		return (place == keptDeleted || strings.HasPrefix(place, "deleted item ")) && strings.Contains(records, base64.StdEncoding.EncodeToString([]byte(text)))
 	}
 	if place == keptInHistory && !strings.Contains(records, hexOf(sumDocument([]byte(text)))) {
 		return false

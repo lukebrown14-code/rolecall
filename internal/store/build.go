@@ -170,7 +170,8 @@ func (s *Store) ContactOmit(track string) ([]string, error) {
 
 // PublishPDF writes a built PDF to out/name in an Application folder, replacing one of
 // that name in one step, and returns where it is. An out/ or a meta.yml that is a symlink
-// is refused, meta.yml because AppendDraft comes next and would replace it.
+// is refused, meta.yml because AppendDraft comes next and would replace it. The path is returned
+// with an UnfinishedError too, as the PDF is then there.
 func (s *Store) PublishPDF(folder, name string, data []byte) (string, error) {
 	return writing(s, func(s *Store) (string, error) {
 		if err := s.applicationRecord(folder); err != nil {
@@ -185,8 +186,8 @@ func (s *Store) PublishPDF(folder, name string, data []byte) (string, error) {
 
 // PublishCVPDF writes cv/out/<cv>/name and removes that folder's other PDFs: a CV has
 // one, so an older one (a renamed Owner) is replaced. Each PDF that goes is first copied to
-// .previous/ there. On Windows the returned path can accompany a cleanup error when the new file
-// was written but the old one remains.
+// .previous/ there. The path is returned with an UnfinishedError too, and on Windows with a cleanup
+// error, when the new file was written but the old one remains.
 func (s *Store) PublishCVPDF(cv, name string, data []byte) (string, error) {
 	return writing(s, func(s *Store) (string, error) { return s.publishCVPDF(cv, name, data) })
 }
@@ -238,6 +239,9 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 	if left, ok := errors.AsType[*UnfinishedError](err); ok && before == nil && len(olds) > 0 {
 		left.Kept, left.Both = keptBeside, true // the older one has another name, and is still there
 	}
+	if unfinished(err) {
+		return path, err
+	}
 	if err != nil {
 		return "", err
 	}
@@ -249,7 +253,7 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 		if runtime.GOOS == windowsOS {
 			return path, err
 		}
-		return "", &UnfinishedError{InUse: name, Kept: keptBeside, Both: true, Cause: err}
+		return path, &UnfinishedError{InUse: name, Kept: keptBeside, Both: true, Cause: err}
 	}
 	return path, nil
 }
@@ -358,10 +362,10 @@ func (s *Store) publishPDF(folder, name string, data []byte) (string, error) {
 		}
 		d.source = sumDocument(source)
 	}
-	if err = d.publish(data, "Rolecall", "Generated PDF", privateFileMode); err != nil {
+	if err = d.publish(data, "Rolecall", "Generated PDF", privateFileMode); err != nil && !unfinished(err) {
 		return "", err
 	}
-	return filepath.Join(folder, outDir, name), nil
+	return filepath.Join(folder, outDir, name), err
 }
 
 // AppendDraft records that an Application's Documents were built: a Lead or Shortlisted Application becomes a

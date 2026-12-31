@@ -186,7 +186,7 @@ func (s *Store) EditApplication(folder string, edit ApplicationEdit, reason stri
 
 // EditNotes replaces notes.md with data while it holds the revision was ("" for none),
 // first keeping the text it replaces. It returns the version kept, 0 when there was nothing
-// to keep, and the revision notes.md holds now.
+// to keep, and the revision notes.md holds now, both with an UnfinishedError too.
 func (s *Store) EditNotes(folder string, data []byte, was, reason string) (version int64, now string, err error) {
 	err = s.exclusively(func(s *Store) error {
 		if err := s.applicationRecord(folder); err != nil {
@@ -212,10 +212,10 @@ func (s *Store) EditNotes(folder string, data []byte, was, reason string) (versi
 		now = after.Revision()
 		return s.writeNotes(folder, after, was, keptInHistory)
 	})
-	if err != nil {
+	if err != nil && !unfinished(err) {
 		return 0, "", err
 	}
-	return version, now, nil
+	return version, now, err
 }
 
 // keepChange stores data, what a change to the Application appID replaced, as a version.

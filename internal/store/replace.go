@@ -155,29 +155,13 @@ func (s *Store) exchange(path string, data []byte, mode os.FileMode, old *earlie
 	if !errors.Is(err, ErrNotDurable) {
 		return err
 	}
-	back := s.putFileBack(path, data, old)
-	if back == nil {
-		back = isBack(path, old)
-	}
-	if back != nil {
+	if back := s.putFileBack(path, data, old); back != nil {
 		if old == nil {
 			kept = ""
 		}
 		return &UnfinishedError{InUse: filepath.Base(path), Kept: kept, Cause: errors.Join(err, back)}
 	}
 	return err
-}
-
-// isBack is an error unless path has what old had, or nothing for a nil old.
-func isBack(path string, old *earlierFile) error {
-	now, err := readEarlier(path)
-	if err != nil {
-		return err
-	}
-	if (now == nil) != (old == nil) || old != nil && !bytes.Equal(now.data, old.data) {
-		return &os.PathError{Op: opWrite, Path: path, Err: errors.New("the older file is not back in its place")}
-	}
-	return nil
 }
 
 // sameEntry finds which of n files is the one at path, which info identifies: the one of exactly

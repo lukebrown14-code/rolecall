@@ -94,15 +94,16 @@ func (s *Store) PutEditBack(folder string, before, after EditFiles) error {
 		}
 		blank := FileBytes{data: withoutKey(after.Meta.data, keyJDCompleteness), has: true}
 		jdBack := now.JD.same(before.JD)
-		if jdBack {
+		var left error // of jd.md: once it is back the record follows, whether that is confirmed or not
+		if path := filepath.Join(folder, jdFile); jdBack && before.JD.has {
 			// An earlier try may have left it unconfirmed.
-			if err := s.alreadySaved(filepath.Join(folder, jdFile), keptInHistory); err != nil {
-				return err
-			}
+			left = s.alreadySaved(path, keptInHistory)
+		} else if jdBack && after.JD.has {
+			left = s.confirmDeleted(path, keptInHistory)
 		}
 		switch {
 		case jdBack && now.Meta.same(before.Meta):
-			return nil // already undone
+			return left // already undone
 		case !now.Meta.same(after.Meta) && !now.Meta.same(blank):
 			return &EditChangedError{File: metaFile}
 		case !jdBack && !now.JD.same(after.JD):
@@ -112,14 +113,13 @@ func (s *Store) PutEditBack(folder string, before, after EditFiles) error {
 			if err := s.putBack(folder, metaFile, blank, now.Meta); err != nil {
 				return err
 			}
-			// One that is not finished has put jd.md back, so the record follows.
-			left := s.putBack(folder, jdFile, before.JD, after.JD)
+			left = s.putBack(folder, jdFile, before.JD, after.JD)
 			if left != nil && !unfinished(left) {
 				return left
 			}
-			return cmp.Or(s.putBack(folder, metaFile, before.Meta, blank), left)
+			now.Meta = blank
 		}
-		return s.putBack(folder, metaFile, before.Meta, now.Meta)
+		return cmp.Or(s.putBack(folder, metaFile, before.Meta, now.Meta), left)
 	})
 }
 
