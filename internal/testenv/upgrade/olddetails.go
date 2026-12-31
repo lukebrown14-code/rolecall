@@ -62,12 +62,7 @@ func dayText(value string) string {
 	if strings.HasPrefix(value, "#") {
 		return ""
 	}
-	for i := 1; i < len(value); i++ {
-		if value[i] == '#' && (value[i-1] == ' ' || value[i-1] == '\t') {
-			return strings.TrimSpace(value[:i])
-		}
-	}
-	return value
+	return withoutComment(value)
 }
 
 // leftOut are the folders under jobs/ that hold no meta.yml, by slash path. Hidden folders,
