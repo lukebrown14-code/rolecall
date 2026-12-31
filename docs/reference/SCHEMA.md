@@ -798,7 +798,7 @@ screen edits its keys in place and keeps comments.
 |---|---|---|---|
 | `workspace` | string | `~/.rolecall/workspace` (first run) | Workspace folder path (`~` expanded); overridden for one run by `--dir` |
 | `editor` | string | `""` | External Editor command; empty falls back to `$VISUAL`, then `$EDITOR`, then `vi` |
-| `downloads` | string | `~/Downloads` | Destination folder for downloaded PDFs (`~` expanded) |
+| `downloads` | string | `~/Downloads` | Destination folder for downloaded PDFs (`~` expanded; a relative path is under the home folder) |
 | `plugin` | string | `""` | Path to `rolecall/plugin` (`~` expanded); empty falls back to `$ROLECALL_PLUGIN`, then a bundled `plugin` beside the binary |
 | `theme` | string | `system` | `system`, `light` or `dark`. Unknown values fall back to `system` with a warning |
 | `text_size` | int | `100` | Base type size: `100` or `120` (percent). Other values fall back to `100` with a warning |
