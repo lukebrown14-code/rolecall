@@ -100,9 +100,6 @@ func (r *applicationColumnsRow) sameRecord(o *applicationColumnsRow) bool {
 // write applies, and returns the Application it reads as.
 func (r *applicationColumnsRow) written(folder string) (Application, error) {
 	a, err := r.typed(folder)
-	if err == nil && len(a.StatusLog) == 0 {
-		err = fmt.Errorf("missing %w", errBrokenHistory)
-	}
 	if err == nil && r.get(keyFollowedUp) != "" && a.FollowedUp == "" {
 		// A read takes a bad followed_up as unset; a write does not store one.
 		err = errors.New("invalid followed_up date")
@@ -119,9 +116,6 @@ func rowFromText(folder string, text []byte) (*applicationColumnsRow, Applicatio
 	a := readApplication(folder, text)
 	if a.Malformed != nil {
 		return nil, a, a.Malformed
-	}
-	if len(a.StatusLog) == 0 {
-		return nil, a, fmt.Errorf("missing %w", errBrokenHistory)
 	}
 	args, err := applicationValues(a, strings.Split(string(text), "\n"))
 	if err != nil {

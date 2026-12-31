@@ -217,10 +217,11 @@ func TestTypedRowMatchesTextProjectionForDamagedRows(t *testing.T) {
 func TestTypedRowReportsBrokenHistory(t *testing.T) {
 	rows := fixtureRows(t)
 	for _, r := range rows {
-		missing := *r
-		missing.history = nil
-		if a := missing.application("/ws/jobs/SWE/x"); a.Malformed == nil || !strings.Contains(a.Malformed.Error(), "missing Status history") {
-			t.Fatalf("missing history read as %v", a.Malformed)
+		// No history is what an old Workspace's empty status_log imports as.
+		empty := *r
+		empty.history = nil
+		if a := empty.application("/ws/jobs/SWE/x"); a.Malformed != nil || a.Status != StatusLead {
+			t.Fatalf("empty history read as %s, %v", a.Status, a.Malformed)
 		}
 		gap := applicationColumnsRow{values: r.values, track: r.track}
 		gap.addHistory(1, StatusEntry{Status: StatusLead, At: "2026-01-02"})

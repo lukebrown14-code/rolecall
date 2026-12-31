@@ -110,6 +110,9 @@ is imported, every write to it is refused. File-writing rules for those records
 describe what older versions and tools wrote. New Workspaces omit those files.
 Managed file layout and Owner permissions still apply after migration.
 
+A record the import cannot read stops it, and nothing is changed. The message names the
+file, the line if one is at fault, what is wrong and what to do.
+
 Schema version: 1. A missing `schema` in `workspace.json` or `meta.yml` means 1 for
 pre-schema files. Readers refuse a newer schema and tell the Owner to upgrade Rolecall;
 they must not interpret files written for a format they do not know. A `meta.yml` with a
@@ -434,7 +437,9 @@ Each entry is a flow map on one line:
 - An exact repeat (same Status and `at`) is never written: a write that replaces the whole
   log (migration) keeps only the last copy, and `rolecall doctor` names any repeat already
   in a file.
-- An empty log (`status_log: []` or no entries) is read as `Lead`.
+- An empty log (`status_log: []`, `status_log:` with no entries, or no `status_log` key) is
+  read as `Lead`. The import keeps it empty, so the database has no Status entry and no date
+  is made up; the first move writes the first entry.
 - **Applied date** = `at` of the first `Applied` entry. It is never stored separately.
 - **Last change** = `at` of the last entry. Follow-up due is measured from it, or from
   `followed_up` when that day is later.

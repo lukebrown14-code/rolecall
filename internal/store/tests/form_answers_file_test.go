@@ -18,7 +18,7 @@ func TestAFormAnswersFileThatIsNotUTF8IsRefusedNamingThePath(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 
-	if err == nil || !strings.Contains(err.Error(), "profile/form-answers.yml: ") {
+	if err == nil || !strings.Contains(filepath.ToSlash(err.Error()), "profile/form-answers.yml: ") {
 		t.Errorf("err = %v, want one naming the path", err)
 	}
 }

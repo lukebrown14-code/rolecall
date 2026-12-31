@@ -94,6 +94,14 @@ func (s *Store) move(folder, status string, at time.Time, applicationID string) 
 // listing them all. An existing sent/ is never touched, so repeat calls are no-ops.
 func (s *Store) RecordSent(folder string) error {
 	return s.exclusively(func(s *Store) error {
+		a, err := s.writableApplication(folder)
+		if err != nil {
+			return err
+		}
+		if len(a.StatusLog) == 0 {
+			// Submitted files with no Status history are a broken record.
+			return errors.New("this Application has no Status history: move it to Applied, which also records what was sent")
+		}
 		made, err := s.recordSent(folder, time.Now(), "")
 		if made {
 			if err = s.registerSent(folder); err != nil {

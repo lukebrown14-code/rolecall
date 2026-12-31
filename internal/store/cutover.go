@@ -859,7 +859,7 @@ func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha
 				return nil
 			}
 			if !entry.Type().IsRegular() {
-				return fmt.Errorf("%s: expected regular Workspace file", rel)
+				return stopImport(path, &advised{err: errors.New("expected regular Workspace file"), do: fixLink})
 			}
 			input, err := os.Open(path)
 			if err != nil {
