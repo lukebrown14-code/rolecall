@@ -138,6 +138,7 @@ func newServer(options ...Option) (*Server, error) {
 	g.native = cfg.host != nil
 	s := &Server{listener: listener, gate: g, cfg: cfg, updates: cfg.updates}
 	s.updateContext, s.cancelUpdates = context.WithCancel(context.Background())
+	s.restoreUpdateOffer()
 	s.handler = g.protect(http.HandlerFunc(s.serveActive))
 	return s, nil
 }

@@ -1,6 +1,7 @@
 package screens_test
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"errors"
@@ -323,5 +324,19 @@ func TestUpdateOnlyRemovesRecordedCrashLeftoversWhenUnlocked(t *testing.T) {
 	}
 	if content, err := os.ReadFile(unrelated); err != nil || string(content) != "the Owner's file" {
 		t.Errorf("unrecorded file was changed or removed: %v", err)
+	}
+}
+
+func TestAnOversizedSignedChecksumListIsRefused(t *testing.T) {
+	u := newUpdating(t)
+	r := publish(u.key, offeredVersion)
+	r.files[checksumsFile] = append(r.files[checksumsFile], bytes.Repeat([]byte("\n"), 2<<20)...)
+	r.files[signatureFile] = ed25519.Sign(u.key, append([]byte("Rolecall release "+r.tag+"\n"), r.files[checksumsFile]...))
+	u.set(func() { u.release = r })
+	app := u.open()
+	app.checkFinds()
+	app.refuses(saysNotGenuine.MatchString)
+	if u.fetches() != 0 {
+		t.Error("downloaded the installer after the checksum list exceeded its own size limit")
 	}
 }

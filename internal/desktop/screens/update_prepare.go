@@ -19,13 +19,14 @@ import (
 )
 
 const (
-	prepareTimeout = 15 * time.Minute
-	maxUpdateBytes = 1 << 30
-	maxUpdateHops  = 10
-	checksumsName  = "checksums.txt"
-	signatureName  = "checksums.txt.sig"
-	updateHTTP     = "http"
-	updateHTTPS    = "https"
+	maxUpdateChecksumsSize = 1 << 20
+	prepareTimeout         = 15 * time.Minute
+	maxUpdateBytes         = 1 << 30
+	maxUpdateHops          = 10
+	checksumsName          = "checksums.txt"
+	signatureName          = "checksums.txt.sig"
+	updateHTTP             = "http"
+	updateHTTPS            = "https"
 )
 
 // The Owner fills these slots with the raw public keys. Empty slots trust no signatures.
@@ -113,7 +114,11 @@ func (a *app) prepareUpdate(request context.Context) (err error) {
 
 	// Recheck the exact release the Owner was offered. In particular, a stale notice
 	// cannot install a different version, an unfinished release or an older build.
-	found, err := u.fetch(ctx)
+	data, err := u.fetch(ctx)
+	var found releaseInfo
+	if err == nil {
+		found, err = u.parseReleases(data)
+	}
 	if err != nil {
 		return errors.New("Rolecall could not confirm which update is ready to download. Check for updates and try again.")
 	}
@@ -294,7 +299,7 @@ func (d *updateDownloads) smallFile(ctx context.Context, release releaseInfo, na
 
 func signedUpdateSum(ctx context.Context, client *updateDownloads, release releaseInfo, name string, keys []ed25519.PublicKey) ([sha256.Size]byte, error) {
 	var sum [sha256.Size]byte
-	sums, err := client.smallFile(ctx, release, checksumsName, maxReleaseSize)
+	sums, err := client.smallFile(ctx, release, checksumsName, maxUpdateChecksumsSize)
 	if err != nil {
 		return sum, err
 	}
