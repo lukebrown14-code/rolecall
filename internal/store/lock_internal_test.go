@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/fstest"
@@ -1048,4 +1049,104 @@ func TestALockFileThatWasDeletedIsNotTheLock(t *testing.T) {
 	if err != nil || asked != 2 {
 		t.Errorf("Exclusively = %v after asking %d times", err, asked)
 	}
+}
+
+// Programs that write without a break each get their turns: none is left waiting while the
+// others come back time after time. No order among them is promised, so what is counted is
+// how many writes of the others pass one that waits, and the bound is far above the few that
+// a stall of this machine could let by.
+func TestNoProgramWaitsLongWhileOthersKeepWriting(t *testing.T) {
+	first, _ := lockBench(t)
+	stores := []*Store{first}
+	for range 2 {
+		s, err := Open(first.Root())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		stores = append(stores, s)
+	}
+	for _, s := range stores {
+		// Slow to look again once it has found the lock had, as on a busy machine: it then has
+		// next to no chance of finding it free between two writes of one that takes it straight
+		// back.
+		s.lock.try = func(f *os.File) error {
+			err := tryLock(f)
+			if errors.Is(err, errLockHeld) {
+				time.Sleep(30 * time.Millisecond) // well within yieldFor
+			}
+			return err
+		}
+	}
+	const turns, bound = 12, 30
+	var written atomic.Int64 // writes made, by all
+	var unserved atomic.Int64
+	var tooLong atomic.Bool
+	unserved.Store(int64(len(stores)))
+	var wg sync.WaitGroup
+	for _, s := range stores {
+		wg.Go(func() {
+			// It goes on writing until the others have had their turns too.
+			for made := 0; unserved.Load() > 0 && !tooLong.Load(); {
+				asked := written.Load()
+				err := s.Exclusively(t.Context(), func(*Store) error {
+					if passed := written.Load() - asked; passed > bound && tooLong.CompareAndSwap(false, true) {
+						t.Errorf("%d writes of others passed one that was waiting", passed)
+					}
+					written.Add(1)
+					time.Sleep(5 * time.Millisecond)
+					return nil
+				})
+				if err != nil {
+					t.Error(err)
+					tooLong.Store(true)
+					return
+				}
+				if made++; made == turns {
+					unserved.Add(-1)
+				}
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// A place in line only orders those who wait. One that is never given up, as by a program
+// that keeps a lock of its own on it, delays a write and does not refuse it.
+func TestAPlaceInLineThatIsNeverGivenUpRefusesNoWrite(t *testing.T) {
+	s, _ := lockBench(t)
+	s.lock.wait = time.Second
+	release := takePlace(t, s)
+	defer release()
+	ran := false
+	if err := s.Exclusively(t.Context(), func(*Store) error { ran = true; return nil }); err != nil || !ran {
+		t.Errorf("ran %v, err %v", ran, err)
+	}
+}
+
+func TestACancelledWaitInLineEndsAtOnce(t *testing.T) {
+	s, _ := lockBench(t)
+	release := takePlace(t, s)
+	defer release()
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	began := time.Now()
+	err := s.Exclusively(ctx, func(*Store) error { t.Error("the change ran"); return nil })
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(began) > lockWait/2-time.Second {
+		t.Errorf("after %v: %v", time.Since(began), err)
+	}
+}
+
+// takePlace stands a program that is first in line for s's lock.
+func takePlace(t *testing.T, s *Store) (release func()) {
+	t.Helper()
+	f, err := s.lock.open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	try, leave := openPlace(f)
+	if err := try(); err != nil {
+		t.Fatal(err)
+	}
+	return func() { leave(); _ = f.Close() }
 }
