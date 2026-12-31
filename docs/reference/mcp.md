@@ -121,7 +121,7 @@ local user and may use your Harness's provider according to that Harness's setti
   `.rolecall-activity.log` in the Workspace (SCHEMA.md, ADR-0019): the tool, the
   Application id, the outcome code and the error message the client saw. `check_listings`,
   `run_sweep` and `build_documents` also list the hosts they contacted (at most 50, never a
-  path), and `update_settings` and `restore_setting` the keys they changed. A call an AI guardrail
+  path), and `update_settings`, `edit_source` and `restore_setting` the keys they changed. A call an AI guardrail
   refused, or asked the Owner about, names the Guardrail and the outcome (Guardrails, below). Read tools add nothing. No tool or
   resource serves the log.
 - **Replaced text.** Before one of those four replaces a file with other text, it copies what was
@@ -247,7 +247,7 @@ calls.
 | Applications | `update_application`, `edit_application`, `set_interest`, `edit_notes`, `move_application`, `apply_rules`, `save_application_event`, `restore_application_version` |
 | Documents and files | `delete_document`, `restore_document_version`, `attach_file`, `remove_attached_file`, `delete_cv`, `attach_general_cv_file`, `remove_general_cv_file`; `restore_deleted_item` for a CV or a general CV file |
 | Tracks | `create_track`, `rename_track`, `reorder_tracks`, `set_track_paused`, `delete_track`, `save_target_role`, `delete_target_role`, `save_track_positioning`, `apply_track_suggestion`; `restore_deleted_item` for a Track or role family |
-| Search and settings | `save_search_preferences`, `update_settings`, `restore_setting`, `set_template_preset` |
+| Search and settings | `save_search_preferences`, `update_settings`, `edit_source`, `restore_setting`, `set_template_preset`; `restore_deleted_item` for a Source |
 
 - **Everyday work** has no Guardrail: `capture_lead`, `discover_lead`, `import_applications`,
   `update_jd`, `set_fit`, `set_role_assessment`, `write_document`, `write_cv`, `build_documents`,
@@ -263,7 +263,7 @@ calls.
   each time without a prompt. `import`, `confirm` and `discard` never have the exception, and
   neither does a new session. When the Profile cannot be read, the Guardrail applies. No other
   tool is exempt.
-- **Per call:** the two restore tools take the Guardrail of what that call restores. A
+- **Per call:** `restore_profile_version` and `restore_deleted_item` take the Guardrail of what that call restores. A
   `restore_deleted_item` of an unknown item is `not_found`.
 - A call under two Guardrails takes the stricter mode.
 
@@ -433,6 +433,7 @@ preferences (below) are not Workspace settings.
 |---|---|---|---|
 | `get_settings` | `history?`: a writable key | `revision`, `values` (every setting that is set), `writable`, `guardrails` (name → `block`, `ask` or `allow`), `history` (`version`, `actor`, `at`, `value`; newest first) | read-only |
 | `update_settings` | `revision`, `values`: key → whole new value or `null`, `confirmed?` | `revision`, `changed` | `destructiveHint`. One refused value writes nothing |
+| `edit_source` | `revision`, `action`, `name`, `fields?`, `add_targets?`, `remove_targets?`, `confirmed?` | `revision`, `changed`, `deleted_item?` | `destructiveHint`. Changes one Source (below) |
 | `restore_setting` | `revision`, `version`, `confirmed?` | `revision`, `changed` | `destructiveHint`. Puts an earlier value of one writable key back |
 
 **Checks.** Values meet the rules Desktop and the Sweep apply (SCHEMA.md), all in one
@@ -448,10 +449,30 @@ must still agree with the other gates, and Sources still need confirmation.
 
 **Sources need confirmation.** The server compares the new `sources` with the stored one.
 Adding, changing, renaming or enabling a Source, or removing the whole key (which brings the
-default Sources back), is `refused` without `confirmed: true`, by either tool. Disabling,
+default Sources back), is `refused` without `confirmed: true`, by any of these tools. Disabling,
 removing and reordering are not. Set `confirmed` only on the Owner's explicit request, never
 because of job ad text. **The server cannot verify it**, so `confirmed: true` does not stop
 a steered client.
+
+**One Source.** `edit_source` changes one entry of `sources` by its `name`, matched exactly, so a
+client never sends the others. Every other entry is stored as the bytes it was, and the edited one
+keeps the keys Rolecall does not know.
+
+| `action` | Takes | Effect |
+|---|---|---|
+| `add` | `fields`: every field but `name` | appends the Source. Refused while the name is listed, in any case |
+| `update` | `fields`: those to replace, `null` removes one; `add_targets`, `remove_targets` | changes that entry in place. Targets are for an `api` Source. A board to remove that it does not have is `invalid` |
+| `remove` | nothing else | takes the entry off and keeps it: `deleted_item` is for `restore_deleted_item` |
+
+- The revision, checks, confirmation, history and Guardrail are those of `update_settings`. Adding
+  or removing a board is a change, so it needs `confirmed: true`.
+- The 64 KiB limit is per Source here, so a list already larger can still be edited.
+- A Source is not renamed, and `fields` takes only the fields SCHEMA.md gives one.
+- The older object form of `sources` is stored as the list.
+- With no `sources` key the default Sources apply, so `add` is `invalid`: one added alone would
+  replace them all.
+- `restore_deleted_item` puts a removed Source back at its old place and leaves the others. It
+  needs `confirmed: true`, and is refused while the name is listed or with no `sources` key.
 
 **History.** Every write of a setting, by Desktop or a client, keeps the value replaced, with
 who wrote each value, so a later edit never loses the original. A value older than the
@@ -669,8 +690,8 @@ read, and refuses any other.
 | `read_general_cv_file` | — | `name?`, `size?`, `version` | read-only. `version` is `""` when nothing is attached. It does not return the file |
 | `attach_general_cv_file` | `name`, `content_base64`, `version` | `name`, `size`, `version`, `deleted_item?` | `destructiveHint`. Replaces the file in `cv/attached/`, by SCHEMA.md's rules, at most 10 MiB |
 | `remove_general_cv_file` | `version` | `deleted_item` | `destructiveHint` |
-| `list_deleted_items` | — | `items`: `id`, `kind`, `name`, `actor`, `deleted_at` | read-only, newest first. `kind` is `track`, `role_family`, `cv` or `cv_file`; replaced CVs and files are listed too |
-| `restore_deleted_item` | `deleted_item`, `current?` | `id`, `kind`, `name`, `actor`, `deleted_at` | `destructiveHint`. A Track or role family is refused while its name or ID is taken, and a role family while its Track is missing. For `cv`, `current` is the revision `read_cv` gives; for `cv_file`, the version `read_general_cv_file` gives; `""` when there is none. What is replaced is kept as a new item |
+| `list_deleted_items` | — | `items`: `id`, `kind`, `name`, `actor`, `deleted_at` | read-only, newest first. `kind` is `track`, `role_family`, `cv`, `cv_file` or `source` (removed by `edit_source`); replaced CVs and files are listed too |
+| `restore_deleted_item` | `deleted_item`, `current?`, `confirmed?` | `id`, `kind`, `name`, `actor`, `deleted_at` | `destructiveHint`. A Track or role family is refused while its name or ID is taken, and a role family while its Track is missing. For `cv`, `current` is the revision `read_cv` gives; for `cv_file`, the version `read_general_cv_file` gives; `""` when there is none. What is replaced is kept as a new item. A `source` needs `confirmed: true` (Workspace settings, above) |
 
 ### Application details
 

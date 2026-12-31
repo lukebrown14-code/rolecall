@@ -156,7 +156,7 @@ def test_a_skill_reading_an_ad_treats_its_text_as_data(name):
         "get_application", "edit_application", "set_interest", "read_application_file", "edit_notes",
         "application_history", "restore_application_version", "move_application",
     )),
-    ("settings", ("get_settings", "update_settings", "restore_setting", "get_search_preferences")),
+    ("settings", ("get_settings", "update_settings", "edit_source", "restore_setting", "get_search_preferences")),
     ("find-jobs", ("lookup_discovery", "discover_lead", "get_search_preferences", "list_sources", "run_sweep", "read_sweep_report", "check_listings", "check_rules", "apply_rules", "check_workspace")),
 ])
 def test_each_skill_calls_its_tools(name, calls):
