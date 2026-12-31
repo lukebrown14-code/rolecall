@@ -54,7 +54,7 @@ func TestWindowsAnotherAccountCanReadNothing(t *testing.T) {
 		t.Errorf("notes = %q", notes)
 	}
 	backup, restored, fresh := filepath.Join(base, "backup"), filepath.Join(base, "restored"), filepath.Join(base, "fresh")
-	if note, err := s.BackupReport(backup); err != nil || note != "" {
+	if note, err := s.BackupReport(backup); err != nil || note.String() != "" {
 		t.Fatalf("backup: %q, %v", note, err)
 	}
 	if report, err := store.RestoreBackupReport(backup, restored); err != nil || report.Exposed != "" {

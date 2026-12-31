@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -44,6 +45,7 @@ const (
 	keptChanging = "it kept changing, so the backup holds one reading of it"
 	appearedLate = "it appeared while the backup was being saved"
 	movedAway    = "it was moved or removed while the backup was being saved"
+	changedKind  = "it changed between a file, a folder and a link while the backup was being saved"
 	noFile       = "it is not a file, folder or link"
 	notRolecalls = "it is not one of Rolecall's files"
 )
@@ -152,6 +154,102 @@ type wholeCopy struct {
 	// aliases are names in the backup for what at the folder's root has the name of a file
 	// of the backup's own.
 	aliases map[string]string
+	// seen is every name and kind that a look at the folder had.
+	seen map[seenEntry]bool
+}
+
+// seenEntry is a name, with slashes, and what was there: heldFile, heldFolder, heldLink, or
+// notHeld for anything else.
+type seenEntry struct{ name, kind string }
+
+func kindOf(mode fs.FileMode) string {
+	switch {
+	case mode.IsDir():
+		return heldFolder
+	case mode.IsRegular():
+		return heldFile
+	case mode&fs.ModeSymlink != 0:
+		return heldLink
+	}
+	return notHeld
+}
+
+func (w *wholeCopy) note(name string, mode fs.FileMode) {
+	if w.seen == nil {
+		w.seen = map[seenEntry]bool{}
+	}
+	w.seen[seenEntry{name, kindOf(mode)}] = true
+}
+
+// look notes what is in the folder without reading a file. A backup takes it before anything is
+// copied, so that account can name what is gone by the time it is.
+func (w *wholeCopy) look() error {
+	return filepath.WalkDir(w.root, func(path string, entry fs.DirEntry, walkErr error) error {
+		rel, err := filepath.Rel(w.root, path)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return walkErr
+		}
+		if walkErr != nil {
+			return nil // a folder that cannot be read, noted already
+		}
+		name := filepath.ToSlash(rel)
+		w.note(name, entry.Type())
+		if w.partsOnly && entry.IsDir() && !workspacePart(name) {
+			return fs.SkipDir
+		}
+		return nil
+	})
+}
+
+// account makes held, what a backup holds, name everything that a look had and it does not hold
+// as that kind of thing.
+func (w *wholeCopy) account(held map[string]backupEntry) {
+	for _, s := range slices.SortedFunc(maps.Keys(w.seen), func(a, b seenEntry) int {
+		return cmp.Or(strings.Compare(a.name, b.name), strings.Compare(a.kind, b.kind))
+	}) {
+		e, ok := held[s.name]
+		switch {
+		case !ok && !leftover(s):
+			held[s.name] = backupEntry{kind: notHeld, stored: w.stored(filepath.FromSlash(s.name)), why: movedAway}
+		case ok && e.why == "" && e.kind != s.kind:
+			e.why = changedKind
+			held[s.name] = e
+		}
+	}
+}
+
+// stagingName is what mkdirStaging calls the folder that sent/ is built in.
+var stagingName = regexp.MustCompile("^" + regexp.QuoteMeta(sentStagingPrefix) + "[0-9a-f]{8}$")
+
+// leftover reports what Rolecall makes only to rename or remove, or leaves out on purpose: by the
+// exact name it gives it, in a place where it makes it.
+func leftover(s seenEntry) bool {
+	parts := strings.Split(s.name, "/")
+	top, base, last := parts[0], parts[len(parts)-1], len(parts)-1
+	file, folder := s.kind == heldFile, s.kind == heldFolder
+	// A temporary folder of an import, and what is in it.
+	if stageNames.MatchString(top) && (folder || last > 0) {
+		return true
+	}
+	// sent/ while it is built in an Application folder, jobs/<Track>/<name>, and what is in it.
+	const inApplication = 3
+	for i := inApplication; top == jobsSegment && i <= last; i++ {
+		if stagingName.MatchString(parts[i]) && (folder || i < last) {
+			return true
+		}
+	}
+	switch {
+	case !file:
+		return false
+	case tempNames.MatchString(base):
+		return last == 0 || rolecallKeeps(top)
+	case slices.Contains(databaseFiles[1:], base):
+		return last == 0 || last == 1 && top == originalDir
+	}
+	return last == 0 && slices.Contains([]string{lockFile, updateUseFile, updateWorkspaceID, privacySeenFile}, base)
 }
 
 func newWholeCopy(root string, extraReserved ...string) (*wholeCopy, error) {
@@ -224,6 +322,9 @@ func (w *wholeCopy) copyListed(stage string) (map[string]backupEntry, error) {
 			return walkErr
 		}
 		name := filepath.ToSlash(rel)
+		if walkErr == nil {
+			w.note(name, entry.Type())
+		}
 		if walkErr != nil {
 			// A folder, listed and made a moment ago.
 			e := found[name]
@@ -315,9 +416,7 @@ var backupListed func()
 
 // copyTo copies the folder to stage, and starts again when files change meanwhile: an Editor
 // or another program does not take the Workspace lock. keep names what is in stage already.
-// What any reading had and the backup does not hold is listed too.
 func (w *wholeCopy) copyTo(stage string, keep []string) (map[string]backupEntry, error) {
-	seen := map[string]backupEntry{} // what any reading had
 	for try := 1; ; try++ {
 		held, err := w.copyListed(stage)
 		if err != nil {
@@ -327,19 +426,10 @@ func (w *wholeCopy) copyTo(stage string, keep []string) (map[string]backupEntry,
 			backupListed()
 		}
 		now, err := w.copyListed("")
-		if err != nil {
-			return nil, err
+		if err != nil || maps.Equal(held, now) {
+			return held, err
 		}
-		maps.Copy(seen, held)
-		maps.Copy(seen, now)
-		same := maps.Equal(held, now)
-		if !same && try < copyTries {
-			if err := emptyBut(stage, keep); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if !same {
+		if try == copyTries {
 			for name, e := range now {
 				was, ok := held[name]
 				switch {
@@ -350,31 +440,12 @@ func (w *wholeCopy) copyTo(stage string, keep []string) (map[string]backupEntry,
 					held[name] = was
 				}
 			}
+			return held, nil
 		}
-		for name, e := range seen {
-			if _, ok := held[name]; !ok && !temporary(name) {
-				held[name] = backupEntry{kind: notHeld, stored: e.stored, why: movedAway}
-			}
-		}
-		return withFolders(held), nil
-	}
-}
-
-// temporary reports a file or folder that Rolecall makes to rename or remove at once.
-func temporary(name string) bool {
-	return slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool {
-		return strings.HasPrefix(part, stagedPrefix) || strings.HasPrefix(part, sentStagingPrefix)
-	})
-}
-
-// withFolders drops what appeared in a folder that is not held: the folder's own line says so.
-func withFolders(held map[string]backupEntry) map[string]backupEntry {
-	for _, name := range slices.Sorted(maps.Keys(held)) {
-		if i := strings.LastIndex(name, "/"); i > 0 && held[name[:i]].kind != heldFolder {
-			delete(held, name)
+		if err := emptyBut(stage, keep); err != nil {
+			return nil, err
 		}
 	}
-	return held
 }
 
 func emptyBut(dir string, keep []string) error {
@@ -420,10 +491,10 @@ func (w *wholeCopy) gaps(list backupList) error {
 // fix is what the Owner can do about an entry that is not held in full.
 func (e backupEntry) fix() string {
 	switch {
+	case slices.Contains([]string{keptChanging, appearedLate, movedAway, changedKind}, e.why):
+		return "Close the program that is changing it."
 	case e.kind == heldLink:
 		return "Put the file or folder it leads to in its place."
-	case e.why == keptChanging || e.why == appearedLate || e.why == movedAway:
-		return "Close the program that is changing it."
 	case e.why == noFile:
 		return "Move it out of the Workspace folder."
 	}
@@ -563,9 +634,11 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading, reuse bool,
 		}
 		var sqlite, keep []string
 		database := map[string]backupEntry{} // rolecall.sqlite, when it is copied apart
-		if s.db == nil {
-			w.partsOnly = !knownWorkspace(root)
-		} else {
+		w.partsOnly = s.db == nil && !knownWorkspace(root)
+		if err := w.look(); err != nil {
+			return err
+		}
+		if s.db != nil {
 			sum, err := copyDatabase(s.db, stage, true)
 			if err != nil {
 				return err
@@ -621,6 +694,7 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading, reuse bool,
 			return err
 		}
 		maps.Copy(saved.list.entries, database)
+		w.account(saved.list.entries)
 		if err := errors.Join(w.gaps(saved.list), atStep(w.root, stepCopied)); err != nil {
 			return err
 		}
@@ -972,7 +1046,10 @@ func (w *wholeCopy) earlier(dest string, version int, database map[string]backup
 	same := func(list backupList) (bool, error) {
 		now, err := w.copyListed("")
 		maps.Copy(now, database)
-		return maps.Equal(now, list.entries), err
+		// Nor may anything have been there since this save started that the backup does not name.
+		accounted := maps.Clone(list.entries)
+		w.account(accounted)
+		return maps.Equal(now, list.entries) && maps.Equal(accounted, list.entries), err
 	}
 	for _, sibling := range slices.Backward(siblings) {
 		if !sibling.IsDir() || !strings.HasPrefix(sibling.Name(), prefix) {

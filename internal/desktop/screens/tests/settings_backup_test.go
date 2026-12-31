@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
@@ -402,4 +403,36 @@ func TestCopyToDefaultWorkspace(t *testing.T) {
 	if desktop.server.WorkspaceRoot() != root {
 		t.Fatal("changed open workspace")
 	}
+}
+
+// With very many files the screen says how many and what to do, and folds the names away.
+func TestTheBackupScreensFoldAwayVeryManyNames(t *testing.T) {
+	t.Parallel()
+	root := restartWorkspace(t)
+	s := openProduction(t, root)
+	m := signedInMover(t, startWithStore(t, s), root)
+	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	elsewhere := t.TempDir()
+	var names []string
+	for i := range 25 {
+		names = append(names, fmt.Sprintf("link-%02d", i))
+		if err := os.Symlink(elsewhere, filepath.Join(root, names[i])); err != nil {
+			t.Skip("no links on this system", err)
+		}
+	}
+	backup := filepath.Join(t.TempDir(), "backup")
+	check := func(page, first string) {
+		t.Helper()
+		says(t, page, first, "25 files or folders", "<details>", "<summary>")
+		if count, details := strings.Index(page, "25 files or folders"), strings.Index(page, "<details>"); count > details {
+			t.Error("the count comes after the names")
+		}
+		for _, name := range names {
+			if !strings.Contains(page, "<li>"+name+" (") {
+				t.Errorf("%s is not listed", name)
+			}
+		}
+	}
+	check(desktop.post("/settings/backup", url.Values{"destination": {backup}}), "Backup saved")
+	check(desktop.post("/settings/restore", url.Values{"source": {backup}, "destination": {filepath.Join(t.TempDir(), "restored")}}), "Restored")
 }

@@ -17,11 +17,11 @@ func saveBackup(t *testing.T, root string) (backup, note string) {
 	t.Helper()
 	s := openAndClose(t, root)
 	backup = filepath.Join(t.TempDir(), "saved")
-	note, err := s.BackupReport(backup)
+	said, err := s.BackupReport(backup)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return backup, note
+	return backup, said.String()
 }
 
 func TestSaveBackupHoldsEveryFileOfTheWorkspace(t *testing.T) {
@@ -271,7 +271,7 @@ func TestEveryFileThatIsNotHeldIsNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range names {
-		if !strings.Contains(saved, name+" (") {
+		if !strings.Contains(saved.String(), name+" (") {
 			t.Errorf("Save backup does not name %s: %q", name, saved)
 		}
 		if !strings.Contains(report.Note(), name+" (") {
@@ -291,5 +291,46 @@ func TestANoteNamedLikeTheUpdateMarkIsReportedAtRestore(t *testing.T) {
 	}
 	if !slices.Equal(report.Unlisted, []string{"rolecall-update-backup.txt"}) {
 		t.Errorf("unlisted = %q", report.Unlisted)
+	}
+}
+
+func TestAFolderTakenForABackupSaysWhatToDoInEitherCase(t *testing.T) {
+	root := copyOf(t, lastRelease)
+	openAndClose(t, root)
+	putText(t, filepath.Join(root, "rolecall-backup.sha256"), "mine")
+	s, err := store.OpenWorkspace(root)
+	if err == nil {
+		_ = s.Close()
+		t.Fatal("opened")
+	}
+	for _, want := range []string{"rolecall-backup.sha256", "restore this backup to a new Workspace", "file of your own, rename it"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want %q", err, want)
+		}
+	}
+}
+
+func TestALinkFollowsTheOwnersFileThatRestoreRenames(t *testing.T) {
+	root := copyOf(t, lastRelease)
+	s := openAndClose(t, root)
+	putText(t, filepath.Join(root, "rolecall-backup.sha256"), "mine")
+	putText(t, filepath.Join(root, "notes", "keep.txt"), "also mine")
+	for link, target := range map[string]string{"sums": "rolecall-backup.sha256", "notes/sums": "../rolecall-backup.sha256"} {
+		if err := os.Symlink(filepath.FromSlash(target), filepath.Join(root, filepath.FromSlash(link))); err != nil {
+			t.Skip("no links on this system", err)
+		}
+	}
+	backup := filepath.Join(t.TempDir(), "saved")
+	if err := s.Backup(backup); err != nil {
+		t.Fatal(err)
+	}
+	restored := filepath.Join(t.TempDir(), "restored")
+	if err := store.RestoreBackup(backup, restored); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range []string{"sums", "notes/sums"} {
+		if got := fileText(t, filepath.Join(restored, filepath.FromSlash(link))); got != "mine" {
+			t.Errorf("%s = %q", link, got)
+		}
 	}
 }

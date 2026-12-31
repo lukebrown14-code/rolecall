@@ -2,13 +2,14 @@ package screens
 
 import (
 	"errors"
-	"html"
+	"fmt"
 	"html/template"
 	"io"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -165,22 +166,49 @@ func newBackupChild(parent, stem string, protected ...string) (string, error) {
 	}
 }
 
-func (a *app) saveBackup(w http.ResponseWriter, r *http.Request) {
-	note, err := a.workspace.BackupReport(r.PostFormValue("destination"))
-	backupResult(w, err, strings.TrimSpace("Backup saved. "+note))
-}
-
-func (a *app) restoreBackup(w http.ResponseWriter, r *http.Request) {
-	report, err := store.RestoreBackupReport(r.PostFormValue("source"), r.PostFormValue("destination"), a.workspace.Root())
-	backupResult(w, err, "Restored to a new folder. "+report.Note()+"Your current Workspace is still open. Start Rolecall with --dir and the new path to switch.")
-}
-
-func backupResult(w http.ResponseWriter, err error, message string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err != nil {
-		message = err.Error()
+func (a *app) saveBackup(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		note, err := a.workspace.BackupReport(r.PostFormValue("destination"))
+		backupResult(w, t, err, "Backup saved. "+note.Rest+" ", note.Lists, "")
 	}
-	_, _ = io.WriteString(w, html.EscapeString(message))
+}
+
+func (a *app) restoreBackup(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		report, err := store.RestoreBackupReport(r.PostFormValue("source"), r.PostFormValue("destination"), a.workspace.Root())
+		backupResult(w, t, err, "Restored to a new folder. "+report.Rest(), report.Lists(),
+			"Your current Workspace is still open. Start Rolecall with --dir and the new path to switch.")
+	}
+}
+
+// manyNames is the most names that a message gives in its sentence.
+const manyNames = 20
+
+// backupMessage is what a backup or a restore says: the sentences, and below them the names of
+// the files there are very many of.
+type backupMessage struct {
+	Says   string
+	Folded []store.FileList
+}
+
+// backupResult writes before, lists and after, or err. Of a list with very many names, the
+// sentences say how many and what to do, and the names are folded away.
+func backupResult(w http.ResponseWriter, t *template.Template, err error, before string, lists []store.FileList, after string) {
+	if err != nil {
+		draw(w, t, "backup-result", backupMessage{Says: err.Error()})
+		return
+	}
+	says, message := before, backupMessage{}
+	for _, l := range lists {
+		if len(l.Names) <= manyNames {
+			says += l.Sentence()
+			continue
+		}
+		says += fmt.Sprintf("%s: %d files or folders. %s ", l.Says, len(l.Names), l.Then)
+		message.Folded = append(message.Folded, l)
+	}
+	message.Says = strings.Join(strings.Fields(says+after), " ")
+	draw(w, t, "backup-result", message)
 }
 
 const portableExportPath = "/settings/export"
@@ -228,38 +256,38 @@ func (a *app) portableExport(w http.ResponseWriter, q *http.Request, downloads *
 
 // copyToDefault leaves both the open Workspace and the machine setting alone
 // until the Owner explicitly switches to the verified copy.
-func (a *app) copyToDefault(w http.ResponseWriter, _ *http.Request) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		backupResult(w, err, "")
-		return
-	}
-	dest := configfile.DefaultWorkspace(home)
-	if _, err = os.Lstat(dest); !os.IsNotExist(err) {
-		if err == nil {
-			err = errors.New("Default Workspace already exists")
+func (a *app) copyToDefault(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			backupResult(w, t, err, "", nil, "")
+			return
 		}
-		backupResult(w, err, "")
-		return
+		dest := configfile.DefaultWorkspace(home)
+		if _, err = os.Lstat(dest); !os.IsNotExist(err) {
+			if err == nil {
+				err = errors.New("Default Workspace already exists")
+			}
+			backupResult(w, t, err, "", nil, "")
+			return
+		}
+		parent := filepath.Join(filepath.Dir(dest), "backups")
+		const backupDirMode = 0o700
+		if err = os.MkdirAll(parent, backupDirMode); err != nil {
+			backupResult(w, t, err, "", nil, "")
+			return
+		}
+		backup, err := newBackupChild(parent, "before-move", a.workspace.Root())
+		var note store.BackupNote
+		if err == nil {
+			note, err = a.workspace.BackupReport(backup)
+		}
+		if err != nil {
+			backupResult(w, t, err, "", nil, "")
+			return
+		}
+		report, err := store.RestoreBackupReport(backup, dest, a.workspace.Root())
+		backupResult(w, t, err, "Verified a copy at "+dest+". "+note.Rest+" "+report.Rest(),
+			slices.Concat(note.Lists, report.Lists()), "Use Folders and editor → Switch Workspace to open it, then restart AI clients.")
 	}
-	parent := filepath.Join(filepath.Dir(dest), "backups")
-	const backupDirMode = 0o700
-	if err = os.MkdirAll(parent, backupDirMode); err != nil {
-		backupResult(w, err, "")
-		return
-	}
-	backup, err := newBackupChild(parent, "before-move", a.workspace.Root())
-	note := ""
-	if err == nil {
-		note, err = a.workspace.BackupReport(backup)
-	}
-	if err != nil {
-		backupResult(w, err, "")
-		return
-	}
-	report, err := store.RestoreBackupReport(backup, dest, a.workspace.Root())
-	if note != "" {
-		note += " "
-	}
-	backupResult(w, err, "Verified a copy at "+dest+". "+note+report.Note()+"Use Folders and editor → Switch Workspace to open it, then restart AI clients.")
 }

@@ -71,29 +71,71 @@ func (s *Store) Backup(dest string) error {
 	return err
 }
 
-// BackupReport is Backup, and says what the Owner must know of the backup, or "": what it does not
-// hold in full, who can read it, and that its disk cannot confirm it.
-func (s *Store) BackupReport(dest string) (note string, err error) {
+// FileList is files that the Owner is told of by name after a backup or a restore.
+type FileList struct {
+	// Says is what happened to them, and Then what to do about them or where else they are
+	// listed.
+	Says, Then string
+	Names      []string
+}
+
+// Sentence is the list in one sentence or two, with a space after.
+func (l FileList) Sentence() string {
+	return l.Says + ": " + strings.Join(l.Names, ", ") + ". " + l.Then + " "
+}
+
+func sentences(lists []FileList) string {
+	var all strings.Builder
+	for _, l := range lists {
+		all.WriteString(l.Sentence())
+	}
+	return all.String()
+}
+
+// BackupNote is what the Owner must know of a backup.
+type BackupNote struct {
+	// Rest is what there is to say besides the Lists, or "".
+	Rest string
+	// Lists are the files it does not hold in full.
+	Lists []FileList
+}
+
+// String is the whole note, or "" when there is nothing to say.
+func (n BackupNote) String() string {
+	return strings.TrimSpace(n.Rest + " " + sentences(n.Lists))
+}
+
+// BackupReport is Backup, and says what the Owner must know of the backup: what it does not hold
+// in full, who can read it, and that its disk cannot confirm it.
+func (s *Store) BackupReport(dest string) (note BackupNote, err error) {
 	made, err := s.backup(dest)
 	if err != nil {
-		return "", err
+		return note, err
 	}
-	note = private.Note("This backup", made.exposed)
+	note.Rest = private.Note("This backup", made.exposed)
 	if made.unconfirmed {
-		note = strings.TrimSpace(note + " " + unconfirmedNote("backup", "the Workspace or another backup"))
+		note.Rest = strings.TrimSpace(note.Rest + " " + unconfirmedNote("backup", "the Workspace or another backup"))
 	}
 	if made.journal != "" {
-		note = strings.TrimSpace(note + " The backup kept the remaining SQLite journal as " + made.journal + ".")
+		note.Rest = strings.TrimSpace(note.Rest + " The backup kept the remaining SQLite journal as " + made.journal + ".")
 	}
 	if missed := made.list.notHeld(); len(missed) > 0 {
-		names := make([]string, len(missed))
-		for i, n := range missed {
-			names[i] = n.Path + " (" + n.Why + ")"
-		}
-		note = strings.TrimSpace(note + " The backup does not hold these in full: " + allNames(names) +
-			". " + backupListName + " in the backup lists them all.")
+		note.Lists = []FileList{{
+			Says:  "The backup does not hold these in full",
+			Then:  "Keep your own copy of any you need. " + backupListName + " in the backup lists them all.",
+			Names: withReasons(missed),
+		}}
 	}
 	return note, nil
+}
+
+// withReasons is each of files as a message names it.
+func withReasons(files []NotHeld) []string {
+	names := make([]string, len(files))
+	for i, n := range files {
+		names[i] = DisplayText(n.Path + " (" + n.Why + ")")
+	}
+	return names
 }
 
 // unconfirmedNote tells the Owner that a copy is on a disk that cannot confirm it, and what to
@@ -206,6 +248,9 @@ func (s *Store) backup(dest string) (made savedCopy, err error) {
 		if err != nil {
 			return err
 		}
+		if err := w.look(); err != nil {
+			return err
+		}
 		db := filepath.Join(stage, databaseName)
 		keep := []string{databaseName}
 		apart := map[string]backupEntry{} // what the walk of the folder leaves to be copied alone
@@ -269,6 +314,7 @@ func (s *Store) backup(dest string) (made savedCopy, err error) {
 			return err
 		}
 		maps.Copy(made.list.entries, apart)
+		w.account(made.list.entries)
 		if err := w.gaps(made.list); err != nil {
 			return err
 		}
@@ -396,32 +442,41 @@ type RestoreReport struct {
 }
 
 // Note is what the Owner must know of the restore, as sentences each with a space after it:
-// what did not come back, what was already wrong when the backup was saved, which Guardrails were set from Allow to Ask each time, and whether
-// others can read it. It is empty when there is nothing to say.
+// the Lists, then the Rest. It is empty when there is nothing to say.
 func (r RestoreReport) Note() string {
-	var note strings.Builder
-	if len(r.NotHeld) > 0 {
-		names := make([]string, len(r.NotHeld))
-		for i, n := range r.NotHeld {
-			names[i] = n.Path + " (" + n.Why + ")"
+	return sentences(r.Lists()) + r.Rest()
+}
+
+// Lists are what did not come back, and what was already wrong when the backup was saved.
+func (r RestoreReport) Lists() []FileList {
+	var lists []FileList
+	add := func(says, then string, names []string) {
+		if len(names) > 0 {
+			lists = append(lists, FileList{says, then, names})
 		}
-		note.WriteString("Not restored in full, because the backup does not hold them: " + allNames(names) + ". ")
 	}
+	add("Not restored in full, because the backup does not hold them",
+		"Copy any you need from the folder the backup was made from.", withReasons(r.NotHeld))
+	add("Missing from where Rolecall had recorded them when the backup was saved, so not restored there",
+		"Look for them in the folder the backup was made from.", displayed(r.Missing))
+	add("Not as Rolecall had recorded them when the backup was saved, and restored as the backup holds them",
+		"Check them before you rely on them.", displayed(r.Changed))
+	add("Not restored, because the backup's list does not name them",
+		"They are still in the backup folder.", displayed(r.Unlisted))
+	return lists
+}
+
+// Rest is what there is to say besides the Lists, each sentence with a space after it: what was
+// given another name, which Guardrails were set from Allow to Ask each time, and whether others
+// can read the restored Workspace.
+func (r RestoreReport) Rest() string {
+	var note strings.Builder
 	if r.SealKeptAs != "" {
 		note.WriteString(backupSeal + " was restored as " + DisplayText(r.SealKeptAs) + ", because Rolecall takes a folder with a file of the first name for a backup and does not open it. ")
-	}
-	if len(r.Missing) > 0 {
-		note.WriteString("Missing from where Rolecall had recorded them when the backup was saved, so not restored there: " + allNames(r.Missing) + ". ")
-	}
-	if len(r.Changed) > 0 {
-		note.WriteString("Not as Rolecall had recorded them when the backup was saved, and restored as the backup holds them: " + allNames(r.Changed) + ". ")
 	}
 	if len(r.Renamed) > 0 {
 		fmt.Fprintf(&note, "%d files or folders were given another name, because this computer cannot keep the old one. Every one is listed in %s. ",
 			len(r.Renamed), DisplayText(r.RenamedList))
-	}
-	if len(r.Unlisted) > 0 {
-		note.WriteString("Not restored, because the backup's list does not name them: " + allNames(r.Unlisted) + ". They are still in the backup folder. ")
 	}
 	if len(r.GuardrailsSetToAsk) > 0 {
 		names := make([]string, len(r.GuardrailsSetToAsk))
@@ -531,7 +586,32 @@ func keepSealNameFree(stage string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return name, os.Rename(path, filepath.Join(stage, name))
+	if err := os.Rename(path, filepath.Join(stage, name)); err != nil {
+		return "", err
+	}
+	// A link that led to it follows, as one to another renamed file does.
+	to := map[string]string{backupSeal: name}
+	return name, filepath.WalkDir(stage, func(at string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.Type()&fs.ModeSymlink == 0 {
+			return err
+		}
+		link, err := os.Readlink(at)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(stage, at)
+		if err != nil {
+			return err
+		}
+		moved := movedLink(filepath.ToSlash(rel), link, to)
+		if moved == link {
+			return nil
+		}
+		if err := os.Remove(at); err != nil {
+			return err
+		}
+		return os.Symlink(moved, at)
+	})
 }
 
 // publishedCopy is what is known of a new folder that publishCopy made.

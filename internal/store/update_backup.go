@@ -166,10 +166,14 @@ func isUpdateBackup(id, path, original string, handedOver bool) bool {
 	if err != nil || !slices.Equal(extra, []string{updateBackupMarker}) {
 		return false
 	}
-	for _, entry := range list.entries {
+	for name, entry := range list.entries {
 		stored := filepath.Join(path, filepath.FromSlash(entry.stored))
 		switch entry.kind {
 		case notHeld:
+			// Under what the backup holds as no folder, there is nothing to look for.
+			if i := strings.LastIndex(name, "/"); i > 0 && list.entries[name[:i]].kind != heldFolder {
+				continue
+			}
 			if _, err := os.Lstat(stored); !errors.Is(err, os.ErrNotExist) {
 				return false
 			}

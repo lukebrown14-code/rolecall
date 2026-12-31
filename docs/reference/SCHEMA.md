@@ -1271,8 +1271,14 @@ one consistent copy and two files more:
   SHA-256 of the rest. An Owner's file with the name of either of these two is stored under another,
   which its line gives. Restore checks every line, and names what the backup lacks and any file the
   list does not have.
-  What one reading of the folder had and the backup does not, because it was moved or removed while
-  the backup was saved, is listed as not held. Rolecall's own `.meta-*` and `sent.tmp-*` are not.
+  A backup lists every name and kind (file, folder, link, other) in the folder before it copies
+  anything, and adds what each later reading sees. Each one it does not hold as that kind it names,
+  even one that was moved or removed meanwhile; such a line may be under a name the backup holds as
+  no folder, or not at all. If it is Rolecall's, the backup is not saved. Only these go unnamed, by
+  their exact names and where Rolecall makes them: `.meta-<digits>` files at the root and in its
+  folders, `sent.tmp-<8 hex>` folders in an Application folder and `.rolecall-import-`, `-versions-`
+  or `-db-<digits>` folders at the root, each with what is in it, and what every backup leaves out
+  (below).
   Rolecall does not open a folder with a `rolecall-backup.sha256` at its root, so restore gives an
   Owner's file of that name the name `rolecall-backup.sha256.yours`, or one like it that is free, and
   says so.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -210,7 +211,8 @@ func TestAFileMovedAsideDuringASaveBackupIsNamed(t *testing.T) {
 	}
 	t.Cleanup(func() { backupListed = nil })
 	dest := filepath.Join(t.TempDir(), "backup")
-	note, err := s.BackupReport(dest)
+	said, err := s.BackupReport(dest)
+	note := said.String()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,6 +227,229 @@ func TestAFileMovedAsideDuringASaveBackupIsNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := list.notHeld(); len(got) != 1 || got[0].Path != "certificate.pdf" {
+		t.Errorf("not held = %+v", got)
+	}
+}
+
+// savedWhile saves a backup of the Workspace after putting files in it, running change at the
+// given point of the save and undoing it once the backup is saved.
+func savedWhile(t *testing.T, s *Store, hook *func(), files []string, change, undo func() error) (note string, list backupList, err error) {
+	t.Helper()
+	for _, name := range files {
+		path := filepath.Join(s.root, filepath.FromSlash(name))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), privateDirMode), os.WriteFile(path, []byte("mine"), privateFileMode)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := false
+	*hook = func() {
+		if done {
+			return
+		}
+		done = true
+		if err := change(); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { *hook = nil })
+	dest := filepath.Join(t.TempDir(), "backup")
+	said, err := s.BackupReport(dest)
+	note = said.String()
+	if undone := undo(); undone != nil {
+		t.Fatal(undone)
+	}
+	if err == nil {
+		if list, err = readWhole(dest); err != nil {
+			t.Fatal(err)
+		}
+		if err := RestoreBackup(dest, filepath.Join(t.TempDir(), "restored")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return note, list, err
+}
+
+// aside moves each of names out of the Workspace, and back.
+func aside(t *testing.T, root string, names ...string) (move, back func() error) {
+	t.Helper()
+	dir := t.TempDir()
+	rename := func(out bool) error {
+		var failed error
+		for i, name := range names {
+			from, to := filepath.Join(root, filepath.FromSlash(name)), filepath.Join(dir, strconv.Itoa(i))
+			if !out {
+				from, to = to, from
+			}
+			failed = errors.Join(failed, os.Rename(from, to))
+		}
+		return failed
+	}
+	return func() error { return rename(true) }, func() error { return rename(false) }
+}
+
+func namedIn(t *testing.T, note string, list backupList, names ...string) {
+	t.Helper()
+	listed := map[string]bool{}
+	for _, n := range list.notHeld() {
+		listed[n.Path] = true
+	}
+	for _, name := range names {
+		if !listed[name] || !strings.Contains(note, name+" (") {
+			t.Errorf("%s is not named: list %v, note %q", name, listed[name], note)
+		}
+	}
+}
+
+func TestWhatIsMovedAsideAfterTheSnapshotIsNamed(t *testing.T) {
+	s, _ := sqliteFern(t)
+	move, back := aside(t, s.root, "certificate.pdf", "proof")
+	note, list, err := savedWhile(t, s, &backupCopying, []string{"certificate.pdf", "proof/cert.pdf"}, move, back)
+	if err != nil {
+		t.Fatal(err)
+	}
+	namedIn(t, note, list, "certificate.pdf", "proof", "proof/cert.pdf")
+}
+
+func TestAnOwnersFileNamedLikeATemporaryOneIsNamed(t *testing.T) {
+	s, _ := sqliteFern(t)
+	owners := []string{"mydocs/.meta-notes.txt", "mydocs/.meta-123", "sent.tmp-photos/certificate.pdf", "mydocs/sent.tmp-0a1b2c3d/page.txt", ".meta-notes"}
+	move, back := aside(t, s.root, owners...)
+	_, _, err := savedWhile(t, s, &backupListed, owners, move, back)
+	// The last has a name that Rolecall keeps for itself, so it stops the backup.
+	if err == nil || !strings.Contains(err.Error(), ".meta-notes: ") {
+		t.Fatalf("err = %v", err)
+	}
+	move, back = aside(t, s.root, owners[:4]...)
+	note, list, err := savedWhile(t, s, &backupListed, owners[:4], move, back)
+	if err != nil {
+		t.Fatal(err)
+	}
+	namedIn(t, note, list, owners[:4]...)
+}
+
+func TestOnlyRolecallsOwnLeftoversGoUnmentioned(t *testing.T) {
+	for _, c := range []struct {
+		name, kind string
+		want       bool
+	}{
+		{".meta-123", heldFile, true},
+		{"profile/.meta-123", heldFile, true},
+		{"jobs/SWE/fern/.meta-123", heldFile, true},
+		{".rolecall-fetched/.meta-123", heldFile, true},
+		{"mydocs/.meta-123", heldFile, false},
+		{"profile/.meta-notes.txt", heldFile, false},
+		{"profile/.meta-123", heldFolder, false},
+		{"jobs/SWE/fern/sent.tmp-0a1b2c3d", heldFolder, true},
+		{"jobs/SWE/fern/sent.tmp-0a1b2c3d/out/resume.pdf", heldFile, true},
+		{"jobs/SWE/fern/sent.tmp-photos", heldFolder, false},
+		{"jobs/SWE/fern/sent.tmp-0a1b2c3d", heldFile, false},
+		{"sent.tmp-0a1b2c3d/certificate.pdf", heldFile, false},
+		{".rolecall-import-42", heldFolder, true},
+		{".rolecall-import-42/workspace.json", heldFile, true},
+		{".rolecall-import-mine", heldFolder, false},
+		{".rolecall-lock", heldFile, true},
+		{"mydocs/.rolecall-lock", heldFile, false},
+		{"rolecall.sqlite-wal", heldFile, true},
+		{".rolecall-original/rolecall.sqlite-journal", heldFile, true},
+		{ActivityFile, heldFile, false},
+		{FeedbackFile, heldFile, false},
+	} {
+		if got := leftover(seenEntry{c.name, c.kind}); got != c.want {
+			t.Errorf("leftover(%q, %s) = %v", c.name, c.kind, got)
+		}
+	}
+}
+
+func TestAFolderThatWasAFileForAMomentIsNotHeldWithoutAWord(t *testing.T) {
+	s, _ := sqliteFern(t)
+	proof := filepath.Join(s.root, "proof")
+	move, back := aside(t, s.root, "proof")
+	change := func() error { return errors.Join(move(), os.WriteFile(proof, []byte("for a moment"), privateFileMode)) }
+	undo := func() error { return errors.Join(os.Remove(proof), back()) }
+	note, list, err := savedWhile(t, s, &backupListed, []string{"proof/cert.pdf"}, change, undo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	namedIn(t, note, list, "proof", "proof/cert.pdf")
+}
+
+// Such a backup is still known for an update backup, so that older ones are retired as before.
+func TestAnUpdateBackupWithAFileUnderAFileIsStillKnown(t *testing.T) {
+	s, _ := sqliteFern(t)
+	proof := filepath.Join(s.root, "proof")
+	if err := errors.Join(os.Mkdir(proof, privateDirMode), os.WriteFile(filepath.Join(proof, "cert.pdf"), []byte("mine"), privateFileMode)); err != nil {
+		t.Fatal(err)
+	}
+	move, _ := aside(t, s.root, "proof")
+	done := false
+	backupListed = func() {
+		if !done {
+			done = true
+			if err := errors.Join(move(), os.WriteFile(proof, []byte("for a moment"), privateFileMode)); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	t.Cleanup(func() { backupListed = nil })
+	made, err := s.BackupForUpdate(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !isUpdateBackup(made.identity, made.path, made.path, false) {
+		t.Error("the backup is not known")
+	}
+}
+
+func TestALogMovedAsideDuringASaveBackupStopsIt(t *testing.T) {
+	for _, name := range []string{ActivityFile, FeedbackFile} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := sqliteFern(t)
+			move, back := aside(t, s.root, name)
+			_, _, err := savedWhile(t, s, &backupListed, []string{name}, move, back)
+			if err == nil || !strings.Contains(err.Error(), name+": ") {
+				t.Errorf("err = %v, want one that names %s", err, name)
+			}
+		})
+	}
+}
+
+// An earlier backup is not used again for one of a folder that had more when the save started.
+func TestAnEarlierBackupIsNotReusedWhenAFileWasMovedAside(t *testing.T) {
+	beside, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(beside, "workspace")
+	if err := os.CopyFS(root, os.DirFS(filepath.Join("..", "..", "fixtures", "v0.11-workspace"))); err != nil {
+		t.Fatal(err)
+	}
+	stopOnceAt(root, stepSaved)
+	if s, err := OpenWorkspace(root); err == nil {
+		_ = s.Close()
+		t.Fatal("did not stop")
+	}
+	certificate := filepath.Join(root, "certificate.pdf")
+	if err := os.WriteFile(certificate, []byte("mine"), privateFileMode); err != nil {
+		t.Fatal(err)
+	}
+	move, back := aside(t, root, "certificate.pdf")
+	done := false
+	HookOpening(beside, OpeningHooks{Step: func(_, at string) error {
+		if at == stepDatabase && !done {
+			done = true
+			return move()
+		}
+		return nil
+	}})
+	s, err := OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if err := back(); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.FirstOpenBackup().NotHeld; len(got) != 1 || got[0].Path != "certificate.pdf" {
 		t.Errorf("not held = %+v", got)
 	}
 }

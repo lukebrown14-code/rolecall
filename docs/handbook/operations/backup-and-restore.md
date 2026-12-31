@@ -34,7 +34,7 @@ Keep Workspaces outside Git repositories; moving a Workspace leaves behind any f
 Keep backup folders private: backups are unencrypted. Machine preferences (`config.toml`) stay outside backups, and CSV, JSON, or `.ics` exports cannot restore a Workspace.
 
 1. Finish and save open Editor changes so files do not change mid-copy.
-2. Open **More › Settings › Backup and export**, enter a new destination folder path outside the Workspace, and select **Save backup**. Read the message: it names anything the backup does not hold in full.
+2. Open **More › Settings › Backup and export**, enter a new destination folder path outside the Workspace, and select **Save backup**. Read the message: it names anything the backup does not hold in full. With more than 20, it gives the number and folds the names away.
 3. When copying backups across drives, include hidden files and preserve file modification times so PDF freshness checks stay valid.
 
 ## Restore a backup
@@ -50,7 +50,7 @@ rolecall --dir ~/rolecall-recovered
 
 Restore names what did not come back: files the backup does not hold in full, and files that were not where or as Rolecall had recorded them when it was saved. It accepts backups saved by earlier releases.
 
-A file of your own named `rolecall-backup.sha256` is restored as `rolecall-backup.sha256.yours`, and the message says so: Rolecall does not open a folder with a file of the first name, because it takes it for a backup.
+A file of your own named `rolecall-backup.sha256` is restored as `rolecall-backup.sha256.yours`, or another name like it when that one is taken, and the message says so. Links to it follow. Rolecall does not open a folder with a file of the first name, because it takes it for a backup: if you added such a file to your Workspace, rename it and open the Workspace again.
 
 Check your Applications in `~/rolecall-recovered` before switching `config.toml` to it. Every AI guardrail stored as `Allow` resets to `Ask each time` in the restored Workspace, and Rolecall prints which guardrails changed.
 

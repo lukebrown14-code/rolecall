@@ -165,7 +165,7 @@ func TestABackupSaysWhenItsDiskCannotConfirmIt(t *testing.T) {
 	saved, restored := filepath.Join(t.TempDir(), "saved"), filepath.Join(t.TempDir(), "restored")
 	flushes(t, neverConfirms)
 	note, err := s.BackupReport(saved)
-	if err != nil || !strings.Contains(note, "cannot confirm that the backup was saved") {
+	if err != nil || !strings.Contains(note.String(), "cannot confirm that the backup was saved") {
 		t.Errorf("the backup said %q, %v", note, err)
 	}
 	report, err := RestoreBackupReport(saved, restored)
@@ -176,7 +176,7 @@ func TestABackupSaysWhenItsDiskCannotConfirmIt(t *testing.T) {
 		t.Errorf("the restored Workspace has the replaced PDFs %v, %v; want one", copies, err)
 	}
 	flushes(t, func(string) error { return nil })
-	if note, err = s.BackupReport(saved + "2"); err != nil || strings.Contains(note, "cannot confirm") {
+	if note, err = s.BackupReport(saved + "2"); err != nil || strings.Contains(note.String(), "cannot confirm") {
 		t.Errorf("a confirmed backup said %q, %v", note, err)
 	}
 	failed := errors.New("injected I/O error")
@@ -380,7 +380,7 @@ func TestOneUnconfirmedFolderMakesTheBackupUnconfirmed(t *testing.T) {
 		withBuild(s.root)
 		flushes(t, except(folder))
 		saved := filepath.Join(t.TempDir(), "saved")
-		if note, err := s.BackupReport(saved); err != nil || !strings.Contains(note, "cannot confirm") {
+		if note, err := s.BackupReport(saved); err != nil || !strings.Contains(note.String(), "cannot confirm") {
 			t.Errorf("%s: the backup said %q, %v", folder, note, err)
 		}
 		if report, err := RestoreBackupReport(saved, saved+"-restored"); err != nil || !report.Unconfirmed {

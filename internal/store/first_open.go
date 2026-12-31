@@ -349,14 +349,14 @@ func (s *Store) copyBeforeImport() (*savedBackup, error) {
 	return s.backupWhole(beforeDatabase, false, nil)
 }
 
-// allNames is every one of names as a sentence lists them. What a backup does not hold, or a
-// restore does not bring back, is never left out of the message.
-func allNames(names []string) string {
+// displayed is every one of names as a message shows it. What a backup does not hold, or a
+// restore does not bring back, is never left out.
+func displayed(names []string) []string {
 	shown := make([]string, len(names))
 	for i, name := range names {
 		shown[i] = DisplayText(name)
 	}
-	return strings.Join(shown, ", ")
+	return shown
 }
 
 // noteNames is names as a sentence lists them, the first noticeNames of them by name.
