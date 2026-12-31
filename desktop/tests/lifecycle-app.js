@@ -186,6 +186,17 @@ function press(window, keyCode) {
   for (const type of ["rawKeyDown", "char", "keyUp"]) window.webContents.sendInputEvent({ type, keyCode });
 }
 
+async function followLink(window, href, target = "_self") {
+  await inPage(window, `(() => {
+    const link = Object.assign(document.createElement("a"), {
+      href: ${JSON.stringify(href)}, target: ${JSON.stringify(target)}, textContent: "Example link",
+    });
+    document.body.append(link);
+    link.focus();
+  })()`);
+  press(window, "Return");
+}
+
 async function open(window, { page, prepare }) {
   const contents = window.webContents;
   const loaded = finished(window, page);
@@ -340,12 +351,10 @@ const commands = {
       contents.debugger.detach();
     }
   },
-  followHTTPS: (window) => window.webContents.executeJavaScript(
-    'void location.assign("https://example.test/from-page")'),
-  followRedirect: (window) => window.webContents.executeJavaScript('void location.assign("/redirect")'),
-  followRefusedRedirect: (window) => window.webContents.executeJavaScript('void location.assign("/refuse")'),
-  followBrowserFailure: (window) => window.webContents.executeJavaScript(
-    'void window.open("https://example.test/browser-failure")'),
+  followHTTPS: (window) => followLink(window, "https://example.test/from-page"),
+  followRedirect: (window) => followLink(window, "/redirect"),
+  followRefusedRedirect: (window) => followLink(window, "/refuse"),
+  followBrowserFailure: (window) => followLink(window, "https://example.test/browser-failure", "_blank"),
   downloadLinks: (window) => {
     window.webContents.downloadURL(new URL("/local-download", window.webContents.getURL()).href);
     window.webContents.downloadURL(new URL("/foreign-download", window.webContents.getURL()).href);
