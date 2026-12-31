@@ -90,6 +90,9 @@ func (s *Store) BrokenFolders() ([]BrokenFolder, error) {
 				if parse, ok := errors.AsType[*ParseError](reason); ok {
 					reason = parse.Reason // the folder is named already
 				}
+				if file, ok := errors.AsType[*fs.PathError](reason); ok {
+					reason = file.Err // its path may name private files
+				}
 				found = append(found, BrokenFolder{name, "its record cannot be read: " + DisplayText(reason.Error())})
 				continue
 			}

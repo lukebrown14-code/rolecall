@@ -203,3 +203,31 @@ func TestRecordSentNeverLeavesARecordBroken(t *testing.T) {
 		t.Fatalf("moved = %+v, %v", a, err)
 	}
 }
+
+// The folder check goes to the AI client, so it does not name what is inside sent/.
+func TestTheFolderCheckKeepsPrivateNamesOut(t *testing.T) {
+	root := testenv.EmptyHistoryWorkspace(t, firstOpenFixtures)
+	locked := filepath.Join(root, "jobs", "Platform", "no-key", "sent", "fictional-name")
+	if err := os.MkdirAll(locked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	if _, err := os.ReadDir(locked); err == nil {
+		t.Skip("this account can read a folder with no permissions")
+	}
+	s, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken, err := s.BrokenFolders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(broken, func(b store.BrokenFolder) bool { return b.Folder == "jobs/Platform/no-key" })
+	if i < 0 || !strings.Contains(broken[i].Problem, "cannot be read") || strings.Contains(broken[i].Problem, "fictional-name") {
+		t.Fatalf("folder check = %+v", broken)
+	}
+}
