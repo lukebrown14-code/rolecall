@@ -227,7 +227,7 @@ func (s *Store) takeAway(path, kept string, same func([]byte) bool, check func()
 	}
 	defer h.closeHold()
 	if err := s.fs().Rename(path, h.at); err != nil {
-		return err
+		return notDeleted(path, err)
 	}
 	data, err := readRegular(h.at)
 	expected := err == nil && same(data)
@@ -240,7 +240,7 @@ func (s *Store) takeAway(path, kept string, same func([]byte) bool, check func()
 	back := s.fs().RenameNew(h.at, path)
 	switch {
 	case back == nil && expected:
-		return failed
+		return notDeleted(path, failed)
 	case back == nil:
 		return changedSince(path, check)
 	case !errors.Is(back, fs.ErrExist):
@@ -253,6 +253,17 @@ func (s *Store) takeAway(path, kept string, same func([]byte) bool, check func()
 		return changedSince(path, check) // the file in the hold has a copy, and settleHolds clears it
 	}
 	return h.savedTwice()
+}
+
+// notDeleted names the file that the Owner knows in the failure of a step of its deletion, which is
+// a rename or is about the hold. The file is still at path.
+func notDeleted(path string, err error) error {
+	if link, ok := errors.AsType[*os.LinkError](err); ok {
+		err = link.Err
+	} else if at, ok := errors.AsType[*os.PathError](err); ok {
+		err = at.Err
+	}
+	return &os.PathError{Op: "remove", Path: path, Err: err}
 }
 
 // savedTwice reports two saves by another program within one change of Rolecall's, which was not made.

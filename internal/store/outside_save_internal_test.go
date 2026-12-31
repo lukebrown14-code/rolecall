@@ -600,3 +600,44 @@ func (d *deletedMeanwhile) Swap(a, b string) error {
 	}
 	return d.osFiles.Swap(a, b)
 }
+
+// A deletion the disk refuses, as Windows does while a viewer has the file open, is told as one that
+// failed to delete the file the Owner knows: not as a rename, and not by the name in the hold.
+func TestARefusedDeletionNamesTheFile(t *testing.T) {
+	for _, step := range []string{"rename", "remove"} {
+		t.Run(step, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "Old.pdf")
+			if err := os.WriteFile(path, []byte("old"), privateFileMode); err != nil {
+				t.Fatal(err)
+			}
+			s := &Store{root: filepath.Dir(path), files: refusesDeletion{step: step}}
+			err := s.takeAway(path, "", holding([]byte("old")), nil)
+			at, ok := errors.AsType[*os.PathError](err)
+			if _, renamed := errors.AsType[*os.LinkError](err); !ok || renamed || at.Path != path || !errors.Is(err, fs.ErrPermission) {
+				t.Fatalf("a refused deletion gave %#v", err)
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != "old" {
+				t.Fatalf("the file is now %q, %v", data, err)
+			}
+		})
+	}
+}
+
+type refusesDeletion struct {
+	osFiles
+	step string
+}
+
+func (r refusesDeletion) Rename(from, to string) error {
+	if r.step == "rename" {
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: fs.ErrPermission}
+	}
+	return r.osFiles.Rename(from, to)
+}
+
+func (r refusesDeletion) Remove(path string) error {
+	if r.step == "remove" && filepath.Base(path) == "Old.pdf" {
+		return &os.PathError{Op: "remove", Path: path, Err: fs.ErrPermission}
+	}
+	return r.osFiles.Remove(path)
+}
