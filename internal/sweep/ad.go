@@ -89,7 +89,7 @@ var teaserRe = regexp.MustCompile(`(?im)(?:…|\.\.\.)[ \t]*$|\[(?:…|\.\.\.)\]
 // sign-in. A page without that data may give only part of its ad, which nothing here could
 // tell, and one with a sign-in may be a preview.
 func wholeAd(page, text, description string) bool {
-	if utf8.RuneCountInString(description) < blurbLength || loginTitleRe.MatchString(page) || passwordRe.MatchString(page) ||
+	if utf8.RuneCountInString(description) < blurbLength || signInTitle(page) || passwordRe.MatchString(page) ||
 		teaserRe.MatchString(text) || teaserRe.MatchString(description) ||
 		// A longer description can be the text while the page shows only a teaser of it.
 		teaserRe.MatchString(pageText(page, skippedElementsLenient)) {
@@ -184,10 +184,8 @@ func (f Fetcher) FetchAd(ctx context.Context, s *store.Store, link string) (Ad, 
 		ad.Completeness = store.JDBlurb
 	}
 	ad.Text = text
-	// A page titled as a sign-in is one, whatever preview it carries. Only the page's own
-	// title counts: an icon's may say "Sign in" on any page.
-	ad.SignIn = isLoginAddress(asked, used.url) || isLoginPage(used.body) ||
-		loginTitleRe.MatchString(titleRe.FindString(used.body))
+	// A page titled as a sign-in is one, whatever preview it carries.
+	ad.SignIn = isLoginAddress(asked, used.url) || isLoginPage(used.body) || signInTitle(used.body)
 	ad.Cut = used.cut
 	// JSON-LD alone: facts.description is empty for a page without a JobPosting.
 	ad.Whole = wholeAd(used.body, text, facts.description)

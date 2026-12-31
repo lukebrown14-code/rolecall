@@ -144,7 +144,6 @@ func TestCaptureLeadFromAnAdRefDoesNotCallDoubtfulTextFull(t *testing.T) {
 		"listing copy":    {listing, "summary", postingPage(wholeAd, today(), "")},
 		"blurb":           {"https://example.test/short", "blurb", htmlPage("<p>" + strings.Repeat("Sail. ", 80) + "</p>")},
 		"continue inline": {"https://example.test/continue", "", postingPage(wholeAd+" Continue reading to apply.", today(), "")},
-		"sign-in icon":    {"https://example.test/titled", "", postingPage(wholeAd, today(), "<title>Harbour Planner</title><svg><title>Sign in</title></svg>")},
 		"teaser shown": {"https://example.test/shown", "", htmlPage(`<script type="application/ld+json">{"@type":"JobPosting","description":"` +
 			wholeAd + " " + wholeAd + `"}</script><p>` + wholeAd + ` Continue reading</p>`)},
 		"password form": {"https://example.test/form", "", postingPage(wholeAd, today(), `<input type="password">`)},
@@ -161,6 +160,19 @@ func TestCaptureLeadFromAnAdRefDoesNotCallDoubtfulTextFull(t *testing.T) {
 				t.Errorf("jd_completeness = %q, want %q:\n%s", out.JDCompleteness, tc.want, meta)
 			}
 		})
+	}
+}
+
+// A page whose own title is set by JavaScript may hold no title but an icon's.
+func TestFetchAdDoesNotTakeAnIconTitleForThePages(t *testing.T) {
+	t.Parallel()
+	const link = "https://example.test/icon"
+	session, root := urlSession(t, serveWeb(map[string]webPage{
+		link: postingPage(wholeAd, today(), `<header><svg><title>Sign in</title><path d="M0"/></svg></header>`),
+	}))
+	out := decode[capturedAd](t, callTool(t, session, "capture_lead", refArgs(t, session, link, nil)))
+	if meta := recordText(t, root, out.ID); !strings.Contains(meta, `jd_completeness: "full"`) {
+		t.Errorf("meta.yml:\n%s", meta)
 	}
 }
 
