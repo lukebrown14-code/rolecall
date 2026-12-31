@@ -30,7 +30,9 @@ func halfTraded(t *testing.T, paths ...string) (finished func()) {
 		time.Sleep(moment)
 		var err error
 		for _, tr := range trades {
-			err = errors.Join(err, os.Rename(filepath.Join(tr.dir, incomingDir, filepath.Base(tr.path)), tr.path), os.RemoveAll(tr.dir))
+			err = errors.Join(err,
+				whileInUse(func() error { return os.Rename(filepath.Join(tr.dir, incomingDir, filepath.Base(tr.path)), tr.path) }),
+				whileInUse(func() error { return os.RemoveAll(tr.dir) }))
 		}
 		done <- err
 	}()
