@@ -26,7 +26,7 @@
 {{template "handoff-status" .Handoff}}
 {{template "more-menu" .}}
 {{with .Updates}}{{template "update-notice" .}}
-<div id="update-corner" data-card-url="{{path "/updates/card"}}" data-pop-up-url="{{path "/updates/pop-up"}}" data-post-token="{{$.PostToken}}"></div>
+<div id="update-corner" data-card-url="{{path "/updates/card"}}" data-pop-up-url="{{path "/updates/pop-up"}}" data-after-open-url="{{path "/updates/after-open"}}" data-claim-url="{{path "/updates/notice/claim"}}" data-post-token="{{$.PostToken}}"></div>
 <div id="corner-pop-ups"></div>
 <div id="corner-announcement" role="status" class="visually-hidden"></div>{{end}}
 {{with .FirstBackup}}{{template "first-backup-notice" .}}{{end}}
