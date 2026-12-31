@@ -2,6 +2,7 @@ package screens_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -40,7 +41,7 @@ func TestUpdatesRequireConsentOrManualCheck(t *testing.T) {
 			t.Errorf("first run is missing %q", want)
 		}
 	}
-	if page := s.get("/settings"); !strings.Contains(page, "Check for updates") || !strings.Contains(page, "v1.1.0") {
+	if page := s.get("/settings"); !strings.Contains(page, "Check for updates") || !strings.Contains(page, "Rolecall 1.1.0") {
 		t.Fatal("Settings must show the check beside the current version")
 	}
 	if got := requests.Load(); got != 0 {
@@ -149,7 +150,7 @@ func TestManualUpdateOutcomes(t *testing.T) {
 	}{
 		{"same version", `{"tag_name":"v1.2.0"}`, "Rolecall is up to date"},
 		{"older version", `{"tag_name":"v1.1.9"}`, "Rolecall is up to date"},
-		{"numeric order and inline marker", `{"tag_name":"v1.10.0","body":"See **Security update** for details."}`, "v1.10.0 is available"},
+		{"numeric order and inline marker", `{"tag_name":"v1.10.0","body":"See **Security update** for details."}`, "1.10.0 is available"},
 		{"draft", `{"tag_name":"v99.0.0","draft":true}`, "Could not check for updates"},
 		{"prerelease", `{"tag_name":"v99.0.0","prerelease":true}`, "Could not check for updates"},
 		{"preview tag", `{"tag_name":"v99.0.0-rc.1"}`, "Could not check for updates"},
@@ -199,7 +200,7 @@ func TestAutomaticUpdateRefreshesAnOpenPage(t *testing.T) {
 	stream.next("refresh") // initial refresh on connection
 	close(reply)
 	stream.next("refresh") // a new release arrived after the page opened
-	if notice := body(t, l.get("/updates/notice")); !strings.Contains(notice, "Rolecall v1.1.0 is available. Security update.") {
+	if notice := body(t, l.get("/updates/notice")); !strings.Contains(notice, `data-version="v1.1.0"`) || !strings.Contains(notice, ">Security update</button>") {
 		t.Fatal("automatic release did not appear")
 	}
 }
@@ -250,5 +251,146 @@ func TestUpdateCheckDoesNotFollowRedirects(t *testing.T) {
 	s := settingsStart(t, screens.WithUpdates("v1.0.0", releases.URL))
 	if result := s.post("/settings/updates/check", nil); !strings.Contains(result, "Could not check for updates") {
 		t.Fatal("redirect did not report a failed check")
+	}
+}
+
+func TestUpdateCardShowsGainedVersionsAsText(t *testing.T) {
+	releases := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `[
+			{"tag_name":"v1.2.0","body":"<script>evil()</script> ![image](https://example.test) <img src=x>"},
+			{"tag_name":"v1.10.0","body":"Newest changes\n\n[link](https://example.test) `+strings.Repeat("long ", 4000)+`TRUNCATED END"},
+			{"tag_name":"v1.1.1","body":""},
+			{"tag_name":"v1.0.0","body":"Already installed"},
+			{"body":"Unidentified version"},
+			{"tag_name":"v2.0.0-rc.1","prerelease":true,"body":"Preview"}
+		]`)
+	}))
+	defer releases.Close()
+	s := settingsStart(t, screens.WithUpdates("v1.0.0", releases.URL))
+	if strings.Contains(s.get("/today"), "data-update-open") {
+		t.Fatal("Update button is visible before a release is found")
+	}
+	s.post("/settings/updates/check", nil)
+	if !strings.Contains(s.get("/today"), "data-update-open") {
+		t.Fatal("Update button is missing from the masthead")
+	}
+	card := s.get("/updates/card")
+	newest, older := strings.Index(card, "Newest changes"), strings.Index(card, "&lt;script&gt;evil()&lt;/script&gt;")
+	if newest < 0 || older < newest {
+		t.Fatalf("Release notes must show both gained versions, newest first, as text: %s", card)
+	}
+	if !strings.Contains(card, "These notes were shortened.") || strings.Contains(card, "TRUNCATED END") {
+		t.Fatal("card must bound unusually long notes and explain the cut")
+	}
+	if !strings.Contains(card, "Release notes are unavailable for this version.") {
+		t.Fatal("card must explain missing notes")
+	}
+	for _, forbidden := range []string{"Already installed", "Preview", "Unidentified version", "<script>", "<img ", `href="https://example.test`} {
+		if strings.Contains(card, forbidden) {
+			t.Errorf("card contains %q", forbidden)
+		}
+	}
+}
+
+func TestOnlyOneWindowClaimsAnUpdatePopUp(t *testing.T) {
+	for _, security := range []bool{false, true} {
+		t.Run(map[bool]string{false: "regular", true: "security"}[security], func(t *testing.T) {
+			releases := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				body := "Changes"
+				if security {
+					body = "**Security update**"
+				}
+				_, _ = io.WriteString(w, `{"tag_name":"v1.2.0","body":"`+body+`"}`)
+			}))
+			defer releases.Close()
+			home := t.TempDir()
+			machine := screens.Machine{Path: config.Path(home), Read: func() (config.Config, error) {
+				return config.Load(home, "")
+			}}
+			now := time.Date(2026, 9, 1, 23, 30, 0, 0, time.FixedZone("test local time", -4*60*60))
+			open := func(at time.Time) *settings {
+				s := settingsStart(t, screens.WithMachine(machine), screens.WithUpdates("v1.1.0", releases.URL),
+					screens.WithClock(func() time.Time { return at }))
+				s.post("/settings/updates/check", nil)
+				return s
+			}
+			first, second := open(now), open(now)
+			results := make(chan string, 2)
+			for _, s := range []*settings{first, second} {
+				go func() { results <- s.post("/updates/pop-up", url.Values{"version": {"v1.2.0"}}) }()
+			}
+			shown := 0
+			for range 2 {
+				if strings.Contains(<-results, "See what changes") {
+					shown++
+				}
+			}
+			if shown != 1 {
+				t.Fatalf("wanted one pop-up across windows, got %d", shown)
+			}
+			tomorrow := open(now.Add(time.Hour))
+			if got := strings.Contains(tomorrow.post("/updates/pop-up", url.Values{"version": {"v1.2.0"}}), "See what changes"); got != security {
+				t.Fatalf("pop-up next day = %v, security = %v", got, security)
+			}
+		})
+	}
+}
+
+func TestUpdateOfferSurvivesRestart(t *testing.T) {
+	releases := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"tag_name":"v1.2.0","body":"Restart-safe notes"}`)
+	}))
+	defer releases.Close()
+	home := t.TempDir()
+	machine := screens.Machine{Path: config.Path(home), Read: func() (config.Config, error) {
+		return config.Load(home, "")
+	}}
+	open := func(version string) *settings {
+		return settingsStart(t, screens.WithMachine(machine), screens.WithUpdates(version, releases.URL))
+	}
+	open("v1.1.0").post("/settings/updates/check", nil)
+	offline := open("v1.1.0")
+	if !strings.Contains(offline.get("/today"), "Rolecall 1.2.0 is available") ||
+		!strings.Contains(offline.get("/updates/card"), "Restart-safe notes") {
+		t.Fatal("restart lost the offer")
+	}
+	if strings.Contains(open("v1.2.0").get("/today"), "data-update-open") {
+		t.Fatal("installed version still has an offer")
+	}
+	if strings.Contains(open("v1.1.0").get("/today"), "data-update-open") {
+		t.Fatal("old offer was still saved after installation")
+	}
+}
+
+func TestUpdateOfferFiltersUnfinishedReleasesAndWarnsAboutIncompleteHistory(t *testing.T) {
+	for _, fullHistory := range []bool{false, true} {
+		t.Run(map[bool]string{true: "complete", false: "incomplete"}[fullHistory], func(t *testing.T) {
+			releases := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `[{"tag_name":"v9.0.0","draft":true},{"tag_name":"v8.0.0","prerelease":true},
+					{"tag_name":"v2.0.0","body":"### Tools\n* **Bold** and `+"`code`"+`"},
+					{"tag_name":"v1.9.0","body":"**Security update**"},`)
+				for v := 1; v <= 95; v++ {
+					_, _ = fmt.Fprintf(w, `{"tag_name":"v1.1.%d"},`, v)
+				}
+				tag := "v1.1.0"
+				if fullHistory {
+					tag = "v1.0.0"
+				}
+				_, _ = fmt.Fprintf(w, `{"tag_name":%q}]`, tag)
+			}))
+			defer releases.Close()
+			s := settingsStart(t, screens.WithUpdates("v1.0.0", releases.URL))
+			offer := s.post("/settings/updates/check", nil)
+			if !strings.Contains(offer, ">Security update</button>") || strings.Contains(offer, "v9.0.0") || strings.Contains(offer, "v8.0.0") {
+				t.Fatal("draft, prerelease or skipped security release affected the offer")
+			}
+			card := s.get("/updates/card")
+			if strings.Contains(card, "Some release notes may be unavailable") == fullHistory {
+				t.Fatal("wrong incomplete-history warning")
+			}
+			if !strings.Contains(card, "<h4>Tools</h4>") || strings.Contains(card, "**Bold**") || strings.Contains(card, "`code`") {
+				t.Fatal("notes did not clean up Markdown")
+			}
+		})
 	}
 }
