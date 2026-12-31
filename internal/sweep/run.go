@@ -205,9 +205,10 @@ func (f Fetcher) fetchAll(ctx context.Context, plan []planned, tracks []string, 
 	runCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	get := func(url string) (string, error) { return f.Get(runCtx, url, boardTimeout) }
+	boardGet := func(url string) (string, error) { return f.GetBoard(runCtx, url, boardTimeout) }
 	quiet := func(url string) string { return f.GetQuiet(runCtx, url, adTimeout) }
 	wants := func(title string) bool { return len(roles.matchesTrack(title, tracks)) > 0 }
-	platforms := Platforms(runCtx, get, quiet, wants)
+	platforms := Platforms(runCtx, boardGet, get, quiet, wants)
 
 	outOfTime := fmt.Sprintf("the Sweep's %s time limit ran out", limit)
 	var jobs []Candidate
