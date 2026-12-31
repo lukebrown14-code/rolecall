@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // defaultBanned is used when the style guide gives no list.
@@ -94,8 +95,8 @@ func (g Gates) letterErrors(text, company string) []string {
 	if len(paragraphs) < 2 && !strings.HasPrefix(paragraphs[0], "Dear") {
 		errs = append(errs, "no 'Dear ...' line or subject line")
 	}
-	stem := strip(companySuffix.ReplaceAllString(company, ""))
-	if stem != "" && !namedEmployer(stem, text) && !acronymExpanded(stem, text) {
+	stem := employerStem(company)
+	if stem != "" && len(employerMentions(foldName(text), company)) == 0 && !acronymExpanded(stem, text) {
 		errs = append(errs, "company name "+repr(company)+" is not mentioned")
 	}
 	// The style guide says when to leave the note out, so none is allowed.
@@ -111,48 +112,56 @@ func (g Gates) letterErrors(text, company string) []string {
 	return errs
 }
 
-// namedEmployer reports that the letter names the employer as a whole word, so
-// "Sight-Corp" does not pass for a letter that only says "Insight-Corp". The match
-// folds case and reads a curly apostrophe as a straight one, so a letter that spells a
-// saved "O'Neil-Smith" as "O’Neil-Smith" still names it.
-func namedEmployer(stem, text string) bool {
-	return len(nameOccurrences(fold(strings.ReplaceAll(text, "’", "'")), stem)) > 0
+// foldName is s as names are compared: case folded, a curly apostrophe read as straight.
+func foldName(s string) string { return fold(strings.ReplaceAll(s, "’", "'")) }
+
+// employerStem is the employer's name without its Pty/Ltd ending, which a letter may omit.
+func employerStem(company string) string {
+	return strip(companySuffix.ReplaceAllString(strip(company), ""))
 }
 
-// nameNeedles are the employer's name as saved and without its Pty/Ltd ending, either
-// of which a letter may use to name it.
-func nameNeedles(company string) []string {
-	company = strip(company)
-	if company == "" {
+// employerMentions is the [start, end) byte spans where folded, a text passed through
+// foldName, names the employer. A name inside a longer word or hyphenated name is not a
+// mention: neither "Insight-Corp" nor "Clear-Sight-Corp" names "Sight-Corp". The name's
+// own punctuation ("Yahoo!") is part of it.
+func employerMentions(folded, company string) [][2]int {
+	name := foldName(nameWordBreak.ReplaceAllString(employerStem(company), " "))
+	if name == "" {
 		return nil
 	}
-	needles := []string{company}
-	if stem := strip(companySuffix.ReplaceAllString(company, "")); stem != "" && stem != company {
-		needles = append(needles, stem)
-	}
-	return needles
-}
-
-// nameOccurrences is the [start, end) byte spans of each whole-word occurrence of the
-// employer's name in the folded letter, which callers pass already folded and with a
-// straight apostrophe.
-func nameOccurrences(folded, company string) [][2]int {
 	var spans [][2]int
-	for _, name := range nameNeedles(company) {
-		needle := fold(strings.ReplaceAll(name, "’", "'"))
-		for from := 0; from < len(folded); {
-			i := strings.Index(folded[from:], needle)
-			if i < 0 {
-				break
-			}
-			at := from + i
-			if atBoundary(folded, at) && atBoundary(folded, at+len(needle)) {
-				spans = append(spans, [2]int{at, at + len(needle)})
-			}
-			from = at + runeLen(folded, at)
+	for from := 0; from < len(folded); {
+		i := strings.Index(folded[from:], name)
+		if i < 0 {
+			break
 		}
+		at := from + i
+		if end := at + len(name); !joinedBefore(folded, at) && !joinedAfter(folded, end) {
+			spans = append(spans, [2]int{at, end})
+		}
+		from = at + runeLen(folded, at)
 	}
 	return spans
+}
+
+func isHyphen(r rune) bool { return r == '-' || r == '\u2010' || r == '\u2011' }
+
+// joinedBefore reports that a word runs into byte i, directly or through a hyphen;
+// joinedAfter, that one runs on from it.
+func joinedBefore(s string, i int) bool {
+	r, n := utf8.DecodeLastRuneInString(s[:i])
+	if isHyphen(r) {
+		return wordBefore(s, i-n)
+	}
+	return isWord(r)
+}
+
+func joinedAfter(s string, i int) bool {
+	r, n := utf8.DecodeRuneInString(s[i:])
+	if isHyphen(r) {
+		return wordAt(s, i+n)
+	}
+	return isWord(r)
 }
 
 func (g Gates) checkLetterContent(text, company string) (string, error) {

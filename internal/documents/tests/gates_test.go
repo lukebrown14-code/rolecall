@@ -437,6 +437,35 @@ func TestLetterGates(t *testing.T) {
 	}
 }
 
+func TestLetterNamesTheEmployerWhole(t *testing.T) {
+	g := gates(documents.Profile{Master: "# Master Profile\n"})
+	for _, c := range []struct {
+		name, company, body string
+		named               bool
+	}{
+		{"a name ending in punctuation", "Yahoo!", "I'd like to join Yahoo! and work on search.", true},
+		{"a name ending in punctuation, at the end", "Yahoo!", "I'd like to join Yahoo!", true},
+		{"a name inside a longer hyphenated one", "Sight-Corp", "I'd like to join Clear-Sight-Corp.", false},
+		{"a name that starts a longer hyphenated one", "Sight-Corp", "I'd like to join Sight-Corp-Holdings.", false},
+		{"a dash after the name", "Sight-Corp", "I'd like to join Sight-Corp - and soon.", true},
+		{"a legal suffix omitted", "4-Sight Australia Pty Ltd", "I'd like to join 4-Sight Australia.", true},
+		{"extra space in the saved name", "Sight  Corp", "I'd like to join Sight Corp.", true},
+		{"a link whose path has a year", "Acme", "My Acme work: https://example.org/projects/2024", true},
+		{"a link beside a numbered name", "4-Sight", "For 4-Sight: HTTPS is at https://example.org/projects/2024", true},
+		{"a name ending in a number, before a comma", "Studio 54", "I'd like to join Studio 54, soon.", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := g.CheckLetter("Dear Sam,\n\n"+c.body+"\n", c.company)
+			if c.named && err != nil {
+				t.Fatalf("CheckLetter: %v", err)
+			}
+			if !c.named && (err == nil || !strings.Contains(err.Error(), "is not mentioned")) {
+				t.Fatalf("CheckLetter = %v, want the employer not mentioned", err)
+			}
+		})
+	}
+}
+
 // The employer's digits are exempt only where its name is written: a letter may name
 // "4-Sight Australia", but the same digit as a claim ("4 years", "4x") still fails.
 func TestEmployerDigitsAreNotClaims(t *testing.T) {
@@ -456,6 +485,7 @@ func TestEmployerDigitsAreNotClaims(t *testing.T) {
 	for _, claim := range []string{
 		"Body about 4-Sight Australia for 4 years of experience.",
 		"Body about 4-Sight Australia, where I grew revenue 4x.",
+		"Body about 4-Sight Australia, then 4-Sight Australia-4.",
 	} {
 		text := "4-Sight Australia — Developer (Ref 123)\n\nDear Sam,\n\n" + claim + "\n"
 		notes, err := g.CheckLetter(text, "4-Sight Australia")

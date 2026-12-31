@@ -78,17 +78,21 @@ func numberErrors(text, facts string, letter bool, company string) []string {
 	if letter {
 		text = dropSubjectLine(text)
 	}
-	// The employer's name is not a claim: "4-Sight Australia" must be sayable without
-	// citing a metric. Removing the name leaves claim digits ("4x", "4 years") checked.
-	text = withoutEmployer(text, company)
 	allowed, cores := map[string]bool{}, map[string]bool{}
-	for _, t := range numericTokens(facts) {
+	for _, t := range numericTokens(dropAddresses(facts), nil) {
 		allowed[t] = true
 		cores[strings.TrimRight(t, "%+")] = true
 	}
+	// Addresses go first, while the text has its case. Folding then changes no digit.
+	text = foldName(dropAddresses(text))
+	// A name with no letter in it cannot be told from a figure, so it exempts nothing.
+	var exempt [][2]int
+	if strings.IndexFunc(company, unicode.IsLetter) >= 0 {
+		exempt = employerMentions(text, company)
+	}
 	var errs []string
 	seen := map[string]bool{}
-	for _, t := range numericTokens(text) {
+	for _, t := range numericTokens(text, exempt) {
 		if seen[t] {
 			continue
 		}
@@ -99,35 +103,6 @@ func numberErrors(text, facts string, letter bool, company string) []string {
 		errs = append(errs, "number "+repr(t)+" is not in the metrics register or the experience facts")
 	}
 	return errs
-}
-
-// withoutEmployer blanks each occurrence of the employer's name in text, so the numbers
-// in it ("4-Sight") are exempt only where the name actually appears and a claim such as
-// "4 years of experience" is still checked.
-func withoutEmployer(text, company string) string {
-	if company == "" {
-		return text
-	}
-	folded := fold(strings.ReplaceAll(text, "’", "'"))
-	spans := nameOccurrences(folded, company)
-	if len(spans) == 0 {
-		return folded
-	}
-	slices.SortFunc(spans, func(a, b [2]int) int { return a[0] - b[0] })
-	var b strings.Builder
-	end := 0
-	for _, sp := range spans {
-		if sp[1] <= end {
-			continue // inside a name already blanked
-		}
-		if sp[0] > end {
-			b.WriteString(folded[end:sp[0]])
-		}
-		b.WriteString(" ")
-		end = sp[1]
-	}
-	b.WriteString(folded[end:])
-	return b.String()
 }
 
 // dropSubjectLine empties the letter's "Company -- Role (Ref 1234)" line, whose number
@@ -152,11 +127,16 @@ func dropSubjectLine(text string) string {
 	return strings.Join(lines, "\n")
 }
 
-// numericTokens is the numbers in text, those inside links and addresses aside.
-func numericTokens(text string) []string {
-	tokens := numberPattern.FindAllString(dropAddresses(text), -1)
-	for i, t := range tokens {
-		tokens[i] = strings.TrimRight(t, ",.")
+// numericTokens is the numbers in text, which has had its links and addresses dropped,
+// leaving out those wholly inside one of the exempt spans.
+func numericTokens(text string, exempt [][2]int) []string {
+	var tokens []string
+	for _, at := range numberPattern.FindAllStringIndex(text, -1) {
+		t := strings.TrimRight(text[at[0]:at[1]], ",.")
+		end := at[0] + len(t)
+		if !slices.ContainsFunc(exempt, func(span [2]int) bool { return span[0] <= at[0] && end <= span[1] }) {
+			tokens = append(tokens, t)
+		}
 	}
 	return tokens
 }
