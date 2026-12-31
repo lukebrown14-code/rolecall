@@ -106,7 +106,7 @@ func reservedPaths(names, recorded []string) []string {
 			found = append(found, path.Join(cvDir, previousDir, base))
 		case dir == cvDir+"/" && strings.EqualFold(ext, documentExt):
 			found = append(found, exact+documentExt)
-		case builtInApplication(dir) && ext != pdfExt && strings.EqualFold(ext, pdfExt):
+		case builtHere(dir) && ext != pdfExt && strings.EqualFold(ext, pdfExt):
 			// A build names its PDF for the Owner and the role, and writes it here.
 			found = append(found, exact+pdfExt)
 		case strings.HasPrefix(dir, versionsDir+"/") && snapshotName.MatchString(strings.ToLower(base)):
@@ -116,8 +116,11 @@ func reservedPaths(names, recorded []string) []string {
 	return found
 }
 
-// builtInApplication reports the out/ of an Application folder, with its closing slash.
-func builtInApplication(dir string) bool {
+// builtHere reports the out/ of an Application folder or cv/out/<stem>, with its closing slash.
+func builtHere(dir string) bool {
 	parts := strings.Split(dir, "/")
+	if len(parts) == 4 && parts[0] == cvDir { //nolint:mnd // cv, out, the stem and the empty end
+		return parts[1] == outDir
+	}
 	return len(parts) == applicationDepth+2 && parts[0] == jobsSegment && parts[applicationDepth] == outDir
 }

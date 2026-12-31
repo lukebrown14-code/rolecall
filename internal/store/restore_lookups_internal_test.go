@@ -250,6 +250,7 @@ func TestRestoreKeepsDerivedNamesFree(t *testing.T) {
 		"cv/.previous/Web.md":              {"cv", "cv/Web.md", "cv/.previous", "cv/.previous/web.md"},
 		"cv/go.md":                         {"cv", "cv/go.MD"},
 		".versions/1/" + digest:            {".versions", ".versions/1", ".versions/1/" + strings.ToUpper(digest)},
+		"cv/out/web/Jane Resume Web.pdf":   {"cv", "cv/out", "cv/out/web", "cv/out/web/Jane Resume Web.PDF"},
 		acme + "/out/Jane Acme Resume.pdf": {"jobs", "jobs/SWE", acme, acme + "/out", acme + "/out/Jane Acme Resume.PDF"},
 	} {
 		slices.Sort(held)
