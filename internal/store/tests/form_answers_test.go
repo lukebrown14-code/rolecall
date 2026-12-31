@@ -176,7 +176,8 @@ func TestABrokenLineFailsNamingItButNotTheAnswer(t *testing.T) {
 		{"links: {linkedin: x,\n", 1},
 	} {
 		t.Run(fmt.Sprintf("%q", c.text), func(t *testing.T) {
-			s, err := store.OpenWorkspace(formAnswersRoot(t, c.text))
+			root := formAnswersRoot(t, c.text)
+			s, err := store.OpenWorkspace(root)
 			if err == nil {
 				_ = s.Close()
 			}
@@ -186,11 +187,12 @@ func TestABrokenLineFailsNamingItButNotTheAnswer(t *testing.T) {
 			if err == nil {
 				t.Fatalf("imported a file with a broken line %d", c.line)
 			}
-			if want := fmt.Sprintf("profile/form-answers.yml:%d: ", c.line); !strings.Contains(err.Error(), want) {
+			if want := fmt.Sprintf("profile/form-answers.yml:%d: ", c.line); !strings.Contains(filepath.ToSlash(err.Error()), want) {
 				t.Errorf("err = %q, want it to contain %q", err, want)
 			}
 			for _, secret := range []string{"400 000 000", "Alex", "maybe", "guess", "Accept", "Mx"} {
-				if strings.Contains(err.Error(), secret) {
+				// The folder is named after the case, which holds the text.
+				if strings.Contains(strings.ReplaceAll(err.Error(), root, ""), secret) {
 					t.Errorf("err = %q quotes the file's text %q", err, secret)
 				}
 			}

@@ -25,19 +25,23 @@ func importProfile(tx *sql.Tx, s *Store) error {
 		return err
 	}
 	for _, name := range append(EditableProfileFiles(), masterProfileName, formAnswersFile) {
+		path := filepath.Join(s.root, profileDir, name)
 		doc, err := s.readProfileDoc(name)
 		if err != nil {
-			return err
+			return stopImport(path, err)
 		}
 		if !doc.Exists() {
 			continue
 		}
-		if !utf8.Valid(doc.data) || bytes.IndexByte(doc.data, 0) >= 0 {
-			return fmt.Errorf("profile/%s: expected plain UTF-8 text", name)
+		if bytes.IndexByte(doc.data, 0) >= 0 {
+			return stopImport(path, &advised{err: errors.New("expected plain UTF-8 text, but it has NUL characters"), do: fixNUL})
+		}
+		if !utf8.Valid(doc.data) {
+			return stopImport(path, &advised{err: errors.New("expected plain UTF-8 text"), do: fixUTF8})
 		}
 		if name == formAnswersFile {
 			if _, err = s.FormAnswers(); err != nil {
-				return err
+				return stopImport(path, err)
 			}
 		}
 		if err = insertProfile(tx, name, string(doc.data)); err != nil {

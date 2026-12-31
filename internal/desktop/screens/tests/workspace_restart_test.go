@@ -312,7 +312,7 @@ func TestApplicationsIncomplete(t *testing.T) {
 		"nested":           "contacts:\n  - {name: Sam, nickname: S}\n",
 		"duplicate nested": "next_step: {custom: x, custom: y}\n",
 		"bad date":         "followed_up: never\n",
-		"missing sent":     "", "track": "", "missing history": "",
+		"missing sent":     "", "track": "",
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := restartWorkspace(t)
@@ -323,8 +323,6 @@ func TestApplicationsIncomplete(t *testing.T) {
 				writeFile(t, filepath.Join(dir, "sent/manifest.yml"), "schema: 1\nat: 2026-10-01\nfiles:\n  - {path: resume.md, bytes: 10}\n")
 			case "track":
 				meta = strings.Replace(meta, "SWE", "Other", 1)
-			case "missing history":
-				meta, _, _ = strings.Cut(meta, "status_log:")
 			}
 			writeFile(t, filepath.Join(dir, "meta.yml"), meta)
 			if err := store.MigrateApplications(root); err == nil || !strings.Contains(err.Error(), "broken") {

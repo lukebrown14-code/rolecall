@@ -427,7 +427,7 @@ var checkJobsFindings = []finding{
 	{"jobs/SWE/empty", "jd.md is empty"},
 	{"jobs/SWE/empty-log", "jd.md is empty"},
 	{"jobs/SWE/fern", "jd.md is empty"},
-	{"jobs/SWE/malformed", "jd.md is empty"},
+	{"jobs/SWE/malformed", "its record cannot be read: invalid status_log entry or unexpected nesting"},
 	{"jobs/SWE/not-an-application", "no meta.yml, so it is not an Application"},
 	{"jobs/SWE/orbit", "jd.md is empty"},
 	{"jobs/SWE/status-draft", "jd.md is empty but fit is Good: the verdict never saw the ad"},
