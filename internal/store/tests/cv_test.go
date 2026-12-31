@@ -13,6 +13,7 @@ import (
 )
 
 func TestCVsListsMarkdownGeneralFirstWithItsPDF(t *testing.T) {
+	t.Parallel()
 	root := workspaceRoot(t)
 	write := func(rel, body string, at time.Time) {
 		t.Helper()
@@ -75,6 +76,7 @@ func TestCVsListsMarkdownGeneralFirstWithItsPDF(t *testing.T) {
 }
 
 func TestCVsWithoutACVFolderIsEmpty(t *testing.T) {
+	t.Parallel()
 	s, err := store.OpenWorkspace(workspaceRoot(t))
 	if err != nil {
 		t.Fatal(err)

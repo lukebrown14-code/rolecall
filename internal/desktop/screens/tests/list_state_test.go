@@ -10,7 +10,8 @@ import (
 )
 
 func TestTheAddressKeepsOnlyWhatTheScreenOffers(t *testing.T) {
-	s := startLists(t, testenv.SQLiteFixture(t, fixture))
+	t.Parallel()
+	s := startLists(t, testenv.ImportedFixture(t, fixture))
 	page := s.get("/leads?track=t%3ANothing&sort=sideways&view=elsewhere&q="+strings.Repeat("é", 300), "")
 	at := html.UnescapeString(between(t, page, `class="record-page" data-url="`, `"`))
 	u := parse(t, at)
@@ -34,7 +35,8 @@ func TestTheAddressKeepsOnlyWhatTheScreenOffers(t *testing.T) {
 
 // Each list comes back as it was left; Today starts fresh.
 func TestListsKeepTheirFiltersBetweenScreens(t *testing.T) {
-	s := startLists(t, testenv.SQLiteFixture(t, fixture))
+	t.Parallel()
+	s := startLists(t, testenv.ImportedFixture(t, fixture))
 	s.get("/leads?q=fern&sort=company", "")
 	s.get("/pipeline?view=closed", "")
 	s.get("/submitted?view=rejected", "")

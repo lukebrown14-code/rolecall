@@ -8,6 +8,7 @@ import (
 )
 
 func TestPipelineUpgrade(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
 	if err != nil {

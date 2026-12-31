@@ -44,6 +44,7 @@ func fieldLayout(fields []tracker.Field) []string {
 }
 
 func TestAddAndEditDeclareTheirFields(t *testing.T) {
+	t.Parallel()
 	add := tracker.AddFields([]string{"SWE", "Platform"}, fieldClock)
 	want := []string{"url/URL/", "title/Title/", "company/Company/", "track/Track/", "closes/Closes/", "fit/Fit/",
 		"location/Location/", "work_arrangement/Work arrangement/", "cover_letter_requirement/Cover letter requirement/"}
@@ -76,6 +77,7 @@ func TestAddAndEditDeclareTheirFields(t *testing.T) {
 
 // Every field takes what it should and refuses what it should, with the words the Desktop app shows.
 func TestEachFieldAcceptsAndRefuses(t *testing.T) {
+	t.Parallel()
 	closed := store.Application{Track: "SWE", Status: store.StatusWithdrawn, URL: "saved by hand", CloseReason: "moved_interstate"}
 	edit := tracker.EditFields(closed, []string{"SWE", "Platform"}, fieldClock)
 	first := tracker.AddFields(nil, fieldClock)
@@ -124,6 +126,7 @@ func TestEachFieldAcceptsAndRefuses(t *testing.T) {
 // A Track that workspace.json no longer lists stays the chosen one, so saving an untouched
 // form does not move the Application off it.
 func TestEditKeepsATrackThatIsNotListed(t *testing.T) {
+	t.Parallel()
 	listed := []string{"SWE", "Platform"}
 	a := store.Application{Track: "Legacy", Status: store.StatusLead}
 	f := fieldByKey(t, tracker.EditFields(a, listed, fieldClock), tracker.KeyTrack)
@@ -139,6 +142,7 @@ func TestEditKeepsATrackThatIsNotListed(t *testing.T) {
 }
 
 func TestEditPlanValidatesNextStepAndPeople(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		what    string
 		person  tracker.PersonInput
@@ -167,6 +171,7 @@ func TestEditPlanValidatesNextStepAndPeople(t *testing.T) {
 }
 
 func TestOnlyAClosedApplicationAsksWhy(t *testing.T) {
+	t.Parallel()
 	for _, status := range []string{store.StatusLead, store.StatusDraft, store.StatusApplied, store.StatusInterviewing, store.StatusOffer, store.StatusDismissed} {
 		fields := tracker.EditFields(store.Application{Status: status}, nil, fieldClock)
 		if slices.ContainsFunc(fields, func(f tracker.Field) bool { return f.Key == tracker.KeyCloseReason }) {
@@ -184,6 +189,7 @@ func TestOnlyAClosedApplicationAsksWhy(t *testing.T) {
 }
 
 func TestReadAnswersNormalisesAsMetaHoldsThem(t *testing.T) {
+	t.Parallel()
 	raw := map[tracker.FieldKey]string{tracker.KeyTitle: " Developer ", tracker.KeyCompany: " Acme", tracker.KeyTrack: "SWE", tracker.KeyURL: " https://example.test ",
 		tracker.KeyCloses: "30 Nov", tracker.KeyFit: "Good", tracker.KeyNextAt: "fri 9:00", tracker.KeyNextWhat: " Screen "}
 	got := tracker.ReadAnswers(func(k tracker.FieldKey) string { return raw[k] }, fieldWed)
@@ -242,6 +248,7 @@ const fieldSavedExtra = "closes: 2026-12-01\nfit: Good\nnext_step: {at: 2026-10-
 	"contacts:\n  - {name: Sam, role: Recruiter, email: sam@example.test, url: \"https://example.test/in/sam\"}\n  - {name: Kim}\n"
 
 func TestAnUntouchedEditChangesNothing(t *testing.T) {
+	t.Parallel()
 	_, a := fieldSaved(t, store.StatusRejected, fieldSavedExtra+"close_reason: moved_interstate\n")
 	if p := editPatch(t, a, editFormOf(a, nil)); !p.Empty() {
 		t.Errorf("patch %+v", p)
@@ -249,6 +256,7 @@ func TestAnUntouchedEditChangesNothing(t *testing.T) {
 }
 
 func TestEditPreservesLegacyResumeOnly(t *testing.T) {
+	t.Parallel()
 	_, a := fieldSaved(t, store.StatusLead, "resume_only: true\n")
 	form := editFormOf(a, map[tracker.FieldKey]string{tracker.KeyTitle: "Engineer"})
 	if got := form.Opened[tracker.KeyCoverLetterRequirement]; got != store.LetterOmitted {
@@ -261,6 +269,7 @@ func TestEditPreservesLegacyResumeOnly(t *testing.T) {
 }
 
 func TestEditPatchesOnlyWhatChanged(t *testing.T) {
+	t.Parallel()
 	s, a := fieldSaved(t, store.StatusRejected, fieldSavedExtra)
 	form := editFormOf(a, map[tracker.FieldKey]string{tracker.KeyTitle: " Engineer ", tracker.KeyCoverLetterRequirement: store.LetterOmitted,
 		tracker.KeyNextAt: "fri 9:00", tracker.KeyCloseReason: "salary"})
@@ -287,6 +296,7 @@ func TestEditPatchesOnlyWhatChanged(t *testing.T) {
 }
 
 func TestEditRemovesWhatWasCleared(t *testing.T) {
+	t.Parallel()
 	s, a := fieldSaved(t, store.StatusWithdrawn, fieldSavedExtra+"close_reason: salary\n")
 	form := editFormOf(a, map[tracker.FieldKey]string{tracker.KeyNextAt: "", tracker.KeyNextWhat: "", tracker.KeyCloseReason: ""})
 	form.People = form.People[1:]
@@ -304,6 +314,7 @@ func TestEditRemovesWhatWasCleared(t *testing.T) {
 }
 
 func TestANewContactAddressIsAnEmailOrALink(t *testing.T) {
+	t.Parallel()
 	a := store.Application{}
 	for typed, want := range map[string]store.Contact{
 		"sam@example.test":            {Email: "sam@example.test"},
@@ -321,6 +332,7 @@ func TestANewContactAddressIsAnEmailOrALink(t *testing.T) {
 }
 
 func TestParseDate(t *testing.T) {
+	t.Parallel()
 	tuesday := time.Date(2026, time.November, 17, 15, 30, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		in, want string
@@ -355,6 +367,7 @@ func TestParseDate(t *testing.T) {
 }
 
 func TestParseNextStepAt(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	for in, want := range map[string]string{
 		"2026-10-05":       "2026-10-05",
@@ -376,6 +389,7 @@ func TestParseNextStepAt(t *testing.T) {
 
 // A weekday name is the next such day, never today, with or without a time.
 func TestDatesTakeWeekdayNames(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"fri":      "2026-11-20",
 		"Friday":   "2026-11-20",
@@ -402,6 +416,7 @@ func TestDatesTakeWeekdayNames(t *testing.T) {
 // Closes and the next step show one list of date forms, every one of which they read, and
 // echo a typed date back.
 func TestDateFieldsShowTheirFormsAndEcho(t *testing.T) {
+	t.Parallel()
 	fields := tracker.EditFields(store.Application{}, nil, fieldClock)
 	closes, when := fieldByKey(t, fields, tracker.KeyCloses), fieldByKey(t, fields, tracker.KeyNextAt)
 	if closes.Placeholder != tracker.DateHint || when.Placeholder != tracker.DateHint {
@@ -426,6 +441,7 @@ func TestDateFieldsShowTheirFormsAndEcho(t *testing.T) {
 
 // A saved next step reopens as it would be typed, and reads back to the same date.
 func TestASavedNextStepReopensAsTyped(t *testing.T) {
+	t.Parallel()
 	for at, want := range map[string]string{
 		"2026-11-21T09:00": "21 Nov 09:00",
 		"2026-11-21":       "21 Nov",
@@ -446,6 +462,7 @@ func TestASavedNextStepReopensAsTyped(t *testing.T) {
 }
 
 func TestPayAndTermWording(t *testing.T) {
+	t.Parallel()
 	low, high, months := 900.0, 1100.0, 1
 	f := store.AdFacts{PayMin: &low, PayMax: &high, PayUnit: store.PayDay, Currency: "AUD", EmploymentType: "contract", TermMonths: &months, Extension: "possible"}
 	if text, warn := tracker.PayText(f, nil); text != "$900–1,100/day AUD · ~A$207k–253k/yr" || warn != "" {

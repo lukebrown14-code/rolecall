@@ -9,6 +9,7 @@ import (
 )
 
 func TestShowcaseMigration(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS("../../../examples/workspace")); err != nil {
 		t.Fatal(err)
@@ -37,6 +38,7 @@ func copyShowcaseWithMalformedApplication(t *testing.T, root string) {
 // complete Profile with a built CV, every Status, Ready documents on everything that was
 // sent, and exactly one malformed example.
 func TestShowcaseWorkspace(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	copyShowcaseWithMalformedApplication(t, root)
 	s, err := store.Open(root)

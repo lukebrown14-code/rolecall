@@ -26,6 +26,7 @@ func fetchErrorOf(t *testing.T, err error) *sweep.FetchError {
 }
 
 func TestFetchReadsAnHTTPPage(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(w, "<h1>Data Engineer</h1>")
@@ -39,6 +40,7 @@ func TestFetchReadsAnHTTPPage(t *testing.T) {
 }
 
 func TestFetchCapsTheBody(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprint(w, strings.Repeat("x", 5000))
@@ -52,6 +54,7 @@ func TestFetchCapsTheBody(t *testing.T) {
 }
 
 func TestFetchRefusesABodyOverTheLimit(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprint(w, strings.Repeat("x", 5000))
@@ -66,6 +69,7 @@ func TestFetchRefusesABodyOverTheLimit(t *testing.T) {
 }
 
 func TestFetchReportsHTTPStatusAndBody(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		fmt.Fprint(w, "no such job")
@@ -83,6 +87,7 @@ func TestFetchReportsHTTPStatusAndBody(t *testing.T) {
 }
 
 func TestFetchBlockedKinds(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		status int
 		kind   string
@@ -103,6 +108,7 @@ func TestFetchBlockedKinds(t *testing.T) {
 }
 
 func TestFetchRejectsNonWebURLsBeforeReading(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{"example.com", "file:///etc/hostname", "ftp://x.test/a", ""} {
 		_, err := guarded.Fetch(t.Context(), raw, sweep.FetchOptions{Timeout: time.Second})
 		fe := fetchErrorOf(t, err)
@@ -113,6 +119,7 @@ func TestFetchRejectsNonWebURLsBeforeReading(t *testing.T) {
 }
 
 func TestCheckURLAcceptsWebAddresses(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{"http://x.test/a", "https://x.test", "HTTPS://X.test/a"} {
 		if err := sweep.CheckURL(raw); err != nil {
 			t.Errorf("CheckURL(%q) = %v", raw, err)
@@ -121,6 +128,7 @@ func TestCheckURLAcceptsWebAddresses(t *testing.T) {
 }
 
 func TestFetchFallsBackToUTF8ForAnUnknownCharset(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=x-bogus")
 		fmt.Fprint(w, "<h1>Café data role</h1>")
@@ -134,6 +142,7 @@ func TestFetchFallsBackToUTF8ForAnUnknownCharset(t *testing.T) {
 }
 
 func TestFetchHonoursLatin1(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=latin-1")
 		_, _ = w.Write([]byte("Caf\xe9"))
@@ -147,6 +156,7 @@ func TestFetchHonoursLatin1(t *testing.T) {
 }
 
 func TestFetchHonoursWindows1252(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=windows-1252")
 		_, _ = w.Write([]byte("it\x92s"))
@@ -160,6 +170,7 @@ func TestFetchHonoursWindows1252(t *testing.T) {
 }
 
 func TestFetchReplacesEachBadUTF8Byte(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte("a\xff\xfeb"))
@@ -173,6 +184,7 @@ func TestFetchReplacesEachBadUTF8Byte(t *testing.T) {
 }
 
 func TestFetchTimeout(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
@@ -188,6 +200,7 @@ func TestFetchTimeout(t *testing.T) {
 }
 
 func TestFetchRefusedConnectionIsUnreachable(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	web := openTestServer(server)
 	url := server.URL
@@ -199,6 +212,7 @@ func TestFetchRefusedConnectionIsUnreachable(t *testing.T) {
 }
 
 func TestFetchFollowsRedirect(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/start" {
 			http.Redirect(w, r, "/landed", http.StatusFound)
@@ -215,6 +229,7 @@ func TestFetchFollowsRedirect(t *testing.T) {
 }
 
 func TestFetchGivesUpOnARedirectLoop(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/again", http.StatusFound)
 	}))
@@ -227,6 +242,7 @@ func TestFetchGivesUpOnARedirectLoop(t *testing.T) {
 }
 
 func TestFetchRefusesANonWebPageWithHTMLOnly(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/pdf")
 		fmt.Fprint(w, "%PDF-1.4 not a page")
@@ -245,6 +261,7 @@ func TestFetchRefusesANonWebPageWithHTMLOnly(t *testing.T) {
 }
 
 func TestFetchSendsTheUserAgentAndNoGzip(t *testing.T) {
+	t.Parallel()
 	var ua, encoding string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ua, encoding = r.Header.Get("User-Agent"), r.Header.Get("Accept-Encoding")
@@ -264,6 +281,7 @@ func TestFetchSendsTheUserAgentAndNoGzip(t *testing.T) {
 }
 
 func TestIsWebPage(t *testing.T) {
+	t.Parallel()
 	for ct, want := range map[string]bool{
 		"text/html":             true,
 		"application/xhtml+xml": true,

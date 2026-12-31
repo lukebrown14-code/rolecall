@@ -23,6 +23,7 @@ func titled(title string) *tracker.EditPlan {
 }
 
 func TestEditIsUndoneByteForByte(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	b.add("role", store.StatusApplied, editExtra, "jd.md", "sent/jd.md", "out/Resume.pdf")
 	meta, files := b.meta("role"), b.files()
@@ -47,6 +48,7 @@ func TestEditIsUndoneByteForByte(t *testing.T) {
 }
 
 func TestEditOfTheAdIsUndone(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	b.add("role", store.StatusApplied, editExtra, "jd.md")
 	jd := filepath.Join(b.root, "jobs", "SWE", "role", "jd.md")
@@ -70,6 +72,7 @@ func TestEditOfTheAdIsUndone(t *testing.T) {
 // A file changed since the edit is not written over: the undo is refused, said, and
 // dropped, so the next Undo reaches the change before it.
 func TestEditUndoRefusedWhenChangedSince(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	a := b.add("role", store.StatusLead, editExtra)
 	b.move(a, store.StatusDraft)
@@ -95,6 +98,7 @@ func TestEditUndoRefusedWhenChangedSince(t *testing.T) {
 
 // An undo that fails part way stays on the stack, and the next one finishes it.
 func TestEditUndoThatFailsCanBeTriedAgain(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	b.add("role", store.StatusApplied, editExtra, "jd.md")
 	jd := filepath.Join(b.root, "jobs", "SWE", "role", "jd.md")
@@ -121,6 +125,7 @@ func TestEditUndoThatFailsCanBeTriedAgain(t *testing.T) {
 // A save that wrote meta.yml and then failed on jd.md says it wrote, and Undo takes that
 // part back.
 func TestEditThatPartlyFailedCanBeUndone(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	b.add("role", store.StatusApplied, editExtra, "jd.md")
 	meta := b.meta("role")
@@ -138,6 +143,7 @@ func TestEditThatPartlyFailedCanBeUndone(t *testing.T) {
 }
 
 func TestEditThatWritesNothingLeavesNoUndo(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	b.add("role", store.StatusApplied, editExtra)
 	if wrote, err := b.saveEdit("role", nil); wrote || err != nil {

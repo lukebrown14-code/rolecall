@@ -141,6 +141,7 @@ func TestUndoDownloadsFolder(t *testing.T) {
 }
 
 func TestUnchangedProfileSectionKeepsTheEarlierUndo(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, starterMaster, nil)
 	s := startLists(t, root)
 	save := func() string {

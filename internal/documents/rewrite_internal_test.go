@@ -21,6 +21,20 @@ func TestTitlecase(t *testing.T) {
 	}
 }
 
+func TestCompanyTitlecaseKeepsHyphens(t *testing.T) {
+	for raw, want := range map[string]string{
+		"4-Sight Australia":  "4-Sight Australia",
+		"sight-corp pty ltd": "Sight-corp Pty Ltd",
+		"Sight-Corp":         "Sight-Corp",
+		"acme":               "Acme",
+		"4-sight australia":  "4-Sight Australia",
+	} {
+		if got := companyTitlecase(raw); got != want {
+			t.Errorf("companyTitlecase(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
 func TestKeepLineBreaks(t *testing.T) {
 	for _, line := range []string{"Kind regards,", "Regards,", "Yours sincerely,", "Many thanks,", "Thank you,", "Dear Sam Lee,"} {
 		text := "Body.\n\n" + line + "\nAlex Quinn\n"

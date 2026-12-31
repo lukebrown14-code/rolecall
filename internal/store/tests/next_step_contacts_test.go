@@ -49,6 +49,7 @@ func read(t *testing.T, s *store.Store, folder string) store.Application {
 }
 
 func TestNextStepAndContactsRead(t *testing.T) {
+	t.Parallel()
 	s, folder := metaWith(t, "next_step: {at: 2026-12-03T10:30, what: \"Phone screen, with Sam\"} # keep\ncontacts:\n  - {name: \"Sam Lee\", role: Recruiter, email: sam@example.test}\n  - {url: \"https://example.test/in/kim\"}\nclose_reason: no-response\n")
 	a := read(t, s, folder)
 	if a.Malformed != nil {
@@ -66,6 +67,7 @@ func TestNextStepAndContactsRead(t *testing.T) {
 }
 
 func TestNextStepAndContactsMalformed(t *testing.T) {
+	t.Parallel()
 	for name, extra := range map[string]string{
 		"bad date":      "next_step: {at: 2026-13-03, what: x}\n",
 		"no at":         "next_step: {what: x}\n",
@@ -83,6 +85,7 @@ func TestNextStepAndContactsMalformed(t *testing.T) {
 }
 
 func TestLegacyContactReadsAsTheFirstContact(t *testing.T) {
+	t.Parallel()
 	s, folder := metaWith(t, "contact: Jo Park\n")
 	a := read(t, s, folder)
 	if len(a.Contacts) != 1 || a.Contacts[0].Name != "Jo Park" {
@@ -95,6 +98,7 @@ func TestLegacyContactReadsAsTheFirstContact(t *testing.T) {
 }
 
 func TestSetNextStepPatchesOneLine(t *testing.T) {
+	t.Parallel()
 	s, folder := metaWith(t, "fit: Good\n")
 	if err := s.SetNextStep(folder, &store.NextStep{At: "2026-12-03", What: "Take-home due"}); err != nil {
 		t.Fatal(err)
@@ -121,6 +125,7 @@ func TestSetNextStepPatchesOneLine(t *testing.T) {
 }
 
 func TestSetContactsReplacesTheBlockAndRetiresLegacy(t *testing.T) {
+	t.Parallel()
 	s, folder := metaWith(t, "contact: Jo Park\nfit: Good\n")
 	list := []store.Contact{{Name: "Jo Park", Role: "Hiring manager", Email: "jo@example.test"}, {Name: "Kim \"K\" Ng", URL: "https://example.test/k"}}
 	if err := s.SetContacts(folder, list); err != nil {
@@ -152,6 +157,7 @@ func TestSetContactsReplacesTheBlockAndRetiresLegacy(t *testing.T) {
 }
 
 func TestCloseReasonGoesWhenTheApplicationReopens(t *testing.T) {
+	t.Parallel()
 	s, folder := metaWith(t, "")
 	at := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	if _, err := s.AppendStatus(folder, store.StatusRejected, at); err != nil {

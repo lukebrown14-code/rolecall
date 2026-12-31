@@ -262,7 +262,8 @@ func driftFolder(s *store.Store, id string) (string, *Error) {
 	return folder, nil
 }
 
-// factErrors is the Build's fact gate over one Document.
-func factErrors(master, projects, text string, letter bool) []string {
-	return documents.Gates{Profile: documents.Profile{Master: master, Projects: projects}}.FactErrors(text, letter)
+// factErrors is the Build's fact gate over one Document; company is the employer of a
+// letter, whose name's own digits are not claims.
+func factErrors(master, projects, text string, letter bool, company string) []string {
+	return documents.Gates{Profile: documents.Profile{Master: master, Projects: projects}}.FactErrors(text, letter, company)
 }

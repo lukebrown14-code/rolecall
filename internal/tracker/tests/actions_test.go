@@ -18,6 +18,7 @@ import (
 )
 
 func TestActionCommandBecomesAnUnstartedProcess(t *testing.T) {
+	t.Parallel()
 	c := tracker.Command{Name: "/bin/sh", Args: []string{"-c", "true"}}.Cmd()
 	if !reflect.DeepEqual(c.Args, []string{"/bin/sh", "-c", "true"}) || c.Process != nil {
 		t.Fatalf("args %q, dir %q, process %v", c.Args, c.Dir, c.Process)
@@ -51,6 +52,7 @@ func TestActionEditFileCommand(t *testing.T) {
 }
 
 func TestActionEditorGetsTheHostilePathAsOneArgument(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(actionHostileDirs(t)[0], "jd.md")
 	out, err := tracker.EditFile(`printf '%s\0'`, path, 0).Cmd().Output()
 	if err != nil {
@@ -98,6 +100,7 @@ func actionWrite(t *testing.T, path, body string) {
 }
 
 func TestActionEditNotesAndConfigCreateTheFileFirst(t *testing.T) {
+	t.Parallel()
 	s, a := actionWorkspace(t)
 	notes := filepath.Join(a.Folder, "notes.md")
 	got, err := tracker.EditNotes(s, "vi", a.Folder)
@@ -120,6 +123,7 @@ func TestActionEditNotesAndConfigCreateTheFileFirst(t *testing.T) {
 }
 
 func TestFirstShellWord(t *testing.T) {
+	t.Parallel()
 	for command, want := range map[string]string{
 		"vim -u NONE":            "vim",
 		`  "/a b/ed" --wait`:     "/a b/ed",
@@ -138,6 +142,7 @@ func TestFirstShellWord(t *testing.T) {
 }
 
 func TestActionDesktopCommands(t *testing.T) {
+	t.Parallel()
 	const path = "/tmp/Owner Resume.pdf"
 	for _, tc := range []struct {
 		name string
@@ -184,6 +189,7 @@ func actionHostileDirs(t *testing.T) []string {
 
 // Every front end imports internal/tracker, so none of its files may import a terminal library.
 func TestActionPackageImportsNoTerminalLibrary(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob("../*.go")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("files = %q, %v", files, err)

@@ -188,7 +188,7 @@ func TestFakeHostRecordsCallsAndScriptedPicks(t *testing.T) {
 // process, and keeps every other header. A browser gets them all (TestSecurityHeaders).
 func TestNativeWindowDropsOnlyTheOpenerPolicy(t *testing.T) {
 	t.Parallel()
-	browser, native := startIn(t, testenv.SQLiteFixture(t, fixture)), startIn(t, testenv.SQLiteFixture(t, fixture), screens.WithHost(&fakeHost{}))
+	browser, native := startIn(t, testenv.ImportedFixture(t, fixture)), startIn(t, testenv.ImportedFixture(t, fixture), screens.WithHost(&fakeHost{}))
 	headers := func(r *run) http.Header {
 		cookie := r.signIn()
 		h := r.send(http.MethodGet, "/leads", func(q *http.Request) { q.AddCookie(cookie) }).Header
@@ -210,6 +210,7 @@ func TestNativeWindowDropsOnlyTheOpenerPolicy(t *testing.T) {
 // No screen uses the Desktop host yet: wiring WithHost leaves every page unchanged and
 // triggers no host actions.
 func TestWithHostLeavesExistingPagesUnchanged(t *testing.T) {
+	t.Parallel()
 	fixed := time.Date(2026, time.January, 15, 9, 0, 0, 0, time.UTC)
 	clock := screens.WithClock(func() time.Time { return fixed })
 	h := &fakeHost{}
