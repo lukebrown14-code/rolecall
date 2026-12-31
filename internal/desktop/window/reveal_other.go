@@ -2,8 +2,8 @@
 
 package window
 
+import "github.com/lukebrown14-code/rolecall/internal/reveal"
+
 // RevealPaths reveals one or more saved files in the system file manager.
 // Linux and macOS provide their own implementation.
-func RevealPaths(_ ...string) error {
-	return ErrUnsupported
-}
+func RevealPaths(paths ...string) error { return reveal.RevealPaths(paths...) }
