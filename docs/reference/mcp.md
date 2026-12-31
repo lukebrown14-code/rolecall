@@ -467,12 +467,14 @@ keeps the keys Rolecall does not know.
 - The revision, checks, confirmation, history and Guardrail are those of `update_settings`. Adding
   or removing a board is a change, so it needs `confirmed: true`.
 - The 64 KiB limit is per Source here, so a list already larger can still be edited.
+- Replacing or removing `rules` keeps the keys in it that Rolecall does not know.
 - A Source is not renamed, and `fields` takes only the fields SCHEMA.md gives one.
 - The older object form of `sources` is stored as the list.
 - With no `sources` key the default Sources apply, so `add` is `invalid`: one added alone would
   replace them all.
 - `restore_deleted_item` puts a removed Source back at its old place and leaves the others. It
-  needs `confirmed: true`, and is refused while the name is listed or with no `sources` key.
+  needs `confirmed: true`, and is refused while the name is listed, with no `sources` key, or when
+  its `rules` hold a value the Search rules cannot read.
 
 **History.** Every write of a setting, by Desktop or a client, keeps the value replaced, with
 who wrote each value, so a later edit never loses the original. A value older than the

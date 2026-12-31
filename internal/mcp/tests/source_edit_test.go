@@ -190,6 +190,48 @@ func TestARemovedSourceCanBePutBack(t *testing.T) {
 	}
 }
 
+func TestChangingASourcesRulesKeepsTheKeysItDoesNotKnow(t *testing.T) {
+	t.Parallel()
+	session, s := settingsSession(t)
+	must(t, s.SetSourcesRaw(json.RawMessage(`[{"name":"Jora","type":"manual","rules":{"max_applicants":100,"future":7,"max_posting_age_days":9}}]`)))
+	for _, c := range []struct {
+		rules any
+		want  string
+	}{
+		{args{"max_applicants": 5}, `{"name":"Jora","type":"manual","rules":{"max_applicants":5,"future":7}}`},
+		{nil, `{"name":"Jora","type":"manual","rules":{"future":7}}`},
+		{args{"max_posting_age_days": 3}, `{"name":"Jora","type":"manual","rules":{"future":7,"max_posting_age_days":3}}`},
+	} {
+		decode[editSourceOut](t, editSource(t, session, args{"action": "update", "name": "Jora", "confirmed": true, "fields": args{"rules": c.rules}}))
+		if after, _ := stored(t, s); after["Jora"] != c.want {
+			t.Errorf("rules %v: %s, want %s", c.rules, after["Jora"], c.want)
+		}
+	}
+	got := failureOf(t, editSource(t, session, args{"action": "update", "name": "Jora", "confirmed": true, "fields": args{"rules": args{"future": 8}}}))
+	if got.Code != mcp.Invalid {
+		t.Errorf("changing an unknown rule = %+v", got)
+	}
+}
+
+// A Source the Sweep cannot read does not come back.
+func TestRestoringASourceChecksItsSearchRules(t *testing.T) {
+	t.Parallel()
+	session, s := settingsSession(t)
+	must(t, s.SetSourcesRaw(json.RawMessage(`[{"name":"Jora","type":"manual","rules":{"max_applicants":-1}},{"name":"Fern","type":"manual"}]`)))
+	item := decode[editSourceOut](t, editSource(t, session, args{"action": "remove", "name": "Jora"})).DeletedItem
+	got := failureOf(t, callTool(t, session, "restore_deleted_item", args{"deleted_item": item, "confirmed": true}))
+	if got.Code != mcp.Refused || !strings.Contains(got.Message, "max_applicants") {
+		t.Errorf("restore = %+v", got)
+	}
+	if _, names := stored(t, s); !slices.Equal(names, []string{"Fern"}) {
+		t.Errorf("sources = %v", names)
+	}
+	items := decode[deletedItemsOut](t, callTool(t, session, "list_deleted_items", args{})).Items
+	if !slices.ContainsFunc(items, func(i store.DeletedItem) bool { return i.ID == item }) {
+		t.Errorf("the deleted item is gone: %+v", items)
+	}
+}
+
 // The older object form becomes the list, keeping every platform and board.
 func TestEditingASourceOfTheOlderForm(t *testing.T) {
 	t.Parallel()

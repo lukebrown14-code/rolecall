@@ -117,6 +117,11 @@ func (e SourceEdit) entry(entry json.RawMessage) (json.RawMessage, error) {
 		if !set(value) {
 			value = nil
 		}
+		if key == keySourceRules {
+			if value, err = keepUnknownRules(entry, value); err != nil {
+				return nil, err
+			}
+		}
 		if entry, err = setObjectKey(entry, key, value); err != nil {
 			return nil, err
 		}
@@ -159,6 +164,44 @@ func (e SourceEdit) entry(entry json.RawMessage) (json.RawMessage, error) {
 		return refuse("is too large: at most 64 KiB a Source")
 	}
 	return entry, nil
+}
+
+// keepUnknownRules is the rules object to store for entry: given, with the keys entry's own
+// rules hold that Rolecall does not know. A given of nil removes only the known ones.
+func keepUnknownRules(entry, given json.RawMessage) (json.RawMessage, error) {
+	_, fields, err := orderedObject(entry)
+	if err != nil {
+		return nil, err
+	}
+	merged := fields[keySourceRules]
+	if _, _, err := orderedObject(merged); err != nil {
+		return given, nil // nothing stored to keep
+	}
+	var keys []string
+	var values map[string]json.RawMessage
+	if given != nil {
+		if keys, values, err = orderedObject(given); err != nil {
+			return given, nil // not an object, so it is refused as it stands
+		}
+	}
+	for _, key := range sourceRuleKeys {
+		if !slices.Contains(keys, key) {
+			keys = append(keys, key)
+		}
+	}
+	for _, key := range keys {
+		value := values[key]
+		if !set(value) && slices.Contains(sourceRuleKeys, key) {
+			value = nil
+		}
+		if merged, err = setObjectKey(merged, key, value); err != nil {
+			return nil, err
+		}
+	}
+	if string(merged) == "{}" {
+		return nil, nil
+	}
+	return merged, nil
 }
 
 // sourceList is the entries of either form of `sources`, the older object as one api entry
@@ -222,6 +265,10 @@ func (s *Store) restoreSource(name string, kept keptSource) error {
 	}
 	if slices.ContainsFunc(list, func(item json.RawMessage) bool { return strings.EqualFold(sourceName(item), name) }) {
 		return fmt.Errorf("%w: a Source named %q is listed", ErrRestoreBlocked, name)
+	}
+	// A Source the Sweep cannot read would stop every Sweep, so it stays a deleted item.
+	if _, err := strictSearchRules(nil, joinList([]json.RawMessage{json.RawMessage(kept.Entry)})); err != nil {
+		return fmt.Errorf("%w: its %s. Add the Source again with valid rules instead", ErrRestoreBlocked, strings.TrimPrefix(err.Error(), "sources "))
 	}
 	list = slices.Insert(list, min(kept.Position, len(list)), json.RawMessage(kept.Entry))
 	if err := s.replaceSetting(tx, settingSources, before, joinList(list)); err != nil {

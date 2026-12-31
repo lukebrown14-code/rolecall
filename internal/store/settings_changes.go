@@ -672,14 +672,20 @@ func checkNewSource(entry, was sourceEntry) string {
 			return "targets is a list of board names, without commas"
 		}
 	}
-	if changed("rules") {
-		var rules map[string]int
-		if json.Unmarshal(entry.fields["rules"], &rules) != nil {
+	if changed(keySourceRules) {
+		var rules, old map[string]json.RawMessage
+		if json.Unmarshal(entry.fields[keySourceRules], &rules) != nil {
 			return "rules wants whole numbers"
 		}
-		for key := range rules {
-			if key != RuleMaxApplicants && key != RuleMaxPostingAge {
+		_ = json.Unmarshal(was.fields[keySourceRules], &old)
+		for key, value := range rules {
+			var n int
+			switch {
+			case sameSetting(old[key], value):
+			case !slices.Contains(sourceRuleKeys, key):
 				return "rules takes only max_applicants and max_posting_age_days"
+			case json.Unmarshal(value, &n) != nil:
+				return "rules wants whole numbers"
 			}
 		}
 	}
