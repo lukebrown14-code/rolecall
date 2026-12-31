@@ -35,7 +35,8 @@ Keep backup folders private: backups are unencrypted. Machine preferences (`conf
 
 1. Finish and save open Editor changes so files do not change mid-copy.
 2. Open **More › Settings › Backup and export**, enter a new destination folder path outside the Workspace, and select **Save backup**. Read the message: it names anything the backup does not hold in full. With more than 20, it gives the number and folds the names away.
-3. When copying backups across drives, include hidden files and preserve file modification times so PDF freshness checks stay valid.
+3. If saving fails once the folder has its name, Rolecall renames the folder to `do-not-use-…` and never deletes it. It may be out of date and cannot be restored. Delete it when a later backup succeeds.
+4. When copying backups across drives, include hidden files and preserve file modification times so PDF freshness checks stay valid.
 
 ## Restore a backup
 

@@ -12,6 +12,10 @@ import (
 // A database can be overwritten after a save was committed and before the look that ends the
 // write. So each connection of an open Workspace notes, as soon as it has committed, what it left.
 
+// Of what database/sql can do, only Exec and a transaction's Commit are noted. A write by a prepared
+// statement's Exec, or by a query with RETURNING, outside a transaction would not be: nothing in
+// Rolecall makes one.
+
 // openNoticed opens the database at address with connections that tell o of each commit.
 func openNoticed(address string, o *openedDatabase) (*sql.DB, error) {
 	connector, err := sqlite.NewConnector(address)
@@ -95,14 +99,12 @@ func (c *noticedConn) done(err error) {
 	c.wrote = false
 	// First, so that a copy that comes before the marks are read has another time.
 	info, err := os.Lstat(c.o.path)
-	if err != nil {
-		return // the look that ends the write says so
+	var left databaseState
+	if err == nil {
+		left.size, left.modified = info.Size(), info.ModTime().UnixNano()
+		left.databaseMarks, err = c.marks()
 	}
-	left := databaseState{size: info.Size(), modified: info.ModTime().UnixNano()}
-	if left.databaseMarks, err = c.marks(); err != nil {
-		left = databaseState{} // of an older version, which is upgraded next
-	}
-	c.o.committed(left)
+	c.o.committed(left, err == nil)
 }
 
 func (c *noticedConn) marks() (m databaseMarks, err error) {
@@ -122,10 +124,48 @@ func (c *noticedConn) marks() (m databaseMarks, err error) {
 	return readMarks(columns)
 }
 
-// committed sets what the last commit left, and returns what the one before it did.
-func (o *openedDatabase) committed(left databaseState) (was databaseState) {
+// writeSoFar is what a write has committed so far.
+type writeSoFar struct {
+	// comparing is false while the Workspace is opened: an upgrade can change anything, and a
+	// database of an older version cannot be read yet.
+	comparing bool
+	// left is the database as the last commit that could be read left it. Before any, it is as the
+	// write began.
+	left databaseState
+	any  bool
+	// lost is set once a commit did not follow from left: another copy came before it.
+	lost bool
+}
+
+// compareWith begins a write to the database that is as seen.
+func (o *openedDatabase) compareWith(seen databaseState) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	was, o.wrote = o.wrote, left
-	return was
+	o.commits = writeSoFar{comparing: true, left: seen}
+}
+
+// committed notes what a commit left, if that could be read.
+func (o *openedDatabase) committed(left databaseState, read bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	c := &o.commits
+	c.any = true
+	switch {
+	case !c.comparing:
+		c.left = left
+		if !read {
+			c.left = databaseState{}
+		}
+	case !read || c.lost: // the look that ends the write says more
+	case left.canFollow(c.left.databaseMarks):
+		c.left = left
+	default:
+		c.lost = true
+	}
+}
+
+func (o *openedDatabase) made() writeSoFar {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.commits
 }

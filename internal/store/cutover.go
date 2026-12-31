@@ -634,7 +634,7 @@ func (s *Store) foreignLog() error {
 		return nil // no import made this database
 	} else if err != nil {
 		return err
-	} else if len(imported) == 0 {
+	} else if len(imported) == 0 || len(imported) == 1 && imported[0].Name() == oldRecordsSeenFile {
 		return nil
 	}
 	// Read apart from SQLite, which would take the log in.
@@ -769,10 +769,8 @@ var errNoRecords = errors.New("no rolecall.sqlite or legacy Workspace records fo
 // refuseOtherFolder is errNoRecords for a folder with nothing of a Workspace to open, so that not even
 // a lock file is made there. What it cannot look at it leaves to opening, which says why.
 func (s *Store) refuseOtherFolder() error {
-	for _, name := range []string{databaseName, originalDir} {
-		if _, err := os.Lstat(filepath.Join(s.root, name)); !errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
+	if _, err := os.Lstat(filepath.Join(s.root, databaseName)); !errors.Is(err, os.ErrNotExist) || !s.noRecoveryFolder() {
+		return nil
 	}
 	if records, err := s.hasLegacyRecords(); err != nil || records {
 		return nil

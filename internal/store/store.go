@@ -179,7 +179,7 @@ func OpenWithFileSystem(root string, files FileSystem) (*Store, error) {
 		return nil, err
 	}
 	if _, err = os.Lstat(filepath.Join(s.root, databaseName)); errors.Is(err, os.ErrNotExist) {
-		if _, err = os.Lstat(filepath.Join(s.root, originalDir)); errors.Is(err, os.ErrNotExist) {
+		if s.noRecoveryFolder() {
 			s.legacy = true
 			return s, nil
 		}

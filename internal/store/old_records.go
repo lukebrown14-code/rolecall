@@ -61,9 +61,16 @@ type OldRecord struct {
 	Key string
 }
 
-func oldRecord(name, sum string) OldRecord {
-	key := sha256.Sum256([]byte(name + "\x00" + sum))
-	return OldRecord{Path: DisplayText(name), Unread: sum == unreadSum, Key: hex.EncodeToString(key[:])}
+// changedRecord is an old record file to tell the Owner of: its recordSum, or unreadSum. unread is true
+// too when only the copy that the import kept cannot be read.
+type changedRecord struct {
+	sum    string
+	unread bool
+}
+
+func oldRecord(name string, is changedRecord) OldRecord {
+	key := sha256.Sum256([]byte(name + "\x00" + is.sum))
+	return OldRecord{Path: DisplayText(name), Unread: is.unread, Key: hex.EncodeToString(key[:])}
 }
 
 type lookedRecord struct {
@@ -160,8 +167,8 @@ func (s *Store) ChangedOldRecords() []OldRecord {
 	return told
 }
 
-// changed are the sums of the files to tell the Owner of. The caller holds mu.
-func (o *oldRecords) changed(root string, seen map[string]string) map[string]string {
+// changed are the files to tell the Owner of. The caller holds mu.
+func (o *oldRecords) changed(root string, seen map[string]string) map[string]changedRecord {
 	imported := o.imported
 	if imported == nil {
 		imported = (&oldRecords{}).sums(filepath.Join(root, originalDir))
@@ -179,7 +186,7 @@ func (o *oldRecords) changed(root string, seen map[string]string) map[string]str
 			moved[sum] = true
 		}
 	}
-	changed := map[string]string{}
+	changed := map[string]changedRecord{}
 	for name, sum := range now {
 		was, read := imported[name]
 		for in := path.Dir(name); !read && in != "."; in = path.Dir(in) {
@@ -188,13 +195,9 @@ func (o *oldRecords) changed(root string, seen map[string]string) map[string]str
 		}
 		switch {
 		case sum == unreadSum && seen[name+unreadMark] == unreadSum:
-		case was == unreadSum:
-			if seen[name+unreadMark] != unreadSum && seen[name] != sum {
-				changed[name] = unreadSum
-			}
-		case was == sum, !read && moved[sum], seen[name] == sum, o.start[name] == sum:
+		case was == sum && sum != unreadSum, !read && moved[sum], seen[name] == sum, o.start[name] == sum:
 		default:
-			changed[name] = sum
+			changed[name] = changedRecord{sum, sum == unreadSum || was == unreadSum}
 		}
 	}
 	return changed
@@ -211,25 +214,43 @@ func (s *Store) DismissOldRecords(keys []string) error {
 		maps.Copy(next, s.old.start)
 		maps.Copy(next, seen)
 		known := false
-		for name, sum := range s.old.changed(s.root, seen) {
-			if !slices.Contains(keys, oldRecord(name, sum).Key) {
+		for name, is := range s.old.changed(s.root, seen) {
+			if !slices.Contains(keys, oldRecord(name, is).Key) {
 				continue
 			}
 			known = true
-			if sum == unreadSum {
+			if is.sum == unreadSum {
 				name += unreadMark
 			}
-			next[name] = sum
+			next[name] = is.sum
 		}
 		if !known {
 			return nil
 		}
-		// A Workspace that no import made gets the folder at its next open too.
-		if _, err := s.markImported(); err != nil {
+		// A Workspace that no import made may have no such folder (noRecoveryFolder).
+		if err := s.fs().Mkdir(filepath.Join(s.root, originalDir), privateDirMode); err == nil {
+			if err := s.flushRoot(); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, os.ErrExist) {
 			return err
 		}
 		return s.saveOldRecordsSeen(next)
 	})
+}
+
+// noRecoveryFolder reports that no import made originalDir and none is marked by it: there is none, or
+// it has nothing but what DismissOldRecords wrote, and there are no records that an import would read.
+func (s *Store) noRecoveryFolder() bool {
+	entries, err := os.ReadDir(filepath.Join(s.root, originalDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	if err != nil || len(entries) != 1 || entries[0].Name() != oldRecordsSeenFile {
+		return false
+	}
+	legacy, err := s.hasLegacyRecords()
+	return err == nil && !legacy
 }
 
 // startOldRecords notes the old record files as they are when no import kept a copy to compare

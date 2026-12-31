@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -136,7 +137,7 @@ func TestAChangeThatTheNoticeDidNotShowIsNotDismissed(t *testing.T) {
 
 // Another imported file can have held the same text all along.
 func TestAFileThatNowEqualsAnotherIsNamed(t *testing.T) {
-	const other = "profile/interview-stories.md"
+	const other = "profile/projects.md"
 	root := filesWorkspace(t)
 	write := func(name string) {
 		t.Helper()
@@ -223,6 +224,23 @@ func TestARecordThatCannotBeReadDoesNotHideTheOthers(t *testing.T) {
 		told(t, s, oldProfile, "workspace.json unread")
 		unlock()
 		told(t, s, oldProfile)
+	})
+	// What the Owner dismissed is the text that the file had, though nobody knows what it was before.
+	t.Run("the import's copy, dismissed", func(t *testing.T) {
+		root := filesWorkspace(t)
+		closeRecords(t, openRecords(t, root))
+		unlock := lock(t, filepath.Join(root, ".rolecall-original", "workspace.json"))
+		s := openRecords(t, root)
+		told(t, s, "workspace.json unread")
+		dismiss(t, s)
+		told(t, s)
+		addTo(t, root, "workspace.json", "\n")
+		told(t, s, "workspace.json unread")
+		dismiss(t, s)
+		told(t, s)
+		addTo(t, root, "workspace.json", "\n\n")
+		unlock()
+		told(t, s, "workspace.json")
 	})
 }
 
@@ -313,4 +331,60 @@ func TestOldRecordsThatAppearInANewWorkspaceAreNamed(t *testing.T) {
 	dismiss(t, s)
 	closeRecords(t, s)
 	told(t, openRecords(t, root))
+}
+
+// These are records that an import of a whole Workspace reads, but not ones that make a folder a
+// Workspace. So opening makes no .rolecall-original for them, and dismissing the notice must.
+func TestANoticeIsDismissedInAWorkspaceThatNoImportMade(t *testing.T) {
+	const original = ".rolecall-original"
+	for _, name := range []string{"profile/projects.md", "profile/form-answers.yml", "jobs/roles.json"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := store.InitializeStarterWorkspace(root); err != nil {
+				t.Fatal(err)
+			}
+			s := openRecords(t, root)
+			addTo(t, root, name, "[]\n")
+			told(t, s, name)
+			if _, err := os.Lstat(filepath.Join(root, original)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("%s is there before: %v", original, err)
+			}
+			dismiss(t, s)
+			told(t, s)
+			info, err := os.Stat(filepath.Join(root, original))
+			if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+				t.Errorf("%s: %v, %v", original, info, err)
+			}
+			backup, restored := filepath.Join(t.TempDir(), "backup"), filepath.Join(t.TempDir(), "restored")
+			if err := errors.Join(s.Backup(backup), store.RestoreBackup(backup, restored)); err != nil {
+				t.Fatal(err)
+			}
+			closeRecords(t, s)
+			for _, dir := range []string{root, restored} {
+				s := openRecords(t, dir)
+				told(t, s)
+				closeRecords(t, s)
+			}
+
+			// Without its database it is the folder that it was without a dismissal.
+			if err := os.Rename(filepath.Join(root, "rolecall.sqlite"), filepath.Join(t.TempDir(), "moved")); err != nil {
+				t.Fatal(err)
+			}
+			looks := func() string {
+				_, opened := store.Open(root)
+				_, whole := store.OpenWorkspace(root)
+				if whole == nil {
+					t.Fatal("a Workspace without its database was opened")
+				}
+				return fmt.Sprint(opened, "; ", whole)
+			}
+			with := looks()
+			if err := os.Rename(filepath.Join(root, original), filepath.Join(t.TempDir(), original)); err != nil {
+				t.Fatal(err)
+			}
+			if without := looks(); with != without {
+				t.Errorf("with the folder: %s\nwithout it: %s", with, without)
+			}
+		})
+	}
 }

@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 
@@ -512,6 +513,9 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 		if err != nil {
 			return fmt.Errorf("expected a Rolecall backup folder: %w", err)
 		}
+		if string(seal) == asideSeal {
+			return errors.New("this backup may be incomplete or out of date: Rolecall could not finish saving it. Choose another backup")
+		}
 		folds := windowsNames
 		if !folds {
 			if folds, err = diskFoldsCase(stage); err != nil {
@@ -652,7 +656,8 @@ type publishedCopy struct {
 
 // publishCopy makes a new folder at dest from what copyFiles puts in the empty one it is given. A
 // disk that fails to confirm it is an error. So is one from still, which runs just before the
-// folder gets its name and again after, unless it is nil.
+// folder gets its name and again after, unless it is nil. Once the folder has its name it is never
+// deleted: after an error it is put aside.
 func publishCopy(protected []string, dest string, copyFiles func(string) error, still func() error) (made publishedCopy, err error) {
 	if !filepath.IsAbs(dest) {
 		return made, errors.New("choose an absolute path for a new folder")
@@ -685,7 +690,16 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error, 
 	if err != nil {
 		return made, err
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
+	mine, err := identify(stage)
+	if err != nil {
+		return made, err
+	}
+	defer func() {
+		// Another program may have put a folder of its own there.
+		if now, err := identify(stage); err == nil && os.SameFile(now, mine) {
+			_ = os.RemoveAll(stage)
+		}
+	}()
 	if err = copyFiles(stage); err != nil {
 		return made, tooLong(err)
 	}
@@ -701,21 +715,14 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error, 
 	if still == nil {
 		still = func() error { return nil }
 	}
-	if err = still(); err != nil {
-		return made, err
-	}
-	mine, err := identify(stage)
-	if err != nil {
+	if err = errors.Join(reachable(stage, dest), still()); err != nil {
 		return made, err
 	}
 	if err = publishNew(stage, dest); err != nil {
 		return made, tooLong(err)
 	}
-	if err = reachable(dest); err == nil {
-		var named bool
-		named, err = confirmFolders(nil, parent)
-		made.unconfirmed = !confirmed || !named
-	}
+	named, err := confirmFolders(nil, parent)
+	made.unconfirmed = !confirmed || !named
 	if err == nil {
 		err = atStep(dest, stepPublished)
 	}
@@ -723,14 +730,34 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error, 
 		err = still()
 	}
 	if err != nil {
-		// Taken back, so that no later try takes it for one that is on disk. Another folder that
-		// has its name meanwhile stays.
-		if _, moved, lookErr := lookAt(dest, mine); moved || lookErr != nil {
-			return made, tooLong(err)
-		}
-		return made, errors.Join(tooLong(err), publishNew(dest, stage))
+		return made, fmt.Errorf("%w. %s", tooLong(err), putAside(dest, mine))
 	}
 	return made, nil
+}
+
+// asidePrefix begins the name of a copy that failed once it had its name. No name of a backup does.
+const asidePrefix = "do-not-use-"
+
+// asideSeal takes the place of a failed backup's seal, so that a restore refuses it under any name.
+const asideSeal = "This backup may be incomplete or out of date. Do not restore it.\n"
+
+// putAside gives the failed copy at dest a name that is not taken for a good one, and says where
+// it is. What another program put at dest meanwhile stays as it is.
+func putAside(dest string, mine os.FileInfo) string {
+	const warn = "may be incomplete or out of date. Do not use it"
+	if now, err := identify(dest); err != nil || !os.SameFile(now, mine) {
+		return "The copy that was saved as " + DisplayText(dest) + " is not there now. It " + warn
+	}
+	at := filepath.Join(filepath.Dir(dest), asidePrefix+rand.Text()+"-"+filepath.Base(dest))
+	if publishNew(dest, at) != nil {
+		at = dest
+	}
+	// A restored Workspace has no seal, and gets none.
+	if seal, err := os.OpenFile(filepath.Join(at, backupSeal), os.O_WRONLY|os.O_TRUNC, 0); err == nil {
+		_, _ = seal.WriteString(asideSeal)
+		_ = seal.Close()
+	}
+	return "The copy is in " + DisplayText(at) + " and " + warn
 }
 
 // confirmTree is confirmFolders for dir and every folder in it.
@@ -748,14 +775,18 @@ func confirmTree(dir string) (confirmed bool, err error) {
 	return confirmFolders(nil, dirs...)
 }
 
-// reachable is an error for a copy with a path that cannot be used: its name may be longer
-// than that of the folder it was made in, and every system limits the length of a path.
-func reachable(dir string) error {
-	return filepath.WalkDir(dir, func(_ string, entry fs.DirEntry, err error) error {
-		if err == nil {
-			_, err = entry.Info()
+// reachable is an error for a copy at stage with a path that could not be used once it is named dest:
+// that may be longer, and every system limits the length of a path.
+func reachable(stage, dest string) error {
+	return filepath.WalkDir(stage, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			return err
 		}
-		return err
+		// Nothing is at dest yet, and a system says first that a path is too long.
+		if _, err = os.Lstat(dest + strings.TrimPrefix(path, stage)); errors.Is(err, syscall.ENAMETOOLONG) {
+			return tooLong(err)
+		}
+		return nil
 	})
 }
 

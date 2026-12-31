@@ -11,6 +11,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // A sync program, or an Owner who puts an old copy back, can replace rolecall.sqlite while
@@ -46,9 +49,9 @@ type openedDatabase struct {
 	seen databaseState
 	// overwritten is set while an older copy is written over the database, which file cannot show.
 	overwritten atomic.Bool
-	// wrote is the database as the last commit since seen left it, or not known (database_commit.go).
-	mu    sync.Mutex
-	wrote databaseState
+	// commits is what the write under way has committed (database_commit.go).
+	mu      sync.Mutex
+	commits writeSoFar
 }
 
 // databaseState tells a database that others have only added to from another copy of it.
@@ -78,23 +81,22 @@ func (d databaseState) stats(info os.FileInfo) bool {
 	return d.size == info.Size() && d.modified == info.ModTime().UnixNano()
 }
 
-// growing are the tables whose rows are never changed or removed, each with what sets a row apart.
+// growing are the tables whose rows are never changed or removed, each with all that a row holds.
+// This is read at each save, so a large deleted file is known by its size and not by what is stored
+// after it.
 // The settings history is one JSON array that only grows, and can be long. So it is not parsed:
-// its text ends with when the last version was made, which any later one holds too.
+// any later one begins with it, but for its last bracket.
 var growing = [...]string{
-	"(SELECT rowid AS id, application_id||' '||seq||' '||status||' '||at AS text FROM status_history)",
-	"(SELECT id, record||' '||actor||' '||created||' '||coalesce(length(content),-1) AS text FROM profile_versions)",
-	"(SELECT id, application_id||' '||name||' '||recorded||' '||hex(digest) AS text FROM document_versions WHERE pending=0)",
-	"(SELECT rowid AS id, event_id||' '||revision||' '||at||' '||outcome||' '||next_step AS text FROM application_event_revisions)",
-	"(SELECT id, event_id||' '||saved_at AS text FROM interview_preparation)",
-	"(SELECT id, kind||' '||name||' '||deleted_at AS text FROM deleted_items)",
-	settingsHistoryRow,
+	"(SELECT rowid AS id, concat_ws(' ',application_id,seq,status,at) AS text FROM status_history)",
+	"(SELECT id, concat_ws(' ',record,actor,application,reason,source,created,content) AS text FROM profile_versions)",
+	"(SELECT id, concat_ws(' ',application_id,name,actor,reason,recorded,hex(digest)) AS text FROM document_versions WHERE pending=0)",
+	"(SELECT rowid AS id, concat_ws(' ',event_id,revision,kind,title,at,place,contacts,notes,deadline,outcome,next_step) AS text FROM application_event_revisions)",
+	"(SELECT id, concat_ws(' ',event_id,event_revision,saved_at,practice,employer_questions) AS text FROM interview_preparation)",
+	"(SELECT id, concat_ws(' ',kind,name,length(snapshot),iif(length(snapshot)<65536,concat_ws(' ',snapshot,actor,deleted_at),'')) AS text FROM deleted_items)",
+	"(SELECT 1 AS id, value AS text FROM preferences WHERE name='" + settingsHistoryKey + "')",
 }
 
-const (
-	settingsHistoryRow  = "(SELECT 1 AS id, rtrim(substr(value,-29),']') AS text FROM preferences WHERE name='" + settingsHistoryKey + "')"
-	settingsHistoryHeld = "(?='' OR EXISTS(SELECT 1 FROM preferences WHERE name='" + settingsHistoryKey + "' AND CAST(? AS INTEGER)=1 AND instr(value,?)>0))"
-)
+const settingsRow = len(growing) - 1
 
 // The change counter is the four bytes at offset 24 of the file, and the byte at 18 says whether it
 // has a write-ahead log: https://www.sqlite.org/fileformat.html. Both are read through SQLite, as
@@ -109,13 +111,12 @@ const logged = 2 // the byte at 18 with a write-ahead log
 var marksQuery, holdsQuery = func() (marks, holds string) {
 	marks = "SELECT (" + countQuery + "),(SELECT coalesce(group_concat(id||' '||revision||' '||json_array(next_at,next_what),char(10)),'') FROM applications)"
 	var each []string
-	for _, rows := range growing {
+	for i, rows := range growing {
 		for _, column := range []string{"id", "text"} {
 			marks += fmt.Sprintf(",coalesce((SELECT CAST(%s AS TEXT) FROM %s ORDER BY id DESC LIMIT 1),'')", column, rows)
 		}
-		if rows == settingsHistoryRow {
-			each = append(each, settingsHistoryHeld)
-			continue
+		if i == settingsRow {
+			continue // canFollow compares it all
 		}
 		each = append(each, fmt.Sprintf("(?='' OR EXISTS(SELECT 1 FROM %s WHERE id=CAST(? AS INTEGER) AND text=?))", rows))
 	}
@@ -157,18 +158,46 @@ func stateOf(db *sql.DB, info os.FileInfo, was databaseState) (now databaseState
 	if !was.known() {
 		return now, true, nil
 	}
-	if now.counter < was.counter || !revisedFrom(was.applications, now.applications) {
+	if !now.canFollow(was.databaseMarks) {
 		return now, false, nil
 	}
 	if now.newest == was.newest {
 		return now, true, nil
 	}
 	var args []any
-	for _, row := range was.newest {
+	for _, row := range was.newest[:settingsRow] {
 		args = append(args, row.id, row.id, row.text)
 	}
 	err = db.QueryRow(holdsQuery, args...).Scan(&follows)
 	return now, follows, err
+}
+
+// canFollow is false when was cannot have become now, by what the two hold: the count went back, or
+// stood still while something changed, or the newest rows are older ones.
+func (now databaseMarks) canFollow(was databaseMarks) bool {
+	if now.counter == was.counter && !now.log && !was.log {
+		return now == was
+	}
+	if now.counter < was.counter || !revisedFrom(was.applications, now.applications) {
+		return false
+	}
+	for i, had := range was.newest {
+		has := now.newest[i]
+		if i == settingsRow {
+			if !strings.HasPrefix(has.text, strings.TrimSuffix(had.text, "]")) {
+				return false
+			}
+		} else if has != had && number(has.id) <= number(had.id) {
+			return false
+		}
+	}
+	return true
+}
+
+// number is a whole number that SQLite wrote, or 0 for none.
+func number(text string) int {
+	n, _ := strconv.Atoi(text)
+	return n
 }
 
 // revisedFrom reports that each Application that was and now both have is as it was or has a later
@@ -183,9 +212,8 @@ func revisedFrom(was, now string) bool {
 		lines[id] = rest
 	}
 	revision := func(rest string) int {
-		number, _, _ := strings.Cut(rest, " ")
-		n, _ := strconv.Atoi(number) // SQLite wrote it
-		return n
+		first, _, _ := strings.Cut(rest, " ")
+		return number(first)
 	}
 	for line := range strings.SplitSeq(was, "\n") {
 		id, rest, _ := strings.Cut(line, " ")
@@ -240,22 +268,22 @@ func (s *Store) refuseIfReplaced() error {
 	case !o.seen.known():
 		return nil
 	}
-	o.committed(databaseState{})
-	if still, err := s.still(info, o.seen); err != nil || still {
-		if still {
-			o.overwritten.Store(false) // the right one can be put back
-		}
-		return err
+	o.compareWith(o.seen)
+	if still, err := s.still(info, o.seen); err != nil {
+		return o.unread(err)
+	} else if still {
+		o.overwritten.Store(false) // the right one can be put back
+		return nil
 	}
 	now, follows, err := stateOf(s.db, info, o.seen)
 	if err != nil {
-		return err
+		return o.unread(err)
 	}
 	if follows && now.counter == o.seen.counter && !now.log {
 		// Its time changed and its count did not, so a connection goes on using the pages it has. A
 		// new one reads the file.
 		if now, follows, err = s.readAfresh(info, o.seen); err != nil {
-			return err
+			return o.unread(err)
 		}
 	}
 	o.overwritten.Store(!follows)
@@ -264,6 +292,40 @@ func (s *Store) refuseIfReplaced() error {
 	}
 	o.seen = now
 	return nil
+}
+
+// unread is ErrDatabaseReplaced when err, from reading the database, is what one that this Rolecall
+// never opened would give, and else err: opening read all that a look reads.
+func (o *openedDatabase) unread(err error) error {
+	if !o.overwritten.Load() && !notOurs(err) {
+		return err
+	}
+	o.overwritten.Store(true)
+	return ErrDatabaseReplaced
+}
+
+// notOurs reports an error of a file that is no Workspace of this version: a table or column is
+// missing, or it is cut short or no database at all. A disk that fails or a lock is not one.
+func notOurs(err error) bool {
+	code, kind := sqliteCode(err)
+	return kind == sqlite3.SQLITE_ERROR || kind == sqlite3.SQLITE_CORRUPT || kind == sqlite3.SQLITE_NOTADB ||
+		code == sqlite3.SQLITE_IOERR_SHORT_READ || errors.Is(err, sql.ErrNoRows) // an empty file has no first page
+}
+
+// lockedOut reports that another program's lock, and nothing else, stopped a read.
+func lockedOut(err error) bool {
+	_, kind := sqliteCode(err)
+	return kind == sqlite3.SQLITE_BUSY || kind == sqlite3.SQLITE_LOCKED
+}
+
+// sqliteCode is SQLite's code for err and the kind that it is of, or 0: https://www.sqlite.org/rescode.html.
+func sqliteCode(err error) (code, kind int) {
+	var refused *sqlite.Error
+	if errors.As(err, &refused) {
+		code = refused.Code()
+	}
+	const primary = 0xff
+	return code, code & primary
 }
 
 // still reports that the database is as it was, by its size, its time and its change counter. A copy
@@ -288,7 +350,7 @@ func (s *Store) readAfresh(info os.FileInfo, was databaseState) (now databaseSta
 	}
 	now, follows, err = stateOf(db, info, was)
 	if now.counter == was.counter {
-		follows = follows && now.size == was.size && now.newest == was.newest && now.applications == was.applications
+		follows = follows && now.size == was.size
 	}
 	const defaultIdle = 2 // database/sql's own
 	s.db.SetMaxIdleConns(0)
@@ -311,12 +373,30 @@ func (s *Store) settleDatabase(err error) error {
 		return err // the next write says what is wrong
 	}
 	// What the last commit left is what must be there still.
-	was := o.committed(databaseState{})
+	made := o.made()
+	was := made.left
 	if !was.known() {
 		was = o.seen
 	}
-	if still, stateErr := s.still(info, was); stateErr != nil {
+	replaced := func() error {
+		o.overwritten.Store(true)
+		o.seen = was // and not what was there before this write, which the copy may have
+		return ErrReplacedMeanwhile
+	}
+	if made.lost {
+		return replaced()
+	}
+	// The change was saved, so what cannot be read now is not where it was saved. A lock only means
+	// that the next write looks.
+	unread := func(stateErr error) error {
+		if made.comparing && made.any && !lockedOut(stateErr) {
+			return replaced()
+		}
+		o.seen = was
 		return err
+	}
+	if still, stateErr := s.still(info, was); stateErr != nil {
+		return unread(stateErr)
 	} else if still {
 		o.seen = was
 		return err
@@ -326,12 +406,10 @@ func (s *Store) settleDatabase(err error) error {
 		now, follows, stateErr = s.readAfresh(info, was)
 	}
 	if stateErr != nil {
-		return err
+		return unread(stateErr)
 	}
 	if !follows {
-		o.overwritten.Store(true)
-		o.seen = was // and not what was there before this write, which the copy may have
-		return ErrReplacedMeanwhile
+		return replaced()
 	}
 	o.seen = now
 	return err
