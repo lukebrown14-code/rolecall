@@ -245,6 +245,7 @@ func TestDoctorOnWindowsAsksTheAccessLists(t *testing.T) {
 
 // .rolecall-fetched/ is hidden, and holds ads and their addresses.
 func TestFetchedAdsAreCheckedAndFixed(t *testing.T) {
+	testenv.NeedsPrivateFiles(t)
 	root := t.TempDir()
 	dir := filepath.Join(root, store.FetchedAdsDir)
 	file := filepath.Join(dir, "ad")

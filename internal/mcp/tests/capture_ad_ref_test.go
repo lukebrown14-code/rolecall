@@ -332,6 +332,7 @@ func bothTools(t *testing.T, root string, web mcp.Option) *sdk.ClientSession {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	return connect(t, append(mcp.Tools(s, defaultDays, web), mcp.SweepTools(s, "", web)...))
 }

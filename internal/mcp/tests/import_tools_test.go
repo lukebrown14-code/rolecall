@@ -97,6 +97,7 @@ func TestHistoricalImportIsExemptFromLaterTitleRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	if err := s.SetSearchRule(store.RuleExcludeTitles, "Lead"); err != nil {
 		t.Fatal(err)
 	}

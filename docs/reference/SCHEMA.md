@@ -1226,4 +1226,5 @@ its record, as in v0.12.
 
 A later try uses an earlier backup again when it holds exactly what is there, restore would accept
 it, only the Owner can read it, and it can be opened to make it durable. Otherwise, as with a
-read-only one, it saves another. It never changes the earlier one.
+read-only one, it saves another. It never changes the earlier one. Before an upgrade, the records in a
+backup that is used again are checked as strictly as in a new one.

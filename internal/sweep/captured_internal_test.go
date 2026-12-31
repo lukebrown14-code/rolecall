@@ -17,6 +17,7 @@ func TestSiftReportsOneCopyOfTheSameAdText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	ad := strings.Repeat("Design and maintain the payment platform. ", 6)
 	jobs := []Candidate{
 		{Company: "Acme", Title: "Software Engineer", URL: "https://jobs.example.test/ad/1", Content: ad},

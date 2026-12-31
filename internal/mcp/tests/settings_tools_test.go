@@ -176,6 +176,7 @@ func TestSearchRulesPatchKeepsOmittedFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	session := connect(t, mcp.BuildTools(s, pluginDir(t)))
 	check := func(values, want string) {
