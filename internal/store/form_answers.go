@@ -17,15 +17,17 @@ const formAnswersFile = "form-answers.yml"
 // formSections maps each section to the keys it takes; a nil list takes any key, as forms
 // differ.
 var formSections = map[string][]string{
-	"identity":     {"title", "legal_first", "legal_middle", "legal_last", "preferred_name", "gender", "pronouns"},
-	"address":      {"street", "city", "state", "postcode", "country"},
-	"phone":        {"display", "compact"},
-	"links":        {"linkedin", "github", "website"},
-	"work_rights":  {"visa", "needs_sponsorship", "notice"},
-	"declarations": nil,
-	"consents":     {"privacy_statement", "marketing_opt_ins"},
-	"diversity":    nil,
-	"questions":    nil,
+	"identity":      {"title", "legal_first", "legal_middle", "legal_last", "preferred_name", "gender", "pronouns"},
+	"address":       {"street", "city", "state", "postcode", "country"},
+	"phone":         {"display", "compact"},
+	"links":         {"linkedin", "github", "website"},
+	"work_rights":   {"visa", "visa_expiry", "needs_sponsorship", "notice"},
+	"declarations":  nil,
+	consentsSection: {"privacy_statement", "marketing_opt_ins"},
+	"diversity":     nil,
+	"questions":     nil,
+	// The day Rolecall saved each answer that goes out of date (form_questions.go).
+	answeredSection: {"travel_plans", "current_pay"},
 }
 
 // formSchemaKey is the top-level key that fixes the file's version.
@@ -134,8 +136,8 @@ func ParseFormAnswers(text string) (FormAnswers, error) {
 			if e.value != formPolicyAsk {
 				return bad(formPolicyKey + " must be " + formPolicyAsk)
 			}
-		case e.section == "consents":
-			if e.value != "accept" && e.value != "decline" {
+		case e.section == consentsSection:
+			if e.value != "accept" && e.value != "decline" && e.value != FormAlwaysAsk {
 				return bad(label + " must be accept or decline")
 			}
 		case label == "work_rights.needs_sponsorship":

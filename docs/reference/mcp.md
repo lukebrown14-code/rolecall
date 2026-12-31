@@ -740,22 +740,23 @@ fetched by the builds until the Owner trusts it in Desktop (Profile → Links to
 Removing a claim from a file leaves any professional fact that states it, which Documents still
 use: retire that fact too. Private context is outside these tools. `profile_history` and
 `restore_profile_version` also take `form-answers.yml`; a restore that would change a consents,
-declarations or diversity answer is `refused` without `confirmed: true`.
+declarations, diversity or common question answer is `refused` without `confirmed: true`.
 
 ### Form answers
 
 In a SQLite Profile Workspace, a client reads, changes and removes any one answer, only when the
 Owner asks in this session (ADR-0022). `key` is `flexible_work` or `section.key` (SCHEMA.md,
-`form-answers.yml`). A `consents`, `declarations` or `diversity` answer needs the Owner's explicit
+`form-answers.yml`). A `consents`, `declarations`, `diversity` or common question answer (SCHEMA.md)
+needs the Owner's explicit
 instruction for that specific value and `confirmed: true`. The server cannot verify the
 instruction.
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
-| `read_form_answers` | — | `exists`, `revision`, `answers`, `warnings` | read-only. `answers` and `warnings` as in the resource. A missing file has the revision `""` |
-| `capture_form_answer` | `key`, `text`, `source`, `basis` (`explicit` · `confirmed`), `application?` | `id?`, `version?`, `summary`, `source?`, `application?`, `created?` | saves a new reusable answer the Owner explicitly gave in conversation. `consents`, `declarations` and `diversity` are refused here (use `set_form_answer`) |
+| `read_form_answers` | — | `exists`, `revision`, `answers`, `warnings`, `common` | read-only. `answers` and `warnings` as in the resource. `common` is each common question as `key`, `question`, `state` (`saved` · `always_ask` · `unanswered` · `out_of_date` · `ask_on_form`) and, for travel plans and current pay, `answered`. A missing file has the revision `""` |
+| `capture_form_answer` | `key`, `text`, `source`, `basis` (`explicit` · `confirmed`), `application?` | `id?`, `version?`, `summary`, `source?`, `application?`, `created?` | saves a new reusable answer the Owner explicitly gave in conversation. `consents`, `declarations`, `diversity` and common questions are refused here (use `set_form_answer`) |
 | `correct_form_answer` | `key`, `previous`, `text`, `source`, `basis` (`explicit` · `confirmed`), `application?` | `id?`, `version?`, `summary`, `source?`, `application?`, `created?` | `destructiveHint`. Replaces `previous` (the current answer read from `rolecall://profile/form-answers`) with the Owner's explicit correction |
-| `set_form_answer` | `key`, `value`, `revision`, `confirmed?` | `key`, `revision`, `changed` | `destructiveHint`. Adds or changes one answer of at most 300 characters on one line, and keeps every other line |
+| `set_form_answer` | `key`, `value`, `revision`, `confirmed?` | `key`, `revision`, `changed` | `destructiveHint`. Adds or changes one answer of at most 300 characters on one line, and keeps every other line. `always_ask` as the value of a common question means ask every time. Relatives at the company and a declaration that the answers are true are `refused`. Saving travel plans or current pay also writes its `answered` day |
 | `remove_form_answer` | `key`, `revision`, `confirmed?` | `key`, `revision`, `changed` | `destructiveHint`. Removes that answer's line. `not_found` when there is none |
 
 ### Documents and attached files
@@ -868,7 +869,8 @@ changes. Existing role edits go through `save_target_role`.
 
 - `answers` holds each answer that is not blank, a section's under its name; `schema` and
   `unknown_policy` are always there. `needs_sponsorship` is a boolean; the rest is text.
-  An answer that is not there is unknown: ask the Owner.
+  An answer that is not there is unknown: ask the Owner. An `always_ask` or out of date answer
+  is not there; `read_form_answers` says why.
 - `warnings` is `[]` for a clean file. Each entry names the `line` and the unknown section or
   key (`identity.legal_frist`) that was left out of `answers`. It never carries a value.
 - A file that breaks the format, or whose `schema`, `unknown_policy`, `consents` or

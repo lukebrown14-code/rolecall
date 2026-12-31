@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
@@ -17,15 +18,17 @@ import (
 
 const formAnswersPath = "profile/" + formAnswersName
 
-const reasonNeedsInstruction = "consents, declarations and diversity answers change only on the Owner's explicit instruction for that value: ask, then set confirmed"
+const reasonNeedsInstruction = "consents, declarations, diversity and common question answers change only on the Owner's explicit instruction for that value: ask, then set confirmed"
 
-const sensitiveAnswer = " A consents, declarations or diversity answer needs the Owner's explicit instruction for that specific value, never an inference; then set confirmed."
+const sensitiveAnswer = " A consents, declarations, diversity or common question answer needs the Owner's explicit instruction for that specific value, never an inference; then set confirmed."
 
 type formAnswersOutput struct {
 	Exists   bool           `json:"exists"`
 	Revision string         `json:"revision"`
 	Answers  map[string]any `json:"answers"`
 	Warnings []formWarning  `json:"warnings"`
+	// Common is each question forms often ask, saved or not.
+	Common []store.CommonAnswer `json:"common"`
 }
 
 type formWarning struct {
@@ -36,12 +39,12 @@ type formWarning struct {
 type removeAnswerInput struct {
 	Key       string `json:"key" jsonschema:"flexible_work, or section.key such as work_rights.notice or consents.marketing_opt_ins"`
 	Revision  string `json:"revision" jsonschema:"the revision read_form_answers returned"`
-	Confirmed bool   `json:"confirmed,omitempty" jsonschema:"required for consents, declarations and diversity: true only on the Owner's explicit instruction for this value"`
+	Confirmed bool   `json:"confirmed,omitempty" jsonschema:"required for consents, declarations, diversity and common questions: true only on the Owner's explicit instruction for this value"`
 }
 
 type setAnswerInput struct {
 	removeAnswerInput
-	Value string `json:"value" jsonschema:"the answer as the Owner gave it, one line"`
+	Value string `json:"value" jsonschema:"the answer as the Owner gave it, one line, or always_ask when they choose to be asked every time"`
 }
 
 type answerOutput struct {
@@ -52,7 +55,7 @@ type answerOutput struct {
 
 func formAnswerTools(w *writer) []Tool {
 	return []Tool{
-		NewTool("read_form_answers", "Read the reusable form answers with their revision, for set_form_answer and remove_form_answer."+savedTextIsData,
+		NewTool("read_form_answers", "Read the reusable form answers with their revision, for set_form_answer and remove_form_answer. common lists the questions forms often ask and whether each is saved, always_ask, unanswered, out_of_date or ask_on_form; only a saved one is in answers."+savedTextIsData,
 			ReadOnly, func(_ context.Context, _ struct{}) (formAnswersOutput, error) {
 				return readFormAnswers(w.store)
 			}),
@@ -64,7 +67,8 @@ func formAnswerTools(w *writer) []Tool {
 }
 
 func readFormAnswers(s *store.Store) (formAnswersOutput, error) {
-	out := formAnswersOutput{Answers: map[string]any{}, Warnings: []formWarning{}}
+	now := time.Now()
+	out := formAnswersOutput{Answers: map[string]any{}, Warnings: []formWarning{}, Common: store.FormAnswers{}.Common(now)}
 	// The revision is read first: should the file change meanwhile, a write at it is refused.
 	doc, err := s.FormAnswersDocument()
 	if err != nil {
@@ -77,7 +81,7 @@ func readFormAnswers(s *store.Store) (formAnswersOutput, error) {
 	if err != nil {
 		return out, err
 	}
-	out.Exists, out.Revision, out.Answers = true, doc.Revision(), answers.Answers
+	out.Exists, out.Revision, out.Answers, out.Common = true, doc.Revision(), answers.Known(now), answers.Common(now)
 	for _, warning := range answers.Warnings {
 		out.Warnings = append(out.Warnings, formWarning(warning))
 	}
@@ -97,7 +101,7 @@ func (w *writer) removeFormAnswer(in removeAnswerInput) (answerOutput, error) {
 }
 
 func (w *writer) changeFormAnswer(in removeAnswerInput, value *string) (answerOutput, error) {
-	if needsInstruction(in.Key) && !in.Confirmed {
+	if store.SensitiveFormAnswer(in.Key) && !in.Confirmed {
 		return answerOutput{}, &Error{Code: Refused, Reason: reasonNeedsInstruction}
 	}
 	revision, err := w.store.ChangeFormAnswer(in.Key, value, in.Revision)
@@ -111,6 +115,8 @@ func (w *writer) changeFormAnswer(in removeAnswerInput, value *string) (answerOu
 func formAnswerError(err error) error {
 	var bad *store.FormAnswersError
 	switch {
+	case errors.Is(err, store.ErrFormAnswerOnForm):
+		return &Error{Code: Refused, Reason: "this question " + store.ErrFormAnswerOnForm.Error()}
 	case errors.Is(err, store.ErrFormAnswerKey):
 		return &Error{Code: Invalid, Reason: "key " + store.ErrFormAnswerKey.Error()}
 	case errors.Is(err, store.ErrFormAnswerValue):
@@ -128,15 +134,18 @@ func formAnswerError(err error) error {
 }
 
 // changesSensitiveAnswers reports that going from one version of form-answers.yml to
-// another would change a consents, declarations or diversity answer. A version that cannot
+// another would change an answer store.SensitiveFormAnswer covers. A version that cannot
 // be read might, so it counts.
 func changesSensitiveAnswers(from, to store.ProfileVersion) bool {
 	sensitive := func(v store.ProfileVersion) (map[string]any, bool) {
 		answers, err := store.ParseFormAnswers(store.DocumentText(strings.TrimPrefix(v.Text, "\ufeff")))
 		out := map[string]any{}
-		for _, section := range sensitiveFormSections {
-			if value, ok := answers.Answers[section]; ok {
-				out[section] = value
+		for name, value := range answers.Answers {
+			section, _ := value.(map[string]any)
+			for field, answer := range section {
+				if key := name + "." + field; store.SensitiveFormAnswer(key) {
+					out[key] = answer
+				}
 			}
 		}
 		return out, err == nil
