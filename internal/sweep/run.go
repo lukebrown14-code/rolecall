@@ -6,6 +6,7 @@ package sweep
 // else; that is the Harness's triage.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -66,10 +67,18 @@ type FilteredRole struct {
 type SourceHealth struct {
 	Platform, Target string
 	OK               bool
-	Count            int
-	Note             string
+	// Count is every job the board listed, and Found those that passed the Owner's rules.
+	Count, Found int
+	Note         string
+	// Incomplete is set when the board was read but some of its jobs were not.
+	Incomplete *IncompleteError
+	// TextCut is set when the time ran out before every ad's text was read. No job is missing,
+	// but the rules that read the text could not judge them all.
+	TextCut bool
 	// Access says why a fetch failed, in the registry's words.
 	Access string
+	// first is where its jobs start in what fetchAll returned.
+	first int
 }
 
 // Result is what a Sweep found.
@@ -151,11 +160,15 @@ func (f Fetcher) Run(ctx context.Context, s *store.Store, req Request) (Result, 
 	if req.Source != "" && !isPlatform(req.Source) {
 		return out, &InputError{"source is not a platform: " + strings.Join(PlatformNames(), ", ")}
 	}
-	var places *area
-	if !req.AllLocations {
-		if places, err = newArea(view.settings.Places, view.settings.Remote, req.Plugin); err != nil {
-			return out, err
-		}
+	places, err := newArea(view.settings.Places, view.settings.Remote, req.Plugin)
+	if err != nil && !req.AllLocations {
+		return out, err
+	}
+	// The boards' jobs found count what passes the Owner's own rules, however this one Sweep
+	// was narrowed or widened.
+	passes := view.passing(places, time.Now())
+	if req.AllLocations {
+		places = nil
 	}
 	out.Warnings = view.settings.Warnings
 	if len(view.settings.Places) == 0 {
@@ -164,26 +177,45 @@ func (f Fetcher) Run(ctx context.Context, s *store.Store, req Request) (Result, 
 
 	var jobs []Candidate
 	var health []SourceHealth
-	var manual []ManualSource
 	if len(out.Tracks) != 0 {
 		jobs, health = f.fetchAll(ctx, sourcePlan(view.settings, view.roles), out.Tracks, view.roles, req)
-		manual = manualSources(view.settings, view.roles, s.ManualSweeps())
 	} else {
 		out.Warnings = append(out.Warnings, "All Tracks are paused")
 	}
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
+	for i, h := range health {
+		for k := range jobs[h.first : h.first+h.Count] {
+			jobs[h.first+k].registered = view.registered(h.Platform, h.Target)
+		}
+		if health[i].Found, err = passes(jobs[h.first : h.first+h.Count]); err != nil {
+			return out, err
+		}
+	}
 	out.Fetched, out.Health = len(jobs), health
 	coverage := coverageRows(view.roles, out.Tracks, health, req.Source)
 	now := time.Now()
+	if len(health) > 0 {
+		if err := s.RecordBoardReads(boardReads(health, now)); err != nil {
+			return out, err
+		}
+	}
+	trust, err := readTrust(s, now)
+	if err != nil {
+		return out, err
+	}
+	var sources []ListedSource
+	if len(out.Tracks) != 0 {
+		sources = view.sources(trust)
+	}
 	if err := sift(&out, jobs, view, places, s.DuplicateCheck(), coverage, now); err != nil {
 		return out, err
 	}
 
 	report := renderReport(reportData{
 		request: req, result: out, rules: view.settings.Rules, coverage: coverage,
-		manual:       manual,
+		sources:      sources,
 		catalogued:   view.roles != nil,
 		noSearchArea: len(view.settings.Places) == 0,
 		today:        now.Format(time.DateOnly),
@@ -226,6 +258,7 @@ func (f Fetcher) fetchAll(ctx context.Context, plan []planned, tracks []string, 
 				err = NewSourceError("not fetched: "+outOfTime, "")
 			default:
 				got, err = platforms[i].Collect(target)
+				h.Incomplete, err = incomplete(err)
 			}
 			if err != nil {
 				var source *SourceError
@@ -241,12 +274,15 @@ func (f Fetcher) fetchAll(ctx context.Context, plan []planned, tracks []string, 
 				health = append(health, h)
 				continue
 			}
-			h.OK, h.Count = true, len(got)
+			h.OK, h.Count, h.first = true, len(got), len(jobs)
 			switch {
+			case h.Incomplete != nil && runCtx.Err() != nil:
+				h.Note = line((&IncompleteError{h.Incomplete.Missing, outOfTime}).Error(), MaxURL)
+			case h.Incomplete != nil:
+				h.Note = line(h.Incomplete.Error(), MaxURL)
 			case runCtx.Err() != nil:
+				h.TextCut = true
 				h.Note = "cut short, so some ads have no text: " + outOfTime
-			case len(got) >= MaxPostings:
-				h.Note = fmt.Sprintf("reached the %d-posting cap; any more were left out", MaxPostings)
 			case p.platform == platformMichaelPage && len(got) > MPMaxAds:
 				h.Note = fmt.Sprintf("%d ads over the %d-fetch cap listed without ad text", len(got)-MPMaxAds, MPMaxAds)
 			}
@@ -281,6 +317,63 @@ func line(text string, limit int) string {
 	return text
 }
 
+// passing counts the postings of one board that pass the Owner's rules: an active Track, the
+// Search area places, the Search rules and the blockers. Repeats are told as sift tells them,
+// but one the Workspace already holds counts, since the board did show it.
+func (v workspaceView) passing(places *area, now time.Time) func([]Candidate) (int, error) {
+	return func(jobs []Candidate) (int, error) {
+		found, repeats := 0, store.RepeatCheck()
+		for _, j := range jobs {
+			if len(v.roles.matchesTrack(j.Title, v.tracks)) == 0 {
+				continue
+			}
+			if inside, _ := places.judge(j.Location); !inside {
+				continue
+			}
+			if _, ruled := v.settings.Rules.Judge(j.ruleSource(), j.Posted, j.Title, now).Deciding(); ruled {
+				continue
+			}
+			if repeat, err := repeats.Find(j.duplicateKeys(), j.Content); err != nil {
+				return 0, err
+			} else if repeat != nil {
+				continue
+			}
+			repeats.RememberCandidate(j.Company, j.Title, j.Content, j.URL)
+			if len(v.settings.Blockers(j.ruleText())) == 0 {
+				found++
+			}
+		}
+		return found, nil
+	}
+}
+
+// duplicateKeys is what a DuplicateCheck compares of the posting, besides its text.
+func (j Candidate) duplicateKeys() map[string]string {
+	return map[string]string{"company": j.Company, "title": j.Title, "url": j.URL}
+}
+
+// ruleText is what the blockers are matched against: the ad, or its title when that is all
+// there is.
+func (j Candidate) ruleText() string {
+	if j.Content == "" {
+		return j.Title
+	}
+	return j.Content
+}
+
+// ruleSource is the name a Source's own Search rules are looked up by.
+func (j Candidate) ruleSource() string { return cmp.Or(j.registered, j.Source) }
+
+// registered is the name of the first enabled api Source that lists this board, or "".
+func (v workspaceView) registered(platform, target string) string {
+	for _, src := range v.settings.Sources {
+		if src.Type == store.SourceAPI && src.On() && src.Platform == platform && slices.Contains(src.Targets, target) {
+			return src.Name
+		}
+	}
+	return ""
+}
+
 // sift sorts the fetched postings into out, counting why each other one was not kept.
 func sift(out *Result, jobs []Candidate, view workspaceView, places *area, duplicates *store.DuplicateCheck,
 	coverage []coverageRow, now time.Time) error {
@@ -293,9 +386,7 @@ func sift(out *Result, jobs []Candidate, view workspaceView, places *area, dupli
 		}
 	}
 	for _, j := range jobs {
-		duplicate, err := duplicates.Find(map[string]string{
-			"company": j.Company, "title": j.Title, "url": j.URL,
-		}, j.Content)
+		duplicate, err := duplicates.Find(j.duplicateKeys(), j.Content)
 		if err != nil {
 			return err
 		}
@@ -322,7 +413,7 @@ func sift(out *Result, jobs []Candidate, view workspaceView, places *area, dupli
 			continue
 		}
 		// A board gives a posting date, never an age label, so no age is borderline.
-		if f, ruled := view.settings.Rules.Judge(j.Source, j.Posted, j.Title, now).Deciding(); ruled {
+		if f, ruled := view.settings.Rules.Judge(j.ruleSource(), j.Posted, j.Title, now).Deciding(); ruled {
 			out.Filtered = append(out.Filtered, FilteredRole{Title: j.Title, Company: j.Company, Reason: f.Reason, Note: f.Note})
 			continue
 		}
@@ -331,10 +422,7 @@ func sift(out *Result, jobs []Candidate, view workspaceView, places *area, dupli
 		if !recognised {
 			out.Unrecognised++
 		}
-		text := j.Content
-		if text == "" {
-			text = j.Title
-		}
+		text := j.ruleText()
 		role.Blockers = view.settings.Blockers(text)
 		for _, signal := range Scan(text, []Blocker{}, DefaultFavourable) {
 			role.Favourable = append(role.Favourable, signal.Label)
@@ -381,7 +469,7 @@ func coverageRows(c *catalogue, tracks []string, health []SourceHealth, sourceFi
 	if c == nil {
 		return nil
 	}
-	partial := sourceFilter != "" || slices.ContainsFunc(health, func(h SourceHealth) bool { return !h.OK })
+	partial := sourceFilter != "" || slices.ContainsFunc(health, func(h SourceHealth) bool { return !h.OK || h.Incomplete != nil })
 	out := make([]coverageRow, len(c.roles))
 	for i, r := range c.roles {
 		out[i] = coverageRow{id: r.id, title: r.title, track: r.track, priority: r.priority, coverage: "Fetched boards"}
@@ -416,6 +504,16 @@ type Listing struct {
 // ListSources is the Workspace's Sources: its registry, or the default boards and hand
 // searches when it sets none. It fetches nothing.
 func ListSources(s *store.Store) (Listing, error) {
+	return listSources(s, false)
+}
+
+// JobBoards is ListSources with the Sources listed even when every Track is paused, for the
+// Owner to look over.
+func JobBoards(s *store.Store) (Listing, error) {
+	return listSources(s, true)
+}
+
+func listSources(s *store.Store, paused bool) (Listing, error) {
 	var out Listing
 	view, err := viewOf(s)
 	if err != nil {
@@ -424,17 +522,30 @@ func ListSources(s *store.Store) (Listing, error) {
 	out.Warnings = view.settings.Warnings
 	if len(view.tracks) == 0 {
 		out.Warnings = append(out.Warnings, "All Tracks are paused")
-		return out, nil
+		if !paused {
+			return out, nil
+		}
 	}
+	trust, err := readTrust(s, time.Now())
+	if err != nil {
+		return out, err
+	}
+	out.Sources = view.sources(trust)
+	return out, nil
+}
+
+// sources is every Source with its label, the api ones first. list_sources, the Desktop app
+// and the Sweep's report all show this list, so their labels cannot differ.
+func (v workspaceView) sources(trust trustRecords) []ListedSource {
 	var entries []ListedSource
-	if view.settings.SourcesSet {
-		for _, src := range view.settings.Sources {
+	if v.settings.SourcesSet {
+		for _, src := range v.settings.Sources {
 			if src.Type == store.SourceAPI {
 				entries = append(entries, ListedSource{ManualSource: ManualSource{RegistrySource: src}, Fetched: src.On()})
 			}
 		}
 	} else {
-		for _, p := range sourcePlan(view.settings, view.roles) {
+		for _, p := range sourcePlan(v.settings, v.roles) {
 			if len(p.targets) == 0 {
 				continue
 			}
@@ -443,15 +554,15 @@ func ListSources(s *store.Store) (Listing, error) {
 			entries = append(entries, ListedSource{ManualSource: ManualSource{RegistrySource: src}, Fetched: true})
 		}
 	}
-	for _, src := range manualSources(view.settings, view.roles, s.ManualSweeps()) {
+	for _, src := range manualSources(v.settings, v.roles) {
 		entries = append(entries, ListedSource{ManualSource: src})
 	}
 	for i := range entries {
-		if limit, ok := view.settings.Rules.ApplicantCap(entries[i].Name); ok {
+		entries[i].Trust = trust.of(entries[i].ManualSource)
+		if limit, ok := v.settings.Rules.ApplicantCap(entries[i].Name); ok {
 			entries[i].MaxApplicants = &limit
 		}
-		entries[i].MaxPostingAgeDays = view.settings.Rules.AgeLimit(entries[i].Name)
+		entries[i].MaxPostingAgeDays = v.settings.Rules.AgeLimit(entries[i].Name)
 	}
-	out.Sources = entries
-	return out, nil
+	return entries
 }

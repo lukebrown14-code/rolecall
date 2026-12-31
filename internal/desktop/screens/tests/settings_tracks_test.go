@@ -167,7 +167,7 @@ func TestSettingsEmptyTracksAndSourcesSayWhatGoesThere(t *testing.T) {
 	s := startLists(t, root)
 	for group, want := range map[string]string{
 		"tracks":     "No Tracks yet. A Track groups similar roles",
-		"job-boards": "No job boards yet. Add a board",
+		"job-boards": "Rolecall searches the default boards listed here. If you add a board of your own, your list replaces them all",
 	} {
 		page := s.get("/settings?page="+group, "")
 		if !strings.Contains(page, want) {
