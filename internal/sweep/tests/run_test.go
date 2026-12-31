@@ -73,6 +73,7 @@ func tryWorkspace(t *testing.T, settings string, files map[string]string) (*stor
 }
 
 func TestRunReportsWhatItsTimeLimitLeftUnfetched(t *testing.T) {
+	t.Parallel()
 	web := serve(func(r *http.Request) (*http.Response, error) {
 		if strings.Contains(r.URL.Path, "first") {
 			return ok(r, `[{"text":"Software Engineer","hostedUrl":"https://jobs.example.test/1"}]`), nil
@@ -99,6 +100,7 @@ func TestRunReportsWhatItsTimeLimitLeftUnfetched(t *testing.T) {
 }
 
 func TestRunCancelledWritesNothing(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	asked := 0
 	web := serve(func(r *http.Request) (*http.Response, error) {
@@ -120,6 +122,7 @@ func TestRunCancelledWritesNothing(t *testing.T) {
 
 // The cases of plugin/tests/test_sweep.py's Search area tests, through a whole run.
 func TestRunAppliesTheSearchArea(t *testing.T) {
+	t.Parallel()
 	plugin, err := filepath.Abs("../../../plugin")
 	if err != nil {
 		t.Fatal(err)
@@ -164,6 +167,7 @@ func TestRunAppliesTheSearchArea(t *testing.T) {
 
 // Under in-country a remote role may name the country of a Place; other roles may not.
 func TestRunKeepsRemoteRolesInMyCountry(t *testing.T) {
+	t.Parallel()
 	plugin, err := filepath.Abs("../../../plugin")
 	if err != nil {
 		t.Fatal(err)
@@ -217,6 +221,7 @@ func TestRunKeepsRemoteRolesInMyCountry(t *testing.T) {
 // An ad URL is compared by the store's key (SCHEMA.md, Ad URL): tracking parameters are
 // dropped, but the parameter naming the ad is not, as sweep.py's norm_url drops it.
 func TestRunKeepsAdsApartByTheStoresURLKey(t *testing.T) {
+	t.Parallel()
 	s, _ := openWorkspaceWith(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`,
 		map[string]string{"jobs/SWE/saved/meta.yml": "schema: 1\ntitle: Saved\ncompany: Exampleco\ntrack: SWE\n" +
 			"url: http://www.jobs.example.test/careers?gh_jid=1&utm_source=mail\n" +
@@ -244,6 +249,7 @@ func TestRunKeepsAdsApartByTheStoresURLKey(t *testing.T) {
 // An ad saved under the employer's own url is still the listing named in aggregator_url,
 // which capture_lead would refuse to save again.
 func TestRunDropsAdsCapturedFromTheSameListing(t *testing.T) {
+	t.Parallel()
 	s, _ := openWorkspaceWith(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`,
 		map[string]string{"jobs/SWE/saved/meta.yml": "schema: 1\ntitle: Saved\ncompany: Exampleco\ntrack: SWE\n" +
 			"url: https://employer.example.test/careers/1\n" +
@@ -264,6 +270,7 @@ func TestRunDropsAdsCapturedFromTheSameListing(t *testing.T) {
 // One role listed under "Acme" on one board and "Acme Pty Ltd" on another, with different
 // addresses, is one role in the run.
 func TestRunKeepsOneRoleListedUnderPtyLtdAndPlainName(t *testing.T) {
+	t.Parallel()
 	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["acme","acme-pty-ltd"]}]}`)
 	web := serve(func(r *http.Request) (*http.Response, error) {
 		board := "acme"
@@ -282,6 +289,7 @@ func TestRunKeepsOneRoleListedUnderPtyLtdAndPlainName(t *testing.T) {
 }
 
 func TestRunOrdersByThePreferredPlaceWithoutChangingWhatIsKept(t *testing.T) {
+	t.Parallel()
 	plugin, err := filepath.Abs("../../../plugin")
 	if err != nil {
 		t.Fatal(err)

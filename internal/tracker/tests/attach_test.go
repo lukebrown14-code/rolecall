@@ -62,6 +62,7 @@ func (b *moveBench) file(slot store.Slot) string {
 
 // Each attach, replacement and removal is one undo, back to nothing attached.
 func TestUndoOfAttachedFiles(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	b.add("role", store.StatusDraft, "")
 	for _, slot := range []store.Slot{b.slot("role", store.AttachedResume), b.slot("role", store.AttachedCoverLetter), store.CVSlot()} {
@@ -106,6 +107,7 @@ func (b *moveBench) undo1() tracker.Undone {
 
 // A refused file changes nothing and leaves nothing to undo.
 func TestRefusedAttachLeavesNoUndo(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	b.add("role", store.StatusDraft, "")
 	slot := b.slot("role", store.AttachedResume)
@@ -132,6 +134,7 @@ func TestRefusedAttachLeavesNoUndo(t *testing.T) {
 
 // An undo never reaches over a file someone else put there, nor into a deleted folder.
 func TestUndoOfAnAttachedFileThatMovedOn(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	b.add("role", store.StatusDraft, "")
 	slot := b.slot("role", store.AttachedResume)
@@ -163,6 +166,7 @@ func TestUndoOfAnAttachedFileThatMovedOn(t *testing.T) {
 
 // An undo that fails can be tried again.
 func TestUndoOfAnAttachedFileCanBeTriedAgain(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	b.add("role", store.StatusDraft, "")
 	slot := b.slot("role", store.AttachedResume)
@@ -185,6 +189,7 @@ func TestUndoOfAnAttachedFileCanBeTriedAgain(t *testing.T) {
 // Moves and attached files share one stack, and an undone Applied sets aside the attached
 // files it froze with the rest of sent/.
 func TestUndoAcrossAMoveAndAnAttachedFile(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	b.add("role", store.StatusDraft, "", ready...)
 	slot := b.slot("role", store.AttachedResume)
@@ -215,6 +220,7 @@ func TestUndoAcrossAMoveAndAnAttachedFile(t *testing.T) {
 
 // The files the undo stack holds in memory are bounded: the oldest undo goes first.
 func TestUndoOfAttachedFilesIsBounded(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	b.add("role", store.StatusDraft, "")
 	slot := b.slot("role", store.AttachedResume)
@@ -238,6 +244,7 @@ func TestUndoOfAttachedFilesIsBounded(t *testing.T) {
 // Requests at once, each from what it last read, leave one whole file, and the undos of
 // those that were carried out lead back to the first.
 func TestManyRequestsAttachAtOnce(t *testing.T) {
+	t.Parallel()
 	b := newMoveBench(t)
 	b.add("role", store.StatusDraft, "", ready...)
 	slot := b.slot("role", store.AttachedResume)
@@ -279,6 +286,7 @@ func TestManyRequestsAttachAtOnce(t *testing.T) {
 }
 
 func TestCoverage(t *testing.T) {
+	t.Parallel()
 	const resumePDF, letterPDF = "out/Owner Resume Role.pdf", "out/Owner Role Cover Letter.pdf"
 	const resumeFile, letterFile = "attached/resume/Mine Cover Letter.pdf", "attached/cover-letter/Mine Resume.txt"
 	for i, tc := range []struct {

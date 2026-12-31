@@ -246,7 +246,7 @@ func TestAClientThatCannotAskIsRefused(t *testing.T) {
 // A Workspace whose Owner set no mode asks, a new one and one from before Guardrails.
 func TestAGuardrailNobodySetAsks(t *testing.T) {
 	t.Parallel()
-	s, err := store.OpenWorkspace(testenv.SQLiteFixture(t, fixtures))
+	s, err := store.OpenWorkspace(testenv.ImportedFixture(t, fixtures))
 	if err != nil {
 		t.Fatal(err)
 	}

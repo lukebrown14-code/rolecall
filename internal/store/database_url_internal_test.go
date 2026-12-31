@@ -3,6 +3,7 @@ package store
 import "testing"
 
 func TestDatabaseURLNeverNamesADriveAsAServer(t *testing.T) {
+	t.Parallel()
 	for path, want := range map[string]string{
 		"/home/owner/a b/rolecall.sqlite": "file:///home/owner/a%20b/rolecall.sqlite?mode=rw",
 		"C:/Users/owner/rolecall.sqlite":  "file:///C:/Users/owner/rolecall.sqlite?mode=rw",
@@ -16,6 +17,7 @@ func TestDatabaseURLNeverNamesADriveAsAServer(t *testing.T) {
 
 // A folder that cannot be flushed stops an upgrade, so a plain one must flush.
 func TestFlushDirFlushesAFolder(t *testing.T) {
+	t.Parallel()
 	if err := flushDir(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}

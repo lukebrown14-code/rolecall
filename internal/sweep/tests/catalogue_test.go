@@ -69,6 +69,7 @@ func roleNamed(roles []sweep.Role, title string) *sweep.Role {
 }
 
 func TestRunMatchesTitlesThroughTheCatalogue(t *testing.T) {
+	t.Parallel()
 	s, _ := catalogueWorkspace(t, leverBoard, `{"version":1,"roles":[
 		{"id":"implementation","category":"Consulting","track":"Analyst","priority":"primary",
 		 "titles":["Implementation Consultant"],"search_terms":["implementation consultant","sdet"],
@@ -92,6 +93,7 @@ func TestRunMatchesTitlesThroughTheCatalogue(t *testing.T) {
 }
 
 func TestRunWithoutACatalogueUsesBuiltInTitles(t *testing.T) {
+	t.Parallel()
 	s, _ := catalogueWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`, "")
 	web := serveLever("Senior Software Engineer", "Chef")
 
@@ -106,6 +108,7 @@ func TestRunWithoutACatalogueUsesBuiltInTitles(t *testing.T) {
 }
 
 func TestRunMatchesAWorkspaceDefinedTrack(t *testing.T) {
+	t.Parallel()
 	s, _ := catalogueWorkspace(t, `{"tracks":["Consulting"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`,
 		`{"version":1,"roles":[
 		{"id":"implementation","category":"Consulting","track":"Consulting","priority":"primary",
@@ -123,6 +126,7 @@ func TestRunMatchesAWorkspaceDefinedTrack(t *testing.T) {
 }
 
 func TestRunRefusesABadCatalogue(t *testing.T) {
+	t.Parallel()
 	role := `{"id":"implementation","category":"Consulting","track":"Analyst","priority":"primary",
 		"titles":["Implementation Consultant"],"search_terms":["implementation consultant"],
 		"evidence":"e","gaps":"g"}`

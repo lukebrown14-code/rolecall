@@ -15,6 +15,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // checkDay is the day the Python tests run the rules on.
@@ -35,8 +36,9 @@ func sweepBlockers(configured []any, dropped []string) (store.BlockerMatcher, er
 // rulesStore is an empty Workspace holding workspace.json as given.
 func settingsStore(t *testing.T, config string) *store.Store {
 	t.Helper()
-	root := t.TempDir()
-	writeWorkspaceJSON(t, root, config)
+	root := testenv.ImportedWorkspace(t, "settings:"+config, func(dir string) error {
+		return os.WriteFile(filepath.Join(dir, "workspace.json"), []byte(config), 0o600)
+	})
 	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)

@@ -15,6 +15,7 @@ func page(anchors ...string) string {
 }
 
 func TestOriginalLinkPicksAnApplyLinkToTheEmployer(t *testing.T) {
+	t.Parallel()
 	html := page(`<a href="/about">About</a>`,
 		`<a href="https://careers.acme.test/jobs/42">Apply on company site</a>`)
 	if got := sweep.OriginalLink(html, aggBase); got != "https://careers.acme.test/jobs/42" {
@@ -23,6 +24,7 @@ func TestOriginalLinkPicksAnApplyLinkToTheEmployer(t *testing.T) {
 }
 
 func TestOriginalLinkPrefersAnATSLinkOverAPlainTextMatch(t *testing.T) {
+	t.Parallel()
 	html := page(`<a href="https://acme.test/careers">Company page</a>`,
 		`<a href="https://boards.greenhouse.io/acme/jobs/7">Job</a>`)
 	if got := sweep.OriginalLink(html, aggBase); got != "https://boards.greenhouse.io/acme/jobs/7" {
@@ -31,6 +33,7 @@ func TestOriginalLinkPrefersAnATSLinkOverAPlainTextMatch(t *testing.T) {
 }
 
 func TestOriginalLinkUnwrapsTheAggregatorsOwnRedirect(t *testing.T) {
+	t.Parallel()
 	html := page(`<a href="/jobapply?url=https%3A%2F%2Fjobs.lever.co%2Facme%2F9">Apply now</a>`)
 	if got := sweep.OriginalLink(html, aggBase); got != "https://jobs.lever.co/acme/9" {
 		t.Fatalf("got %q", got)
@@ -38,6 +41,7 @@ func TestOriginalLinkUnwrapsTheAggregatorsOwnRedirect(t *testing.T) {
 }
 
 func TestOriginalLinkResolvesARelativeLinkOnlyAgainstThePage(t *testing.T) {
+	t.Parallel()
 	html := page(`<a href="/apply/3">Apply</a>`)
 	if got := sweep.OriginalLink(html, aggBase); got != "" {
 		t.Fatalf("got %q, want the same host: not the employer's", got)
@@ -45,6 +49,7 @@ func TestOriginalLinkResolvesARelativeLinkOnlyAgainstThePage(t *testing.T) {
 }
 
 func TestOriginalLinkIgnoresLinksThatAreNotTheEmployersAd(t *testing.T) {
+	t.Parallel()
 	for _, href := range []string{
 		"https://www.facebook.com/sharer?u=x",
 		"https://twitter.com/intent/tweet",
@@ -61,6 +66,7 @@ func TestOriginalLinkIgnoresLinksThatAreNotTheEmployersAd(t *testing.T) {
 }
 
 func TestOriginalLinkNeverInventsALink(t *testing.T) {
+	t.Parallel()
 	if got := sweep.OriginalLink(page("<p>No links, just text</p>"), aggBase); got != "" {
 		t.Fatalf("got %q", got)
 	}
@@ -70,6 +76,7 @@ func TestOriginalLinkNeverInventsALink(t *testing.T) {
 }
 
 func TestIsAggregatorMatchesSubdomainsOnly(t *testing.T) {
+	t.Parallel()
 	if !sweep.IsAggregator("https://au.jora.com/x") {
 		t.Fatal("au.jora.com should be an aggregator")
 	}
@@ -82,6 +89,7 @@ func TestIsAggregatorMatchesSubdomainsOnly(t *testing.T) {
 }
 
 func TestIsATS(t *testing.T) {
+	t.Parallel()
 	for host, want := range map[string]bool{
 		"https://boards.greenhouse.io/acme/jobs/7": true,
 		"https://jobs.lever.co/acme/9":             true,
@@ -94,6 +102,7 @@ func TestIsATS(t *testing.T) {
 }
 
 func TestHostOf(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"https://www.Example.com/path":         "example.com",
 		"https://user@www.example.com:8080/x":  "example.com",

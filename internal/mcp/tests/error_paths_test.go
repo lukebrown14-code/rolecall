@@ -21,9 +21,7 @@ func TestErrorsNameNoAbsolutePath(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	root := filepath.Join(home, "Documents", "job-search")
-	if err := testenv.PrepareSQLiteFixture(root, fixtures); err != nil {
-		t.Fatal(err)
-	}
+	testenv.PrepareImportedFixture(t, root, fixtures)
 	put(t, filepath.Join(home, "elsewhere.md"), "# CV\n")
 	if err := os.MkdirAll(filepath.Join(root, "cv"), 0o700); err != nil {
 		t.Fatal(err)
@@ -70,9 +68,7 @@ func TestResourceErrorsNameNoAbsolutePath(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	root := filepath.Join(home, "Documents", "job-search")
-	if err := testenv.PrepareSQLiteFixture(root, fixtures); err != nil {
-		t.Fatal(err)
-	}
+	testenv.PrepareImportedFixture(t, root, fixtures)
 	// The import refuses a bad rule, so it is put in the database as damage would.
 	sqlExec(t, root, `UPDATE setting_items SET value='"not a number"' WHERE preference='search_rules' AND name='max_posting_age_days'`)
 	plugin := filepath.Join(home, "plugin")

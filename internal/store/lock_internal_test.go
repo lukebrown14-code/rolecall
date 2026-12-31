@@ -427,6 +427,7 @@ func prepare(t *testing.T, s *Store, name, folder string) {
 
 // Every exported method that writes is called by the test below, so a new one is added to writers.
 func TestEveryWriterIsInTheTable(t *testing.T) {
+	t.Parallel()
 	p := parseStore(t)
 	for name := range p.funcs {
 		f := p.funcs[name]
@@ -459,6 +460,7 @@ var snapshotWriters = map[string]func(*Store, string, *bytes.Buffer) error{
 }
 
 func TestSnapshotsWaitForTheWorkspaceLock(t *testing.T) {
+	t.Parallel()
 	for name, write := range snapshotWriters {
 		t.Run(name, func(t *testing.T) {
 			s, _ := lockBench(t)
@@ -495,6 +497,7 @@ var documentWriters = map[string]func(*Store, string, int64, int64) error{
 }
 
 func TestDocumentWritersWaitForTheWorkspaceLock(t *testing.T) {
+	t.Parallel()
 	for name, op := range documentWriters {
 		t.Run(name, func(t *testing.T) {
 			s, folder := lockBench(t)
@@ -513,6 +516,7 @@ func TestDocumentWritersWaitForTheWorkspaceLock(t *testing.T) {
 // Until its import a Workspace is only read. Its old files are the import's source, and no
 // program would read a change made to them after it.
 func TestNoWriterChangesAWorkspaceThatIsNotImported(t *testing.T) {
+	t.Parallel()
 	root := legacyBench(t)
 	s, err := Open(root)
 	if err != nil {
@@ -549,6 +553,7 @@ func TestNoWriterChangesAWorkspaceThatIsNotImported(t *testing.T) {
 }
 
 func TestEveryWriterWaitsForTheWorkspaceLock(t *testing.T) {
+	t.Parallel()
 	for name, write := range writers {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -585,6 +590,7 @@ func checkWriterLock(t *testing.T, s *Store, folder string, write func(*Store, s
 }
 
 func TestReadersNeitherWaitForTheLockNorMakeIt(t *testing.T) {
+	t.Parallel()
 	read := func(t *testing.T, s *Store, folder string) {
 		t.Helper()
 		apps, err := s.Scan()
@@ -621,6 +627,7 @@ func TestReadersNeitherWaitForTheLockNorMakeIt(t *testing.T) {
 }
 
 func TestTheLockFileIsPrivateAndEmpty(t *testing.T) {
+	t.Parallel()
 	s, folder := lockBench(t)
 	if err := s.EnsureNotes(folder); err != nil {
 		t.Fatal(err)
@@ -637,6 +644,7 @@ func TestTheLockFileIsPrivateAndEmpty(t *testing.T) {
 
 // A writer called by another, as a move calls the record's writer, does not wait for itself.
 func TestAChangeWritesThroughTheStoreItIsGiven(t *testing.T) {
+	t.Parallel()
 	s, folder := lockBench(t)
 	s.lock.wait = 30 * time.Millisecond
 	err := s.Exclusively(t.Context(), func(tx *Store) error {
@@ -659,6 +667,7 @@ func TestAChangeWritesThroughTheStoreItIsGiven(t *testing.T) {
 // What change returns, or a panic in it, leaves the lock free.
 // Closing the Store waits for a write that waits for another program, and takes no more.
 func TestCloseWaitsForAWriteInProgress(t *testing.T) {
+	t.Parallel()
 	s, folder := lockBench(t)
 	release := hold(t, s.root)
 	wrote, closed := make(chan error, 1), make(chan error, 1)
@@ -687,6 +696,7 @@ func TestCloseWaitsForAWriteInProgress(t *testing.T) {
 // Another program that never lets go of the lock holds up the end of this one once, however
 // many writes are left.
 func TestEndingWaitsForALostLockOnce(t *testing.T) {
+	t.Parallel()
 	s, folder := lockBench(t)
 	defer hold(t, s.root)()
 	s.lock.wait = 50 * time.Millisecond
@@ -704,6 +714,7 @@ func TestEndingWaitsForALostLockOnce(t *testing.T) {
 // through when its turn comes. Time in the bubble moves only when both writers are blocked, so
 // the second is known to be queued before the first gives up.
 func TestEndingRefusesAWriteQueuedBehindALostLock(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {
 		l := newWorkspaceLock(root)
@@ -744,6 +755,7 @@ func TestEndingRefusesAWriteQueuedBehindALostLock(t *testing.T) {
 
 // Closing the Store a change was given would shut the database the change is using.
 func TestCloseIsRefusedInsideAChange(t *testing.T) {
+	t.Parallel()
 	s, _ := lockBench(t)
 	err := s.Exclusively(t.Context(), func(held *Store) error {
 		if err := held.Close(); !errors.Is(err, errCloseInside) {
@@ -757,6 +769,7 @@ func TestCloseIsRefusedInsideAChange(t *testing.T) {
 }
 
 func TestTheLockIsGivenBackHoweverAChangeEnds(t *testing.T) {
+	t.Parallel()
 	s, _ := lockBench(t)
 	want := errors.New("no")
 	if err := s.Exclusively(t.Context(), func(*Store) error { return want }); !errors.Is(err, want) {
@@ -771,6 +784,7 @@ func TestTheLockIsGivenBackHoweverAChangeEnds(t *testing.T) {
 }
 
 func TestACancelledWaitEndsAtOnce(t *testing.T) {
+	t.Parallel()
 	for _, when := range []string{"before", "behind another program", "behind this one"} {
 		t.Run(when, func(t *testing.T) {
 			s, _ := lockBench(t)
@@ -798,6 +812,7 @@ func TestACancelledWaitEndsAtOnce(t *testing.T) {
 
 // Nothing is made, opened or locked through a link, and a thing that is no file cannot be waited on.
 func TestALockPathThatIsNoFileRefusesTheWrite(t *testing.T) {
+	t.Parallel()
 	outside := filepath.Join(t.TempDir(), "elsewhere")
 	for name, plant := range map[string]func(path string) error{
 		"a link to nothing": func(p string) error { return os.Symlink(outside, p) },
@@ -838,6 +853,7 @@ func TestALockPathThatIsNoFileRefusesTheWrite(t *testing.T) {
 // A link put there just after the look at the path is not followed by the open. Wherever the
 // link leads, nothing there is made, locked or changed.
 func TestALinkThatAppearsAfterTheLookIsNotFollowed(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ there, target bool }{
 		"in place of the file, to a file": {true, true},
 		"in place of the file, to none":   {true, false},
@@ -900,6 +916,7 @@ const holdEnv = "ROLECALL_TEST_HOLD_LOCK"
 
 // TestHoldTheLockInAProcessOfItsOwn is no test: it is the other program of the one below.
 func TestHoldTheLockInAProcessOfItsOwn(t *testing.T) {
+	t.Parallel()
 	root := os.Getenv(holdEnv)
 	if root == "" {
 		t.Skip("run by TestAKilledProgramLeavesTheWorkspaceUnlocked")
@@ -910,6 +927,7 @@ func TestHoldTheLockInAProcessOfItsOwn(t *testing.T) {
 }
 
 func TestAKilledProgramLeavesTheWorkspaceUnlocked(t *testing.T) {
+	t.Parallel()
 	s, folder := lockBench(t)
 	holder := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestHoldTheLockInAProcessOfItsOwn$")
 	holder.Env = append(os.Environ(), holdEnv+"="+s.root)
@@ -939,6 +957,7 @@ func TestAKilledProgramLeavesTheWorkspaceUnlocked(t *testing.T) {
 
 // A lock that could not be asked for is not the lock being free.
 func TestALockThatFailsRefusesTheWrite(t *testing.T) {
+	t.Parallel()
 	s, folder := lockBench(t)
 	s.lock.try = func(*os.File) error { return syscall.EIO }
 	before := workspaceTree(t, s.root)
@@ -952,6 +971,7 @@ func TestALockThatFailsRefusesTheWrite(t *testing.T) {
 
 // Every writer is refused on a disk that cannot lock, and leaves every file as it was.
 func TestEveryWriterIsRefusedOnADiskThatCannotLock(t *testing.T) {
+	t.Parallel()
 	for name, write := range writers {
 		t.Run(name, func(t *testing.T) {
 			s, folder := lockBench(t)
@@ -971,6 +991,7 @@ func TestEveryWriterIsRefusedOnADiskThatCannotLock(t *testing.T) {
 // The caller cancels, or the time limit passes, while the lock file is being opened: the lock
 // is then free to take, and the change must still not run.
 func TestAChangeIsNotMadeOnceTheWaitHasEndedWhileTheLockWasOpened(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		noLocks bool
@@ -1023,6 +1044,7 @@ func TestAChangeIsNotMadeOnceTheWaitHasEndedWhileTheLockWasOpened(t *testing.T) 
 // Someone deletes the lock file, or puts another there, while a writer waits for it: the
 // writer's lock on the old file would keep no one out.
 func TestALockFileThatWasDeletedIsNotTheLock(t *testing.T) {
+	t.Parallel()
 	s, _ := lockBench(t)
 	release := hold(t, s.root)
 	defer release()
@@ -1064,6 +1086,7 @@ func TestALockFileThatWasDeletedIsNotTheLock(t *testing.T) {
 // how many writes of the others pass one that waits, and the bound is far above the few that
 // a stall of this machine could let by.
 func TestNoProgramWaitsLongWhileOthersKeepWriting(t *testing.T) {
+	t.Parallel()
 	first, _ := lockBench(t)
 	stores := []*Store{first}
 	for range 2 {
@@ -1122,6 +1145,7 @@ func TestNoProgramWaitsLongWhileOthersKeepWriting(t *testing.T) {
 // A place in line only orders those who wait. One that is never given up, as by a program
 // that keeps a lock of its own on it, delays a write and does not refuse it.
 func TestAPlaceInLineThatIsNeverGivenUpRefusesNoWrite(t *testing.T) {
+	t.Parallel()
 	s, _ := lockBench(t)
 	s.lock.wait = time.Second
 	release := takePlace(t, s)
@@ -1133,6 +1157,7 @@ func TestAPlaceInLineThatIsNeverGivenUpRefusesNoWrite(t *testing.T) {
 }
 
 func TestACancelledWaitInLineEndsAtOnce(t *testing.T) {
+	t.Parallel()
 	s, _ := lockBench(t)
 	release := takePlace(t, s)
 	defer release()

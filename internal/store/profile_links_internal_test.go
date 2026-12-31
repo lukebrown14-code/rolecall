@@ -11,6 +11,7 @@ import (
 // import's before a file's first Harness version (ADR-0022): never a client's text, nor
 // anything the Owner saved after it.
 func TestProfileLinkSeed(t *testing.T) {
+	t.Parallel()
 	s, _ := sqliteFern(t)
 	master := func() []string {
 		t.Helper()
@@ -56,6 +57,7 @@ func TestProfileLinkSeed(t *testing.T) {
 // Only the Owner's Store changes the trusted links. The first link trusted keeps the seed,
 // and the list is in the Workspace database, so a backup carries it.
 func TestTrustLinks(t *testing.T) {
+	t.Parallel()
 	s, _ := sqliteFern(t)
 	for name, client := range map[string]*Store{"AsHarness": s.AsHarness(), "KeepingPrevious": s.KeepingPrevious(nil)} {
 		if err := client.TrustLinks(nil, "https://client.example.test/"); !errors.Is(err, ErrTrustNotOwner) {

@@ -9,21 +9,17 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	_ "modernc.org/sqlite"
 )
 
 // restartDatabase imports the restart fixture into SQLite and runs each statement on it.
 func restartDatabase(t *testing.T, statements ...string) string {
 	t.Helper()
-	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("../../../fixtures/restart-workspace")); err != nil {
-		t.Fatal(err)
-	}
-	s, err := store.OpenWorkspace(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
+	root := testenv.ImportedWorkspace(t, "raw:restart-workspace", func(dir string) error {
+		return os.CopyFS(dir, os.DirFS("../../../fixtures/restart-workspace"))
+	})
+	if err := os.WriteFile(filepath.Join(root, ".rolecall-lock"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
