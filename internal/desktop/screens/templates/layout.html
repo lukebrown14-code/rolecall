@@ -15,13 +15,20 @@
 {{- /* Live refresh: our own EventSource client, since htmx 2 has no SSE support. */}}
 <script src="{{path "/static/live-refresh.js"}}" data-events="{{path "/events"}}" data-version="{{.Version}}" defer></script>
 <script src="{{path "/static/shell.js"}}" defer></script>
+{{with .Updates}}
+<script src="{{path "/static/corner-pop-up.js"}}" defer></script>
+<script src="{{path "/static/updates.js"}}" defer></script>
+{{end}}
 </head>
 <body hx-headers='{"X-Rolecall-Token":"{{.PostToken}}"}'>
 <a class="skip-link" href="#main">Skip to content</a>
 {{template "masthead" .}}
 {{template "handoff-status" .Handoff}}
 {{template "more-menu" .}}
-{{with .Updates}}{{template "update-notice" .}}{{end}}
+{{with .Updates}}{{template "update-notice" .}}
+<div id="update-corner" data-card-url="{{path "/updates/card"}}" data-pop-up-url="{{path "/updates/pop-up"}}" data-post-token="{{$.PostToken}}"></div>
+<div id="corner-pop-ups"></div>
+<div id="corner-announcement" role="status" class="visually-hidden"></div>{{end}}
 {{with .FirstBackup}}{{template "first-backup-notice" .}}{{end}}
 <main id="main" tabindex="-1">
 {{- block "content" .}}
