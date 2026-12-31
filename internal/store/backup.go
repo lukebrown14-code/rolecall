@@ -405,7 +405,7 @@ func (r RestoreReport) Note() string {
 		note.WriteString("Not restored in full, because the backup does not hold them: " + noteNames(names) + ". ")
 	}
 	if len(r.Missing) > 0 {
-		note.WriteString("Already missing when the backup was saved, so not restored: " + noteNames(r.Missing) + ". ")
+		note.WriteString("Missing from where Rolecall had recorded them when the backup was saved, so not restored there: " + noteNames(r.Missing) + ". ")
 	}
 	if len(r.Changed) > 0 {
 		note.WriteString("Not as Rolecall had recorded them when the backup was saved, and restored as the backup holds them: " + noteNames(r.Changed) + ". ")
@@ -773,14 +773,10 @@ func checkCopied(stage string, files map[string][sha256.Size]byte, seal []byte) 
 	return writeNew(filepath.Join(stage, backupSeal), []byte(digest))
 }
 
-// errUnsettledSent refuses an ordinary backup, which cannot hold a move to Applied that stopped
-// part way. A whole one can.
-var errUnsettledSent = errors.New("a copy of what was sent is not where the database says")
-
 func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
 	unsettled, err := checkSnapshot(db, files)
 	if err == nil && len(unsettled) > 0 {
-		return fmt.Errorf("%w: %s", errUnsettledSent, unsettled[0])
+		return fmt.Errorf("a copy of what was sent is not where the database says: %s", unsettled[0])
 	}
 	return err
 }

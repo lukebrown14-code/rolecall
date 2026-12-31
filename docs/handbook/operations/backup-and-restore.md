@@ -48,7 +48,7 @@ rolecall restore ~/backups/rolecall-december ~/rolecall-recovered
 rolecall --dir ~/rolecall-recovered
 ```
 
-Restore names what did not come back: files the backup does not hold in full, and files that were already missing or changed when it was saved. It accepts backups saved by earlier releases.
+Restore names what did not come back: files the backup does not hold in full, and files that were not where or as Rolecall had recorded them when it was saved. It accepts backups saved by earlier releases.
 
 Check your Applications in `~/rolecall-recovered` before switching `config.toml` to it. Every AI guardrail stored as `Allow` resets to `Ask each time` in the restored Workspace, and Rolecall prints which guardrails changed.
 

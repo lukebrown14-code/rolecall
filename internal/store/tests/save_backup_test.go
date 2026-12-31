@@ -154,7 +154,7 @@ func TestRestoreSaysWhatWasAlreadyMissing(t *testing.T) {
 		t.Errorf("missing = %q, changed = %q", report.Missing, report.Changed)
 	}
 	note := report.Note()
-	for _, want := range []string{"Already missing when the backup was saved", gone, "Not as Rolecall had recorded them", changed} {
+	for _, want := range []string{"Missing from where Rolecall had recorded them", gone, "Not as Rolecall had recorded them", changed} {
 		if !strings.Contains(note, want) {
 			t.Errorf("note = %q, want %q", note, want)
 		}
