@@ -562,12 +562,14 @@ func TestRestoreChecksFoldersBeforeReading(t *testing.T) {
 	}
 }
 
-// A Mac takes two forms of one accented letter for one name. A link stands for that here.
+// A Mac takes two forms of one accented letter for one name. A link stands for that on other disks.
 func TestRestoreNamesBothFilesADiskTakesForOne(t *testing.T) {
 	stage := t.TempDir()
 	composed, apart := "profile-café.md", "profile-café.md"
-	if err := errors.Join(os.WriteFile(filepath.Join(stage, composed), nil, 0o600),
-		os.Link(filepath.Join(stage, composed), filepath.Join(stage, apart))); err != nil {
+	if err := os.WriteFile(filepath.Join(stage, composed), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(stage, composed), filepath.Join(stage, apart)); err != nil && !errors.Is(err, os.ErrExist) {
 		t.Fatal(err)
 	}
 	err := collided(&os.PathError{Op: "open", Path: apart, Err: os.ErrExist}, stage, []string{composed, apart},
