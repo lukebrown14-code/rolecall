@@ -143,6 +143,21 @@ func (accessLists) Loose(path string) (bool, error) {
 	return now.loose(me) || now.unsure(), nil
 }
 
+// Identity tells the file or folder at path from any other that has had its name. A link or junction
+// at path is not followed.
+func Identity(path string) (string, error) {
+	h, err := open(path, windows.FILE_READ_ATTRIBUTES, false)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		return "", &os.PathError{Op: "identify", Path: path, Err: err}
+	}
+	return fmt.Sprintf("%d:%d:%d:%d", info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow, info.CreationTime.Nanoseconds()), nil
+}
+
 // changing is called before and after each change. A test stops Rolecall there.
 var changing = func() {}
 
