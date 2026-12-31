@@ -155,9 +155,7 @@ func (d *managedDocument) snapshot(digest []byte, files FileSystem) (string, err
 	return filepath.Join(dir, fmt.Sprintf("%x", digest)), err
 }
 
-func (d *managedDocument) record(db interface {
-	Exec(string, ...any) (sql.Result, error)
-}, data []byte, actor, reason string, pending bool) (int64, error) {
+func (d *managedDocument) record(db execer, data []byte, actor, reason string, pending bool) (int64, error) {
 	digest := sha256.Sum256(data)
 	file, err := d.snapshot(digest[:], d.s.fs())
 	if err != nil {

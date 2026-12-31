@@ -718,7 +718,9 @@ func TestDesktopPipeRunsDueRemindersThroughTheSystemCommand(t *testing.T) {
 	if runtime.GOOS == "darwin" {
 		command = "osascript"
 	}
-	if err := os.WriteFile(filepath.Join(commands, command), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" > \"$ROLECALL_NOTIFY_ARGS\"\n"), 0700); err != nil {
+	// The arguments are several lines, so the file is moved into place once it is whole.
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" > \"$ROLECALL_NOTIFY_ARGS.tmp\" && mv \"$ROLECALL_NOTIFY_ARGS.tmp\" \"$ROLECALL_NOTIFY_ARGS\"\n"
+	if err := os.WriteFile(filepath.Join(commands, command), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", commands+string(os.PathListSeparator)+os.Getenv("PATH"))
