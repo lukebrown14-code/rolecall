@@ -90,7 +90,7 @@ func (s *Store) BackupReport(dest string) (note string, err error) {
 		for i, n := range missed {
 			names[i] = n.Path + " (" + n.Why + ")"
 		}
-		note = strings.TrimSpace(note + " The backup does not hold these in full: " + noteNames(names) +
+		note = strings.TrimSpace(note + " The backup does not hold these in full: " + allNames(names) +
 			". " + backupListName + " in the backup lists them all.")
 	}
 	return note, nil
@@ -380,6 +380,9 @@ type RestoreReport struct {
 	// Changed are files that were not as Rolecall had recorded them when the backup was saved.
 	// They are restored as the backup holds them.
 	Changed []string
+	// SealKeptAs is the name under which the Owner's own file named like the backup's seal was
+	// restored, or "".
+	SealKeptAs string
 	// Renamed are what this system could not hold under its own name.
 	Renamed []Renamed
 	// RenamedList is the file beside the restored folder that lists every one of Renamed.
@@ -402,20 +405,23 @@ func (r RestoreReport) Note() string {
 		for i, n := range r.NotHeld {
 			names[i] = n.Path + " (" + n.Why + ")"
 		}
-		note.WriteString("Not restored in full, because the backup does not hold them: " + noteNames(names) + ". ")
+		note.WriteString("Not restored in full, because the backup does not hold them: " + allNames(names) + ". ")
+	}
+	if r.SealKeptAs != "" {
+		note.WriteString(backupSeal + " was restored as " + DisplayText(r.SealKeptAs) + ", because Rolecall takes a folder with a file of the first name for a backup and does not open it. ")
 	}
 	if len(r.Missing) > 0 {
-		note.WriteString("Missing from where Rolecall had recorded them when the backup was saved, so not restored there: " + noteNames(r.Missing) + ". ")
+		note.WriteString("Missing from where Rolecall had recorded them when the backup was saved, so not restored there: " + allNames(r.Missing) + ". ")
 	}
 	if len(r.Changed) > 0 {
-		note.WriteString("Not as Rolecall had recorded them when the backup was saved, and restored as the backup holds them: " + noteNames(r.Changed) + ". ")
+		note.WriteString("Not as Rolecall had recorded them when the backup was saved, and restored as the backup holds them: " + allNames(r.Changed) + ". ")
 	}
 	if len(r.Renamed) > 0 {
 		fmt.Fprintf(&note, "%d files or folders were given another name, because this computer cannot keep the old one. Every one is listed in %s. ",
 			len(r.Renamed), DisplayText(r.RenamedList))
 	}
 	if len(r.Unlisted) > 0 {
-		note.WriteString("Not restored, because the backup's list does not name them: " + noteNames(r.Unlisted) + ". They are still in the backup folder. ")
+		note.WriteString("Not restored, because the backup's list does not name them: " + allNames(r.Unlisted) + ". They are still in the backup folder. ")
 	}
 	if len(r.GuardrailsSetToAsk) > 0 {
 		names := make([]string, len(r.GuardrailsSetToAsk))
@@ -477,6 +483,9 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 		if err := plan.settle(stage); err != nil {
 			return err
 		}
+		if report.SealKeptAs, err = keepSealNameFree(stage); err != nil {
+			return err
+		}
 		if err := finishStagedDatabase(filepath.Join(stage, originalDir)); err != nil {
 			return err
 		}
@@ -506,6 +515,23 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 		report.Exposed = private.Note("The list of renamed files", listExposed)
 	}
 	return report, nil
+}
+
+// keepSealNameFree renames what the restored folder at stage has under the name of the backup's
+// seal, an Owner's own file, which would keep the folder from being opened. It returns the new
+// name, or "".
+func keepSealNameFree(stage string) (string, error) {
+	path := filepath.Join(stage, backupSeal)
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	name, err := (&wholeCopy{root: stage}).freeName(backupSeal + ".yours")
+	if err != nil {
+		return "", err
+	}
+	return name, os.Rename(path, filepath.Join(stage, name))
 }
 
 // publishedCopy is what is known of a new folder that publishCopy made.

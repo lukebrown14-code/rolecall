@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -190,6 +191,9 @@ func isUpdateBackup(id, path, original string, handedOver bool) bool {
 
 const updateBackupMarkHead = "Rolecall update backup v"
 
+// updateBackupMarkForm is the whole of what updateBackupMark writes.
+var updateBackupMarkForm = regexp.MustCompile(`\A` + updateBackupMarkHead + `2\n[A-Z2-7]+\n(?:[0-9a-f]{64}\n){3}(?:true|false)\n\z`)
+
 // isUpdateMark reports that name, in the backup at source, is an update backup's mark, not a file
 // of that name that someone else put there.
 func isUpdateMark(source, name string) bool {
@@ -197,7 +201,7 @@ func isUpdateMark(source, name string) bool {
 		return false
 	}
 	data, err := readRegular(filepath.Join(source, name))
-	return err == nil && bytes.HasPrefix(data, []byte(updateBackupMarkHead))
+	return err == nil && updateBackupMarkForm.Match(data)
 }
 
 func updateBackupMark(id, dest string, list, seal []byte, handedOver bool) []byte {

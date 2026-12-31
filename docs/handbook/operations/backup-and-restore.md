@@ -12,7 +12,7 @@ A Workspace backup is a copy of the whole Workspace folder, with `rolecall.sqlit
 
 It leaves out, on purpose, Rolecall's lock and update-in-use files, SQLite's working files, the random ID that names update backups and the warnings you have dismissed.
 
-Some things cannot be held in full: a link that leads out of the folder (the backup holds the link, not what it leads to), a file or folder that cannot be read, a file that keeps changing, or a pipe or other special file.
+Some things cannot be held in full: a link that leads out of the folder (the backup holds the link, not what it leads to), a file or folder that cannot be read, a file that keeps changing or is moved away while the backup is saved, or a pipe or other special file.
 
 - **If it is one of your own files**, the backup is saved. The message after **Save backup** names each one and why, and so does the list.
 - **If it is one of Rolecall's files**, nothing is saved. The message names it and says what to do. A missing or edited submitted file also stops **Save backup**.
@@ -49,6 +49,8 @@ rolecall --dir ~/rolecall-recovered
 ```
 
 Restore names what did not come back: files the backup does not hold in full, and files that were not where or as Rolecall had recorded them when it was saved. It accepts backups saved by earlier releases.
+
+A file of your own named `rolecall-backup.sha256` is restored as `rolecall-backup.sha256.yours`, and the message says so: Rolecall does not open a folder with a file of the first name, because it takes it for a backup.
 
 Check your Applications in `~/rolecall-recovered` before switching `config.toml` to it. Every AI guardrail stored as `Allow` resets to `Ask each time` in the restored Workspace, and Rolecall prints which guardrails changed.
 

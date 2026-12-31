@@ -185,3 +185,46 @@ func TestAnUpgradeThatDidNotStopNamesOneBackup(t *testing.T) {
 		t.Errorf("earlier = %q, backup = %q", told.Earlier, told.Backup)
 	}
 }
+
+// A file that one reading of the folder had and the backup does not is named, though it may be
+// back by the time the Owner looks.
+func TestAFileMovedAsideDuringASaveBackupIsNamed(t *testing.T) {
+	s, _ := sqliteFern(t)
+	certificate := filepath.Join(s.root, "certificate.pdf")
+	aside := filepath.Join(t.TempDir(), "certificate.pdf")
+	for _, path := range []string{certificate, filepath.Join(s.root, ".meta-123")} {
+		if err := os.WriteFile(path, []byte("mine"), privateFileMode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	moved := false
+	backupListed = func() {
+		if moved {
+			return
+		}
+		moved = true
+		// The second is a temporary file of Rolecall's, which the Owner is not told of.
+		if err := errors.Join(os.Rename(certificate, aside), os.Remove(filepath.Join(s.root, ".meta-123"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { backupListed = nil })
+	dest := filepath.Join(t.TempDir(), "backup")
+	note, err := s.BackupReport(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(aside, certificate); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(note, "certificate.pdf (it was moved or removed") || strings.Contains(note, ".meta-") {
+		t.Errorf("note = %q", note)
+	}
+	list, err := readWhole(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := list.notHeld(); len(got) != 1 || got[0].Path != "certificate.pdf" {
+		t.Errorf("not held = %+v", got)
+	}
+}

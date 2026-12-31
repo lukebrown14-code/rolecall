@@ -1208,8 +1208,9 @@ backup is saved before the mark, so a Workspace restored from it is backed up ag
 The preference that tells the Owner about it is `first_open_backup` for number 1, and
 `first_open_backup-2` and so on for the next ones. The first whose name is free is used, so a
 preference of the Owner's with such a name keeps its value. It has `backup` (where it was saved),
-`earlier` (the backup from before an import or upgrade, when an open stopped after it and `backup`
-was saved by a later try),
+`earlier` (the newest whole backup from before an import or upgrade beside a folder with the
+Workspace's name, when `backup` was saved after one: nothing proves it is this Workspace's, and the
+notice says so),
 `differs`, `not_held` (each with `path` and `why`), `more` (how many names were left out),
 `unconfirmed` (its disk cannot confirm that it was saved) and `seen` (the notice was dismissed). It means nothing in a database without the mark, and no settings read
 holds it.
@@ -1270,6 +1271,11 @@ one consistent copy and two files more:
   SHA-256 of the rest. An Owner's file with the name of either of these two is stored under another,
   which its line gives. Restore checks every line, and names what the backup lacks and any file the
   list does not have.
+  What one reading of the folder had and the backup does not, because it was moved or removed while
+  the backup was saved, is listed as not held. Rolecall's own `.meta-*` and `sent.tmp-*` are not.
+  Rolecall does not open a folder with a `rolecall-backup.sha256` at its root, so restore gives an
+  Owner's file of that name the name `rolecall-backup.sha256.yours`, or one like it that is free, and
+  says so.
 - `rolecall-backup.sha256` holds the seal that every release checks, when an older release would
   restore the backup in full. Otherwise it starts `Rolecall backup v2`: an older release refuses it,
   and restore refuses it without the list.
@@ -1279,7 +1285,7 @@ working files (a journal that is left is kept as `unapplied-sqlite-journal.bin`,
 that is free), `.rolecall-update-id` and `.rolecall-privacy-seen.json`. A Save backup copies the
 activity log and feedback notes after the other files, as they grow while Rolecall runs. It takes the
 database snapshot under the Workspace lock and copies the files without it, and fails when one of
-Rolecall's parts changed meanwhile. It names to the Owner what it does not hold in full. Restore
+Rolecall's parts changed meanwhile. It names to the Owner every file it does not hold in full. Restore
 also names the files of the list's `differs` lines, as missing or as changed.
 
 **This version refuses a whole backup, and so the first open, when the backup cannot hold in full

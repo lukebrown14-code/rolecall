@@ -131,6 +131,7 @@ func TestTheFirstBackupNoticeNamesTheBackupFromBeforeAnUpgrade(t *testing.T) {
 	record := s.FirstOpenBackup()
 	// What a stopped upgrade records, with the one backup standing for both.
 	record.Earlier = record.Backup
+	record.More = 5
 	value, err := json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +144,61 @@ func TestTheFirstBackupNoticeNamesTheBackupFromBeforeAnUpgrade(t *testing.T) {
 	if _, err := db.Exec("UPDATE preferences SET value=? WHERE name='first_open_backup'", string(value)); err != nil {
 		t.Fatal(err)
 	}
-	says(t, desktop.get("/settings?page=backup-and-export"), "use the backup saved before the update")
+	list := filepath.Join(record.Backup, "rolecall-backup-files.txt")
+	says(t, desktop.get("/settings?page=backup-and-export"), "Rolecall cannot tell whether it is of this Workspace", "There are 5 more", list)
+}
+
+// A Workspace opened under the folder name of an earlier one is not told that the earlier one's
+// backup is its own.
+func TestAnotherWorkspaceUnderTheSameNameIsNotToldTheBackupIsItsOwn(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join(t.TempDir(), "workspace")
+	open := func() *store.Store {
+		t.Helper()
+		s, err := store.OpenWorkspace(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	copyFixture := func(name string) {
+		t.Helper()
+		if err := os.CopyFS(root, os.DirFS(filepath.Join("..", "..", "..", "..", "fixtures", name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copyFixture("v0.11-workspace")
+	first := open()
+	theirs := first.FirstOpenBackup().Backup
+	if err := errors.Join(first.Close(), os.RemoveAll(root)); err != nil {
+		t.Fatal(err)
+	}
+	// Another Workspace, already in this format and never opened here.
+	copyFixture("v0.11-workspace")
+	if err := open().Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{"DELETE FROM preferences WHERE name LIKE 'first_open_backup%'", "PRAGMA application_id=0"} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s := open()
+	t.Cleanup(func() { _ = s.Close() })
+	m := signedInMover(t, startWithStore(t, s), root)
+	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	page := desktop.get("/settings?page=backup-and-export")
+	says(t, page, theirs, "Rolecall cannot tell whether it is of this Workspace")
+	if strings.Contains(page, "use the backup saved before the update") {
+		t.Error("the notice claims another Workspace's backup")
+	}
 }
 
 // Restoring a backup that holds a Guardrail at Allow says it came back at Ask each time, and

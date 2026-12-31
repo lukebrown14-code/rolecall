@@ -43,9 +43,13 @@ const copyTries = 3
 const (
 	keptChanging = "it kept changing, so the backup holds one reading of it"
 	appearedLate = "it appeared while the backup was being saved"
+	movedAway    = "it was moved or removed while the backup was being saved"
 	noFile       = "it is not a file, folder or link"
 	notRolecalls = "it is not one of Rolecall's files"
 )
+
+// stagedPrefix starts the name of a file that replace.go writes and then renames.
+const stagedPrefix = ".meta-"
 
 // workspacePart reports a path in one of the parts Rolecall reads or writes. Every other
 // file is the Owner's own.
@@ -59,7 +63,7 @@ func workspacePart(rel string) bool {
 // as some disks do.
 func managed(rel string) bool {
 	part, _, _ := strings.Cut(strings.ToLower(filepath.ToSlash(rel)), "/")
-	return workspacePart(part) || slices.ContainsFunc([]string{"rolecall", ".rolecall", previousDir, ".meta-"},
+	return workspacePart(part) || slices.ContainsFunc([]string{"rolecall", ".rolecall", previousDir, stagedPrefix},
 		func(start string) bool { return strings.HasPrefix(part, start) })
 }
 
@@ -306,19 +310,36 @@ func (w *wholeCopy) leadsOut(path, link string) bool {
 	return err != nil || !filepath.IsLocal(rel)
 }
 
+// backupListed, when a test sets it, runs once the folder is copied and before it is listed again.
+var backupListed func()
+
 // copyTo copies the folder to stage, and starts again when files change meanwhile: an Editor
 // or another program does not take the Workspace lock. keep names what is in stage already.
+// What any reading had and the backup does not hold is listed too.
 func (w *wholeCopy) copyTo(stage string, keep []string) (map[string]backupEntry, error) {
+	seen := map[string]backupEntry{} // what any reading had
 	for try := 1; ; try++ {
 		held, err := w.copyListed(stage)
 		if err != nil {
 			return nil, err
 		}
-		now, err := w.copyListed("")
-		if err != nil || maps.Equal(held, now) {
-			return held, err
+		if backupListed != nil {
+			backupListed()
 		}
-		if try == copyTries {
+		now, err := w.copyListed("")
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(seen, held)
+		maps.Copy(seen, now)
+		same := maps.Equal(held, now)
+		if !same && try < copyTries {
+			if err := emptyBut(stage, keep); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if !same {
 			for name, e := range now {
 				was, ok := held[name]
 				switch {
@@ -329,12 +350,21 @@ func (w *wholeCopy) copyTo(stage string, keep []string) (map[string]backupEntry,
 					held[name] = was
 				}
 			}
-			return withFolders(held), nil
 		}
-		if err := emptyBut(stage, keep); err != nil {
-			return nil, err
+		for name, e := range seen {
+			if _, ok := held[name]; !ok && !temporary(name) {
+				held[name] = backupEntry{kind: notHeld, stored: e.stored, why: movedAway}
+			}
 		}
+		return withFolders(held), nil
 	}
+}
+
+// temporary reports a file or folder that Rolecall makes to rename or remove at once.
+func temporary(name string) bool {
+	return slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool {
+		return strings.HasPrefix(part, stagedPrefix) || strings.HasPrefix(part, sentStagingPrefix)
+	})
 }
 
 // withFolders drops what appeared in a folder that is not held: the folder's own line says so.
@@ -392,7 +422,7 @@ func (e backupEntry) fix() string {
 	switch {
 	case e.kind == heldLink:
 		return "Put the file or folder it leads to in its place."
-	case e.why == keptChanging || e.why == appearedLate:
+	case e.why == keptChanging || e.why == appearedLate || e.why == movedAway:
 		return "Close the program that is changing it."
 	case e.why == noFile:
 		return "Move it out of the Workspace folder."

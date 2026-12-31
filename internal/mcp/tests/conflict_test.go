@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
@@ -23,10 +24,11 @@ func TestASaveWhileAnotherProgramChangesTheFileIsRefused(t *testing.T) {
 			file := filepath.Join(root, c.file)
 			put(t, file, owners)
 			stop, done := make(chan struct{}), make(chan struct{})
-			defer func() {
+			stopped := sync.OnceFunc(func() {
 				close(stop)
 				<-done
-			}()
+			})
+			defer stopped()
 			go func() {
 				defer close(done)
 				for i := 0; ; i++ {
@@ -49,6 +51,10 @@ func TestASaveWhileAnotherProgramChangesTheFileIsRefused(t *testing.T) {
 				}
 				if got := failureOf(t, result); got.Code != mcp.Refused || !strings.Contains(got.Message, "read it again") {
 					t.Errorf("%+v, want a refusal that says to read it again", got)
+				}
+				stopped()
+				if b, err := os.ReadFile(file); err != nil || !strings.HasPrefix(string(b), "theirs ") {
+					t.Errorf("%s = %q, %v, want the other program's text", c.file, b, err)
 				}
 				return
 			}

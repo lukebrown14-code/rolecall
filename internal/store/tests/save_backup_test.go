@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"archive/zip"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -187,5 +188,108 @@ func TestRestoringAnUpdateBackupDoesNotWarnOfItsOwnMark(t *testing.T) {
 	putText(t, filepath.Join(found[0], "rolecall-update-backup.txt"), "not Rolecall's mark")
 	if got := restore().Unlisted; !slices.Equal(got, []string{"added.txt", "rolecall-update-backup.txt"}) {
 		t.Errorf("unlisted = %q", got)
+	}
+}
+
+// Rolecall gives these names to files at the top of a backup or a Workspace. An Owner's file
+// with one is in the backup, comes back, and leaves a Workspace that opens.
+func TestAnOwnersFileWithAReservedNameComesBack(t *testing.T) {
+	const seal = "rolecall-backup.sha256"
+	for _, name := range []string{
+		seal, seal + "/inside.txt", "rolecall-backup-files.txt", "rolecall-backup-names.txt",
+		"rolecall-update-backup.txt", "unapplied-sqlite-journal.bin", ".rolecall-lock", ".rolecall-update-use",
+	} {
+		for _, kind := range []string{"save", "update"} {
+			t.Run(name+"/"+kind, func(t *testing.T) {
+				t.Parallel()
+				root := copyOf(t, lastRelease)
+				s := openAndClose(t, root)
+				// A copy of a backup's own seal is the likeliest file of that name.
+				const mine = "Rolecall backup v1 0000\n"
+				putText(t, filepath.Join(root, filepath.FromSlash(name)), mine)
+				backup := filepath.Join(t.TempDir(), "saved")
+				if kind == "save" {
+					if err := s.Backup(backup); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					if _, err := s.BackupForUpdate(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					found, err := filepath.Glob(root + "-backup-update-*")
+					if err != nil || len(found) != 1 {
+						t.Fatal(found, err)
+					}
+					backup = found[0]
+				}
+				if _, err := store.OpenWorkspace(backup); err == nil {
+					t.Error("the backup folder opened")
+				}
+				restored := filepath.Join(t.TempDir(), "restored")
+				report, err := store.RestoreBackupReport(backup, restored)
+				if err != nil {
+					t.Fatal(err)
+				}
+				at := name
+				if top, _, _ := strings.Cut(name, "/"); top == seal {
+					at = strings.Replace(name, seal, seal+".yours", 1)
+					if !strings.Contains(report.Note(), seal+" was restored as "+seal+".yours") {
+						t.Errorf("note = %q", report.Note())
+					}
+				}
+				again, err := store.OpenWorkspace(restored)
+				if err != nil {
+					t.Fatalf("open what was restored: %v", err)
+				}
+				defer func() { _ = again.Close() }()
+				if got := fileText(t, filepath.Join(restored, filepath.FromSlash(at))); got != mine {
+					t.Errorf("%s = %q", at, got)
+				}
+			})
+		}
+	}
+}
+
+func TestEveryFileThatIsNotHeldIsNamed(t *testing.T) {
+	root := copyOf(t, lastRelease)
+	s := openAndClose(t, root)
+	elsewhere := t.TempDir()
+	var names []string
+	for i := range 25 {
+		names = append(names, fmt.Sprintf("link-%02d", i))
+		if err := os.Symlink(elsewhere, filepath.Join(root, names[i])); err != nil {
+			t.Skip("no links on this system", err)
+		}
+	}
+	backup := filepath.Join(t.TempDir(), "saved")
+	saved, err := s.BackupReport(backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := store.RestoreBackupReport(backup, filepath.Join(t.TempDir(), "restored"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if !strings.Contains(saved, name+" (") {
+			t.Errorf("Save backup does not name %s: %q", name, saved)
+		}
+		if !strings.Contains(report.Note(), name+" (") {
+			t.Errorf("restore does not name %s: %q", name, report.Note())
+		}
+	}
+}
+
+// Only the whole of an update backup's mark is taken for one.
+func TestANoteNamedLikeTheUpdateMarkIsReportedAtRestore(t *testing.T) {
+	root := copyOf(t, lastRelease)
+	backup, _ := saveBackup(t, root)
+	putText(t, filepath.Join(backup, "rolecall-update-backup.txt"), "Rolecall update backup v2\nmy note about it\n")
+	report, err := store.RestoreBackupReport(backup, filepath.Join(t.TempDir(), "restored"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(report.Unlisted, []string{"rolecall-update-backup.txt"}) {
+		t.Errorf("unlisted = %q", report.Unlisted)
 	}
 }
