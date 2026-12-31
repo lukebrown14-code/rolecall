@@ -140,7 +140,6 @@ Rolecall backup list v1
 "folder"	"jobs/manual-sweeps"	""	"jobs/manual-sweeps"	""
 "file"	"jobs/manual-sweeps/2026-11-15-manual.json"	"b14df109b08452d97892c23f6bc1cc85059815252e3a887db8ae0bd0aff03c57"	"jobs/manual-sweeps/2026-11-15-manual.json"	""
 "file"	"jobs/sweep-candidates.md"	"959c86e61da0bff302a07f0526b9e990dac3338dc290c44bc7ddc889fa966696"	"jobs/sweep-candidates.md"	""
-"folder"	"profile"	""	"profile"	""
 "folder"	"resume-sources"	""	"resume-sources"	""
 "file"	"resume-sources/resume-289903380.txt"	"1eda454108abf8b48dfa0d5d0427372cb42547e867e7de8f611d341046637c05"	"resume-sources/resume-289903380.txt"	""
 "file"	"rolecall.sqlite"	"9f1d4edc8a851e94e271c127684bab8542ece7a16cd7d87e50c169df45721d47"	"rolecall.sqlite"	""
@@ -148,4 +147,4 @@ Rolecall backup list v1
 "file"	"templates/brand.typ"	"92ce8d52abf98ce56fd51dec164da1e33574dea3d52edecceea11b8f945d0306"	"templates/brand.typ"	""
 "file"	"templates/cover-letter.typ"	"091a37ecd4c66e8f113621ebd124fa8711b524fb8014d1f65f3de7ea5b2cd01e"	"templates/cover-letter.typ"	""
 "file"	"templates/resume.typ"	"7b716cd6a5b579df618d06193f6751348e3ec711f19a4ac603b8eb60d4e558cb"	"templates/resume.typ"	""
-"end"	"78e3db3660d9d5e4d357ace0316d93dcb615289da87c7d1bb06740a5c619341d"	""	""	""
+"end"	"d131062623e5b571ee81ed45e63e639c06e2c89b9e54573472939e91d5f329b7"	""	""	""

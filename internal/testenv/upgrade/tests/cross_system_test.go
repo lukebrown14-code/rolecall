@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,13 +14,21 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/testenv/upgrade"
 )
 
-// crossSystemBackup is the backup committed for every system to restore. It was made on Linux
-// by TestMakeCrossSystemBackup from the Workspace of fullDatabase.
-var crossSystemBackup = filepath.Join("..", "..", "..", "..", "fixtures", "cross-system", "linux-made")
+// crossSystem holds the backups committed for every system to restore.
+var crossSystem = filepath.Join("..", "..", "..", "..", "fixtures", "cross-system")
+
+// heldBackup is a copy of the committed backup of that name.
+func heldBackup(t *testing.T, name string) string {
+	t.Helper()
+	held := filepath.Join(t.TempDir(), "backup")
+	copyFolder(t, filepath.Join(crossSystem, name), held)
+	return held
+}
 
 // TestMakeCrossSystemBackup writes the backup V1 saves when it first opens fullDatabase, on the
 // system it runs on, to the folder named by ROLECALL_MAKE_BACKUP, which must not exist. Normal
-// runs skip it. The committed fixtures/cross-system/linux-made was written this way on Linux.
+// runs skip it. The committed linux-made and windows-made were written this way on those systems,
+// from a clean checkout: Git keeps no empty folder, so a backup that lists one cannot be committed.
 func TestMakeCrossSystemBackup(t *testing.T) {
 	dest := os.Getenv("ROLECALL_MAKE_BACKUP")
 	if dest == "" {
@@ -33,8 +42,9 @@ func TestMakeCrossSystemBackup(t *testing.T) {
 }
 
 // restoredAndChecked restores backup, and fails unless what it holds is what original held,
-// file by file and field by field, and nothing was renamed, left out or left unlisted.
-func restoredAndChecked(t *testing.T, original upgrade.Original, backup string) {
+// file by file and field by field, with only the names in want changed, each to the one it gives,
+// and nothing left out or left unlisted.
+func restoredAndChecked(t *testing.T, original upgrade.Original, backup string, want map[string]string) {
 	t.Helper()
 	// A checkout gives every file its own time, which says whether an attached Cover letter is
 	// stale. The times a collected Workspace is given are the ones it is compared with.
@@ -46,23 +56,36 @@ func restoredAndChecked(t *testing.T, original upgrade.Original, backup string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(report.NotHeld) != 0 || len(report.Unlisted) != 0 || len(report.Renamed) != 0 {
-		t.Errorf("restore not full: not held %v, unlisted %v, renamed %v", report.NotHeld, report.Unlisted, report.Renamed)
+	if len(report.NotHeld) != 0 || len(report.Unlisted) != 0 {
+		t.Errorf("restore not full: not held %v, unlisted %v", report.NotHeld, report.Unlisted)
 	}
-	nothing(t, "restored", upgrade.Unopened(t, original.AfterRestore(), restored))
+	got := map[string]string{}
+	for _, r := range report.Renamed {
+		got[r.Path] = r.As
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("renamed = %v, want %v", got, want)
+	}
+	original = original.AfterRestore().Renamed(want)
+	nothing(t, "restored", upgrade.Unopened(t, original, restored))
 	done, err := opened(t, restored)
 	if err != nil {
 		t.Fatal(err)
 	}
-	nothing(t, "restored and upgraded", upgrade.Differences(original.AfterRestore(), restored, done))
+	nothing(t, "restored and upgraded", upgrade.Differences(original, restored, done))
 }
 
-// The backup made on Linux restores on every system to the Workspace it was made from.
-func TestABackupMadeOnLinuxRestoresOnEverySystem(t *testing.T) {
+// A backup made on one system restores on every system to the Workspace it was made from.
+func TestABackupMadeOnAnotherSystemRestoresHere(t *testing.T) {
 	t.Parallel()
-	failIfSkipped(t)
-	original := upgrade.Read(t, collected()[fullDatabase](t))
-	restoredAndChecked(t, original, crossSystemBackup)
+	for _, name := range []string{"linux-made", "windows-made"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			failIfSkipped(t)
+			original := upgrade.Read(t, collected()[fullDatabase](t))
+			restoredAndChecked(t, original, heldBackup(t, name), nil)
+		})
+	}
 }
 
 // hardNames are names some system cannot hold. Each is written where this system allows it.
@@ -100,7 +123,16 @@ func TestABackupMadeHereWithHardNamesRestoresHere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restoredAndChecked(t, original, done.Backup)
+	want := map[string]string{}
+	if runtime.GOOS == "windows" {
+		// Newer releases of Windows take a device name. Others do not, so a restore renames it on all.
+		for name, as := range map[string]string{"notes/CON.md": "notes/CON_.md", "notes/nul.txt": "notes/nul_.txt"} {
+			if !slices.Contains(refused, name) {
+				want[name] = as
+			}
+		}
+	}
+	restoredAndChecked(t, original, done.Backup, want)
 }
 
 // windowsForm is the name a Windows disk can hold for a name with characters it reserves, as
@@ -153,44 +185,16 @@ func TestMakeCrossSystemNamesBackup(t *testing.T) {
 	copyFolder(t, done.Backup, dest)
 }
 
-// A backup of names in WSL's form restores on every system. Windows renames the reserved
-// characters it cannot keep, and lists each rename; no other system renames anything.
+// A backup made on Linux of names in WSL's form restores on every system under the same names.
 func TestBackupWithWindowsFormNamesRestoresOnEverySystem(t *testing.T) {
 	t.Parallel()
 	failIfSkipped(t)
 	root := collected()[fullDatabase](t)
 	writtenWindowsForm(t, root)
 	original := upgrade.Read(t, root)
-	abs, err := filepath.Abs(crossSystemNamesBackup)
-	if err != nil {
-		t.Fatal(err)
-	}
-	held := filepath.Join(t.TempDir(), "backup")
-	copyFolder(t, abs, held)
-	fixTimes(t, held)
-	restored := filepath.Join(t.TempDir(), "restored")
-	report, err := store.RestoreBackupReport(held, restored)
-	if err != nil {
-		t.Fatal(err)
-	}
 	// Windows keeps a name in WSL's form, so nothing is renamed on any system.
-	want := map[string]string{}
-	got := map[string]string{}
-	for _, r := range report.Renamed {
-		got[r.Path] = r.As
-	}
-	if !maps.Equal(got, want) {
-		t.Errorf("renamed = %v, want %v", got, want)
-	}
-	if len(report.NotHeld) != 0 || len(report.Unlisted) != 0 {
-		t.Errorf("restore not full: not held %v, unlisted %v", report.NotHeld, report.Unlisted)
-	}
-	nothing(t, "restored", upgrade.Unopened(t, original.AfterRestore().Renamed(want), restored))
+	restoredAndChecked(t, original, heldBackup(t, "linux-made-names"), nil)
 }
-
-// crossSystemNamesBackup is the backup of names in WSL's form, made on Linux by
-// TestMakeCrossSystemNamesBackup.
-var crossSystemNamesBackup = filepath.Join("..", "..", "..", "..", "fixtures", "cross-system", "linux-made-names")
 
 // A device name, or a name that ends in a dot or a space, is one Windows cannot keep. A restore
 // that has Windows's rules gives each its own safe name and lists every rename, with the old
@@ -199,9 +203,8 @@ var crossSystemNamesBackup = filepath.Join("..", "..", "..", "..", "fixtures", "
 //
 // It does not run in parallel: SimulateWindowsNames changes a value every test reads.
 func TestWindowsRestoreListsEveryRename(t *testing.T) {
-	failIfSkipped(t)
 	if runtime.GOOS != "linux" {
-		t.Skip("the Windows rules are simulated here; the test above runs on each system's real names")
+		t.Skip("the Windows rules are simulated here; TestABackupMadeHereWithHardNamesRestoresHere has the real ones")
 	}
 	want := map[string]string{
 		"notes/AUX":     "notes/AUX_",

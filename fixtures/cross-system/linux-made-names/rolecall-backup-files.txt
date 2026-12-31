@@ -146,7 +146,6 @@ Rolecall backup list v1
 "file"	"notes/quote\uf022.md"	"bad758d3b52e544847fc70884911222972b86f965ebf802ca45dcb5fb882d3ac"	"notes/quote\uf022.md"	""
 "file"	"notes/q\uf03f.md"	"54878cf71acfa9fb56b7277eb61c911c629bcaf19e2b3fb48775a6bf0e8ae3f2"	"notes/q\uf03f.md"	""
 "file"	"notes/star\uf02a.md"	"d6bc318436340f6183eae71dc46b494149b85543d384b9aea6f6284b7bbacbed"	"notes/star\uf02a.md"	""
-"folder"	"profile"	""	"profile"	""
 "folder"	"resume-sources"	""	"resume-sources"	""
 "file"	"resume-sources/resume-289903380.txt"	"1eda454108abf8b48dfa0d5d0427372cb42547e867e7de8f611d341046637c05"	"resume-sources/resume-289903380.txt"	""
 "file"	"rolecall.sqlite"	"9f1d4edc8a851e94e271c127684bab8542ece7a16cd7d87e50c169df45721d47"	"rolecall.sqlite"	""
@@ -154,4 +153,4 @@ Rolecall backup list v1
 "file"	"templates/brand.typ"	"92ce8d52abf98ce56fd51dec164da1e33574dea3d52edecceea11b8f945d0306"	"templates/brand.typ"	""
 "file"	"templates/cover-letter.typ"	"091a37ecd4c66e8f113621ebd124fa8711b524fb8014d1f65f3de7ea5b2cd01e"	"templates/cover-letter.typ"	""
 "file"	"templates/resume.typ"	"7b716cd6a5b579df618d06193f6751348e3ec711f19a4ac603b8eb60d4e558cb"	"templates/resume.typ"	""
-"end"	"2fb6efbeabd318daafdd6ecf62aee8146d7451e8085ebeba04f9ab2b27838de0"	""	""	""
+"end"	"ddaea30006ee5c5240044c6229080bfd8e371175e03c6be46d798c06699dbc3a"	""	""	""
