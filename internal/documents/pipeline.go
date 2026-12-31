@@ -314,6 +314,14 @@ func (b Builder) start(opts Options) (*run, error) {
 	return r, nil
 }
 
+// halfPublished is err from publishing a Cover letter PDF once the Resume's is in place.
+func halfPublished(err error, resumeUpdated bool) error {
+	if resumeUpdated {
+		err = &store.UnfinishedError{Detail: "the Resume PDF was replaced, but the Cover letter PDF could not be", Next: "Build again", Cause: err}
+	}
+	return unusable(err)
+}
+
 func unusable(err error) error {
 	return &Failure{Kind: ExternalFailed, Message: err.Error(), Err: err}
 }
@@ -551,7 +559,9 @@ func (r *run) publishApplication(ctx context.Context, in applicationInputs, docu
 		}
 		for i, d := range documents {
 			path, err := s.PublishPDF(folder, d.pdfName, pdfs[i])
-			if err != nil {
+			if store.Made(err) {
+				r.note("  warning  " + err.Error())
+			} else if err != nil {
 				return pdfPublishError(err, d.letter() && len(r.result.PDFs) > 0)
 			}
 			r.result.PDFs = append(r.result.PDFs, path)
@@ -621,8 +631,8 @@ func (r *run) cv(ctx context.Context, name string, override *string) error {
 		published, err = s.PublishCVPDF(stem, d.pdfName, pdf)
 		if err != nil {
 			warning := pdfCleanupWarning(err)
-			if left, ok := errors.AsType[*store.UnfinishedError](err); ok && left.Deleted != "" {
-				warning = "The new PDF was saved, but the clean-up is " + left.Error()
+			if store.Made(err) {
+				warning = "  warning  " + err.Error()
 			}
 			if published == "" || warning == "" {
 				return pdfPublishError(err, false)

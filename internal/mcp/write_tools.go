@@ -428,8 +428,8 @@ type updateJDOutput struct {
 	ID             string `json:"id"`
 	JDCompleteness string `json:"jd_completeness"`
 	// Fit is the Fit the Application already had, judged on the text this replaced.
-	Fit      string `json:"fit,omitempty"`
-	Warning  string `json:"warning,omitempty"`
+	Fit string `json:"fit,omitempty"`
+	warned
 	Previous string `json:"previous,omitempty" jsonschema:"where the ad's text as it was is kept, relative to the Workspace"`
 }
 
@@ -450,12 +450,12 @@ func (w *writer) updateJD(in updateJDInput) (updateJDOutput, error) {
 		return out, e
 	}
 	var previous string
-	if err := w.replacing(&previous).ReplaceJD(a.Folder, in.JDMarkdown, in.JDCompleteness); err != nil {
+	if err := out.made(w.replacing(&previous).ReplaceJD(a.Folder, in.JDMarkdown, in.JDCompleteness)); err != nil {
 		return out, about(a.Folder, err)
 	}
-	out = updateJDOutput{ID: in.ID, JDCompleteness: in.JDCompleteness, Fit: a.Fit, Previous: previous}
+	out.ID, out.JDCompleteness, out.Fit, out.Previous = in.ID, in.JDCompleteness, a.Fit, previous
 	if a.Fit != "" {
-		out.Warning = "the Application already has a Fit, " + a.Fit + ", judged on the earlier text: assess it again with set_fit"
+		out.warn("the Application already has a Fit, " + a.Fit + ", judged on the earlier text: assess it again with set_fit")
 	}
 	return out, nil
 }
@@ -471,6 +471,7 @@ type setFitOutput struct {
 	ID       string `json:"id"`
 	Fit      string `json:"fit"`
 	Previous string `json:"previous,omitempty" jsonschema:"where fit.md as it was is kept, relative to the Workspace"`
+	warned
 }
 
 // setFit is docs/reference/mcp.md's set_fit.
@@ -490,7 +491,7 @@ func (w *writer) setFit(in setFitInput) (setFitOutput, error) {
 	if _, err := w.documentPath(a, keyFit, "reasoning_markdown", in.Reasoning); err != nil {
 		return out, err
 	}
-	if err := w.replacing(&out.Previous).ReplaceFit(a.Folder, markdownBytes(in.Reasoning), in.Fit); err != nil {
+	if err := out.made(w.replacing(&out.Previous).ReplaceFit(a.Folder, markdownBytes(in.Reasoning), in.Fit)); err != nil {
 		return setFitOutput{}, about(a.Folder, err)
 	}
 	out.ID, out.Fit = in.ID, in.Fit
@@ -505,9 +506,9 @@ type writeDocumentInput struct {
 }
 
 type writeDocumentOutput struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Warning  string `json:"warning,omitempty"`
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	warned
 	Previous string `json:"previous,omitempty" jsonschema:"where the file as it was is kept, relative to the Workspace"`
 }
 
@@ -534,11 +535,12 @@ func (w *writer) writeDocument(in writeDocumentInput) (writeDocumentOutput, erro
 	was, readErr := w.store.ReadBuildFile(path)
 	same := readErr == nil && bytes.Equal(was, data)
 	if !same {
-		if err := w.replacing(&out.Previous).WriteDocument(a.Folder, applicationFiles[in.Kind], data); err != nil {
+		if err := out.made(w.replacing(&out.Previous).WriteDocument(a.Folder, applicationFiles[in.Kind], data)); err != nil {
 			return writeDocumentOutput{}, about(path, err)
 		}
 	}
-	out.ID, out.Kind, out.Warning = in.ID, in.Kind, pdfWarning(a, in.Kind, !same)
+	out.ID, out.Kind = in.ID, in.Kind
+	out.warn(pdfWarning(a, in.Kind, !same))
 	return out, nil
 }
 

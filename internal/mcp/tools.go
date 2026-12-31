@@ -168,6 +168,29 @@ func newTool[In, Out any](name, description string, effect Effect, run func(cont
 	}}
 }
 
+// warned is the part of a result that tells what the Owner should know of a change that was made.
+type warned struct {
+	Warning string `json:"warning,omitempty" jsonschema:"what to tell the Owner; the change was made, so do not repeat it"`
+}
+
+// warn adds text to the warning.
+func (o *warned) warn(text string) {
+	if o.Warning != "" && text != "" {
+		o.Warning += ". "
+	}
+	o.Warning += text
+}
+
+// made is err, or nil when the change was made all the same. What err says is then the warning of a
+// normal result, with its IDs, so that the client does not make the change again.
+func (o *warned) made(err error) error {
+	if !store.Made(err) {
+		return err
+	}
+	o.warn(err.Error())
+	return nil
+}
+
 // profileWrite is the result of a tool that writes a Profile version, which its activity
 // record names: the file, if any, and the version, never the text.
 type profileWrite interface {
