@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lukebrown14-code/rolecall/internal/downloads"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -74,7 +75,7 @@ func (a *app) downloadAllPDFs(t *template.Template) http.HandlerFunc {
 			dir:    dir,
 			pdfs:   pdfs,
 		}
-		a.runBatch(w, t, b, downloadAsk)
+		a.runBatch(w, t, b, downloads.Ask)
 	})
 }
 
@@ -92,30 +93,30 @@ func (a *app) downloadAllPDFsStep(t *template.Template) http.HandlerFunc {
 			a.finishBatch(w, t, b, true)
 		case clashActionSkip:
 			if b.index < len(b.pdfs) {
-				b.skipped = append(b.skipped, safeDownloadName(b.pdfs[b.index]))
+				b.skipped = append(b.skipped, downloads.SafeName(b.pdfs[b.index]))
 				b.index++
 			}
-			a.runBatch(w, t, b, downloadAsk)
+			a.runBatch(w, t, b, downloads.Ask)
 		case clashActionReplace:
-			a.runBatch(w, t, b, downloadReplace)
+			a.runBatch(w, t, b, downloads.Replace)
 		case clashActionReplaceAll:
 			b.replaceAll = true
-			a.runBatch(w, t, b, downloadReplace)
+			a.runBatch(w, t, b, downloads.Replace)
 		default:
 			http.Error(w, "Unknown download action.", http.StatusBadRequest)
 		}
 	})
 }
 
-func (a *app) runBatch(w http.ResponseWriter, t *template.Template, b *downloadBatch, firstPolicy downloadPolicy) {
+func (a *app) runBatch(w http.ResponseWriter, t *template.Template, b *downloadBatch, firstPolicy downloads.Policy) {
 	for b.index < len(b.pdfs) {
 		pdf := b.pdfs[b.index]
-		policy := downloadAsk
+		policy := downloads.Ask
 		if b.replaceAll {
-			policy = downloadReplace
-		} else if firstPolicy != downloadAsk {
+			policy = downloads.Replace
+		} else if firstPolicy != downloads.Ask {
 			policy = firstPolicy
-			firstPolicy = downloadAsk
+			firstPolicy = downloads.Ask
 		}
 
 		dst, safeName, outcome, err := a.copyBatchPDF(b.folder, b.dir, pdf, policy)
@@ -124,17 +125,17 @@ func (a *app) runBatch(w http.ResponseWriter, t *template.Template, b *downloadB
 			return
 		}
 		switch outcome {
-		case copyClash:
+		case downloads.Clash:
 			token := a.batches.put(b)
 			draw(w, t, tmplDownloadClash, a.batchDownloadClashView(token, safeName, b.dir, b.index+1, len(b.pdfs)))
 			return
-		case copySaved:
+		case downloads.Saved:
 			b.saved = append(b.saved, safeName)
 			b.wrote(dst)
-		case copyReplaced:
+		case downloads.Replaced:
 			b.replaced = append(b.replaced, safeName)
 			b.wrote(dst)
-		case copySkipped:
+		case downloads.Skipped:
 			b.skipped = append(b.skipped, safeName)
 		}
 		b.index++
@@ -142,18 +143,18 @@ func (a *app) runBatch(w http.ResponseWriter, t *template.Template, b *downloadB
 	a.finishBatch(w, t, b, false)
 }
 
-func (a *app) copyBatchPDF(folder, dir, pdf string, policy downloadPolicy) (dst, safeName string, outcome copyOutcome, err error) {
-	safeName = safeDownloadName(pdf)
+func (a *app) copyBatchPDF(folder, dir, pdf string, policy downloads.Policy) (dst, safeName string, outcome downloads.Outcome, err error) {
+	safeName = downloads.SafeName(pdf)
 	f, _, openErr := a.workspace.OpenKept(folder, "out/"+pdf)
 	if openErr != nil {
 		return "", safeName, 0, openErr
 	}
 	defer func() { _ = f.Close() }()
-	return copyToDownloads(dir, pdf, f, policy)
+	return downloads.Copy(dir, pdf, f, policy)
 }
 
 func (a *app) batchError(w http.ResponseWriter, t *template.Template, b *downloadBatch, safeName string, err error) {
-	var dirErr *downloadDirError
+	var dirErr *downloads.DirError
 	if errors.As(err, &dirErr) {
 		problem := dirErr.Error()
 		if summary := batchSummaryMessage(b.saved, b.replaced, b.skipped, false); summary != "" {
