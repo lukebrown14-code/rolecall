@@ -153,7 +153,7 @@ type boardHealth struct {
 	Count  int    `json:"count" jsonschema:"every job the board listed"`
 	Found  int    `json:"jobs_found" jsonschema:"those that passed the Owner's rules, saved already or not"`
 	// Incomplete is a board that was read, but not all of it.
-	Incomplete bool   `json:"incomplete,omitempty" jsonschema:"true when some of its jobs could not be read; note says how many"`
+	Incomplete bool   `json:"incomplete,omitempty" jsonschema:"true when some of its jobs, or their ad text, could not be read; note says what is missing"`
 	Note       string `json:"note,omitempty"`
 }
 
@@ -194,7 +194,7 @@ func runSweep(s *store.Store, plugin string, web sweep.Fetcher) Tool {
 			out.Outside, out.Filtered = result.OutsideArea, len(result.Filtered)
 			out.Warnings = append(out.Warnings, result.Warnings...)
 			for _, h := range result.Health {
-				out.Sources = append(out.Sources, boardHealth{Source: h.Platform, Target: h.Target, OK: h.OK, Count: h.Count, Found: h.Found, Incomplete: h.Incomplete != nil, Note: h.Note})
+				out.Sources = append(out.Sources, boardHealth{Source: h.Platform, Target: h.Target, OK: h.OK, Count: h.Count, Found: h.Found, Incomplete: h.Partial(), Note: h.Note})
 			}
 			out.Total = len(result.ToAssess) + len(result.Blocked)
 			for _, role := range result.ToAssess {

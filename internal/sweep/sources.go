@@ -81,6 +81,15 @@ type ManualSource struct {
 	store.RegistrySource
 	SearchLinks []SearchLink
 	Trust       Trust
+	// unlisted is one that is not in the registry, so the Owner cannot edit it.
+	unlisted bool
+}
+
+// defaultSites are the addresses of the default hand searches, by SourceNameKey. No list the
+// Owner can edit holds them, and a results link must be on one to be confirmed.
+var defaultSites = map[string]string{
+	"seek":     "https://www.seek.com.au/",
+	"linkedin": "https://www.linkedin.com/jobs/",
 }
 
 // manualSources are the registry's browser and manual entries, then the catalogue's older
@@ -93,7 +102,8 @@ func manualSources(settings store.SweepSettings, roles *catalogue) []ManualSourc
 		}
 	}
 	byHand := func(name, kind, access string) ManualSource {
-		return ManualSource{RegistrySource: store.RegistrySource{Source: store.Source{Name: name, Type: kind, Access: access}}}
+		src := store.Source{Name: name, Type: kind, Access: access, URL: defaultSites[store.SourceNameKey(name)]}
+		return ManualSource{RegistrySource: store.RegistrySource{Source: src}, unlisted: true}
 	}
 	if roles != nil {
 		for _, name := range roles.manual {

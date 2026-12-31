@@ -226,6 +226,8 @@ func healthLines(health []SourceHealth, failed int) []string {
 			status = fmt.Sprintf("ok, **%d missing**", h.Incomplete.Missing)
 		case h.Incomplete != nil:
 			status = "ok, **some missing**"
+		case h.TextCut:
+			status = "ok, **some ad text missing**"
 		case h.Count == 0:
 			status = "ok (0 posted)"
 		}

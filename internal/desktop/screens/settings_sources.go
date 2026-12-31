@@ -74,7 +74,7 @@ func (a *app) jobBoardsPage(page *settingsPage, read *settingsRead) error {
 		}
 	}
 	if len(read.ws.SourceList) == 0 {
-		page.Empty = "No job boards yet. Add a board or a company’s own careers page, and your AI client will look there."
+		page.Empty = "Rolecall searches the default boards listed here. If you add a board of your own, your list replaces them all, so add every board you want to keep."
 	}
 	page.Add = &rowAction{Label: "Add a job board", Href: a.path(sourceNewPath)}
 	return nil

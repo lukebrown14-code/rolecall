@@ -158,6 +158,39 @@ func TestSmartRecruitersReadsEveryPageOrSaysHowManyAreMissing(t *testing.T) {
 	}
 }
 
+// The postings came, but the time ran out on their ad text, which the Owner's rules read.
+func TestASweepThatRunsOutOfTimeOnAdTextKeepsTheLastFullRead(t *testing.T) {
+	web := serve(func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.URL.Path, "/postings/") {
+			return hang(r)
+		}
+		return ok(r, `{"totalFound":1,"content":[{"id":"1","name":"Software Engineer"}]}`), nil
+	})
+	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"board","type":"api","platform":"smartrecruiters","targets":["acme"]}]}`)
+	before := time.Now().AddDate(0, 0, -3)
+	if err := s.RecordBoardReads(map[string]map[string]store.BoardRead{"smartrecruiters": {"acme": {At: before, SucceededAt: before, Found: 7}}}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := web.Run(t.Context(), s, sweep.Request{TimeLimit: 200 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := result.Health[0]; !h.OK || h.Count != 1 || !strings.Contains(h.Note, "some ads have no text") {
+		t.Fatalf("health = %+v, want one posting without its text", h)
+	}
+	report, err := os.ReadFile(result.Report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(report), "| smartrecruiters | acme | ok, **some ad text missing** | 1 |") {
+		t.Errorf("the report does not say the text is missing:\n%s", report)
+	}
+	got := listed(t, s, "board").Trust
+	if b := got.Boards[0]; got.Label != sweep.LabelUnconfirmed || b.SucceededOn != before.Format(time.DateOnly) || b.Found == nil || *b.Found != 7 || !strings.Contains(b.Problem, "time limit ran out") {
+		t.Errorf("trust = %+v, want the last full read kept", got)
+	}
+}
+
 func TestTheReportSaysHowManyJobsAreMissing(t *testing.T) {
 	board := smartRecruiters(250, func(offset int) (string, bool) { return "", offset == 200 })
 	web := serve(func(r *http.Request) (*http.Response, error) {

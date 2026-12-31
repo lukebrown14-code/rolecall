@@ -73,6 +73,9 @@ type SourceHealth struct {
 	Note         string
 	// Incomplete is set when the board was read but some of its jobs were not.
 	Incomplete *IncompleteError
+	// TextCut is set when the time ran out before every ad's text was read. No job is missing,
+	// but the rules that read the text could not judge them all.
+	TextCut bool
 	// Access says why a fetch failed, in the registry's words.
 	Access string
 	// first is where its jobs start in what fetchAll returned.
@@ -279,6 +282,7 @@ func (f Fetcher) fetchAll(ctx context.Context, plan []planned, tracks []string, 
 			case h.Incomplete != nil:
 				h.Note = line(h.Incomplete.Error(), MaxURL)
 			case runCtx.Err() != nil:
+				h.TextCut = true
 				h.Note = "cut short, so some ads have no text: " + outOfTime
 			case p.platform == platformMichaelPage && len(got) > MPMaxAds:
 				h.Note = fmt.Sprintf("%d ads over the %d-fetch cap listed without ad text", len(got)-MPMaxAds, MPMaxAds)

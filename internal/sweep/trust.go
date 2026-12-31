@@ -99,8 +99,10 @@ func (src ListedSource) NotConfirmable() string {
 		return "The last recorded search has no link to its results, so there is nothing to compare. Ask your AI client to search again and record the results link."
 	case last.Address != src.AddressKey():
 		return "This job board’s address, search link or type has changed since the last recorded search. Ask your AI client to search it again."
+	case len(src.sites()) == 0 && src.unlisted:
+		return "This job board comes from the role catalogue, which gives no address for it. Rolecall cannot tell whether the results link is on its site, so it stays Unconfirmed."
 	case len(src.sites()) == 0:
-		return "This job board has no address saved, so Rolecall cannot tell whether the results link is on its site. Add its Listing URL under Edit details, or add the board if it is a default one, then ask your AI client to search it again."
+		return "This job board has no address saved, so Rolecall cannot tell whether the results link is on its site. Add its Listing URL under Edit details, then ask your AI client to search it again."
 	case !src.onSite(last.ResultsURL):
 		return "The results link goes to " + LinkHost(last.ResultsURL) + ", which is not this job board’s site (" + strings.Join(src.sites(), ", ") + "). Ask your AI client to search again and record a link on the board’s own site."
 	}
@@ -253,10 +255,13 @@ func (r trustRecords) api(src ManualSource) Trust {
 	return out
 }
 
+// Partial reports a board that was read, but not all of it.
+func (h SourceHealth) Partial() bool { return h.Incomplete != nil || h.TextCut }
+
 // boardRead is h as RecordBoardReads keeps it.
 func (h SourceHealth) boardRead(now time.Time) store.BoardRead {
 	out := store.BoardRead{At: now, Problem: line(h.Note, MaxField), Found: h.Found}
-	if h.OK && h.Incomplete == nil {
+	if h.OK && !h.Partial() {
 		out.SucceededAt = now
 		out.Problem = "" // the note is not about a job left out
 	}

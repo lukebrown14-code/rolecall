@@ -15,3 +15,6 @@ private hosts but cannot tell a job ad's address from any other. Set the MCP cli
 before each `fetch_ad` call and check the host. Each call is recorded, by host, in the
 Workspace's `.rolecall-activity.log` (docs/reference/mcp.md), so the Owner can review which hosts were
 contacted.
+
+`capture_lead` makes no web request. It saves an ad from the copy `fetch_ad` kept, by its
+`ad_ref`, so allowing `capture_lead` without a prompt opens no way to send data out.

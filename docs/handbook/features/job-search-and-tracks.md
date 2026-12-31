@@ -40,13 +40,15 @@ Each row shows when the board was last searched, how many jobs passed your rules
 | **Confirmed by you**, with a date | You compared a search with the site and it matched |
 | **Check again** | You confirmed it over 30 days ago, or its address, search link or type changed since. If Rolecall reads it now, a full Sweep clears this |
 
+Until you add a board, Rolecall searches its default boards. Your first board starts your own list, which replaces them all, so add every board you want to keep.
+
 To confirm a board your AI client searches:
 
 1. Select **Check this source**. Rolecall shows the last recorded search and the jobs reported.
 2. Open the results link and compare. Rolecall names the site the link goes to.
 3. Choose **It matches** or **Jobs are missing**. **Jobs are missing** makes the board **Unconfirmed**.
 
-A search needs a results link before you can confirm it. If there is none, ask your AI client to search again and record it. The link must be on the board's own site: the same host as its address or search link, or a subdomain such as `au.` in front of it. A board with no address saved needs one first. Only you can confirm a board; your AI client cannot, whatever your AI guardrails allow. If you change a board's address and undo it, the board still needs another check.
+A search needs a results link before you can confirm it. If there is none, ask your AI client to search again and record it. The link must be on the board's own site: the same host as its address or search link, or a subdomain such as `au.` in front of it. A board of your own with no address saved needs one first; Rolecall knows the addresses of the default Seek and LinkedIn. Only you can confirm a board; your AI client cannot, whatever your AI guardrails allow. If you change a board's address and undo it, the board still needs another check.
 
 A blocked, skipped, failed or partial search shows as a problem on the row and keeps the last successful date and count. The Sweep report lists the same label for each Source.
 

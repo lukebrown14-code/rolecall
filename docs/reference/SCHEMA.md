@@ -28,6 +28,12 @@ Rolecall writes it private (`0600`), only appends to it and renames it to
 `.1` at 256 KiB. Backups and restores carry it; no MCP tool, resource or
 export serves it.
 
+`.rolecall-fetched/` holds the ads `fetch_ad` read, so `capture_lead` can save one by its
+`ad_ref` ([MCP](mcp.md)): at most 20 private (`0600`) JSON files of up to 2 MiB, each usable
+for an hour. It is a cache: old files go when the next ad is kept, deleting it loses nothing
+saved, and backups leave it out. Its own `.gitignore` (`*`) keeps it out of Git, and
+`rolecall doctor` checks its permissions.
+
 `.rolecall-feedback.md` holds notes about improving Rolecall
 ([ADR 0020](../adr/0020-local-feedback-notes.md)): one Markdown list item each,
 with the date, app version and note. `record_feedback` creates it private
@@ -627,7 +633,7 @@ restore includes them. A value that cannot be read counts as none. Backups carry
   **Check again**, until every one of its boards has been read in full since the change.
 - `source_reads` holds how each board of an `api` Source was last read: Platform → target → `at`,
   `problem` (absent for none), `succeeded_at` and `found` (Jobs found). Only `run_sweep` writes
-  it. A read that failed, or left jobs out, changes `at` and `problem` and keeps the last full
+  it. A read that failed, or left out jobs or their ad text, changes `at` and `problem` and keeps the last full
   read's date and count.
 
 `trusted_links` is the preference listing the Profile links the Owner trusts, each as a build
@@ -747,7 +753,8 @@ shows its `count` as jobs reported, not Jobs found, unless it is 0.
 The Owner can confirm a Source only from its last `searched` result, which needs the Source's
 present `source_address` and a `results_url` on the Source's own site: the host of its `url` or
 `search_url`, or a subdomain of it, ignoring case and a leading `www.`. A Source with neither
-address cannot be confirmed.
+address cannot be confirmed. Seek and LinkedIn have known addresses when they come from the
+defaults or the catalogue.
 
 The tool limits `query`, `location` and each job's `title` and `company` to 300 characters,
 `note` and each link to 2,000, a search to 100 jobs, a run to 500 results
@@ -890,7 +897,7 @@ Written, and overwritten, on each Sweep, by the MCP server's `run_sweep`. It is 
 the `find-jobs` skill and is not an Application: no reader parses it
 as data. It holds a summary line with the scan time, source health with each board's Jobs found
 (a FAILED source names its access problem: `403`, `login wall` or `cloudflare`; one
-read in part says how many jobs are missing), the label of each Source, what each Search rule filtered out,
+read in part says how many jobs are missing, or that ad text is), the label of each Source, what each Search rule filtered out,
 role coverage, a `## To assess` list (one `### <title> — <company>` block per candidate), a
 `## Blocked` list, and a `## Not reachable by the Sweep` note.
 

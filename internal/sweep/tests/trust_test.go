@@ -83,7 +83,7 @@ func TestWhatASourceNeedsBeforeItCanBeConfirmed(t *testing.T) {
 		t.Fatal(err)
 	}
 	record(sweep.ManualResult{Status: sweep.ManualSearched, Count: &none, ResultsURL: "https://b.example.test/?q=engineer"})
-	needs("no address saved")
+	needs("Add its Listing URL under Edit details")
 
 	// What is on disk is read as untrusted too.
 	write(t, filepath.Join(root, "jobs", "manual-sweeps", "2999-01-01-x.json"), `{"recorded_at":"2999-01-01T00:00:00Z","date":"2999-01-01","results":[
@@ -228,5 +228,50 @@ func TestTheReportAndTheListAgreeOnLabels(t *testing.T) {
 	}
 	if strings.Count(string(report), sweep.LabelChecked) != 1 {
 		t.Errorf("a board has a label of its own:\n%s", report)
+	}
+}
+
+// The default hand searches are on no list the Owner can edit, so Rolecall knows their sites.
+func TestTheDefaultHandSearchesCanBeConfirmed(t *testing.T) {
+	const catalogue = `{"version":1,"manual_search_sources":["seek","Careers pages"],"roles":[
+		{"id":"analyst","category":"Data","track":"SWE","evidence":"none","gaps":"none","titles":["Analyst"],"search_terms":["analyst"],"priority":"primary"}]}`
+	record := func(s *store.Store, name, link string, at time.Time) sweep.ListedSource {
+		t.Helper()
+		none := 0
+		if _, err := sweep.RecordManual(s, []sweep.ManualResult{{Source: name, Query: "engineer", Status: sweep.ManualSearched, Count: &none, ResultsURL: link}}, at); err != nil {
+			t.Fatal(err)
+		}
+		return listed(t, s, name)
+	}
+	defaults, _ := openWorkspace(t, `{"tracks":["SWE"]}`)
+	catalogued, _ := openWorkspaceWith(t, `{"tracks":["SWE"]}`, map[string]string{"jobs/roles.json": catalogue})
+	now := time.Now()
+	for i, c := range []struct {
+		s          *store.Store
+		name, link string
+	}{
+		{defaults, "Seek", "https://www.seek.com.au/engineer-jobs"},
+		{defaults, "LinkedIn", "https://au.linkedin.com/jobs/search?keywords=engineer"},
+		{catalogued, "seek", "https://seek.com.au/engineer-jobs"},
+	} {
+		at := now.Add(time.Duration(2*i) * time.Second)
+		if got := record(c.s, c.name, "https://elsewhere.example.test/", at).NotConfirmable(); !strings.Contains(got, "goes to elsewhere.example.test") {
+			t.Errorf("%s from another site: %q", c.name, got)
+		}
+		board := record(c.s, c.name, c.link, at.Add(time.Second))
+		if got := board.NotConfirmable(); got != "" {
+			t.Errorf("%s from %s: %q", c.name, c.link, got)
+			continue
+		}
+		if err := sweep.Confirm(t.Context(), c.s, c.name, board.Trust.Search.ID, now); err != nil {
+			t.Fatal(err)
+		}
+		if got := listed(t, c.s, c.name).Trust.Label; got != sweep.LabelConfirmed {
+			t.Errorf("%s = %q after the Owner confirmed it", c.name, got)
+		}
+	}
+	// Adding a first board of one's own drops the default ones, so nothing suggests it.
+	if got := record(catalogued, "Careers pages", "https://a.example.test/", now.Add(time.Minute)).NotConfirmable(); !strings.Contains(got, "role catalogue") || strings.Contains(got, "Add ") || strings.Contains(got, "add the") {
+		t.Errorf("a catalogue Source with no address: %q", got)
 	}
 }
