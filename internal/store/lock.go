@@ -307,8 +307,14 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 	}
 	// Opening and asking for the lock can take long, and the caller may have cancelled, or the
 	// time limit passed, meanwhile.
-	if ctx.Err() != nil {
-		err := l.failure(context.Cause(ctx))
+	late := ctx.Err() != nil
+	reason := context.Cause(ctx)
+	// On a computer that stalled, the clock can pass the limit before ctx is told.
+	if end, ok := ctx.Deadline(); ok && !late && !time.Now().Before(end) {
+		late, reason = true, ErrLocked
+	}
+	if late {
+		err := l.failure(reason)
 		l.failed(err)
 		release()
 		return nil, err
