@@ -443,6 +443,32 @@ func manifestReceipt(manifest []byte) (string, error) {
 	return "", nil
 }
 
+// keepManifest saves manifest with the staged PDFs in dir. It is written in staging first,
+// because a temporary file left in dir would make the attempt refuse every later call.
+func (s *Store) keepManifest(dir, staging string, manifest []byte) error {
+	kept := filepath.Join(staging, "kept-"+sentManifest)
+	if err := s.atomicWrite(kept, manifest, privateFileMode); err != nil {
+		return err
+	}
+	if err := s.fs().Rename(kept, filepath.Join(dir, sentManifest)); err != nil {
+		return err
+	}
+	return s.fs().SyncDir(dir)
+}
+
+// savedReceipt is the receipt an earlier call for the attempt saved, or "". The manifest
+// publishSent leaves in dir is never older than the one in sent/.
+func savedReceipt(folder, dir string, cur pendingSubmission) (string, error) {
+	manifest, err := readRegular(filepath.Join(dir, sentManifest))
+	if errors.Is(err, os.ErrNotExist) {
+		manifest, err = publishedManifest(folder, cur)
+	}
+	if err != nil {
+		return "", err
+	}
+	return manifestReceipt(manifest)
+}
+
 // sentWhole reports that sent/ holds every file its manifest lists, each PDF as prepared.
 func (s *Store) sentWhole(folder string, manifest []byte, cur pendingSubmission) bool {
 	entries, err := manifestEntries(manifest)
@@ -512,12 +538,8 @@ func (s *Store) publishSent(folder, dir string, in SubmissionRequest, attempt st
 			}
 		}
 	}
-	was, err := publishedManifest(folder, cur)
-	if err != nil {
-		return err
-	}
 	if in.Receipt == "" {
-		if in.Receipt, err = manifestReceipt(was); err != nil {
+		if in.Receipt, err = savedReceipt(folder, dir, cur); err != nil {
 			return err
 		}
 	}
@@ -532,22 +554,17 @@ func (s *Store) publishSent(folder, dir string, in SubmissionRequest, attempt st
 	if err != nil {
 		return err
 	}
-	if err := s.takeBackSent(folder, dir, id); err != nil {
-		return err
-	}
-	if _, err := s.db.Exec("UPDATE browser_submissions SET manifest=? WHERE application_id=?", sumDocument(manifest), id); err != nil {
-		return err
-	}
 	staging, err := s.mkdirStaging(folder)
 	if err != nil {
 		return err
 	}
+	published := false
 	defer func() {
 		if err == nil {
 			return
 		}
 		// A confirmed attempt can only be confirmed again, which finishes the sent/ it left.
-		if cur.State != SubmissionVerify {
+		if published && cur.State != SubmissionVerify {
 			err = errors.Join(err, s.takeBackSent(folder, dir, id))
 		}
 		_ = s.fs().RemoveAll(staging)
@@ -563,9 +580,21 @@ func (s *Store) publishSent(folder, dir string, in SubmissionRequest, attempt st
 	if err := s.atomicWrite(filepath.Join(staging, sentManifest), manifest, privateFileMode); err != nil {
 		return err
 	}
+	// The replacement is whole on disk. Its manifest is also kept with the staged PDFs, so that
+	// stopping between removing the old sent/ and publishing this one loses no receipt.
+	if err := s.keepManifest(dir, staging, manifest); err != nil {
+		return err
+	}
+	if err := s.takeBackSent(folder, dir, id); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec("UPDATE browser_submissions SET manifest=? WHERE application_id=?", sumDocument(manifest), id); err != nil {
+		return err
+	}
 	if err := s.fs().Rename(staging, filepath.Join(folder, sentDir)); err != nil {
 		return err
 	}
+	published = true
 	if err := s.fs().SyncDir(folder); err != nil {
 		return err
 	}

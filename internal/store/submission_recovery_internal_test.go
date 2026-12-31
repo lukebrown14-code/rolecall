@@ -163,3 +163,60 @@ func TestOwnerSubmittedRetryKeepsTheReceipt(t *testing.T) {
 		t.Errorf("manifest = %s", got)
 	}
 }
+
+// Whichever step of making sent/ again fails or is killed, the next retry still has the
+// receipt.
+func TestReplacingSentNeverLosesTheReceipt(t *testing.T) {
+	t.Parallel()
+	owner := ownerSent("", AttachedResume)
+	owner.Receipt = "SIM-42"
+	for name, first := range map[string]SubmissionRequest{"confirm": confirmWith("SIM-42"), "owner_submitted": owner} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for fail := 1; ; fail++ {
+				s, folder, in := killPublished(t, name == submissionConfirm, first)
+				if err := os.WriteFile(filepath.Join(folder, sentDir, outDir, "Resume.pdf"), []byte("damaged"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				in.Receipt = ""
+				killed, n, step := filepath.Join(t.TempDir(), "killed"), 0, ""
+				s.files = steppedFiles{before: func(op, path string) error {
+					if n++; n != fail {
+						return nil
+					}
+					step = op + " " + filepath.Base(path)
+					return errors.Join(errors.New("no space left on device"), os.CopyFS(killed, os.DirFS(s.root)))
+				}}
+				_, _ = s.BrowserSubmission(folder, in)
+				s.files = nil
+				if n < fail {
+					if fail == 1 {
+						t.Fatal("no step ran")
+					}
+					return
+				}
+				again, err := OpenWorkspace(killed)
+				if err != nil {
+					t.Fatalf("killed before %q: %v", step, err)
+				}
+				for how, w := range map[string]*Store{"failed": s, "killed": again} {
+					at := filepath.Join(w.root, s.relativePath(folder))
+					a, err := w.Rescan(at)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if a.Unsent() {
+						if _, err := w.BrowserSubmission(at, in); err != nil {
+							t.Errorf("%s at %q: retry: %v", how, step, err)
+							continue
+						}
+					}
+					if got := readSentManifest(t, at); !strings.Contains(got, "SIM-42") {
+						t.Errorf("%s at %q: the receipt is lost", how, step)
+					}
+				}
+				_ = again.Close()
+			}
+		})
+	}
+}
