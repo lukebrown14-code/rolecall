@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -243,7 +244,7 @@ func (s *Store) prepareSubmission(r applicationRecordRow, in SubmissionRequest) 
 	if err != nil {
 		return out, err
 	}
-	stage := func(name, doc, built string, stale, attached, valid bool) (string, []byte, error) {
+	stage := func(fallback, doc, built string, stale, attached, valid bool) (string, []byte, error) {
 		from := filepath.Join(a.Folder, outDir, built)
 		if attached {
 			file, base, err := attachedTo(a.Folder, doc)
@@ -261,7 +262,7 @@ func (s *Store) prepareSubmission(r applicationRecordRow, in SubmissionRequest) 
 		if !bytes.HasPrefix(data, []byte("%PDF-")) || !bytes.HasSuffix(bytes.TrimSpace(data), []byte("%%EOF")) {
 			return "", nil, ErrSubmission
 		}
-		path := filepath.Join(dest, name)
+		path := filepath.Join(dest, uploadName(filepath.Base(from), doc, fallback))
 		return path, sumDocument(data), s.atomicWrite(path, data, privateFileMode)
 	}
 	var resume, letter []byte
@@ -281,6 +282,21 @@ func (s *Store) prepareSubmission(r applicationRecordRow, in SubmissionRequest) 
 	return out, err
 }
 
+// uploadName keeps a safe PDF name that identifies its Document.
+func uploadName(name, document, fallback string) string {
+	if strings.ContainsAny(name, `<>:"|?*/\`) || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return fallback
+	}
+	for _, d := range attachedDocuments {
+		if pdfOf(name, d) != (d == document) {
+			return fallback
+		}
+	}
+	return name
+}
+
+// submissionCopies verifies each staged PDF against the digest for its Document
+// and rejects missing or unexpected copies.
 func submissionCopies(dir string, resume, letter []byte) ([]sentCopy, error) {
 	base, err := realDir(filepath.Dir(dir), nil, filepath.Base(dir), outDir)
 	if err != nil {
@@ -298,26 +314,27 @@ func submissionCopies(dir string, resume, letter []byte) ([]sentCopy, error) {
 			return nil, ErrSubmission
 		}
 	}
-	var copies []sentCopy
-	for i, name := range []string{"Resume.pdf", "Cover Letter.pdf"} {
-		want := [][]byte{resume, letter}[i]
-		if want == nil {
-			continue
-		}
-		data, err := readRegular(filepath.Join(base, name))
-		if err != nil {
-			return nil, err
-		}
-		if !bytes.Equal(sumDocument(data), want) {
-			return nil, ErrSubmission
-		}
-		copies = append(copies, sentCopy{filepath.Join(outDir, name), len(data)})
-	}
 	files, err := os.ReadDir(base)
 	if err != nil {
 		return nil, err
 	}
-	if len(files) != len(copies) {
+	var copies []sentCopy
+	for _, file := range files {
+		want := &resume
+		if pdfOf(file.Name(), AttachedCoverLetter) {
+			want = &letter
+		}
+		data, err := readRegular(filepath.Join(base, file.Name()))
+		if err != nil {
+			return nil, err
+		}
+		if *want == nil || !bytes.Equal(sumDocument(data), *want) {
+			return nil, ErrSubmission
+		}
+		*want = nil // found, so a second copy is refused
+		copies = append(copies, sentCopy{filepath.Join(outDir, file.Name()), len(data)})
+	}
+	if resume != nil || letter != nil {
 		return nil, ErrSubmission
 	}
 	return copies, nil

@@ -320,6 +320,21 @@ func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
 	return rows.Err()
 }
 
+func holdsDigest(files map[string][sha256.Size]byte, path string, want []byte) bool {
+	got, ok := files[path]
+	return ok && bytes.Equal(got[:], want)
+}
+
+// holdsUpload reports that dir holds the staged PDF of document. Its name varies.
+func holdsUpload(files map[string][sha256.Size]byte, dir, document string, want []byte) bool {
+	for path := range files {
+		if filepath.Dir(path) == dir && pdfOf(filepath.Base(path), document) && holdsDigest(files, path, want) {
+			return true
+		}
+	}
+	return false
+}
+
 // A confirmation can stop after publishing sent/ but before recording Applied.
 // In either location the exact approved uploads must still be recoverable.
 func validateSubmissionFiles(db *sql.DB, files map[string][sha256.Size]byte) error {
@@ -354,13 +369,12 @@ func validateSubmissionFiles(db *sql.DB, files map[string][sha256.Size]byte) err
 		if _, published := files[sent+string(filepath.Separator)]; published && manifest != nil {
 			dir = sent
 		}
-		for name, want := range map[string][]byte{"out/Resume.pdf": resume, "out/Cover Letter.pdf": letter, sentManifest: manifest} {
-			if want == nil {
-				continue
-			}
-			path := filepath.Join(dir, name)
-			if got, ok := files[path]; !ok || !bytes.Equal(got[:], want) {
-				return fmt.Errorf("missing or damaged browser submission file: %s", path)
+		if path := filepath.Join(dir, sentManifest); manifest != nil && !holdsDigest(files, path, manifest) {
+			return fmt.Errorf("missing or damaged browser submission file: %s", path)
+		}
+		for document, want := range map[string][]byte{AttachedResume: resume, AttachedCoverLetter: letter} {
+			if want != nil && !holdsUpload(files, filepath.Join(dir, outDir), document, want) {
+				return fmt.Errorf("missing or damaged browser submission %s in %s", document, dir)
 			}
 		}
 	}
