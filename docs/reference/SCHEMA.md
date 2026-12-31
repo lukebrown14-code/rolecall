@@ -252,8 +252,8 @@ status_log:
 | `posted_label` | string | — | the age exactly as the Source showed it (`14d ago`, `Posted 30+ Days Ago`, `1mo ago`). Read when `posted` is absent |
 | `applicants` | int ≥ 0 | — | the applicant count the Source showed, when it shows one |
 | `source` | string | — | the Source registry `name` the Lead came from (`linkedin`, `greenhouse`) |
-| `filter_reason` | enum | — | why a Search rule dismissed it: `expired` · `closed` (its `closes` date passed) · `pulled` (the ad is gone or says closed) · `duplicate` · `blocker` · `applicant_cap` · `location` · `contract_length`. Set with the `Dismissed` entry it explains |
-| `filter_note` | string | — | the detail behind `filter_reason` ("Posted 30+ Days Ago; limit 30 days") |
+| `filter_reason` | enum | — | why a Search rule dismissed it: `expired` · `closed` (its `closes` date passed) · `pulled` (the ad is gone or says closed) · `duplicate` · `blocker` (ad text or excluded title) · `applicant_cap` · `location` · `contract_length`. Set with the `Dismissed` entry it explains |
+| `filter_note` | string | — | the detail behind `filter_reason`, such as "title contains Staff Engineer" |
 | `filter_overruled` | bool | — | `true` once the Owner restored a rule-dismissed Application, or asked for a refused ad to be saved. No rule dismisses it again |
 | `location` | string | — | where the role is, as the ad states it (`Melbourne, VIC`, `Sydney or remote`). Free text on one line, any place name or none; never normalised, never parsed. Empty or missing = not recorded. Shown in the desktop app's Add, Edit and Job ad |
 | `work_arrangement` | enum | — | how the role is worked: `on-site` · `hybrid` · `remote` (lower case, hyphen as shown). Empty or missing = not recorded; any other value makes the file malformed. The desktop app words them On-site, Hybrid and Remote |
@@ -736,21 +736,29 @@ that rule a role out, so none of them lives in prose:
 | `ambiguous_age_labels` | object | label → `discard` or `keep`, for a label that may be either side of the limit (`"1mo ago"` is 28 to 61 days). Matched ignoring case and spacing. Unlisted, a borderline Lead is kept and flagged for the Owner |
 | `max_applicants` | object | Source name → the most applicants a role may have there |
 | `max_contract_months` | int ≥ 1 | a longer contract is flagged, never dismissed |
+| `exclude_titles` | list of strings | literal words or phrases matched against the **title** alone, ignoring case. Each pattern must be nonblank, on one line, and free of commas and surrounding spaces. An invalid value stops the Sweep and `check_rules`, naming the key |
 
 ```json
 "search_rules": {
   "max_posting_age_days": 30,
   "ambiguous_age_labels": {"1mo ago": "discard"},
   "max_applicants": {"linkedin": 100},
-  "max_contract_months": 6
+  "max_contract_months": 6,
+  "exclude_titles": ["Lead", "Staff", "Principal"]
 }
 ```
 
 `search_area` (below) sets where a role must be, and `blockers` (above) adds to what rules a
 role out on its ad text (citizenship, clearance, permanent residency); neither is repeated in
-`search_rules`. The age is read from `posted`, else from `posted_label`. A Source's own `rules`
-win over these for that Source. A value of the wrong shape stops the Sweep and `check_rules` with
-the key named, and the Settings screen refuses it.
+`search_rules`. The age is read from `posted`, else from `posted_label`. A Source's own
+age and applicant limits take precedence for that Source. A value of the wrong shape stops
+the Sweep and `check_rules` with the key named, and the Settings screen refuses it.
+
+`exclude_titles` applies across the Workspace. Unicode letters, marks and numbers, plus
+`#` and `+`, count as part of a word on either side. For example, `Lead` matches
+`(Lead) Engineer`, and `C++` matches `C++ Engineer`. Blank text in Desktop, an empty list
+or `null` clears the rule. Desktop Add and records whose first Status is approximate
+(as in historical imports) are exempt from title dismissals.
 
 `visa` (read by assess-fit) is the Owner's work-rights position:
 

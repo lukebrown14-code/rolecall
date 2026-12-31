@@ -92,7 +92,7 @@ func writerFor(s *store.Store) *writer {
 func writeTools(w *writer) []Tool {
 	return []Tool{
 		writeTool(w, "capture_lead", "Save a job ad as a new Lead: its record, folder and jd.md. Refused, saying why, when a saved Application is likely the same role, "+
-			"or when the ad is past the Search rules' age limit or applicant cap. allow_duplicate and ignore_search_rules override those, "+
+			"or when the ad is past the Search rules' age limit or applicant cap, or its title matches an excluded word. allow_duplicate and ignore_search_rules override those, "+
 			"only when the Owner asked for this ad to be saved anyway, and no Search rule dismisses it afterwards. Pass on any warnings to the Owner. "+
 			textLimits+" jd_markdown takes at most "+markdownLimit+".",
 			Additive, (*writer).captureLead),
@@ -216,7 +216,7 @@ type captureLeadInput struct {
 	Currency               string   `json:"currency,omitempty" jsonschema:"ISO 4217 code, such as AUD"`
 	// The two overrides are options of the call, not meta.yml keys.
 	AllowDuplicate    bool `json:"allow_duplicate,omitempty" jsonschema:"save the ad although a saved Application is likely the same role or came from the same listing; set only when the Owner asked for this ad to be saved anyway"`
-	IgnoreSearchRules bool `json:"ignore_search_rules,omitempty" jsonschema:"save the ad although it is past the Search rules' age limit or applicant cap; set only when the Owner asked for this ad to be saved anyway"`
+	IgnoreSearchRules bool `json:"ignore_search_rules,omitempty" jsonschema:"save the ad although it is past the Search rules' age limit or applicant cap, or its title matches an excluded word; set only when the Owner asked for this ad to be saved anyway"`
 }
 
 // The arguments of capture_lead that are not meta.yml keys.
@@ -327,7 +327,7 @@ func (w *writer) ruleFindings(keys map[string]string, jd string, now time.Time) 
 	for _, f := range findings {
 		finding := f.Reason + ": " + f.Note
 		switch {
-		case f.Certain && (f.Reason == store.FilterExpired || f.Reason == store.FilterApplicantCap):
+		case f.Certain && (f.Reason == store.FilterExpired || f.Reason == store.FilterApplicantCap || f.Reason == store.FilterTitle):
 			broken = append(broken, finding)
 		case f.Certain:
 			warnings = append(warnings, "check this before spending time on it, "+finding)
