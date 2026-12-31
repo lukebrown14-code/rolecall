@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // The stand-in for another program, run by the same user, that changes an update on this
@@ -107,8 +108,12 @@ func (u *updating) eachFile(visit func(path string, info fs.FileInfo)) error {
 	look = func(folder string) {
 		var entries []fs.DirEntry
 		err := u.insist(folder, func() (err error) {
-			entries, err = os.ReadDir(folder)
-			return err
+			// Windows opens no folder while it is renamed, as the app does with a finished backup.
+			for end := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
+				if entries, err = os.ReadDir(folder); !isLocked(err) || time.Now().After(end) {
+					return err
+				}
+			}
 		})
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			failed = errors.Join(failed, err)
