@@ -109,7 +109,7 @@ The skill only reads and writes your Workspace through `rolecall mcp`. It asks b
 ## Privacy
 
 - No account, telemetry, server or sync.
-- Your Workspace is readable only by you (folders `0700`, files `0600`).
+- Your Workspace is readable only by you (folders `0700`, files `0600`; on Windows, your account, the system and administrators).
 - When your AI client reads your Profile or a job ad, it sends that text to your AI provider, as any AI work does.
 
 ## Documentation

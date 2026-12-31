@@ -424,14 +424,16 @@ type workspaceFinding struct {
 
 type checkWorkspaceOutput struct {
 	Findings []workspaceFinding `json:"findings"`
+	// Privacy is what the Owner must know about who else can read the Workspace.
+	Privacy []string `json:"privacy,omitempty"`
 }
 
 // checkWorkspace is docs/reference/mcp.md's check_workspace: the folders and workspace.json
 // entries that need attention, read through the store's check.
 func checkWorkspace(s *store.Store) Tool {
-	return NewTool("check_workspace", "Report the Application folders that need attention: a symlinked jobs/, track or folder (named, not read), no meta.yml, an empty jd.md, a fit without an ad, a search-page url, or a shared ad url; and a workspace.json blocker entry that is not valid RE2.", ReadOnly,
+	return NewTool("check_workspace", "Report the Application folders that need attention: a symlinked jobs/, track or folder (named, not read), no meta.yml, an empty jd.md, a fit without an ad, a search-page url, or a shared ad url; and a workspace.json blocker entry that is not valid RE2. Pass on anything under privacy to the Owner: it says who else may read the Workspace.", ReadOnly,
 		func(_ context.Context, _ struct{}) (checkWorkspaceOutput, error) {
-			out := checkWorkspaceOutput{Findings: []workspaceFinding{}}
+			out := checkWorkspaceOutput{Findings: []workspaceFinding{}, Privacy: s.PrivacyNotes()}
 			broken, err := s.BrokenFolders()
 			if err != nil {
 				return out, err

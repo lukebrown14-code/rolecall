@@ -258,11 +258,13 @@ func (rc *recoveryController) choose(w http.ResponseWriter, r *http.Request) {
 	}
 	if !rc.configBroken(rec) {
 		if cfgPath := rc.configPath(rec); cfgPath != "" {
-			if err := configfile.Patch(cfgPath, cfgKeyWorkspace, ws.Root()); err != nil {
+			exposed, err := configfile.Patch(cfgPath, cfgKeyWorkspace, ws.Root())
+			if err != nil {
 				_ = ws.Close()
 				rc.showError(w, errUpdateConfig+configFileName+": "+err.Error())
 				return
 			}
+			ws.NoteSettingsPrivacy(exposed)
 		}
 	}
 	rc.finishRecovery(w, r, ws)
@@ -313,6 +315,7 @@ func (rc *recoveryController) create(w http.ResponseWriter, r *http.Request) {
 		rc.showError(w, "Workspace was created but could not be opened: "+err.Error())
 		return
 	}
+	ws.NoteSettingsPrivacy(res.Exposed)
 	rc.finishRecovery(w, r, ws)
 }
 

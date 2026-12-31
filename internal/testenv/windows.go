@@ -25,7 +25,7 @@ func Exe(name string) string {
 }
 
 // NoPrivateFiles is why a check of Unix permissions is skipped on Windows.
-const NoPrivateFiles = "Windows ignores Unix permissions; private Workspace files are #533"
+const NoPrivateFiles = "Windows ignores Unix permissions; the tests of its access lists are named TestWindows"
 
 // NeedsPrivateFiles skips a test of who may read a file where Windows would answer wrongly.
 func NeedsPrivateFiles(t testing.TB) { SkipOnWindows(t, NoPrivateFiles) }
