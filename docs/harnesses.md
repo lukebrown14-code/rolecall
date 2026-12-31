@@ -76,6 +76,8 @@ New-Item -ItemType Directory -Force -Path $skills | Out-Null
 New-Item -ItemType Junction -Path "$skills/rolecall" -Target 'C:\path\to\Plugin\skills\rolecall'
 ```
 
+For Claude Code, use `$HOME/.claude/skills` in place of `$HOME/.agents/skills` in both lines.
+
 If the directory already contains a `rolecall` entry, check it before replacing it.
 Start a new session after installing. If the skill doesn't activate, open your client's
 skill picker or use `$rolecall` where supported.
