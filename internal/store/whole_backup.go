@@ -751,6 +751,11 @@ func (s *Store) saveWholeBackup(dest string, version int, upgrading, reuse bool,
 		if _, err := readWhole(stage); err != nil {
 			return fmt.Errorf("the backup did not read back: %w", err)
 		}
+		if forUpdate {
+			if err := s.refuseIfReplaced(); err != nil {
+				return err
+			}
+		}
 		return atStep(w.root, stepReadBack)
 	})
 	if err != nil && !errors.Is(err, errKept) {
@@ -951,7 +956,7 @@ func (w *databaseWatch) unchangedIn(db queryRower) error {
 	if err != nil {
 		return err
 	}
-	if file, err := os.Lstat(w.path); err != nil || now != w.version || !os.SameFile(file, w.file) {
+	if _, moved, err := lookAt(w.path, w.file); err != nil || now != w.version || moved {
 		return fmt.Errorf("%s %w", databaseName, errChanged)
 	}
 	return nil

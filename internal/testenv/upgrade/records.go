@@ -81,7 +81,7 @@ var Intended = []struct{ Change, Why string }{
 	{"the database's application_id is set", "it records that this version has opened the Workspace (ADR-0025)"},
 	{"one first_open_backup preference is added, numbered by the application_id", "it tells the Owner where the backup before the upgrade is"},
 	{"rolecall.sqlite, .rolecall-original/ and .versions/ are added to a Workspace from before the database", "the import makes the database and keeps a copy of the records it read; no file of the Owner's is changed"},
-	{".rolecall-original/ is added to a Workspace with a database, legacy records and no such folder", "it marks the records as imported, so that losing the database does not import stale ones"},
+	{".rolecall-original/ is added to a Workspace with a database, legacy records and no such folder", "it marks the records as imported, so that losing the database does not import stale ones. changed-records.json in it notes those records as they are, to tell the Owner of a later change"},
 	{"restoring a backup sets an AI guardrail stored as allow to ask", "an old choice cannot return quietly (SCHEMA.md, ai_guardrails)"},
 }
 

@@ -51,12 +51,7 @@ func (s *Store) BackupForUpdate(ctx context.Context) (UpdateBackup, error) {
 		if err != nil {
 			return err
 		}
-		dbPath := filepath.Join(root, databaseName)
-		info, err := os.Lstat(dbPath)
-		if err != nil {
-			return err
-		}
-		watch, err := watchDatabase(held.db, dbPath, info)
+		watch, err := watchDatabase(held.db, held.opened.path, held.opened.file)
 		if err != nil {
 			return err
 		}

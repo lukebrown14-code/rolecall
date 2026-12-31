@@ -63,6 +63,10 @@ func (a *app) dismissPrivacyNotes(w http.ResponseWriter, _ *http.Request) {
 	dismissed(a, w, a.workspace.DismissPrivacyNotes())
 }
 
+func (a *app) dismissOldRecords(w http.ResponseWriter, _ *http.Request) {
+	dismissed(a, w, a.workspace.DismissOldRecords())
+}
+
 // dismissed answers a notice's button: with nothing, which takes the notice away, or with err.
 func dismissed(a *app, w http.ResponseWriter, err error) {
 	if err != nil {

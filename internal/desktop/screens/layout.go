@@ -98,7 +98,12 @@ type page struct {
 	FirstBackup *store.FirstOpen
 	// PrivacyNotes say who else can read the Workspace, until the Owner dismisses them.
 	PrivacyNotes []string
-	Version      string // what live refresh's stream takes as already shown (versionHeader)
+	// DatabaseReplaced is true once another program replaced the open database.
+	DatabaseReplaced bool
+	// OldRecords are the files from before the import that changed since, until the Owner
+	// dismisses them.
+	OldRecords []string
+	Version    string // what live refresh's stream takes as already shown (versionHeader)
 	// RootClass is the theme, text size and density the root element carries, from
 	// config.toml: "dark" or "light", "large" for 120%, "dense" for compact rows. Empty
 	// draws the defaults. The server sets it, so no page flashes the wrong theme.
@@ -138,6 +143,7 @@ func (a *app) renderPart(w http.ResponseWriter, t *template.Template, name strin
 		Version:   w.Header().Get(versionHeader),
 		RootClass: a.rootClass(),
 		Updates:   a.updateView(), FirstBackup: a.firstBackupNotice(), PrivacyNotes: a.workspace.NewPrivacyNotes(),
+		DatabaseReplaced: a.workspace.DatabaseReplaced(), OldRecords: a.workspace.ChangedOldRecords(),
 		DueToday: a.cachedDueToday(), hrefs: a.mastheadLinks(s),
 	})
 }

@@ -12,6 +12,27 @@ at relative paths. Use Desktop or [MCP](mcp.md) for structured writes.
 recovery. Imported Workspaces retain `.rolecall-original/` and legacy files.
 Rolecall never synchronises subsequent edits back to those records.
 
+It does tell the Owner of them. The files an import reads are `workspace.json`, `jobs/roles.json`,
+each `meta.yml`, `profile/form-answers.yml` and the four Profile Markdown files. Each page, and
+`check_workspace`, compares them with the copies in `.rolecall-original/` and names every one whose
+text is in none of them, new files included. File times and line endings do not count, nor does a
+file that is gone. **Got it** writes the SHA-256 of the files it named to
+`.rolecall-original/changed-records.json`, so each change is told once. Backups and copies carry
+that file. Where an import kept no copies, it notes the files as they were when Rolecall first
+looked. This is also how the Owner learns of a file edited while the import ran or was stopped:
+the import keeps the text it read, and the edited file stays.
+
+### When another program replaces the database
+
+A Store remembers the file it opened as `rolecall.sqlite`: its file number, and after each write its
+size, time, change counter and the newest rows of `status_history`, `profile_versions` and
+`document_versions`. Before a write or a backup, under the Workspace lock, it looks again. It refuses
+when another file has the name, or none. It also refuses when the same file has a change counter
+that went back, or lacks one of those rows: an older or a diverged copy was written over it. A later copy
+that has them all is taken as the same database. The look is repeated after a write, and before a
+backup is published. On a disk that gives a file a new number at each look, only the content counts.
+A refusal lasts until the Workspace is opened again. SQLite's own files are not looked at.
+
 `.rolecall-last-client.json` keeps the latest MCP connection for Settings. It holds
 only the client-supplied `name` and the connection time `at` in UTC. The server
 replaces it when a client connects, if it can take the Workspace lock.

@@ -224,10 +224,14 @@ func (s *Store) pollCommits(done <-chan struct{}, interval time.Duration, last i
 // commitCheck returns a check that calls refresh when version has moved on since the one
 // before. A failing check is recorded in the activity log once, until it succeeds or fails
 // another way, so a lasting fault does not fill the log. A check that done cuts short is
-// no failure.
+// no failure. It also calls refresh when another program replaces the database.
 func (s *Store) commitCheck(done <-chan struct{}, last int64, version func() (int64, error), refresh func()) func() {
-	failed := ""
+	failed, replaced := "", false
 	return func() {
+		if now := s.DatabaseReplaced(); now != replaced {
+			replaced = now
+			refresh() // the open connection goes on seeing no change
+		}
 		v, err := version()
 		select {
 		case <-done:

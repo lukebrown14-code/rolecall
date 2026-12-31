@@ -20,6 +20,7 @@ exercise the whole flow.
 | Job search and ad collection | [Sweep](sweep/run.go) | [Sources](sweep/sources.go) and [search settings](desktop/screens/settings_search.go) |
 | Follow-ups and deadlines | [Scheduling](schedule/) | [Today](tracker/today.go) and [Stats](reporting/report.go) |
 | Workspace creation, migration or backup | [Setup](store/workspace_init.go), [migration](store/cutover.go) and [backup](store/backup.go) | [Recovery screen](desktop/screens/recovery.go) |
+| What happens when another program replaces the database or old records | [Database](store/database_file.go) and [old records](store/old_records.go) | [Notices](desktop/screens/templates/shared/replaced-files.html) |
 | Proof that an upgrade loses nothing | [Comparison](testenv/upgrade/compare.go) | [Old Workspaces](../fixtures/old-releases/README.md) |
 | Live refresh | [Filesystem watcher](watch/watch.go) | [Server events](desktop/screens/live_refresh.go) and [browser updates](desktop/screens/static/live-refresh.js) |
 | How a release is signed and trusted | [Release signature](releasesig/releasesig.go) | [Signer](../cmd/rolecall-update-signer/main.go), [update check](desktop/screens/update_prepare.go) and [release workflow](../.github/workflows/release.yml) |

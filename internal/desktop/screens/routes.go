@@ -240,6 +240,7 @@ func (a *app) routes() http.Handler {
 	r.post("/settings/backup", a.saveBackup(settingsT))
 	r.post("/backup-notice/dismiss", a.dismissFirstBackup)
 	r.post("/privacy-notice/dismiss", a.dismissPrivacyNotes)
+	r.post("/old-records-notice/dismiss", a.dismissOldRecords)
 	r.post("/settings/backup/migrate", a.copyToDefault(settingsT))
 	r.post("/settings/restore", a.restoreBackup(settingsT))
 	r.post(backupPickPath, a.pickBackupFolder(settingsT))

@@ -328,7 +328,7 @@ func (s *Store) backup(dest string) (made savedCopy, err error) {
 		if _, err := readWhole(stage); err != nil {
 			return fmt.Errorf("the backup did not read back: %w", err)
 		}
-		return nil
+		return s.confirmDatabase()
 	})
 	return made, err
 }

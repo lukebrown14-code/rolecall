@@ -144,6 +144,10 @@ func toError(err error) *Error {
 		return &Error{Code: Refused, Reason: store.ErrCannotLock.Error()}
 	case errors.Is(err, store.ErrUpgradedWhileOpen):
 		return &Error{Code: Refused, Reason: "Rolecall was updated while this session was open, so nothing was changed. Ask the Owner to reconnect the Rolecall MCP server or restart the AI client, then retry"}
+	case errors.Is(err, store.ErrReplacedMeanwhile):
+		return &Error{Code: ExternalFailed, Reason: store.ErrReplacedMeanwhile.Error()}
+	case errors.Is(err, store.ErrDatabaseReplaced):
+		return &Error{Code: Refused, Reason: store.ErrDatabaseReplaced.Error()}
 	case errors.Is(err, store.ErrReplacedChanged):
 		// Not every one names its file; the tool that called does then.
 		refused := &Error{Code: Refused, Reason: store.ErrReplacedChanged.Error()}
