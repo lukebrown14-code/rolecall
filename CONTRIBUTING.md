@@ -238,8 +238,8 @@ A tag runs the `release.yml` of the commit it points at, so these changes go in
 previous=$(gh api "repos/$REPO/releases?per_page=100" --jq '[.[] | select((.draft or .prerelease) | not) | .tag_name | select(startswith("v0."))][0]')
 ```
 
-`--latest=false` matters because GitHub marks each newly published release as latest unless it is told
-not to, [even one with a lower version](https://docs.github.com/en/rest/releases/releases#create-a-release).
+`--latest=false` matters because GitHub's API marks a newly published release as latest unless it is
+told not to ([`make_latest` defaults to `true`](https://docs.github.com/en/rest/releases/releases#create-a-release)).
 The workflow passes nothing today, and Linux installs take whichever release is marked. Leave the flag
 out of any 0.x release made before v1.0.0 is published: until then Linux needs that fix too.
 
