@@ -49,7 +49,8 @@ Go program as a child process. The screens, the store, the rules and `rolecall m
   package. Electron's sandbox needs a permission on Ubuntu 24.04 that a copy in the home folder cannot
   set up. The install script picks the package and asks for the administrator password. The sandbox
   is never turned off. It then removes the program files the old script put in the home folder, so AI
-  clients do not keep starting the old version, and says what it removed.
+  clients do not keep starting the old version, and says what it removed. The Owner moved the Fedora
+  package to v1.x on 1 January 2027. Until then the script changes nothing on Fedora and says why.
 - **WSL users move with a backup.** They save one in WSL and restore it in the Windows app. The Windows
   app refuses to open a Workspace inside WSL, because the two systems may not respect each other's
   lock.
@@ -61,12 +62,13 @@ Go program as a child process. The screens, the store, the rules and `rolecall m
   for the current shell, released as 0.10.x. `main` is merged into `v1` after each one.
 - **Windows needs a real Workspace lock before anyone uses it.** Today the Go code compiles there but
   runs without one, so the Desktop app and an AI client could overwrite each other.
-- **`v1.0.0` ships for Linux and macOS, and Windows follows in v1.1.** The Owner changed this on
-  1 January 2027; the first plan was one release for all three systems. macOS has Owners on 0.x, but
-  there is no Windows version yet, so nobody loses one by waiting. Windows tests still run on every
-  change. Each system ships once it has passed its checks on a real computer. Previews for one system may come earlier, marked as previews. The current shell
-  ships until then and is removed at the cutover. Previews are GitHub Actions downloads for a few
-  testers, used only with a copy of a Workspace.
+- **`v1.0.0` ships for Linux, and macOS and Windows follow in v1.1.** The Owner changed this on
+  1 January 2027; the first plan was one release for all three systems. Mac Owners stay on 0.x until
+  then, and must still be able to install it and get its fixes (#712). Windows Owners keep using WSL.
+  The macOS and Windows tests keep running. Each system ships once it has passed its checks on a real
+  computer. Previews for one system may come earlier, marked as previews. The current shell ships
+  until each system's cutover. Previews are GitHub Actions downloads for a few testers, used only with
+  a copy of a Workspace.
 - **Idle memory has a limit of 350 MiB** with the shipped graphics setting, Go included, on the
   example Workspace. Going over it stops the work for a review.
 
