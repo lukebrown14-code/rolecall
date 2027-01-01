@@ -142,7 +142,7 @@ func TestTrackUseAllCountsEveryTrack(t *testing.T) {
 func TestRenameTrackRenamesMalformedRecords(t *testing.T) {
 	t.Parallel()
 	s := fixtureProfileStore(t)
-	db, err := sql.Open("sqlite", filepath.Join(s.Root(), "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(s.Root(), "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}

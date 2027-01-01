@@ -105,7 +105,7 @@ func TestManagedRegeneration(t *testing.T) {
 func TestManagedInterrupt(t *testing.T) {
 	t.Parallel()
 	s, folder := managedWorkspace(t)
-	db, err := sql.Open("sqlite", filepath.Join(s.Root(), "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(s.Root(), "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestManagedUpgrade(t *testing.T) {
 	writeFile(t, filepath.Join(folder, ".previous/gaps.md"), "previous")
 	put(t, filepath.Join(folder, "gaps.md"), "current")
 	importWorkspace(t, root)
-	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +392,7 @@ func TestAttachedPDFSource(t *testing.T) {
 				if err = ws.Close(); err != nil {
 					t.Fatal(err)
 				}
-				db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+				db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 				if err != nil {
 					t.Fatal(err)
 				}
