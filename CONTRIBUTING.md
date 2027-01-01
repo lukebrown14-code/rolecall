@@ -216,18 +216,11 @@ v1.0 releases have no Mac files, so Macs stay on 0.x until v1.1. Once `v1` is me
 fix can no longer come from `main`. It comes from a maintenance branch called `0.x`, which starts at
 the last 0.x tag. Creating it and changing its workflow need the Owner's approval.
 
-**Linux installs use the release GitHub marks as latest**, so what a 0.x release must do depends on
-whether v1.0.0 is published:
-
-| | Before v1.0.0 is published | After |
-| --- | --- | --- |
-| Who needs the 0.x fix | Macs and Linux | Macs only |
-| `--latest=false` in `release.yml` on `0.x` | Leave it out | Add it before the next 0.x release |
-| Latest release afterwards | The new 0.x release | Still the newest good 1.x release |
-
-GitHub's API marks a newly published release as latest unless it is told not to
-([`make_latest` defaults to `true`](https://docs.github.com/en/rest/releases/releases#create-a-release)),
-and the workflow passes nothing today.
+**Linux installs use the release GitHub marks as latest**, and GitHub's API marks every newly published
+release as latest unless it is told not to
+([`make_latest` defaults to `true`](https://docs.github.com/en/rest/releases/releases#create-a-release)).
+So every release from `0.x` is published with `--latest=false`. It then cannot take Linux away from 1.0,
+whenever it finishes. Only while v1.0.0 is unpublished do you mark it as latest yourself, in step 7.
 
 **Set the branch up once:**
 
@@ -243,12 +236,7 @@ A tag runs the `release.yml` of its own commit, so change that file on `0.x`, by
    commit is not on `main`.
 2. In the publish step, start the notes at the last 0.x release:
    `previous=$(gh api "repos/$REPO/releases?per_page=100" --jq '[.[] | select((.draft or .prerelease) | not) | .tag_name | select(startswith("v0."))][0]')`.
-3. Once v1.0.0 is published, add `--latest=false` to `args` in the publish step.
-
-**Never have two releases under way at once.** Before you push the tag for v1.0.0, let any 0.x release
-finish, and the other way round. A 0.x release that waits behind v1.0.0 was tagged without
-`--latest=false`, so it would publish last and become the latest. This must list nothing:
-`gh run list --workflow release.yml --json status,headBranch --jq '.[] | select(.status != "completed")'`.
+3. In the publish step, add `--latest=false` to `args`.
 
 **For each fix**, in one terminal:
 
@@ -266,21 +254,25 @@ finish, and the other way round. A 0.x release that waits behind v1.0.0 was tagg
 
 4. Wait until this lists a successful run. If it lists none, `0.x` moved on, so go back to step 3:
    `gh run list --workflow release.yml --event workflow_dispatch --commit "$sha"`.
-5. The dry run skips the tag check and the publish step, so read both in that commit. `origin/0.x` must
-   be there, and `--latest=false` only if v1.0.0 is published:
+5. The dry run skips the tag check and the publish step, so read both in that commit. `origin/0.x` and
+   `--latest=false` must both be there:
    `git show "$sha:.github/workflows/release.yml" | grep -nE 'check-release-tag|args'`.
 6. When the Owner asks for the release, tag that commit, whatever `0.x` holds by then. An open
    `release-blocker` issue stops this release too:
 
    ```sh
    git fetch origin
-   gh run list --workflow release.yml --json status,headBranch --jq '.[] | select(.status != "completed")' # must list nothing
    git tag v0.Y.Z "$sha" && scripts/check-release-tag.sh v0.Y.Z origin/0.x && git push origin v0.Y.Z
    ```
 
-7. Compare the latest release with the table above:
-   `gh api repos/lukebrown14-code/rolecall/releases/latest --jq .tag_name`. If it is wrong, mark the
-   right one at once: `gh release edit <tag> --latest`.
+7. Once it is published, look at the finished releases and the latest one:
+
+   ```sh
+   gh release list --exclude-drafts --exclude-pre-releases
+   ```
+
+   If a 1.x release is listed, the newest good one must be the latest. If none is, Linux needs this fix
+   too, so mark it: `gh release edit v0.Y.Z --latest`.
 8. On a Mac, run the install command and check `rolecall --version`.
 
 Once v1.1 has Mac files, `install.sh` moves Macs to it by itself, and `0.x` gets no more releases.
