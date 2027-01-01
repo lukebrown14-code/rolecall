@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/cgo"
 	"sync"
@@ -41,27 +42,64 @@ func New() *Window {
 	}
 }
 
-// On memory-constrained desktops Vulkan can fail even a small swapchain
-// allocation and crash GTK. Respect a renderer chosen by the user.
-func prepareRenderer(ram uint64) func() {
-	const limit = 8 << 30
-	const renderer = "GSK_RENDERER"
-	const disable = "GDK_DISABLE"
-	if _, set := os.LookupEnv(renderer); set || ram == 0 || ram > limit {
-		return func() {}
-	}
-	if os.Setenv(renderer, "cairo") != nil {
-		return func() {}
-	}
-	// Avoid loading unused graphics drivers even when Cairo draws the window.
-	_, configured := os.LookupEnv(disable)
-	changed := !configured && os.Setenv(disable, "gl,vulkan") == nil
-	return sync.OnceFunc(func() {
-		if changed {
-			_ = os.Unsetenv(disable)
+// A DRM render node is usable only if this process can open it. Checking access
+// avoids treating an inaccessible device (for example in a container) as a GPU.
+// This probe does not load a graphics stack before GTK chooses its renderer.
+func hasUsableRenderNode() bool {
+	nodes, _ := filepath.Glob("/dev/dri/renderD*")
+	for _, node := range nodes {
+		info, err := os.Stat(node)
+		if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+			continue
 		}
-		_ = os.Unsetenv(renderer)
+		device, err := os.OpenFile(node, os.O_RDWR, 0)
+		if err == nil {
+			_ = device.Close()
+			return true
+		}
+	}
+	return false
+}
+
+// Use software rendering on memory-constrained desktops and when Linux has no
+// accessible GPU. Respect a renderer chosen by the Owner.
+func prepareRenderer(ram uint64, hasGPU bool) func() {
+	const limit = 8 << 30
+	if _, set := os.LookupEnv("GSK_RENDERER"); set || (hasGPU && (ram == 0 || ram > limit)) {
+		return func() {}
+	}
+
+	// GTK and WebKit read libc's environment. Keep the defaults there so Go's
+	// os/exec won't pass them to Editors, reminders or other external programs.
+	var changed []*C.char
+	for _, setting := range [...]struct{ name, value string }{
+		{"GSK_RENDERER", "cairo"},
+		{"GDK_DISABLE", "gl,vulkan"},
+		{"WEBKIT_DISABLE_DMABUF_RENDERER", "1"},
+	} {
+		name := C.CString(setting.name)
+		value := C.CString(setting.value)
+		// overwrite=0 preserves even an explicitly empty Owner setting.
+		added := C.getenv(name) == nil && C.setenv(name, value, 0) == 0
+		C.free(unsafe.Pointer(value))
+		if added {
+			changed = append(changed, name)
+		} else {
+			C.free(unsafe.Pointer(name))
+		}
+	}
+	return sync.OnceFunc(func() {
+		for _, name := range changed {
+			C.unsetenv(name)
+			C.free(unsafe.Pointer(name))
+		}
 	})
+}
+
+func nativeRendererSetting(key string) string {
+	name := C.CString(key)
+	defer C.free(unsafe.Pointer(name))
+	return C.GoString(C.getenv(name))
 }
 
 // Restore the environment before the user can launch an external editor.
@@ -91,7 +129,7 @@ func (w *Window) Run(ctx context.Context, opts Options) error {
 	if syscall.Sysinfo(&info) == nil {
 		ram = uint64(info.Totalram) * uint64(info.Unit)
 	}
-	restoreRenderer := prepareRenderer(ram)
+	restoreRenderer := prepareRenderer(ram, hasUsableRenderNode())
 	defer restoreRenderer()
 
 	if C.rolecall_has_display() == 0 {
