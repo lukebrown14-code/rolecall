@@ -49,13 +49,14 @@ download() {
 }
 
 # GitHub's list of releases is in $1. Print one line per release: "-" if it does not have the file
-# $2, its version without the v if it is finished, else "unfinished". Fail if $1 is not a whole list.
+# $2, its version without the v if it is finished, else "unfinished". Fail if $1 is not a whole list,
+# a release has no list of files, or $3 is given and a release has another tag.
 # Release notes can hold any text, so this follows the JSON and does not search it. Once escaped
 # quotes are replaced, every second piece between quotes is a string, and the brackets in the other
 # pieces give the depth: 2 is inside a release and 4 is inside one of its files. The replacement is
 # a "?", which no version or file name here has, so a name that held a quote matches nothing.
 list_releases() {
-  LC_ALL=C sed 's/\\\\/?/g; s/\\"/?/g' "$1" | LC_ALL=C awk -v want="$2" '
+  LC_ALL=C sed 's/\\\\/?/g; s/\\"/?/g' "$1" | LC_ALL=C awk -v want="$2" -v only="${3:-}" '
     BEGIN { RS = "\"" }
     NR % 2 == 0 { text = $0; next }
     {
@@ -75,13 +76,14 @@ list_releases() {
         c = substr($0, i, 1)
         if (c == "{" || c == "[") {
           depth++
-          if (depth == 2) { tag = ""; finished = 0; found = 0 }
+          if (depth == 2) { tag = ""; finished = 0; found = 0; listed = 0 }
           if (depth == 3) list = key
+          if (depth == 3 && key == "assets" && c == "[") listed = 1
           if (depth == 4) { name = ""; state = "" }
         } else if (c == "}" || c == "]") {
           if (depth == 4 && list == "assets" && name == want && state == "uploaded") found = 1
           if (depth == 2) {
-            if (tag == "") whole = 0
+            if (tag == "" || !listed || (only != "" && tag != only)) whole = 0
             usable = finished == 2 && tag ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
             print (!found ? "-" : usable ? substr(tag, 2) : "unfinished")
           }
@@ -117,7 +119,7 @@ with ROLECALL_VERSION."
 lacks_file() {
   download "https://api.github.com/repos/$repo/releases/tags/$1" "$tmp/release.json" 2>/dev/null || return 1
   { echo "["; cat "$tmp/release.json"; echo "]"; } > "$tmp/releases.json"
-  found=$(list_releases "$tmp/releases.json" "$2") && [ "$found" = "-" ]
+  found=$(list_releases "$tmp/releases.json" "$2" "$1") && [ "$found" = "-" ]
 }
 
 sha256() {

@@ -916,8 +916,15 @@ func TestInstallMacDoesNotGuessWhyADownloadFailed(t *testing.T) {
 	}{
 		"GitHub does not answer":            {func(*github) {}, "v0.12.0"},
 		"the answer is not about a release": {func(g *github) { g.write("tags/v0.12.0", []byte(`{"message":"Sign in"}`)) }, "v0.12.0"},
-		"the release has the file":          {func(g *github) { g.describe(release("v0.12.0", macHeadless)) }, "v0.12.0"},
-		"the pre-release has the file":      {func(g *github) { g.describe(candidate) }, "v0.12.0-rc.1"},
+		"the answer is another release": {func(g *github) {
+			other, _ := json.Marshal(release("v0.11.0", linuxApp))
+			g.write("tags/v0.12.0", other)
+		}, "v0.12.0"},
+		"the answer lists no files": {func(g *github) {
+			g.write("tags/v0.12.0", []byte(`{"tag_name":"v0.12.0","draft":false,"prerelease":false}`))
+		}, "v0.12.0"},
+		"the release has the file":     {func(g *github) { g.describe(release("v0.12.0", macHeadless)) }, "v0.12.0"},
+		"the pre-release has the file": {func(g *github) { g.describe(candidate) }, "v0.12.0-rc.1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newGitHub(t, "Darwin", "arm64")
