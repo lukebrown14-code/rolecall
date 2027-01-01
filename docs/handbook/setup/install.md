@@ -1,6 +1,6 @@
 # Install Rolecall
 
-Rolecall runs on macOS 12 or later (Universal: Apple Silicon and Intel) and Linux (`amd64` and `arm64`). Windows users run Rolecall inside WSL. Add `~/.local/bin` to your `PATH` so terminals and AI clients locate `rolecall`.
+Rolecall 1.0 runs on Linux (`amd64` and `arm64`). **Macs stay on Rolecall 0.x until v1.1**, on macOS 12 or later (Universal: Apple Silicon and Intel). Windows users run Rolecall inside WSL. Add `~/.local/bin` to your `PATH` so terminals and AI clients locate `rolecall`.
 
 ## Quick install
 
@@ -15,15 +15,17 @@ Confirm the install with `rolecall --version` and `rolecall doctor`. Re-run the 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `ROLECALL_VARIANT` | `desktop` | Set `nogui` for the pure-Go headless binary (no GTK or WebKit dependency) |
-| `ROLECALL_VERSION` | latest release | Pin an exact release tag, such as `v0.11.2` |
+| `ROLECALL_VERSION` | latest release; on macOS, the newest with a Mac download | Pin an exact release tag, such as `v0.11.2` |
 | `ROLECALL_PREFIX` | `~/.local` | Prefix for `bin/rolecall` and (on Linux or `nogui`) `share/rolecall` |
 | `ROLECALL_APP_DIR` | `/Applications` (or `~/Applications`) | Target folder for `Rolecall.app` on macOS desktop installs |
 
 ## macOS
 
+Rolecall 1.0 has no Mac download, with or without the window. Until v1.1, the install script gives a Mac the newest 0.x release, and running it again updates to the newest 0.x security and data fixes. If you ask for a version with no Mac download, it says so and changes nothing.
+
 The install script mounts `rolecall_macos_universal.dmg`, verifies its SHA-256 checksum, copies `Rolecall.app` into `/Applications` (or `~/Applications` without write access), and links `~/.local/bin/rolecall` to `Rolecall.app/Contents/MacOS/rolecall`.
 
-To install manually, download `rolecall_macos_universal.dmg` from [GitHub Releases][releases], drag `Rolecall.app` to `Applications`, and link the CLI:
+To install manually, download `rolecall_macos_universal.dmg` from the newest 0.x release on [GitHub Releases][releases] (not the one marked **Latest**, once that is 1.0 or later), drag `Rolecall.app` to `Applications`, and link the CLI:
 
 ```sh
 sudo ln -sf /Applications/Rolecall.app/Contents/MacOS/rolecall /usr/local/bin/rolecall
@@ -81,6 +83,7 @@ Source builds require Git and Go 1.21 or newer (Go downloads the toolchain versi
 ```sh
 git clone https://github.com/lukebrown14-code/rolecall.git
 cd rolecall
+# On a Mac, first switch to the newest 0.x release, such as: git switch --detach v0.11.2
 go build -o rolecall ./cmd/rolecall   # headless: CGO_ENABLED=0 go build -tags nogui -o rolecall ./cmd/rolecall
 mkdir -p ~/.local/bin && ln -sf "$PWD/rolecall" ~/.local/bin/rolecall
 ```
