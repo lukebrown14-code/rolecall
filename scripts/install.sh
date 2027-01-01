@@ -48,13 +48,14 @@ download() {
   fi
 }
 
-# GitHub's list of releases is in $1. Print one line per release: its version without the v if it
-# is finished and has the file $2, else "-". Fail if $1 is not a whole list.
+# GitHub's list of releases is in $1. Print one line per release: "-" if it does not have the file
+# $2, its version without the v if it is finished, else "unfinished". Fail if $1 is not a whole list.
 # Release notes can hold any text, so this follows the JSON and does not search it. Once escaped
-# quotes are removed, every second piece between quotes is a string, and the brackets in the other
-# pieces give the depth: 2 is inside a release and 4 is inside one of its files.
+# quotes are replaced, every second piece between quotes is a string, and the brackets in the other
+# pieces give the depth: 2 is inside a release and 4 is inside one of its files. The replacement is
+# a "?", which no version or file name here has, so a name that held a quote matches nothing.
 list_releases() {
-  LC_ALL=C sed 's/\\\\//g; s/\\"//g' "$1" | LC_ALL=C awk -v want="$2" '
+  LC_ALL=C sed 's/\\\\/?/g; s/\\"/?/g' "$1" | LC_ALL=C awk -v want="$2" '
     BEGIN { RS = "\"" }
     NR % 2 == 0 { text = $0; next }
     {
@@ -65,8 +66,10 @@ list_releases() {
         if (depth == 2 && (key == "draft" || key == "prerelease") && /^:false/) finished++
       } else if (depth == 2 && key == "tag_name") {
         tag = text
-      } else if (depth == 4 && list == "assets" && key == "name" && text == want) {
-        found = 1
+      } else if (depth == 4 && key == "name") {
+        name = text
+      } else if (depth == 4 && key == "state") {
+        state = text
       }
       for (i = 1; i <= length($0); i++) {
         c = substr($0, i, 1)
@@ -74,10 +77,13 @@ list_releases() {
           depth++
           if (depth == 2) { tag = ""; finished = 0; found = 0 }
           if (depth == 3) list = key
+          if (depth == 4) { name = ""; state = "" }
         } else if (c == "}" || c == "]") {
+          if (depth == 4 && list == "assets" && name == want && state == "uploaded") found = 1
           if (depth == 2) {
-            usable = finished == 2 && found && tag ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
-            print (usable ? substr(tag, 2) : "-")
+            if (tag == "") whole = 0
+            usable = finished == 2 && tag ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
+            print (!found ? "-" : usable ? substr(tag, 2) : "unfinished")
           }
           depth--
         }
@@ -101,9 +107,17 @@ with ROLECALL_VERSION."
     [ "$(grep -c '' "$tmp/page")" -eq 100 ] || break
     page=$((page + 1))
   done
-  version=$(grep -v '^-' "$tmp/versions" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+  version=$(grep '^[0-9]' "$tmp/versions" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
   [ -n "$version" ] || fail "no finished release has a Mac download named $1; nothing was changed"
   version="v$version"
+}
+
+# Succeed only if GitHub describes the release $1 and it does not have the file $2. A failed
+# request proves nothing.
+lacks_file() {
+  download "https://api.github.com/repos/$repo/releases/tags/$1" "$tmp/release.json" 2>/dev/null || return 1
+  { echo "["; cat "$tmp/release.json"; echo "]"; } > "$tmp/releases.json"
+  found=$(list_releases "$tmp/releases.json" "$2") && [ "$found" = "-" ]
 }
 
 sha256() {
@@ -422,10 +436,7 @@ main() {
 
   echo "Downloading $archive ($version)..."
   if ! download "$base/$archive" "$tmp/$archive"; then
-    # The release's own list of files tells a release without a Mac download from a failed one.
-    if [ "$os" = darwin ] && [ -z "${ROLECALL_BASE_URL:-}" ] &&
-      download "$base/checksums.txt" "$tmp/checksums.txt" 2>/dev/null &&
-      ! awk -v f="$archive" '$2 == f { found = 1 } END { exit !found }' "$tmp/checksums.txt"; then
+    if [ "$os" = darwin ] && [ -z "${ROLECALL_BASE_URL:-}" ] && lacks_file "$version" "$archive"; then
       fail "$version has no Mac download named $archive; nothing was changed.
 Run this again without ROLECALL_VERSION to install the newest release that has one."
     fi

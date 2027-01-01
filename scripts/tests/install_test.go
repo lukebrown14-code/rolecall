@@ -642,6 +642,7 @@ type ghRelease struct {
 type ghAsset struct {
 	Name     string `json:"name"`
 	Label    string `json:"label"`
+	State    string `json:"state"`
 	Uploader ghUser `json:"uploader"`
 }
 
@@ -666,8 +667,8 @@ func release(tag string, files ...string) ghRelease {
 	}
 	for _, file := range files {
 		r.Assets = append(r.Assets,
-			ghAsset{Name: file, Label: macApp, Uploader: ghUser{Name: macHeadless}},
-			ghAsset{Name: file + ".sbom.json"})
+			ghAsset{Name: file, Label: macApp, State: "uploaded", Uploader: ghUser{Name: macHeadless}},
+			ghAsset{Name: file + ".sbom.json", State: "uploaded"})
 	}
 	return r
 }
@@ -684,6 +685,7 @@ func newGitHub(t *testing.T, uname, machine string) *github {
 	g.stub("curl", `out=$3
 echo "$4" >> "`+g.root+`/log"
 case "$4" in
+  https://api.github.com/repos/lukebrown14-code/rolecall/releases/tags/*) file=tags/${4##*/} ;;
   https://api.github.com/repos/lukebrown14-code/rolecall/releases*) file=${4##*/} ;;
   https://github.com/lukebrown14-code/rolecall/releases/download/*) file=${4##*/download/} ;;
   *) echo "unexpected address $4" >&2; exit 3 ;;
@@ -712,6 +714,16 @@ func (g *github) list(page int, releases ...ghRelease) {
 		g.t.Fatal(err)
 	}
 	g.write(fmt.Sprintf("releases?per_page=100&page=%d", page), content)
+}
+
+// describe publishes GitHub's answer about one release.
+func (g *github) describe(r ghRelease) {
+	g.t.Helper()
+	content, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	g.write("tags/"+r.Tag, content)
 }
 
 // upload puts one download and its checksums on the release tag. An archive's rolecall prints
@@ -751,7 +763,15 @@ func TestInstallMacTakesTheNewestReleaseWithAMacDownload(t *testing.T) {
 	prerelease.Prerelease = true
 	draft := release("v0.14.0", macApp, macHeadless)
 	draft.Draft = true
+	unfinished := release("v0.16.0", macApp, macHeadless)
+	for i := range unfinished.Assets {
+		unfinished.Assets[i].State = "starter"
+	}
 	releases := []ghRelease{
+		unfinished,
+		// Not versions, unless the quote or the backslash is lost.
+		release(`v0.17.0"`, macApp, macHeadless),
+		release(`v0.18.0\`, macApp, macHeadless),
 		// Published last, but not the highest version.
 		release("v0.9.1", macApp, macHeadless, linuxApp),
 		release("v1.0.0", linuxApp),
@@ -850,9 +870,17 @@ func TestInstallMacKeepsTheOldInstallWhenThereIsNoMacDownload(t *testing.T) {
 			want: "could not read the list of releases",
 		},
 		"the version asked for has none": {
-			prepare: func(g *github) { g.upload("v1.0.0", linuxApp) },
+			prepare: func(g *github) {
+				g.upload("v1.0.0", linuxApp)
+				g.describe(release("v1.0.0", linuxApp))
+			},
 			version: "v1.0.0",
 			want:    "v1.0.0 has no Mac download",
+		},
+		"the version asked for has no files at all": {
+			prepare: func(g *github) { g.describe(release("v0.1.1")) },
+			version: "v0.1.1",
+			want:    "v0.1.1 has no Mac download",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -874,6 +902,33 @@ func TestInstallMacKeepsTheOldInstallWhenThereIsNoMacDownload(t *testing.T) {
 				t.Fatalf("old install = %q, %v; want v0.11.1", got, err)
 			}
 			g.assertNoStagingLeftovers()
+		})
+	}
+}
+
+// A failed download is not proof that the version has no Mac download.
+func TestInstallMacDoesNotGuessWhyADownloadFailed(t *testing.T) {
+	candidate := release("v0.12.0-rc.1", macHeadless)
+	candidate.Prerelease = true
+	for name, c := range map[string]struct {
+		prepare func(g *github)
+		version string
+	}{
+		"GitHub does not answer":            {func(*github) {}, "v0.12.0"},
+		"the answer is not about a release": {func(g *github) { g.write("tags/v0.12.0", []byte(`{"message":"Sign in"}`)) }, "v0.12.0"},
+		"the release has the file":          {func(g *github) { g.describe(release("v0.12.0", macHeadless)) }, "v0.12.0"},
+		"the pre-release has the file":      {func(g *github) { g.describe(candidate) }, "v0.12.0-rc.1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newGitHub(t, "Darwin", "arm64")
+			c.prepare(g)
+			out, err := g.install("ROLECALL_VARIANT=nogui", "ROLECALL_VERSION="+c.version)
+			if err == nil || !strings.Contains(out, "could not download") || strings.Contains(out, "no Mac download") {
+				t.Fatalf("want a download failure and no guess, got err=%v\n%s", err, out)
+			}
+			if exists(filepath.Join(g.home, ".local", "share", "rolecall")) {
+				t.Fatal("something was installed")
+			}
 		})
 	}
 }
