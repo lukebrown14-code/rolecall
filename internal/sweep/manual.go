@@ -41,7 +41,7 @@ type ManualResult struct {
 	Query      string      `json:"query" jsonschema:"what was searched for"`
 	Location   string      `json:"location,omitempty" jsonschema:"the place searched, if one was"`
 	Status     string      `json:"status" jsonschema:"searched, blocked or skipped"`
-	Count      *int        `json:"count,omitempty" jsonschema:"how many roles passed the Owner's rules, 0 included; only for searched, which needs it. Not the total the site showed: that is site_total"`
+	Count      *int        `json:"count,omitempty" jsonschema:"how many roles passed the Owner's rules, 0 included; only for searched, which needs it. Give site_total or list matching jobs so a positive count is shown as jobs found. A positive count alone is shown as reported"`
 	Note       string      `json:"note,omitempty" jsonschema:"what happened; blocked and skipped need one"`
 	ResultsURL string      `json:"results_url,omitempty" jsonschema:"the http or https address of this search's results page, which the Owner opens to compare. The Owner can confirm the Source only from a link on the Source's own site"`
 	SiteTotal  *int        `json:"site_total,omitempty" jsonschema:"the total number of results the site showed, if it showed one"`
