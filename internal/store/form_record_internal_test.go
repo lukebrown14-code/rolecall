@@ -587,7 +587,7 @@ func releasedWorkspace(t *testing.T, release string) (root, folder string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", filepath.Join(root, databaseName))
+	db, err := sql.Open("sqlite", filepath.Join(root, databaseName)+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}

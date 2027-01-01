@@ -17,7 +17,12 @@ Two files are changed, apart from import paths:
 - `backend_windows.go`: `sendError` puts the request to close back for the reader, as
   `sendEvent` does. `close_windows_test.go` covers it.
 
+On macOS, v1.10.1 can also drop the watch on a folder that is added as soon as its Create
+event arrives: its event goroutine may be recording the same folder, and then replaces the
+flags `Add` set. Files made in the folder later were never reported. `openWatch` now reads
+the flags to keep under the `fds` lock. `new_folder_kqueue_test.go` covers it.
+
 It is a copy, not a `replace` line in `go.mod`, because `go install` refuses a module that
 has one. Dependabot does not update it. Go back to the released module once a release has
-both fixes, `descriptor_test.go` passes with it on macOS and `close_windows_test.go` on
-Windows.
+all three fixes, and `descriptor_test.go` and `new_folder_kqueue_test.go` pass with it on macOS
+and `close_windows_test.go` on Windows.

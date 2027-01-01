@@ -276,6 +276,38 @@ func TestTheDefaultHandSearchesCanBeConfirmed(t *testing.T) {
 	}
 }
 
+// Files already written by newer servers can still contain an older client's count.
+func TestSavedManualCounts(t *testing.T) {
+	s, root := openWorkspace(t, `{"sources":[{"name":"Board","type":"browser","url":"https://a.example.test"}]}`)
+	count := func(n *int) string {
+		if n == nil {
+			return ""
+		}
+		return fmt.Sprint(*n)
+	}
+	for _, tc := range []struct {
+		fields          string
+		found, reported string
+	}{
+		{`"count":14,"jobs":null,"site_total":null`, "", "14"},
+		{`"count":14,"results_url":"https://a.example.test/jobs"`, "", "14"},
+		{`"count":1,"site_total":14`, "1", ""},
+		{`"count":2,"jobs":[{"title":"Engineer"}]`, "2", ""},
+		{`"count":0`, "0", ""},
+		{`"count":null`, "", ""},
+		{`"count":-1`, "", ""},
+		{`"count":14,"jobs":[]`, "", "14"},
+		{`"jobs":[]`, "", ""},
+	} {
+		write(t, filepath.Join(root, "jobs", "manual-sweeps", "2020-01-01-test.json"),
+			`{"date":"2020-01-01","results":[{"source":"Board","status":"searched","source_address":"saved",`+tc.fields+`}]}`)
+		got := listed(t, s, "Board").Trust
+		if got.SucceededOn != "2020-01-01" || count(got.Found) != tc.found || count(got.Reported) != tc.reported {
+			t.Errorf("%s: found %q, reported %q, want %q and %q", tc.fields, count(got.Found), count(got.Reported), tc.found, tc.reported)
+		}
+	}
+}
+
 // With nothing saved and nothing blocked, a board's jobs found are the roles to assess, so
 // both must tell two postings apart by the same rules.
 func TestJobsFoundAndTheRolesToAssessAgree(t *testing.T) {
