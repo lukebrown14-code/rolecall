@@ -214,7 +214,7 @@ func TestOlderSkipRefreshesOnReassessment(t *testing.T) {
 	ad := map[string]any{"track": "SWE", "company": "Ferry Works", "title": "Dock Designer", "jd_markdown": "Draw a dock", "jd_completeness": "full"}
 	args := map[string]any{"ad": ad, "assessment": map[string]any{"fit_level": "Low", "fit_evidence": "Missing design experience"}}
 	says(t, invoke("discover_lead", args, false), "skipped")
-	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
