@@ -245,6 +245,11 @@ A tag runs the `release.yml` of its own commit, so change that file on `0.x`, by
    `previous=$(gh api "repos/$REPO/releases?per_page=100" --jq '[.[] | select((.draft or .prerelease) | not) | .tag_name | select(startswith("v0."))][0]')`.
 3. Once v1.0.0 is published, add `--latest=false` to `args` in the publish step.
 
+**Never have two releases under way at once.** Before you push the tag for v1.0.0, let any 0.x release
+finish, and the other way round. A 0.x release that waits behind v1.0.0 was tagged without
+`--latest=false`, so it would publish last and become the latest. This must list nothing:
+`gh run list --workflow release.yml --json status,headBranch --jq '.[] | select(.status != "completed")'`.
+
 **For each fix**, in one terminal:
 
 1. If `main` has the same fault, fix it there first. Then `git cherry-pick -x` the fix onto a branch
@@ -269,6 +274,7 @@ A tag runs the `release.yml` of its own commit, so change that file on `0.x`, by
 
    ```sh
    git fetch origin
+   gh run list --workflow release.yml --json status,headBranch --jq '.[] | select(.status != "completed")' # must list nothing
    git tag v0.Y.Z "$sha" && scripts/check-release-tag.sh v0.Y.Z origin/0.x && git push origin v0.Y.Z
    ```
 
@@ -296,8 +302,9 @@ checksum and signature. Instead:
    restore the backup they saved before upgrading ([backup-and-restore](docs/handbook/operations/backup-and-restore.md)).
 
 **If v1.0.0 itself is bad**, there is no good 1.x release to go back to. Demoting it sends new Linux
-installs, and anyone on Linux who runs the install command again, to 0.x. That version refuses a
-Workspace whose database 1.0 has upgraded: nothing is lost, but it does not open.
+installs, and anyone on Linux who runs the install command again, to 0.x. A 0.x
+version with an older database format, such as v0.11.2, refuses a Workspace that 1.0 has upgraded:
+nothing is lost, but it does not open.
 
 - **If the fault cannot lose or expose data**, leave v1.0.0 as the latest and release v1.0.1 quickly.
 - **If it can**, ask the Owner, then:
