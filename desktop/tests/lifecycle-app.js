@@ -127,6 +127,7 @@ if (process.env.ROLECALL_TEST_LATE_WRITE || process.env.ROLECALL_TEST_CLOSE_REVI
     return { canceled: true };
   };
   let first = true;
+  const closeAborted = Promise.withResolvers();
   dialog.showMessageBox = async (_window, { buttons, signal }) => {
     if (buttons.includes("Reload Workspace")) {
       console.log("LATE-WRITE-REVIEW");
@@ -139,10 +140,15 @@ if (process.env.ROLECALL_TEST_LATE_WRITE || process.env.ROLECALL_TEST_CLOSE_REVI
       return new Promise(resolve => signal.addEventListener("abort", () => {
         console.log("CLOSE-ABORTED");
         resolve({ response: 0 });
+        closeAborted.resolve();
       }, { once: true }));
     }
     if (buttons.includes("Approve")) {
       console.log("EDITOR-DIALOG");
+      if (first && process.env.ROLECALL_TEST_CLOSE_REVIEW === "editor-first") {
+        await closeAborted.promise;
+        await delay(150);
+      }
       const response = first ? 1 : 0;
       first = false;
       return { response };

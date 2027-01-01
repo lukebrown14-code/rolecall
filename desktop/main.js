@@ -345,6 +345,7 @@ async function openExternal(raw) {
 // to ask, even during a reload review, so count both until they settle.
 let questionOpen = false;
 let saveQuestions = 0;
+let lastSaveQuestionClosed = 0;
 
 async function askAboutSave(window, options) {
   saveQuestions++;
@@ -352,6 +353,7 @@ async function askAboutSave(window, options) {
     return await dialog.showMessageBox(window, options);
   } finally {
     saveQuestions--;
+    lastSaveQuestionClosed = performance.now();
   }
 }
 
@@ -800,14 +802,14 @@ function startDesktop() {
         detail: part.match(/.{1,32}/g).join("\n"),
         buttons: ["Cancel", last ? "Approve" : "Next"],
       };
-      // A click can arrive just after the previous question disappeared.
-      // Cancel always works. A quick Next or Approve repeats this part.
+      // A save question can cover this one. Give the Owner a full second
+      // after it becomes visible again. Cancel always works.
       for (;;) {
         if (saveQuestions) return {};
         const opened = performance.now();
         const { response } = await dialog.showMessageBox(window, options);
-        if (response !== 1 || window.isDestroyed()) return {};
-        if (performance.now() - opened >= 1000) break;
+        if (response !== 1 || window.isDestroyed() || saveQuestions) return {};
+        if (performance.now() - Math.max(opened, lastSaveQuestionClosed) >= 1000) break;
       }
     }
     return { approved: true };

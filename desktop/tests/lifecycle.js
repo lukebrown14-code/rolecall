@@ -967,10 +967,15 @@ async function theChosenFolderIsASaveAgain() {
   await assertEnded(run);
 }
 
-async function pendingCloseReview() {
+async function pendingCloseReview(order = "close-first") {
   newWorkspace();
   writeFileSync(path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml"), "workspace = \n");
-  const run = await startWorking({ ROLECALL_TEST_CLOSE_REVIEW: "1", ROLECALL_TEST_RECOVERY: "1", VISUAL: "true" });
+  const run = await startWorking({ ROLECALL_TEST_CLOSE_REVIEW: order, ROLECALL_TEST_RECOVERY: "1", VISUAL: "true" });
+  if (order === "editor-first") {
+    await run.do("recoveryEdit");
+    await run.line("EDITOR-DIALOG");
+    await delay(1100);
+  }
   await run.do("holdRecoverySave");
   await run.do("close");
   await until(async () => (await run.do("title")).startsWith("Saving"), "Close did not wait for the save");
@@ -1000,6 +1005,19 @@ async function anImmediateClickAfterCloseDoesNotApprove() {
   const edit = await run.do("requestEditor");
   assert.equal(run.all("EDITOR-DIALOG").length, 2, "An immediate Approve did not repeat the question");
   assert.match(edit, /cancelled/);
+  await run.do("close");
+  await assertEnded(run);
+}
+
+// A close question covers an Editor question that has already been open for a second.
+// The save finishes just before the click, uncovering Approve.
+async function uncoveringTheEditorDoesNotApprove() {
+  const run = await pendingCloseReview("editor-first");
+  await run.do("releaseRecoverySave");
+  await run.line("CLOSE-ABORTED");
+  await until(async () => /Opening config\.toml|Opening the Editor was cancelled/.test(await run.do("text")), "No Editor answer");
+  assert.equal(run.all("EDITOR-DIALOG").length, 2, "The uncovered Editor question did not repeat");
+  assert.match(await run.do("text"), /Opening the Editor was cancelled/);
   await run.do("close");
   await assertEnded(run);
 }
@@ -1392,7 +1410,7 @@ async function main() {
   for (const test of [aProxyFailureStopsBeforeSignIn, nativeActionsRefuseBadMessagesAndFollowHTTPS, recoveringTheWorkspaceReloadsTheWindow,
     closingWithTheEditorQuestionOpenEndsItsWait, aLinkQuestionWaitsForTheEditorQuestion, closingWithThePickerOpenEndsItsWait, pickerDoesNotHideAnotherSaveFromClose,
     theChosenFolderIsASaveAgain, aCloseQuestionKeepsOtherDialogsOut, anImmediateClickAfterCloseDoesNotApprove,
-    aFinishedLateWriteStillGetsReloadReview, theRolecallCommandOpensTheApp,
+    uncoveringTheEditorDoesNotApprove, aFinishedLateWriteStillGetsReloadReview, theRolecallCommandOpensTheApp,
     theFirstRunCreatesAWorkspace, aMissingWorkspaceIsReplaced, openingTwiceShowsTheFirstWindow,
     openingAgainWhileStartingSaysSo, closingTheStartingNoticeEndsRolecall,
     openingAgainAsksNothingOfASaveQuestion, openingAgainBehindAMessageStartsNothing,
