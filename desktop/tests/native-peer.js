@@ -60,7 +60,7 @@ server.listen(0, "127.0.0.1", async () => {
       if (index === 0 || index === 7) assert.deepEqual(reply, { type: "reply", id });
       else assert.ok(reply.error, "an invalid action succeeded");
     }
-    for (const [id, command] of [[50, '"code"'], [51, '"code ' + "x".repeat(250) + ' END"']]) {
+    for (const [id, command] of [[50, '"code"'], [51, '"code ' + "x".repeat(591) + ' END"']]) {
       send({ type: "request", id, action: "confirm_editor", command });
       const reply = JSON.parse((await parent.next()).value);
       assert.deepEqual(reply, id === 50 ? { type: "reply", id } : { type: "reply", id, approved: true });

@@ -47,6 +47,7 @@ dialog.showMessageBox = async (...args) => {
 
 if (process.env.ROLECALL_TEST_NATIVE_DONE) {
   let shown = "";
+  let editorPart = 0;
   shell.openExternal = async (url) => {
     if (url.endsWith("/browser-failure")) throw new Error("browser unavailable");
     console.log("EXTERNAL " + url);
@@ -62,7 +63,9 @@ if (process.env.ROLECALL_TEST_NATIVE_DONE) {
       const part = options.detail.replaceAll("\n", "");
       if (part === '"code"') return { response: options.defaultId };
       shown += part;
-      if (options.buttons[1] === "Approve") assert.equal(shown, '"code ' + "x".repeat(250) + ' END"');
+      // The 600 characters and both quotes span four dialogs.
+      assert.equal(options.buttons[1], ++editorPart === 4 ? "Approve" : "Next");
+      if (options.buttons[1] === "Approve") assert.equal(shown, '"code ' + "x".repeat(591) + ' END"');
       return { response: 1 };
     }
     if (options.buttons.includes("Copy address")) {

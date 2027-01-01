@@ -202,7 +202,7 @@ func (a *app) startEditor(w http.ResponseWriter, r *http.Request, say func(strin
 		say("The editor " + editor + " is not installed. Open " + file + " in your editor.")
 		return
 	}
-	exposed, err := a.approveEditor(w, r, editor)
+	exposed, err := a.approveEditor(w, r, editor, file)
 	if err != nil {
 		say(err.Error())
 		return

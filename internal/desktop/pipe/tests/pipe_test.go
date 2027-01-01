@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/desktop/pipe"
 )
 
@@ -259,14 +260,19 @@ func TestSetAppearanceSendsTheChosenMode(t *testing.T) {
 }
 
 func TestEditorRequiresExplicitNativeYes(t *testing.T) {
+	// The longest allowed command must arrive whole, including both quotes.
+	command := "code " + strings.Repeat("x", 591) + " END"
+	if err := config.CheckEditor(command); err != nil {
+		t.Fatal(err)
+	}
 	for _, answer := range []string{"", `,"approved":true`} {
 		p := connect(t)
 		done := make(chan bool, 1)
 		go func() {
-			approved, err := p.pipe.ConfirmEditor(context.Background(), `"code --wait"`, "42")
+			approved, err := p.pipe.ConfirmEditor(context.Background(), config.EditorPrompt(command), "42")
 			done <- approved && err == nil
 		}()
-		p.hears(`{"type":"request","id":1,"action":"confirm_editor","request_id":"42","command":"\"code --wait\""}`)
+		p.hears(`{"type":"request","id":1,"action":"confirm_editor","request_id":"42","command":"\"` + command + `\""}`)
 		p.says(`{"type":"reply","id":1` + answer + `}`)
 		if <-done != (answer != "") {
 			t.Fatal("incorrect approval", answer)

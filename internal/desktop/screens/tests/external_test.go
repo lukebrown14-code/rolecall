@@ -411,8 +411,8 @@ func TestEditorUndoAndUnreadableApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.allow = true
-	says(t, edit(), "Could not save Editor approval")
-	says(t, edit(), "Could not save Editor approval")
+	says(t, edit(), "did not start", approval, "Rename that folder", "Open "+s.configPath+" in your editor")
+	says(t, edit(), "did not start", approval)
 	if len(e.started) != 2 || len(h.asked) != 5 {
 		t.Fatal("failed approval persisted")
 	}
@@ -480,10 +480,11 @@ func TestEditorCommandLengthAndSpaces(t *testing.T) {
 	h := &editorHost{fakeHost: &fakeHost{}}
 	e := &recordingEditor{installed: map[string]bool{"code": true}}
 	s := startMachineSettingsWith(t, "", screens.WithHost(h), screens.WithExternal(e.external()))
-	t.Setenv("VISUAL", "code"+strings.Repeat(" ", 297))
-	says(t, s.post("/files/edit?kind=config", nil), "300 characters")
+	t.Setenv("VISUAL", "code"+strings.Repeat(" ", 150))
+	says(t, s.post("/files/edit?kind=config", nil), "604 characters as Rolecall shows it. Use 600 or fewer")
+	says(t, s.get("/settings?page=folders-and-editor"), "600 or fewer", "Editor needs changing")
 	t.Setenv("VISUAL", "code --wait "+strings.Repeat("\u200b", 100)+" $(fictional)")
-	says(t, s.post("/files/edit?kind=config", nil), "shorter Editor command")
+	says(t, s.post("/files/edit?kind=config", nil), "600 or fewer")
 	t.Setenv("VISUAL", "code   --wait")
 	says(t, s.post("/files/edit?kind=config", nil), "cancelled")
 	if !slices.Equal(h.asked, []string{`"code\x20\x20\x20--wait"`}) {

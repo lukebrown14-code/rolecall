@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -14,7 +15,7 @@ type editorConfirmer interface {
 	ConfirmEditor(context.Context, string, string) (bool, error)
 }
 
-func (a *app) approveEditor(w http.ResponseWriter, r *http.Request, editor string) (exposed, err error) {
+func (a *app) approveEditor(w http.ResponseWriter, r *http.Request, editor, file string) (exposed, err error) {
 	if a.machine == nil || a.machine.Path == "" {
 		return nil, errors.New("Could not locate Editor settings")
 	}
@@ -43,14 +44,14 @@ func (a *app) approveEditor(w http.ResponseWriter, r *http.Request, editor strin
 		s.editorRefusals++
 	}
 	if err != nil {
-		return nil, errors.New("Could not confirm the Editor command. Try again")
+		return nil, errors.New("Could not confirm the Editor command. Try again, or run rolecall approve-editor in a terminal")
 	}
 	if !approved {
 		return nil, errors.New("Opening the Editor was cancelled")
 	}
 	exposed, err = configfile.ApproveEditor(path, editor)
 	if err != nil {
-		return nil, errors.New("Could not save Editor approval. The Editor did not start")
+		return nil, fmt.Errorf("%w The Editor did not start. Open %s in your editor", err, file)
 	}
 	return exposed, nil
 }

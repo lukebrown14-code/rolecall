@@ -41,7 +41,7 @@ func approveEditorCommand(args []string) error {
 	}
 	exposed, err := config.ApproveEditor(config.Path(home), editor)
 	if err != nil {
-		return fmt.Errorf("could not save Editor approval: %w", err)
+		return err
 	}
 	if exposed != nil {
 		fmt.Fprintln(os.Stderr, private.Note("The Editor approval file", exposed))

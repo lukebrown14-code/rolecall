@@ -8,9 +8,21 @@ Launching `rolecall` creates `~/.rolecall/workspace` with private permissions (`
 
 - **Switch or create a Workspace:** Open **More › Settings › Folders and editor** and choose **Switch Workspace…**.
 - **Open another folder once:** Pass `--dir PATH` to `rolecall`, `rolecall mcp`, `rolecall doctor`, or `rolecall export`.
-- **Configure a windowed Editor:** Set a GUI Editor command with a wait flag—such as `code --wait`—under **More › Settings › Folders and editor**. Terminal editors such as `vi` cannot open from the desktop window; unset falls back to `$VISUAL`, `$EDITOR`, then `vi`. Choose a local program and keep the command within 300 characters.
-- **Approve the Editor:** The first time you open a file after updating, review the whole Editor command. Approve only a command you recognise. Rolecall asks again when it changes. Cancel keeps your settings.
-- **Approve it from a terminal:** In Browser mode, in the older desktop window or after two cancellations in one run, run `rolecall approve-editor`. Type `yes` only if you recognise the command and chose it yourself, then open the file again. If not, press Enter and change the Editor in Settings. Repeated spaces appear as `\x20`. If the command differs from the one in the app, set the Editor in Settings so the app and terminal use the same command.
+- **Configure a windowed Editor:** Set a GUI Editor command with a wait flag—such as `code --wait`—under **More › Settings › Folders and editor**. Terminal editors such as `vi` cannot open from the desktop window. If you leave the setting blank, Rolecall tries `$VISUAL`, `$EDITOR`, then `vi`. Choose a program on this computer.
+
+## Approve your Editor
+
+The first time you open a file after updating, Rolecall shows the whole Editor command and asks before it starts. Approve only a command you recognise. Rolecall remembers your approval and asks again whenever the command changes, including a change to `$VISUAL` or `$EDITOR`. **Cancel** keeps your settings and files as they are.
+
+Keep the command within 600 characters as Rolecall shows it between the quotes. Plain letters, digits and single spaces count as one each. For example, Rolecall shows `é` as `\u00e9` (six characters) and `😀` as `\U0001f600` (ten). If two spaces occur together, Rolecall shows every space as `\x20` (four characters).
+
+In [Browser mode](browser-mode.md), in the older desktop window or after two cancelled questions in one run, approve it from a terminal with this command.
+
+```sh
+rolecall approve-editor
+```
+
+Type `yes` only if you recognise the command and chose it yourself, then open the file again. If not, press `Enter` and change the Editor in Settings. If the terminal shows a different command from the app, set the Editor in Settings so both use the same one.
 
 ## Machine config (`config.toml`)
 
