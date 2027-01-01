@@ -230,7 +230,7 @@ func (b *moveBench) wantStatus(name, status string) {
 // dump is every row of a table of records, in order, one to a line.
 func (b *moveBench) dump(table, order string) string {
 	b.t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(b.root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(b.root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ func (b *moveBench) heal() {
 // sql runs statements on the database through a connection of its own.
 func (b *moveBench) sql(statements ...string) {
 	b.t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(b.root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(b.root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		b.t.Fatal(err)
 	}

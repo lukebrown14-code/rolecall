@@ -21,7 +21,7 @@ func restartDatabase(t *testing.T, statements ...string) string {
 	if err := os.WriteFile(filepath.Join(root, ".rolecall-lock"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
