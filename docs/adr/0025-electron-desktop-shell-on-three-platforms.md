@@ -66,9 +66,9 @@ Go program as a child process. The screens, the store, the rules and `rolecall m
   1 January 2027; the first plan was one release for all three systems. Mac Owners stay on 0.x until
   then, and must still be able to install it and get its fixes (#712). Windows Owners keep using WSL.
   The macOS and Windows tests keep running. Each system ships once it has passed its checks on a real
-  computer. Previews for one system may come earlier, marked as previews. The current shell ships
-  until each system's cutover. Previews are GitHub Actions downloads for a few testers, used only with
-  a copy of a Workspace.
+  computer. Previews for one system may come earlier, marked as previews. v1.0 releases
+  leave out the current shell (#546), and its code is removed in v1.1 (#516). Previews are GitHub
+  Actions downloads for a few testers, used only with a copy of a Workspace.
 - **Idle memory has a limit of 350 MiB** with the shipped graphics setting, Go included, on the
   example Workspace. Going over it stops the work for a review.
 
