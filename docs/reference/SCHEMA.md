@@ -1115,9 +1115,10 @@ hold:
 | `jobs` | list or null | the roles `count` counts: `title`, and `company` and `url` when known |
 | `source_address` | string | a digest of the Source's type, address and search link at the time |
 
-`count` is how many roles passed the Owner's rules, with or without `jobs`. A record without
-`source_address`, as every earlier one is, may count every role the site showed, so Rolecall
-shows its `count` as jobs reported, not Jobs found, unless it is 0.
+Older clients used `count` for every role the site showed. A positive `count` means jobs found
+when the client supplied a separate `site_total` or listed at least one matching job. Otherwise
+Rolecall shows jobs reported, even when the server saved a `source_address` or a results link.
+Zero means no matches under either contract. A missing count remains unknown.
 
 The Owner can confirm a Source only from its last `searched` result, which needs the Source's
 present `source_address` and a `results_url` on the Source's own site: the host of its `url` or

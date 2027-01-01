@@ -105,7 +105,7 @@ func lastSearch(searched, succeeded, count string) string {
 	return "Last searched " + dayText(searched) + ". Last successful search " + dayText(succeeded) + ". " + count
 }
 
-// countText is what the last successful search found. An older record's count may be of every
+// countText is what the last successful search found. A count alone may include every
 // job the site showed, so it is not called jobs found.
 func countText(t sweep.Trust) string {
 	switch {
@@ -146,10 +146,14 @@ func (a *app) sourceCompareOf(board sweep.ListedSource, errMsg string) sourceCom
 		Problem: board.Trust.Problem, Needs: board.NotConfirmable(), Error: errMsg, Search: board.Trust.Search}
 	if s := out.Search; s != nil {
 		out.Date, out.SiteTotal, out.Host = dayText(s.Date), siteTotal(s), sweep.LinkHost(s.ResultsURL)
-		out.Reported = plural(s.Count, "job", "jobs") + " reported."
+		if s.Count == nil {
+			out.Reported = "Jobs found not recorded."
+			return out
+		}
+		out.Reported = plural(*s.Count, "job", "jobs") + " reported."
 		if !s.JobsRecorded {
 			out.Reported += " Your AI client did not record which."
-		} else if more := s.Count - len(s.Jobs); more > 0 {
+		} else if more := *s.Count - len(s.Jobs); more > 0 {
 			out.More = plural(more, "more job was", "more jobs were") + " reported but not listed."
 		}
 	}

@@ -42,9 +42,8 @@ type Trust struct {
 	// Source was read.
 	Boards []BoardTrust
 	// SearchedOn is the last search by hand, blocked ones included, and SucceededOn the last
-	// that worked. Found is how many roles passed the Owner's rules then. A search recorded
-	// before Rolecall asked for that has Reported instead: how many the client said the site
-	// showed. Both are nil when no count was recorded.
+	// that worked. Found is how many roles passed the Owner's rules then. Reported is a count
+	// that may include roles that did not pass. Both are nil when no count was recorded.
 	SearchedOn, SucceededOn string
 	Found, Reported         *int
 	// Problem is what stopped a search in the newest run that names the Source, or "".
@@ -76,14 +75,14 @@ type HandSearch struct {
 	ID                    string
 	Date, Query, Location string
 	// Count is what the client reported, and SiteTotal the total the site showed, if any.
-	Count     int
+	Count     *int
 	SiteTotal *int
 	// ResultsURL is an http or https address, or "".
 	ResultsURL string
 	// Jobs are the roles that passed the Owner's rules, and JobsRecorded whether any list was
-	// given. Legacy is a record from before Count left out the roles that did not pass.
-	Jobs                 []ManualJob
-	JobsRecorded, Legacy bool
+	// given.
+	Jobs         []ManualJob
+	JobsRecorded bool
 	// Address is the AddressKey the Source had when it was searched.
 	Address string
 }
@@ -198,12 +197,15 @@ func (r trustRecords) of(src ManualSource) Trust {
 	}
 	hand := r.hand[store.SourceNameKey(src.Name)]
 	out := Trust{Label: LabelUnconfirmed, SearchedOn: hand.searchedOn, Problem: hand.problem, Search: hand.last}
-	if hand.last != nil {
-		out.SucceededOn = hand.last.Date
-		if hand.last.Legacy && hand.last.Count > 0 {
-			out.Reported = &hand.last.Count
+	if last := hand.last; last != nil {
+		out.SucceededOn = last.Date
+		// Older clients count everything the site showed. The server adds the address
+		// even for those calls. Only a separate site total or listed matches disambiguate
+		// a positive count. Zero means no matches under either contract.
+		if last.Count != nil && *last.Count > 0 && last.SiteTotal == nil && len(last.Jobs) == 0 {
+			out.Reported = last.Count
 		} else {
-			out.Found = &hand.last.Count
+			out.Found = last.Count
 		}
 	}
 	if src.LastSwept > out.SucceededOn { // the baseline, which has no count
@@ -395,14 +397,16 @@ func handRecords(runs [][]byte) map[string]handRecord {
 func (r savedResult) search(id, date string) *HandSearch {
 	out := &HandSearch{ID: id, Date: date,
 		Query: line(lenient[string](r.Query), MaxField), Location: line(lenient[string](r.Location), MaxField),
-		Count: max(0, lenient[int](r.Count)), Address: lenient[string](r.Address)}
+		Address: lenient[string](r.Address)}
+	if count := lenient[*int](r.Count); count != nil && *count >= 0 {
+		out.Count = count
+	}
 	if address := lenient[string](r.ResultsURL); linkProblem(address) == "" {
 		out.ResultsURL = address
 	}
 	if total := lenient[*int](r.SiteTotal); total != nil && *total >= 0 {
 		out.SiteTotal = total
 	}
-	out.Legacy = out.Address == ""
 	jobs := lenient[[]ManualJob](r.Jobs)
 	out.JobsRecorded = jobs != nil
 	for _, job := range jobs[:min(len(jobs), MaxManualJobs)] {
