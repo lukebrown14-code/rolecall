@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"html"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -33,6 +35,39 @@ func (s *settings) record(r sweep.ManualResult, at time.Time) {
 }
 
 var searchField = regexp.MustCompile(`name="search" value="([^"]+)"`)
+
+func TestManualSearchCountsOnJobBoards(t *testing.T) {
+	t.Parallel()
+	s := settingsStart(t)
+	dir := filepath.Join(s.root, "jobs", "manual-sweeps")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	older := `{"date":"2020-01-01","results":[{"source":"linkedin","query":"engineer","status":"searched","count":14}]}`
+	if err := os.WriteFile(filepath.Join(dir, "2020-01-01-older.json"), []byte(older), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	checkReported := func(date string) {
+		t.Helper()
+		row := s.boardRow("linkedin")
+		says(t, row, "Unconfirmed", "Last searched "+date+". 14 jobs reported, whether or not they passed your rules.")
+		if strings.Contains(row, "14 jobs found") || strings.Contains(row, "The site showed") {
+			t.Errorf("ambiguous count claimed as matches or site total: %s", row)
+		}
+	}
+	checkReported("1 Jan 2020")
+	total, one, zero := 14, 1, 0
+	now := time.Now()
+	s.record(sweep.ManualResult{Status: sweep.ManualSearched, Count: &total}, now)
+	checkReported(now.Format("2 Jan 2006"))
+	search := sweep.ManualResult{Status: sweep.ManualSearched, Count: &one, SiteTotal: &total,
+		ResultsURL: "https://linkedin.com/jobs?q=engineer", Jobs: []sweep.ManualJob{{Title: "Engineer", Company: "Fictional Labs"}}}
+	s.record(search, now.Add(time.Second))
+	says(t, s.boardRow("linkedin"), "Unconfirmed", "1 job found. The site showed 14 results in total.")
+	search.Count, search.Jobs = &zero, []sweep.ManualJob{}
+	s.record(search, now.Add(2*time.Second))
+	says(t, s.boardRow("linkedin"), "Unconfirmed", "0 jobs found. The site showed 14 results in total.")
+}
 
 func TestTheOwnerConfirmsAJobBoard(t *testing.T) {
 	t.Parallel()

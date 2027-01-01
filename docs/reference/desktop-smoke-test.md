@@ -208,3 +208,21 @@ Clean up temporary directories:
 ```sh
 rm -rf "$WS" "$TMPDIR_CHECK" /tmp/rolecall
 ```
+
+---
+
+## AI Guardrails in real clients
+
+Needs a signed-in client, so a person runs it. Use a copy of `examples/workspace`, never a
+real Workspace. For each of Claude Code, Claude Desktop, Codex CLI, Cursor, VS Code, opencode
+and Gemini CLI:
+
+- [ ] Set a Guardrail to **Block** under **Settings → AI guardrails** and ask the client to make
+  a change it covers. Nothing is written, and the refusal says where to change the mode.
+- [ ] Set it to **Ask each time**. Approve once and decline once. Only the approval writes.
+- [ ] Set it to **Allow**. The change is made without a question.
+- [ ] A client that cannot show the question refuses with `cannot_ask:`, and the message is
+  enough to fix it without help.
+
+Record each client, its version, the modes tried and the date under Tested clients in
+[mcp.md](mcp.md). Record a client you did not try as untested.
