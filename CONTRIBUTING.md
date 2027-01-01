@@ -214,9 +214,22 @@ Check the release in a fresh shell:
 
 v1.0 releases have no Mac files, so Macs stay on 0.x until v1.1. Once `v1` is merged into `main`, a 0.x
 fix can no longer come from `main`. It comes from a maintenance branch called `0.x`, which starts at
-the last 0.x tag.
+the last 0.x tag. Creating it and changing its workflow need the Owner's approval.
 
-**Set the branch up once.** Creating it and changing its workflow need the Owner's approval:
+**Linux installs use the release GitHub marks as latest**, so what a 0.x release must do depends on
+whether v1.0.0 is published:
+
+| | Before v1.0.0 is published | After |
+| --- | --- | --- |
+| Who needs the 0.x fix | Macs and Linux | Macs only |
+| `--latest=false` in `release.yml` on `0.x` | Leave it out | Add it before the next 0.x release |
+| Latest release afterwards | The new 0.x release | Still the newest good 1.x release |
+
+GitHub's API marks a newly published release as latest unless it is told not to
+([`make_latest` defaults to `true`](https://docs.github.com/en/rest/releases/releases#create-a-release)),
+and the workflow passes nothing today.
+
+**Set the branch up once:**
 
 ```sh
 git fetch origin --tags
@@ -224,57 +237,75 @@ last=$(git tag --list 'v0.*' --sort=-v:refname | grep -Ex 'v0\.[0-9]+\.[0-9]+' |
 git switch -c 0.x --no-track "$last" && git push -u origin 0.x
 ```
 
-A tag runs the `release.yml` of the commit it points at, so these changes go in
-`.github/workflows/release.yml` on `0.x`, by pull request to `0.x`. Changing `main` has no effect on a
-0.x release.
+A tag runs the `release.yml` of its own commit, so change that file on `0.x`, by pull request to `0.x`:
 
-| Step | Change | Without it |
-| --- | --- | --- |
-| Check the tag | `scripts/check-release-tag.sh "$TAG" origin/main` becomes `… "$TAG" origin/0.x` | The release stops, because the commit is not on `main` |
-| Publish | Add `--latest=false` to `args` | Linux installs go back to 0.x |
-| Publish | Set `previous` to the last 0.x release (below) | The notes start at a 1.x release |
+1. In the tag check, change `origin/main` to `origin/0.x`. Otherwise the release stops, because the
+   commit is not on `main`.
+2. In the publish step, start the notes at the last 0.x release:
+   `previous=$(gh api "repos/$REPO/releases?per_page=100" --jq '[.[] | select((.draft or .prerelease) | not) | .tag_name | select(startswith("v0."))][0]')`.
+3. Once v1.0.0 is published, add `--latest=false` to `args` in the publish step.
 
-```sh
-previous=$(gh api "repos/$REPO/releases?per_page=100" --jq '[.[] | select((.draft or .prerelease) | not) | .tag_name | select(startswith("v0."))][0]')
-```
-
-`--latest=false` matters because GitHub's API marks a newly published release as latest unless it is
-told not to ([`make_latest` defaults to `true`](https://docs.github.com/en/rest/releases/releases#create-a-release)).
-The workflow passes nothing today, and Linux installs take whichever release is marked. Leave the flag
-out of any 0.x release made before v1.0.0 is published: until then Linux needs that fix too.
-
-**For each fix:**
+**For each fix**, in one terminal:
 
 1. If `main` has the same fault, fix it there first. Then `git cherry-pick -x` the fix onto a branch
-   from `0.x`, or write it again if the code differs, and open a pull request to `0.x`.
-2. Pull requests skip the macOS tests, so run them: `gh workflow run go.yml --ref <branch>`. Merge once
-   both runs pass.
-3. Dry run with `gh workflow run release.yml --ref 0.x`. It does not run the tag check or publish, so
-   read those lines yourself: `git show origin/0.x:.github/workflows/release.yml | grep -nE 'origin/0.x|latest=false'`
-   must show both.
-4. Tag the commit you tested with the next 0.x patch version, when the Owner asks for it:
-   `git switch 0.x && git pull && git tag v0.Y.Z && scripts/check-release-tag.sh v0.Y.Z origin/0.x && git push origin v0.Y.Z`.
-   An open `release-blocker` issue stops this release too.
-5. Check what Linux now installs: `gh api repos/lukebrown14-code/rolecall/releases/latest --jq .tag_name`
-   must still name a 1.x release. If it names the 0.x one, run `gh release edit v1.Y.Z --latest` with the
-   newest 1.x version at once.
-6. On a Mac, run the install command and check `rolecall --version`.
+   from `0.x`, or write it again if the code differs. Open a pull request to `0.x`.
+2. Merge once CI passes, macOS included. The branch keeps the CI of the tag it started from: v0.11.2
+   runs the macOS tests on pull requests. If a later tag's `go.yml` skips them there, run
+   `gh workflow run go.yml --ref <branch>` first.
+3. Record the commit to release and start its dry run:
 
-Once v1.1 has Mac files, `install.sh` moves Macs to it by itself, and the `0.x` branch gets no more
-releases.
+   ```sh
+   git fetch origin && sha=$(git rev-parse origin/0.x)
+   gh workflow run release.yml --ref 0.x
+   ```
+
+4. Wait until this lists a successful run. If it lists none, `0.x` moved on, so go back to step 3:
+   `gh run list --workflow release.yml --event workflow_dispatch --commit "$sha"`.
+5. The dry run skips the tag check and the publish step, so read both in that commit. `origin/0.x` must
+   be there, and `--latest=false` only if v1.0.0 is published:
+   `git show "$sha:.github/workflows/release.yml" | grep -nE 'check-release-tag|args'`.
+6. When the Owner asks for the release, tag that commit, whatever `0.x` holds by then. An open
+   `release-blocker` issue stops this release too:
+
+   ```sh
+   git fetch origin
+   git tag v0.Y.Z "$sha" && scripts/check-release-tag.sh v0.Y.Z origin/0.x && git push origin v0.Y.Z
+   ```
+
+7. Compare the latest release with the table above:
+   `gh api repos/lukebrown14-code/rolecall/releases/latest --jq .tag_name`. If it is wrong, mark the
+   right one at once: `gh release edit <tag> --latest`.
+8. On a Mac, run the install command and check `rolecall --version`.
+
+Once v1.1 has Mac files, `install.sh` moves Macs to it by itself, and `0.x` gets no more releases.
 
 ### Recovering from a bad release
 
 Never move or delete a published tag, and never replace a released file: users verify them by
 checksum and signature. Instead:
 
-1. Stop new installs of the bad version: `gh release edit vX.Y.Z --prerelease`. `install.sh` then
-   installs the previous release, and a user can pin one with `ROLECALL_VERSION=vX.Y.W`. GitHub picks
-   the next latest release by commit date, which can be a 0.x fix for Macs. If the bad version is 1.x,
-   also run `gh release edit vX.Y.W --latest` with the last good 1.x version.
-2. Fix forward on a branch, merge, and release the next patch version.
-3. If the bad version changed Workspace files, an older build may not read them. Tell users to
+1. Mark the last good release as latest, **before** you touch the bad one:
+   `gh release edit <good tag> --latest`. Once 1.x is out, this must be a 1.x release. If you demote the
+   bad one first, GitHub picks the next latest itself, and that can be a 0.x fix for Macs. Skip this step
+   if the bad release is a 0.x fix that is not the latest.
+2. Stop new installs of the bad version: `gh release edit <bad tag> --prerelease`. `install.sh` then
+   installs a good one, and a user can pin one with `ROLECALL_VERSION=vX.Y.W`.
+3. Check the latest release: `gh api repos/lukebrown14-code/rolecall/releases/latest --jq .tag_name`.
+4. Fix forward on a branch, merge, and release the next patch version.
+5. If the bad version changed Workspace files, an older build may not read them. Tell users to
    restore the backup they saved before upgrading ([backup-and-restore](docs/handbook/operations/backup-and-restore.md)).
+
+**If v1.0.0 itself is bad**, there is no good 1.x release to go back to. Demoting it sends new Linux
+installs, and anyone on Linux who runs the install command again, to 0.x. That version refuses a
+Workspace whose database 1.0 has upgraded: nothing is lost, but it does not open.
+
+- **If the fault cannot lose or expose data**, leave v1.0.0 as the latest and release v1.0.1 quickly.
+- **If it can**, ask the Owner, then:
+  1. Mark the newest 0.x release as latest and check it, then demote v1.0.0.
+  2. Tell people who have v1.0.0 to quit Rolecall and their AI clients, leave the Workspace as it is, and
+     wait for v1.0.1 instead of running the install command. Anyone who cannot wait can
+     [roll back to a backup](docs/handbook/operations/upgrade-and-rollback.md#roll-back).
+  3. Release v1.0.1, and check that it is now the latest.
 
 ### Workflow Actions
 
