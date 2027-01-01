@@ -223,6 +223,21 @@ A Guardrail's refusal has the code `refused` and a message that starts with one 
 | `changed:` | the item changed between the prompt and the approval | reads the item again and checks with the Owner |
 | `unapproved:` | the answer matches no waiting prompt: it was used already, came too late, or came with other arguments | stops, unless the Owner now asks for the change |
 
+### Tested clients
+
+Results of trying the Guardrails in real, signed-in clients (#499), recorded 2026-12-31.
+Claude Code's version and the Guardrail modes tried were not recorded.
+
+| Client | Result |
+|---|---|
+| Claude Code | tested, works |
+| Claude Desktop | untested |
+| Codex CLI | untested |
+| Cursor | untested |
+| VS Code | untested |
+| opencode | untested |
+| Gemini CLI | untested |
+
 ### Asking the Owner
 
 The server asks through MCP elicitation, in form mode with no fields to fill in. Only the action
@@ -436,9 +451,10 @@ nothing is written when `jobs/` or `jobs/manual-sweeps/` is a symlink.
 `Checked by Rolecall`, `Unconfirmed`, `Confirmed by you` or `Check again` (GLOSSARY.md). A Source
 searched by hand has `last_searched`, `last_successful_search`, `jobs_found`, `site_total` and
 `problem`; an `api` Source has the same for each target under `boards`. An absent date means
-never searched, and an absent `jobs_found` means not recorded: neither is 0 jobs. A search
-recorded by an older Rolecall has `jobs_reported` instead, which may count roles that did not
-pass the rules. A board read only in part keeps its last full read's date and count. The label is
+never searched. A positive `count` without a separate `site_total` or any listed jobs appears as
+`jobs_reported` instead of `jobs_found`, since older clients counted every role the site showed.
+An explicit zero gives `jobs_found: 0`. An unknown count omits both fields.
+A board read only in part keeps its last full read's date and count. The label is
 read-only. Only the Owner confirms a Source, in the Desktop app: no tool sets, changes or copies
 a confirmation in any Guardrail mode, and none brings one back. A client that changes a Source's
 address, search link or type moves it to `Check again`, and changing it back does not undo that.

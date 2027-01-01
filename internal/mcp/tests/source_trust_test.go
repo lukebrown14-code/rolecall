@@ -240,18 +240,33 @@ func TestListSourcesSaysWhenEachBoardWasSearched(t *testing.T) {
 	if err := os.WriteFile(older, []byte(`{"recorded_at":"2020-01-01T00:00:00Z","date":"2020-01-01","results":[{"source":"Other","query":"engineer","status":"searched","count":14}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := trustOf(t, session, "Other"); got.LastSuccessful != "2020-01-01" || got.JobsFound != nil || got.JobsReported == nil || *got.JobsReported != 14 {
-		t.Errorf("a search recorded the older way = %+v, want 14 jobs_reported and no jobs_found", got)
+	checkReported := func(got trustRow) {
+		t.Helper()
+		if got.Label != sweep.LabelUnconfirmed || got.JobsFound != nil || got.JobsReported == nil || *got.JobsReported != 14 || got.SiteTotal != nil {
+			t.Errorf("ambiguous count = %+v, want only 14 jobs_reported and Unconfirmed", got)
+		}
 	}
-	if got := record(args{"status": "searched", "count": 14}); got.LastSuccessful != today || got.JobsFound == nil || *got.JobsFound != 14 || got.JobsReported != nil {
-		t.Errorf("a count without the jobs = %+v, want 14 jobs_found", got)
+	olderRow := trustOf(t, session, "Other")
+	checkReported(olderRow)
+	if olderRow.LastSuccessful != "2020-01-01" {
+		t.Errorf("older search date = %q", olderRow.LastSuccessful)
 	}
-	got := record(args{"status": "searched", "count": 1, "site_total": 31, "results_url": siteB + "?q=engineer",
-		"jobs": []any{args{"title": "Engineer", "company": "Fictional Labs", "url": siteB + "/1"}}})
-	if got.JobsFound == nil || *got.JobsFound != 1 || got.SiteTotal == nil || *got.SiteTotal != 31 {
-		t.Errorf("a full search = %+v", got)
+	replay := record(args{"status": "searched", "count": 14})
+	checkReported(replay)
+	if replay.LastSuccessful != today {
+		t.Errorf("replayed search date = %q", replay.LastSuccessful)
 	}
-	got = record(args{"status": "blocked", "note": "login wall"})
+	checkFound := func(got trustRow, want int) {
+		t.Helper()
+		if got.Label != sweep.LabelUnconfirmed || got.JobsReported != nil || got.JobsFound == nil || *got.JobsFound != want || got.SiteTotal == nil || *got.SiteTotal != 14 {
+			t.Errorf("full search = %+v, want %d jobs_found of 14 and Unconfirmed", got, want)
+		}
+	}
+	link := siteB + "?q=engineer"
+	checkFound(record(args{"status": "searched", "count": 0, "site_total": 14, "results_url": link, "jobs": []any{}}), 0)
+	checkFound(record(args{"status": "searched", "count": 1, "site_total": 14, "results_url": link,
+		"jobs": []any{args{"title": "Engineer", "company": "Fictional Labs", "url": siteB + "/1"}}}), 1)
+	got := record(args{"status": "blocked", "note": "login wall"})
 	if got.LastSuccessful != today || got.JobsFound == nil || *got.JobsFound != 1 || !strings.Contains(got.Problem, "login wall") {
 		t.Errorf("after a blocked search = %+v, want the last success kept and the problem", got)
 	}
