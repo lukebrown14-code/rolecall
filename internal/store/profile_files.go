@@ -230,7 +230,11 @@ func (s *Store) writeProfileFile(name, text, was string) (ProfileFileEdit, error
 				return ProfileFileEdit{}, &os.PathError{Op: opWrite, Path: path, Err: err}
 			}
 		}
-		data := []byte(inFileEnding(text, eol))
+		text = inFileEnding(text, eol)
+		if name == masterProfileName {
+			text = carryExperienceKeeps(string(cur.data), text)
+		}
+		data := []byte(text)
 		if cur.Exists() && bytes.Equal(data, cur.data) {
 			return ProfileFileEdit{existed: true, wrote: was}, nil
 		}

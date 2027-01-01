@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -154,7 +155,7 @@ func formAnswersText(s *store.Store) (string, error) {
 	if err != nil {
 		return "", toError(err)
 	}
-	out := formAnswersResource{Answers: got.Answers, Warnings: []formAnswersWarning{}}
+	out := formAnswersResource{Answers: got.Known(time.Now()), Warnings: []formAnswersWarning{}}
 	for _, w := range got.Warnings {
 		out.Warnings = append(out.Warnings, formAnswersWarning{Line: w.Line, Message: w.Message})
 	}

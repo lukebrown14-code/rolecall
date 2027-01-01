@@ -1,11 +1,14 @@
 package screens_test
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/url"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -13,6 +16,7 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func TestRecoveryBrowserAttempt(t *testing.T) {
@@ -27,7 +31,7 @@ func TestRecoveryBrowserAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	approve := store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}
+	approve := store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: testenv.ReviewedForm(t, ws, folder)}
 	if _, err = ws.BrowserSubmission(folder, approve); err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +81,7 @@ func TestRecoveryInterruptedDocument(t *testing.T) {
 	if err := ws.RecordSent(folder); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,38 +203,39 @@ func TestRecoveryPopulatedWorkspace(t *testing.T) {
 	}
 }
 
-// A crash can leave sent/ published while the attempt still needs confirmation.
+// Earlier Rolecalls renamed the staged folder to sent/, so a crash can leave it published while the attempt still needs confirmation.
 func TestRecoveryPublishedBrowserAttempt(t *testing.T) {
 	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
-	const resume = "%PDF-1.7\nchosen\n%%EOF"
+	const resume, letter = "%PDF-1.7\nchosen\n%%EOF", "%PDF-1.7\nletter\n%%EOF"
 	put(t, filepath.Join(folder, "out/Resume.pdf"), resume)
-	put(t, filepath.Join(folder, "out/Cover Letter.pdf"), "%PDF-1.7\nletter\n%%EOF")
+	put(t, filepath.Join(folder, "out/Cover Letter.pdf"), letter)
 	ws := openProduction(t, root)
 	packet, err := ws.BrowserSubmission(folder, store.SubmissionRequest{Action: "prepare"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = ws.BrowserSubmission(folder, store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); err != nil {
+	if _, err = ws.BrowserSubmission(folder, store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: testenv.ReviewedForm(t, ws, folder)}); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err = db.Exec("CREATE TRIGGER interrupt BEFORE INSERT ON status_history BEGIN SELECT RAISE(ABORT,'interrupted'); END"); err != nil {
+	// Every release that renamed the folder listed each PDF with its size.
+	manifest := fmt.Sprintf("schema: 1\nat: 2026-09-25T00:30:00Z\napplication_id: \"Synthetic receipt\"\nfiles:\n"+
+		"  - {path: \"out/Resume.pdf\", bytes: %d}\n  - {path: \"out/Cover Letter.pdf\", bytes: %d}\n", len(resume), len(letter))
+	put(t, filepath.Join(folder, ".submission-"+packet.Attempt, "manifest.yml"), manifest)
+	pin := sha256.Sum256([]byte(manifest))
+	if _, err = db.Exec("UPDATE browser_submissions SET manifest=?", pin[:]); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(filepath.Join(folder, ".submission-"+packet.Attempt), filepath.Join(folder, "sent")); err != nil {
 		t.Fatal(err)
 	}
 	confirm := store.SubmissionRequest{Action: "confirm", Attempt: packet.Attempt, Confirmed: true, Receipt: "Synthetic receipt"}
-	if _, err = ws.BrowserSubmission(folder, confirm); err == nil {
-		t.Fatal("expected interrupted confirmation")
-	}
-	manifest := restartFile(t, folder, "sent/manifest.yml")
-	if _, err = db.Exec("DROP TRIGGER interrupt"); err != nil {
-		t.Fatal(err)
-	}
 	backup := filepath.Join(t.TempDir(), "backup")
 	if err = ws.Backup(backup); err != nil {
 		t.Fatal(err)

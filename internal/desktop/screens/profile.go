@@ -47,7 +47,9 @@ const (
 // Headings of master-profile.md's sections, and the Contact's two required fields.
 const (
 	profileHeadingContact    = "Contact"
-	profileHeadingExperience = "Experience"
+	profileHeadingExperience = store.ExperienceHeading
+	profileHeadingTotals     = store.ExperienceTotalsHeading
+	profileHeadingSummary    = "Summary"
 	profileHeadingProjects   = "Projects"
 	profileHeadingEducation  = "Education"
 	profileHeadingTechnical  = "Technical Skills"
@@ -75,10 +77,11 @@ var profileGroups = []profilePartsGroup{
 	{"About you", []profilePart{
 		{Name: profileHeadingContact, Heading: profileHeadingContact},
 		{Name: "Headlines", Heading: "Headlines (approved per track)"},
-		{Name: "Summary", Heading: "Summary"},
+		{Name: profileHeadingSummary, Heading: profileHeadingSummary},
 	}},
 	{"History", []profilePart{
 		{Name: profileHeadingExperience, Heading: profileHeadingExperience},
+		{Name: profileHeadingTotals, Heading: profileHeadingTotals},
 		{Name: profileHeadingProjects, Heading: profileHeadingProjects},
 		{Name: "Project notes", File: "projects.md"},
 		{Name: profileHeadingEducation, Heading: profileHeadingEducation},
@@ -126,11 +129,12 @@ type profilePage struct {
 	Onboarding store.Onboarding
 	Records    []profileRecord
 	// Links are the Profile links the Owner has not trusted, for the links view.
-	Links   []documents.ProfileLink
-	Text    *profileText
-	Editor  *profileEditor
-	Entries *profileEntriesView
-	CV      *profileCVView
+	Links      []documents.ProfileLink
+	Text       *profileText
+	Editor     *profileEditor
+	Entries    *profileEntriesView
+	Experience *profileExperience
+	CV         *profileCVView
 
 	// Edit is the address of this page as an editor, or "" when it cannot be edited.
 	Edit, EditLabel string
@@ -186,6 +190,7 @@ func (a *app) profileRoutes(r router, t *template.Template) {
 	r.get(profileScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.profilePageHandler(w, q, t) })
 	r.post(profileSectionFormPath, a.saveProfileSection(t))
 	r.post(profileEntryPath, a.changeProfileEntry(t))
+	r.post(profileExperienceKeep, a.keepExperience(t))
 	r.post(profileFileFormPath, a.saveProfileFile(t))
 	r.post(profileContactFormPath, a.saveProfileContact(t))
 	r.post(profileCVAttachPath, a.profileCVAttach(t))
@@ -447,6 +452,9 @@ func (a *app) profileSectionPage(page *profilePage, part profilePart, read *prof
 		page.editor(a, part, profileEditor{Label: part.Name, Markdown: true, Text: text, Placeholder: hint, Was: fingerprint(text),
 			post: post{Action: a.addressOf(profileSectionFormPath, profileSectionParam, part.Heading)}})
 		return
+	}
+	if part.Heading == profileHeadingExperience || part.Heading == profileHeadingTotals || part.Heading == profileHeadingSummary {
+		page.Experience = a.profileExperience(part, read)
 	}
 	if kind, ok := store.ProfileEntryKindOf(part.Heading); ok && read.headed() {
 		page.EditLabel = "Edit as text"

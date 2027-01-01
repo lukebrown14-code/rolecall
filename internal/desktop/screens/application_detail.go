@@ -220,6 +220,9 @@ func (a *app) detail(r store.Application, env tracker.Env, ws workspaceFacts, sp
 	if r.SubmissionState == store.SubmissionVerify {
 		d.Facts = "Check the submission with your Harness before applying again. " + d.Facts
 	}
+	if r.SentSetAside != "" {
+		d.Facts = "The sent copy was changed before its submission finished. Rolecall kept it in " + store.DisplayText(r.SentSetAside) + ". Check its files. " + d.Facts
+	}
 	if day := when.Day; day != "" {
 		d.Agenda = a.dialogHref("/record/agenda", id, "day", day)
 	}

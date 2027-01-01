@@ -53,6 +53,7 @@ def test_rolecall_is_the_only_discoverable_skill():
     ("Use larger text in my Template", "prepare-documents", "set_template_preset"),
     ("Help me answer these application form questions", "answer-questions", "write_document"),
     ("Apply for this role in my browser", "submit", "browser_submission"),
+    ("Which forms are waiting for me?", "submit", "list_form_records"),
     ("Help me prepare for tomorrow’s interview", "interview-prep", "save_interview_preparation"),
     ("Draft a follow-up to Acme about my application", "draft-follow-up", "write_document"),
     ("Where do I see overdue follow-ups in Rolecall", "help", "check_workspace"),
@@ -141,6 +142,7 @@ def test_a_skill_reading_an_ad_treats_its_text_as_data(name):
     ("draft-follow-up", ("get_application", "read_application_file", "write_document")),
     ("interview-prep", ("list_application_events", "read_application_file", "list_interview_preparation", "save_interview_preparation")),
     ("answer-questions", ("get_application", "write_document", "update_application")),
+    ("submit", ("browser_submission", "save_form_record", "read_form_record", "list_form_records")),
     ("edit-profile", (
         "read_profile_file", "replace_profile_section", "replace_profile_file", "list_evidence",
         "retire_evidence", "profile_history", "restore_profile_version", "profile_drift",
