@@ -272,7 +272,8 @@ A tag runs the `release.yml` of its own commit, so change that file on `0.x`, by
    ```
 
    If a 1.x release is listed, the newest good one must be the latest. If none is, Linux needs this fix
-   too, so mark it: `gh release edit v0.Y.Z --latest`.
+   too, so mark it: `gh release edit v0.Y.Z --latest`. Finish this before you tag v1.0.0. If that tag
+   already exists, wait for its release to finish before you look.
 8. On a Mac, run the install command and check `rolecall --version`.
 
 Once v1.1 has Mac files, `install.sh` moves Macs to it by itself, and `0.x` gets no more releases.
