@@ -59,8 +59,12 @@ preventing that.
 
 ## Consequences
 
-- **A broken updater cannot deliver its own fix.** V1 waits for real update tests on Windows and
-  Linux, and for a separate safety review.
+- **A broken updater cannot deliver its own fix.** Each system waits for real update tests and a
+  separate safety review.
+- **Installing from the app starts in v1.1, on Linux and Windows.** The Owner decided this on
+  1 January 2027, because it held up testing v1.0 on real computers. In v1.0 the **Update** button
+  shows the Release notes and a command to copy (#710). That command makes no backup, so Rolecall
+  asks the Owner to save one first. Fedora follows with its package in v1.x.
 - The updater needs its own code for Windows and for each kind of Linux package.
 - Owners on 0.10.x have no update check, so the app cannot tell them about V1. They run the install
   command once, and the upgrade guide says so.
