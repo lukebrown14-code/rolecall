@@ -1,7 +1,7 @@
 # Workspace schema
 
 Desktop and MCP share `rolecall.sqlite`. Its schema version is SQLite's
-`user_version`, currently 4. [ADR 0018](../adr/0018-schema-version-ladder.md)
+`user_version`, currently 5. [ADR 0018](../adr/0018-schema-version-ladder.md)
 describes the upgrade steps and what an older or newer build does with it.
 It owns Applications, append-only Status history, sent-file references,
 Tracks, settings, Profile records and reusable answers. Managed Documents,
@@ -11,6 +11,74 @@ at relative paths. Use Desktop or [MCP](mcp.md) for structured writes.
 [ADR 0016](../adr/0016-sqlite-workspace.md) describes verification and
 recovery. Imported Workspaces retain `.rolecall-original/` and legacy files.
 Rolecall never synchronises subsequent edits back to those records.
+
+It does tell the Owner of them. The files an import reads are `workspace.json`, `jobs/roles.json`,
+each `meta.yml`, `profile/form-answers.yml` and the four Profile Markdown files. Each page, and
+`check_workspace`, compares each with its own copy in `.rolecall-original/` and names every one whose
+text differs, new files included. File times and line endings do not count, nor does a
+file that is gone. A file that only moved, as with a renamed Track or a restore, is not named: the
+import read no file at its place, and its text is that of an imported file that is gone. A file or folder
+that cannot be read is named apart. **Got it** writes the SHA-256 of the files that the notice showed to
+`.rolecall-original/changed-records.json`, so each change is told once. That holds too when only the
+import's copy cannot be read: a later edit is told again. In a Workspace that no import made, it makes that folder,
+private (`0700`). A folder with nothing else in it, and no legacy record beside it, does not count as an import. Backups and copies carry
+that file. A file is read again only when its size or time changes, so an edit that keeps both may
+stay unseen until Rolecall starts again. Where an import kept no copies, it notes the files as they were when Rolecall first
+looked. This is also how the Owner learns of a file edited while the import ran or was stopped:
+the import keeps the text it read, and the edited file stays.
+
+### When another program replaces the database
+
+A Store remembers the file it opened as `rolecall.sqlite`: its file number, its size and time, and
+
+- SQLite's change counter;
+- the newest row of `status_history`, `profile_versions`, `document_versions`,
+  `application_event_revisions`, `interview_preparation` and `deleted_items`, with all that it holds
+  (a deleted file of 64 KiB or more by its size), and the settings history;
+- the revision and next step of each Application.
+
+Before a write or a backup, under the Workspace lock, it looks again. It refuses when another file has
+the name, or none. It also refuses when the same file has a change counter that went back, lacks one
+of those rows, or has an Application with an earlier revision or with another next step at the same
+revision: an older or a diverged copy was written over it. A file that is no database of
+this version is refused too. A lock or a failing disk is not taken for a replacement before a write.
+
+What that look saw is what the write compares its first commit with, so a copy as old as this Rolecall's last
+save is noticed after another Rolecall has saved. Just before a transaction is committed, a file with another size, time or
+change counter is looked at once more: SQLite would write its pages into a copy that came meanwhile.
+
+Each commit notes at once what it left. It must follow from the commit before it in the same write, and the
+look after the write compares with the last one. If what is there then cannot be read as a database of this version, the save is
+reported as one that may be missing. After a lock, a full disk or one that fails to read, the next write looks.
+
+A commit can be made while the disk does not confirm its last step, which empties SQLite's journal. A power cut
+could then bring the journal back and undo it. The change is **done, with a warning**, and the rest of the
+write goes on. Until a later commit is confirmed, no file is deleted or replaced on the strength of what the database records:
+that step stops, and a submission is not approved.
+
+The database is looked at just before a backup gets its name and once more after. Until that second look the
+backup's `rolecall-backup.sha256` says that it may be out of date, and only then does the real one take its place. So restore
+refuses a backup that a stopped Rolecall left unchecked. The backup before an update ends its own checks of its files before
+that too. Once a backup has its name Rolecall does not delete it. If the second look or the disk fails, the folder becomes `do-not-use-<random>-<its name>`, its
+`rolecall-backup.sha256` says that it may be out of date, and the error names it. No restore takes it, nor any folder with such a name,
+nor a `.rolecall-copy-<number>` folder, which is a backup that was never finished. If the
+folder cannot be renamed it stays, marked in the same way. The Owner deletes it. On a disk that gives a file a new number at each look, only
+the content counts.
+
+A copy that passes all of this is taken as the same database. That takes a copy which was changed at least as often
+elsewhere and still has all of the above. It can lose, unnoticed, changes made only here to:
+
+- **Applications:** any field of one that the copy changed more often, and any field but the next step of one that it
+  changed as often; saved application forms, prepared submissions and the record of sent files;
+- **Settings without a history:** Tracks and their order, pauses and positioning, Target roles, search
+  preferences, discovery thresholds, skipped ads, trusted links and guardrails;
+- **Onboarding:** the draft, CV sources and answered topics.
+
+A copy that lands in the microseconds between a commit and its note is missed too, as it is itself what
+is noted. So is one with the same size, time and change counter. An overwritten database is found at the
+next write or backup, not by a page.
+
+A refusal lasts until the Workspace is opened again, or the file that was there is put back. SQLite's own files are not looked at.
 
 `.rolecall-last-client.json` keeps the latest MCP connection for Settings. It holds
 only the client-supplied `name` and the connection time `at` in UTC. The server
@@ -34,8 +102,8 @@ export serves it.
 
 `.rolecall-fetched/` holds the ads `fetch_ad` read, so `capture_lead` can save one by its
 `ad_ref` ([MCP](mcp.md)): at most 20 private (`0600`) JSON files of up to 2 MiB, each usable
-for an hour. It is a cache: old files go when the next ad is kept, deleting it loses nothing
-saved, and backups leave it out, other than the first one ([below](#the-first-backup)). Its own `.gitignore` (`*`) keeps it out of Git, and
+for an hour. It is a cache: old files that hold just what Rolecall wrote go when the next ad is kept, any other file there stays, deleting it loses nothing
+saved, and whole backups carry it with the rest of the folder ([below](#the-first-backup)). Its own `.gitignore` (`*`) keeps it out of Git, and
 `rolecall doctor` checks its permissions.
 
 `.rolecall-feedback.md` holds notes about improving Rolecall
@@ -65,6 +133,9 @@ already saved on another Track. When neither record has a posting URL, they
 compare the company and title because the skip has no ad text.
 **Save as Lead** on the Track page sets `filter_overruled`
 so Search rules leave that Lead alone.
+
+Version 5 adds the tables `application_forms`, `application_form_items` and
+`application_form_files` ([Form records](#form-records)). The step changes no existing row.
 
 `.rolecall-privacy-seen.json` records the warnings that the Owner has dismissed (see below), as
 `{"version": 1, "notes": [...], "leftovers": [...]}`. `notes` are the texts of notes about the
@@ -175,7 +246,7 @@ defined in `GLOSSARY.md`.
 │  ├─ general.md
 │  ├─ attached/                # the general CV file the Owner attached (see below)
 │  ├─ .previous/               # the CV version an MCP client last replaced (see below)
-│  └─ out/<name>/              # built CV PDFs
+│  └─ out/<name>/              # built CV PDFs; each one replaced is kept in its .previous/
 └─ jobs/
    ├─ roles.json               # optional role catalogue (see below)
    ├─ sweep-candidates.md      # raw Sweep output; not an Application (see below)
@@ -193,6 +264,35 @@ defined in `GLOSSARY.md`.
   a notice that the folder is a read-only archive.
 - `<track>` is where the folder was created. After that, the `track` key in `meta.yml` wins.
   Folders are never moved when the track changes.
+
+### What an import keeps apart from the records
+
+The import of a Workspace from before the database opens what v0.7.4 opened:
+
+- **Lines Rolecall does not use** in a `meta.yml`: each key this file does not give with a value
+  on its line, and a `followed_up` that is not a date (imported as unset). They stay in the file,
+  which the import and Rolecall never write. The Application page shows them word for word as
+  plain text, read from the file as it is now, so an edit to it shows there. The portable export
+  has them in `old_details` in `applications.json`. No MCP tool gives them. The value must be
+  one v0.7.4 could read: plain or in double quotes. A list, a map, a `|` or `>` block, single
+  quotes, `: ` in a plain value and any indented line under the key stop the import, as they made
+  v0.7.4 mark the record as damaged.
+- **A Track that `workspace.json` does not list** and a record names is added to the database
+  after the listed ones, before the role catalogue is read. `workspace.json` is not changed. A
+  name a Track may not have, one that differs from another only in capitals among them, still
+  stops the import, as does a Track only the role catalogue names.
+- **A folder under `jobs/` with no `meta.yml`** is left out, with its files as they are, and the
+  export holds them. One with `sent`, or a `sent.*` or `.submission-*` folder, stops the import:
+  its record was most likely lost. Hidden folders, `_archive` and `manual-sweeps` are neither named
+  nor exported.
+
+The first-open notice names the Tracks added, the folders left out and each `meta.yml` with
+lines that are not used: 20 of a kind, and the rest behind one line that opens them. The import
+writes these with its records to a preference `rolecall_import_notes-N`, where `PRAGMA
+application_id` gives N, so a setting of the Owner's with such a name stays theirs. The first
+open moves them into its own record (`import` in `first_open_backup`). No settings read holds
+either. A V1 build from before this reads the preference as a setting, which happens only after
+an open that stopped between the import and the notice.
 
 ### The Workspace lock
 
@@ -244,10 +344,13 @@ first 61 characters hold no `-`, the cut keeps the first 60. When nothing is lef
 | `out/*.pdf` | — | `build_documents` | built documents, upload-ready names |
 | `attached/<document>/<file>` | — | desktop app | a file the Owner attached to send ([Attached files](#attached-files)). `<document>` is `resume` or `cover-letter`, and each holds at most one file, under its own name. A current valid PDF counts toward Ready |
 | `.previous/<file>` | — | MCP server | `resume.md`, `jd.md`, `fit.md` or another file as it was before an MCP client last replaced it: one copy of each, private (`0700`, the file `0600`). A server's rewrite of its own text keeps the older copy. Not a Document: never read, listed or frozen into `sent/`. The Owner may copy a file back, or delete the folder |
-| `.submission-<attempt>/` | — | `browser_submission` | Private staging for the selected Resume and optional Cover letter PDFs. SQLite pins their digests and tracks the attempt. Keep this folder until reconciliation. Confirmation adds the manifest and renames the folder to `sent/` without copying unrelated drafts or attachments. |
-| `sent/` | — | every manual move to Applied: the Desktop app and the MCP server | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, `out/*.pdf` and `attached/`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it and warns |
+| `.previous/kept/<name>-<12 hex digits><ext>` | — | the store | a version that was in conflict with another program's save, or that a stopped change left (see **When another program saves the same file at the same moment**). Not read. The portable export leaves it out |
+| `.submission-<attempt>/` | — | `browser_submission` | Private staging for the selected Resume and optional Cover letter PDFs. SQLite pins their digests and tracks the attempt. Keep this folder until reconciliation. Confirmation copies the PDFs the reviewed form record lists to `sent/`, under the names the Owner reviewed, with the form record and the manifest, then removes this folder. It copies no unrelated drafts or attachments. An attempt approved before form records existed sends every prepared PDF. When the Owner submitted the form themselves (`owner_submitted`), only the PDFs the employer received are copied to `sent/`, with the form record, and this folder is removed once the Application is Applied. Until then an empty `owner-submitted/` folder in it stops the form being submitted again. |
+| `sent/` | — | every manual move to Applied: the Desktop app and the MCP server | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, the newest built PDF per Document, `form-record.md` when the Application has a [form record](#form-records), any other unclassified `out/*.pdf` files and `attached/`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it when it has the same documents and no application ID is given, and otherwise renames it to `sent.earlier-*` first and says so |
 | `sent.tmp-*/` | — | as `sent/` | `sent/` while it is being copied. Only a crash leaves one; never read, safe to delete |
 | `sent.undone-<YYYY-MM-DD>/` | — | desktop app (undo of → Applied) | a `sent/` renamed aside when the move that made it is undone, so the next real Applied freezes a fresh `sent/`. `-2`, `-3`… when taken. Not read |
+| `sent.earlier-<YYYY-MM-DD>/` | — | a move to Applied | a `sent/` with other documents than the ones sent now, renamed whole before the new one is made. The undo of that move puts it back. `-2`, `-3`… when taken. The Owner is told |
+| `sent.unfinished-<YYYY-MM-DD>/` | — | a move to Applied, or `browser_submission` | a `sent/` made by a move that failed at its database commit, or that `browser_submission` found with no submission of its own, or found changed since it made it. `-2`, `-3`… when taken. The Owner is told |
 
 `jd.md` has no front matter. Older folders may still have it, and readers ignore it.
 
@@ -265,9 +368,14 @@ an Application folder, and `cv/attached/` for the general CV. Each folder holds 
   one starting with a dot, or starting or ending with a space; and a Windows device name
   (`CON`, `NUL`, `COM1`…).
 - **Copy, not a link:** attaching copies the file in. Replacing or removing deletes only that
-  copy, never the Owner's original or anything in `sent/`. Application PDFs retain
+  attached file, never the Owner's original or anything in `sent/`. Application PDFs retain
   their original filenames, contents and draft sources in Document history. Restore
   adds a new version to the slot.
+- **The general CV's older files:** the general CV has no Document history. When the desktop app
+  replaces or removes its file, a copy goes to `cv/attached/.previous/` first, as
+  `<name>-<12 hex digits><ext>`, where the digits are from the contents. A name that anything else
+  has, such as a copy edited since, is left, and the new copy ends in `-2`. The Owner may copy one
+  back or delete the folder. An MCP client's change keeps the file in `deleted_items` instead.
 - **Reading:** only a regular file that meets the rules above counts, reached through no symlink.
   Anything else there is ignored, the hidden `.meta-*` file of a copy still being made included
   (a crash can leave one; it is safe to delete). If a crash leaves two files, the newest counts
@@ -278,7 +386,8 @@ an Application folder, and `cv/attached/` for the general CV. Each folder holds 
 
 ### `sent/manifest.yml`
 
-The record of one submission, written once with the copy. Browser confirmation checks its digest during recovery. A `sent/`
+The record of one submission, written once with the copy. Browser confirmation checks its digest during recovery and
+keeps the manifest it already saved. A `sent/`
 made before this file existed has none.
 
 ```yaml
@@ -297,8 +406,71 @@ files:
 ```
 
 `at` is the time of the `Applied` entry. `url`, `source` and the `salary_*` lines are
-`meta.yml`'s values at that moment, and `application_id` is the employer's reference supplied in Desktop or through MCP. A value that is not known has no line. `files` lists every
+`meta.yml`'s values at that moment, and `application_id` is the employer's reference supplied in Desktop or through MCP. `attempt` is the browser submission the Owner finished themselves (`owner_submitted`), so that a repeated call is matched to it; any other `sent/` has none. A value that is not known has no line. `files` lists every
 copied file by its path in `sent/` with its size; with none it is `files: []`.
+
+### A move that stopped
+
+A move to Applied and its undo change a folder and the database. They rename whole folders first,
+and the database commit decides. The database has the digest of every sent file, so a stop between
+the two leaves recorded files in a folder with another name. Opening the Workspace, or the next
+move to Applied, puts right only what the digests prove:
+
+- The folder that the database names is missing, and one `sent` or `sent.*` folder beside it has
+  exactly the recorded files. That folder gets the name back.
+- The same, but several folders have exactly the recorded files. They are one copy: one gets the
+  name back and the rest stay.
+
+A move to Applied also first puts back any file of the Application that a stopped save had taken out of its place
+(**When another program saves the same file at the same moment**), so that `sent/` has it.
+
+When a complete copy of the recorded files is in another folder, and `sent/` has other files or that
+folder has more in it or cannot be read in full, it is unclear what was sent. Rolecall chooses neither. The Owner is told which folder is which, and
+backups hold all of it. The next move to Applied keeps the old folders, gives the records to the
+folder that has their files, and makes a new `sent/`.
+
+Everything else also stays as it is, and the Owner is told which folder to look at: a sent file that
+was changed or is missing, and a `sent/` with no record. A Status or a date never decides, and no sent
+copy is deleted. The one exception is the unchanged `sent/` of a browser submission that never reached
+Applied: the PDFs it was copied from are still in `.submission-<attempt>/`. Undo gives back the records as they were before the move, or none. If a move to
+Applied finds the recorded files nowhere, their records go to a new `sent.earlier-*` name, where the
+files can be put back.
+
+Opening looks at whether each recorded file is there with the size its manifest gives, and reads the
+files only when that, or an unrecorded `sent.*` folder, gives a reason. Reading a sent file and saving
+a backup check every byte.
+
+A sent file that is missing or edited, with no complete copy beside it, still refuses an upgrade and
+a backup.
+
+### Form records
+
+What a client entered in an employer's form ([ADR 0027](../adr/0027-keep-a-record-of-each-browser-form.md)),
+in `rolecall.sqlite`. Only the `save_form_record` tool writes it. An Application has at most one.
+
+| Table | Holds |
+|---|---|
+| `application_forms` | the form's address, when it was last filled, its `revision` and what blocks it |
+| `application_form_items` | each question and consent box, in order. A question has an answer, a reason it is blank, or `not_kept`. A box is ticked, not ticked or `not_kept` |
+| `application_form_files` | the prepared PDFs attached: Document, name and SHA-256 digest |
+
+- **Sensitive answers.** An item is sensitive unless the client marks it as safe. Even then it
+  is sensitive when its key is a consent, declaration, diversity or common question, or when
+  its text plainly asks about visa or work rights, health, convictions, diversity or relatives.
+  Its answer is saved only when `FormAnswers.MayKeep` allows it and it is the answer
+  `form-answers.yml` holds under its key, apart from case, spacing and `true` for yes.
+  Otherwise only `not_kept` is saved: the question was answered.
+- **Consent boxes** are saved as ticked or not, agreement to a privacy policy and the
+  declaration that the answers are true included. A tick that itself answers a sensitive
+  question, such as "I have no convictions", is never saved.
+- **State** (`blocked`, `needs_answers`, `ready_for_approval`, `submitted`) is worked out from
+  the record, the browser submission and the Status, never stored.
+- The record is fixed once the form is approved or the Application was ever sent, even after a
+  move back to Draft. It is removed with its Application.
+- `sent/form-record.md` is the record as text when the Application became Applied. Backups carry
+  the tables, and the portable export has the record as `form` in `applications.json`.
+- An answer the Owner chose to save stays in the record if they later choose `always_ask`, until
+  the form is saved again.
 
 ### Documents state
 
@@ -321,9 +493,20 @@ The progress count tracks Markdown written and PDF current for each needed Docum
 `jd.md` and `gaps.md` are inputs and never counted. An unclear requirement is shown for
 review and the letter is still checked for readiness while it is unresolved.
 
-PDF names come from `build_documents`: `<Owner name> Resume <label>.pdf` and
-`<Owner name> <label> Cover Letter.pdf`. To classify a file, readers match `Resume` /
-`Cover Letter` in the name.
+`build_documents` names Application PDFs `resume-<company>.pdf` and
+`cover-letter-<company>.pdf`. When another Application past Lead is to the same company,
+the role title follows the company. The label uses lower-case letters, combining marks
+and numbers. Each run of spaces, punctuation or other characters becomes a single
+hyphen, with leading and trailing hyphens removed. This removes characters such as
+`< > : " | ? *` and control characters. The build refuses a label containing a slash,
+backslash or NUL. If the label is empty after trimming, it uses `application`.
+
+Earlier builds keep their names in `out/` and remain available for download and
+submission. A manual move to Applied freezes only the newest build of each Document.
+Readers identify the Document from the `resume-` or `cover-letter-` prefix or the
+legacy `Resume` and `Cover Letter` markers. `browser_submission` stages each PDF
+under its own name when it is safe for upload and identifies the Document.
+Otherwise it uses `Resume.pdf` or `Cover Letter.pdf`.
 
 ## `meta.yml`
 
@@ -517,8 +700,8 @@ Each entry is a flow map on one line:
 |---|---|---|
 | Desktop app | creates folders. Writes any key through Add / Edit (`next_step` and `contacts` included; Add and Edit have Location and Work arrangement, which write `location` and `work_arrangement`, and an empty one writes no key or empties it), `followed_up` when the Owner records a follow-up, and `close_reason` from Move or Edit. Appends any Status, and on Applied freezes `sent/`. Writes `jd.md` from Add / Edit, `notes.md`, `attached/` and `cv/attached/`; in `profile/master-profile.md`, the Contact table, one section, or one job, project or course at a time, keeping the rest byte for byte (it adds an expected section that is missing); `profile/projects.md`, `profile/writing-preferences.md` and `profile/phrasing-bank.md` as whole files from its built-in editor (see Profile: it makes one that is missing, in a `profile/` that is there); and in `workspace.json` the settings listed below | touch docs, `fit.md`, `out/`, anything else in `cv/`, or any other file in `profile/` |
 | `rolecall export` | nothing in the Workspace. Read-only. `export` writes only where the Owner's `--out` names | any file under the Workspace |
-| Agent (skills) | creates folders through MCP with `capture_lead` or `import_applications`. Import may copy the Owner's original notes into a new Application, never by hand. Writes `title` `company` `track` `url` `aggregator_url` `closes` `fit` `resume_only` `cover_letter_requirement` `posted` `posted_label` `applicants` `source` `jd_completeness`, and the `salary_*` keys with what the Owner says they gave, plus docs, `fit.md`, `follow-up.md`, `prep.md` and `answers.md`, and through MCP the four Profile files and professional facts, the form answers, and removing Documents and attached files (below), and any other detail of an Application, its Owner Interest and `notes.md`, and the settings `update_settings` takes, when the Owner asks in that session | append to `status_log`, except a new folder's first `Lead` entry (for `import_applications`, the entries of the Owner's own export, all `approx: true`), a rule dismissal the Owner confirmed after a `check_rules` dry run, a confirmed browser submission through `browser_submission` after explicit final approval, or when the Owner explicitly asks in that session; then it uses `move_application` (which also freezes `sent/` on Applied) |
-| MCP server (`rolecall mcp`), for an MCP client | what the Agent row allows, checked by the server: anything else is refused, a key added later included. `capture_lead` creates a folder with its first `Lead` entry and `added_by: agent`, and may also write what the ad says (`location`, `work_arrangement`, `recruiter`, `employment_type`, `term_months`, `extension`, `sponsorship`, `pay_*`, `currency`, `closes_unclear`, `search_query`), then only, and `filter_overruled: true` on that new folder when the Owner asked for an ad to be saved despite a Search rule or a likely duplicate. `update_application` patches the Agent row's keys except `fit`, which `set_fit` writes with `fit.md`, and `jd_completeness`, which `update_jd` writes with the `jd.md` it describes. `write_document` replaces `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`, `prep.md` or `answers.md`. `write_cv` writes `cv/<name>.md` (below), replacing one already there only when the call says `replace`, and keeping each text it replaces in `deleted_items`. `delete_track`, `delete_target_role`, `delete_cv`, the general CV file tools and `restore_deleted_item` delete and restore (below). The Profile tools write `profile/master-profile.md`, `projects.md`, `writing-preferences.md` and `phrasing-bank.md`, whole or one section at a time, retire and restore professional facts, and restore an earlier version of those files, each at the revision or version read, recording the version as the `Harness`'s (see Profile). `edit_application` writes every `meta.yml` key but `status_log`, `schema`, `added_by` and `filter_overruled`, `set_interest` the Owner's Interest and `edit_notes` `notes.md` (below, Application details over MCP). `write_document`, `update_jd`, `set_fit` and `write_cv` first copy the version they replace to `.previous/` beside it, and refuse the write when they cannot. `move_application` appends a Status and freezes `sent/` on Applied, requiring Ready documents unless explicitly forced. It dismisses only a Lead or Draft that has never been sent. `apply_rules` dismisses a Lead or Draft a Search rule rules out, with `filter_reason` and `filter_note`. `edit_source` adds, updates or removes one entry of `sources`. `update_settings` and `restore_setting` write only the settings `search_area`, `search_rules`, `sources`, `blockers`, `drop_default_blockers`, `letterWordCap`, `letterWordMin`, `keySkillsMin`, `keySkillsMax`, `resumePageTarget` and `templatePreset`, at the revision read, and a change that adds, changes or enables a Source only with `confirmed: true` (the server cannot verify the Owner asked). `check_listings` writes `listing` and `listing_checked` on a Lead. `record_manual_search` adds one new file under `jobs/manual-sweeps/` (below). `build_documents` builds an Application's PDFs into `out/` and appends `Draft` to a Lead or Shortlisted Application it builds (the `build_documents` row below); `build_cv` builds `cv/<name>.md` into `cv/out/<name>/` and appends no Status | any other key; `status_log` except through `capture_lead`, `move_application`, `apply_rules` and `build_documents` (`Draft` only); any other file in `profile/` but `form-answers.yml`, or private context; `_archive/`; anything reached through a symlink |
+| Agent (skills) | creates folders through MCP with `capture_lead` or `import_applications`. Import may copy the Owner's original notes into a new Application, never by hand. Writes `title` `company` `track` `url` `aggregator_url` `closes` `fit` `resume_only` `cover_letter_requirement` `posted` `posted_label` `applicants` `source` `jd_completeness`, and the `salary_*` keys with what the Owner says they gave, plus docs, `fit.md`, `follow-up.md`, `prep.md` and `answers.md`, and through MCP the four Profile files and professional facts, the form answers, and removing Documents and attached files (below), and any other detail of an Application, its Owner Interest and `notes.md`, and the settings `update_settings` takes, when the Owner asks in that session | append to `status_log`, except a new folder's first `Lead` entry (for `import_applications`, the entries of the Owner's own export, all `approx: true`), a rule dismissal the Owner confirmed after a `check_rules` dry run, a confirmed browser submission through `browser_submission` after explicit final approval, a prepared one the Owner says they submitted themselves (`owner_submitted`), or when the Owner explicitly asks in that session; then it uses `move_application` (which also freezes `sent/` on Applied) |
+| MCP server (`rolecall mcp`), for an MCP client | what the Agent row allows, checked by the server: anything else is refused, a key added later included. `capture_lead` creates a folder with its first `Lead` entry and `added_by: agent`, and may also write what the ad says (`location`, `work_arrangement`, `recruiter`, `employment_type`, `term_months`, `extension`, `sponsorship`, `pay_*`, `currency`, `closes_unclear`, `search_query`), then only, and `filter_overruled: true` on that new folder when the Owner asked for an ad to be saved despite a Search rule or a likely duplicate. `update_application` patches the Agent row's keys except `fit`, which `set_fit` writes with `fit.md`, and `jd_completeness`, which `update_jd` writes with the `jd.md` it describes. `write_document` replaces `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`, `prep.md` or `answers.md`. `write_cv` writes `cv/<name>.md` (below), replacing one already there only when the call says `replace`, and keeping each text it replaces in `deleted_items`. `delete_track`, `delete_target_role`, `delete_cv`, the general CV file tools and `restore_deleted_item` delete and restore (below). The Profile tools write `profile/master-profile.md`, `projects.md`, `writing-preferences.md` and `phrasing-bank.md`, whole or one section at a time, retire and restore professional facts, and restore an earlier version of those files, each at the revision or version read, recording the version as the `Harness`'s (see Profile). `edit_application` writes every `meta.yml` key but `status_log`, `schema`, `added_by` and `filter_overruled`, `set_interest` the Owner's Interest and `edit_notes` `notes.md` (below, Application details over MCP). `write_document`, `update_jd`, `set_fit` and `write_cv` first copy the version they replace to `.previous/` beside it, and refuse the write when they cannot. `move_application` appends a Status and freezes `sent/` on Applied, requiring Ready documents unless explicitly forced. It dismisses only a Lead or Draft that has never been sent. `apply_rules` dismisses a Lead or Draft a Search rule rules out, with `filter_reason` and `filter_note`. `edit_source` adds, updates or removes one entry of `sources`. `update_settings` and `restore_setting` write only the settings `search_area`, `search_rules`, `sources`, `blockers`, `drop_default_blockers`, `letterWordCap`, `letterWordMin`, `keySkillsMin`, `keySkillsMax`, `resumePageTarget` and `templatePreset`, at the revision read, and a change that adds, changes or enables a Source only with `confirmed: true` (the server cannot verify the Owner asked). `check_listings` writes `listing` and `listing_checked` on a Lead. `save_form_record` writes the Application's form record. `record_manual_search` adds one new file under `jobs/manual-sweeps/` (below). `build_documents` builds an Application's PDFs into `out/` and appends `Draft` to a Lead or Shortlisted Application it builds (the `build_documents` row below); `build_cv` builds `cv/<name>.md` into `cv/out/<name>/` and appends no Status | any other key; `status_log` except through `capture_lead`, `move_application`, `apply_rules` and `build_documents` (`Draft` only); any other file in `profile/` but `form-answers.yml`, or private context; `_archive/`; anything reached through a symlink |
 | the folder check (`check_workspace`, `rolecall doctor`) | nothing. Read-only: names a track or Application folder that is a symlink (`symlink, not read`; no reader follows a link, wherever it leads, so what is behind it is never opened), lists folders under `jobs/` without `meta.yml`, and, among Applications not Dismissed, an empty `jd.md`, a `fit` set while it is empty, a `url` that is a search page and a `url` another has. `rolecall doctor` shows its first five | any file |
 | `apply_rules` | appends `Dismissed` with `filter_reason` and `filter_note` to a Lead (a Draft only with `include_drafts`) a Search rule rules out | an Application with `filter_overruled: true`; an Application whose `status_log` shows it was ever sent; any other key; moving a folder |
 | `build_documents` | `out/`. Appends `Draft` only when the current Status is `Lead` or `Shortlisted` and the build produced PDFs | any other key or Status |
@@ -536,8 +719,8 @@ mode, and no mode relaxes a rule in this section.
 **Form answers, Documents and attached files through MCP** (ADR-0022), only when the Owner asks:
 
 - `set_form_answer` and `remove_form_answer` change one answer of `profile/form-answers.yml` at
-  the revision read, and keep every other line. A `consents`, `declarations` or `diversity`
-  answer needs the Owner's explicit instruction for that value (`confirmed: true`), as does a
+  the revision read, and keep every other line. A `consents`, `declarations`, `diversity` or
+  common question answer needs the Owner's explicit instruction for that value (`confirmed: true`), as does a
   `restore_profile_version` that would change one.
 - `delete_document` removes `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`,
   `prep.md`, `answers.md` or a built PDF in `out/`. `attach_file` and `remove_attached_file`
@@ -547,7 +730,7 @@ mode, and no mode relaxes a rule in this section.
 - `delete_track` needs `confirmed: true`, the Track's name and revision, and is refused while
   any Application uses the Track. `delete_target_role` and `delete_cv` need the revision read.
   `delete_cv` also removes the CV's PDF and DOCX files in `cv/out/<name>/`, and leaves
-  `cv/.previous/`.
+  `cv/.previous/` and `cv/out/<name>/.previous/`.
 - What these four kinds remove or replace is kept in `deleted_items` first, or nothing is
   removed, as is a Source `edit_source` removes. `restore_deleted_item` puts it back.
 
@@ -602,6 +785,7 @@ It reads an entry in its own box when the entry has this layout, which it also w
 **Dates:** 2022 – Present
 **Canonical title:** Software Engineer
 **Approved variants:** Backend Engineer, Platform Engineer
+**Work schedule:** Part-time
 
 - One thing done, which may wrap
   onto indented lines.
@@ -618,6 +802,28 @@ It reads an entry in its own box when the entry has this layout, which it also w
 
 - **Name** — What it is.
 ```
+
+Use a month and year (such as `Apr 2020`) or a year alone for each end of a date range.
+Use `Present` for an ongoing role. Mark part-time work with `**Work schedule:** Part-time`.
+To scope a stated figure, add an entry under `## Experience totals`:
+
+```markdown
+## Experience totals
+
+### Backend engineering
+
+**Years:** 6+
+**Roles:** Employer — Place | Another employer — Place
+```
+
+The optional Roles field lists full Experience headings separated by `|`. Omit it to include
+all roles. Rolecall counts overlapping months once, reports part-time months separately, and
+shows a range for year-only dates. The total is unchecked if any selected role has unreadable
+dates or if a named role has no matching Experience heading.
+
+When the Owner keeps an unsupported figure, Rolecall writes a
+`<!-- rolecall:keep-experience <fingerprint> -->` comment before the first section. This is an
+acknowledgement of the figure and covered dates. The fact gate excludes it from approved facts.
 
 Every part but the name may be left out. The layout is not required: an entry that holds
 anything else is kept as it is, and is edited as its own Markdown. That text may not hold a
@@ -706,11 +912,12 @@ unknown_policy: ask
 | `address` | `street`, `city`, `state`, `postcode`, `country` |
 | `phone` | `display`, and `compact` for forms that refuse spaces |
 | `links` | `linkedin`, `github`, `website` |
-| `work_rights` | `visa`, `needs_sponsorship` (`true` · `false`), `notice` |
-| `declarations` | any key. `default` is the Owner's answer to a standard declaration (conflict of interest, criminal record, background check) with no key of its own |
-| `consents` | `privacy_statement`, `marketing_opt_ins`: each `accept` · `decline` |
+| `work_rights` | `visa`, `visa_expiry`, `needs_sponsorship` (`true` · `false`), `notice` |
+| `declarations` | any key. `default` is the Owner's answer to a standard declaration (conflict of interest, criminal record, background check) with no key of its own. `criminal_convictions` is a common question (below), which `default` never answers |
+| `consents` | `privacy_statement`, `marketing_opt_ins`: each `accept` · `decline` · `always_ask` |
 | `diversity` | any key: only what the Owner chooses to give |
 | `questions` | any key: a recurring question no other section covers. The key names the question (`drivers_licence`), the value is the answer |
+| `answered` | `travel_plans`, `current_pay`: the day (`YYYY-MM-DD`) Rolecall saved that answer. Only Rolecall writes it |
 
 - Top level: `schema` (`1`; missing means 1), `flexible_work` (text) and `unknown_policy`,
   whose one value is `ask`.
@@ -724,6 +931,26 @@ unknown_policy: ask
   line and key. It never quotes an answer.
 - The reader returns `needs_sponsorship` as a boolean and every other answer as text. A blank
   answer is left out. A missing file is `not_found`.
+
+**Common questions.** Forms often ask these, and a client may not guess them. For each, the Owner
+chooses to save an answer, to be asked every time (the value `always_ask`), or to skip it, which
+saves nothing: `work_rights.visa_expiry`, `declarations.criminal_convictions`,
+`questions.travel_plans`, `questions.current_pay` and `consents.privacy_statement`.
+`questions.relatives_at_company` and `declarations.answers_true` are asked on each form and never
+saved through MCP.
+
+- The reader leaves out of `answers` every `always_ask` value, the `answered` days, a hand-written
+  answer to a question asked on each form, and travel plans or current pay saved 30 days ago or
+  more. Travel plans or pay with no `answered` day (written by hand) is out of date.
+- Saving or changing a common question's answer needs the Owner's explicit instruction
+  (`confirmed: true`), as does a `restore_profile_version` that would change one or its
+  `answered` day.
+- No restore, from Desktop or MCP, brings back an answer to a question asked on each form.
+- An answer switched to `always_ask` stays in the Profile history and in backups.
+- Whether an answer may be kept elsewhere, such as in a record of a form, is one check:
+  `FormAnswers.MayKeep` in `internal/store`. It says no for a question asked on each form or
+  marked `always_ask`, and for a consent, declaration, diversity or common question with no saved
+  answer. A [form record](#form-records) still says whether a consent box was ticked.
 
 ## `workspace.json` (read by the desktop app, which writes `tracks`, `search_area`, `search_rules`, `sources` and the gates)
 
@@ -1064,6 +1291,83 @@ export `create-profile` imported stays there untouched.
 - `cv/.previous/<name>.md` is a CV as it was before an MCP client last replaced it, by the rules
   of an Application's `.previous/`. It is not a CV either. Every replaced text, not only the
   last, is also in `deleted_items`.
+- `cv/out/<name>/.previous/` holds each PDF that a later build of that CV replaced, named as in
+  `cv/attached/.previous/`. The Owner may delete the folder.
+
+## Replacing and deleting files
+
+**Before Rolecall replaces or deletes a file of the Owner's, a confirmed copy of what it holds is
+where the Owner can get it back:** the Document history, `.previous/` or `deleted_items`. A copy is
+confirmed once the file, every folder from it up to the Workspace, and any database record that
+leads to it are flushed to disk. What was not copied, such as a link, a folder or a file that
+Rolecall does not know, is neither replaced nor deleted. `internal/store/replace.go` does this for every such file.
+
+| What the disk says to a folder flush | What Rolecall does |
+| --- | --- |
+| It is done | Goes on. |
+| It failed | Stops, and puts back what was there. If that fails too, the message says which file is in use and where the other one is. A file that was already deleted stays deleted: the message says that a power cut may undo it, and where its copy is. |
+| It has no such operation | An ordinary save goes on: the copy is as safe as that disk makes any file. A backup with any such folder says that it is not confirmed. An upgrade of the database format does not start, and an older update backup is not deleted. |
+
+A change that was made while a later step failed is **done, with a warning**. It is not made again,
+and an Undo of that kind is used up. A change of several files that stopped part way is **not
+finished**: the message says what is done, what is left, which copy has all of it and what to do
+next. Deleting a CV again after that goes on with the same deleted item. Restoring one says for each
+file whether it is back, not confirmed, not saved, or left because something else has its name.
+
+### When another program saves the same file at the same moment
+
+An Editor or a sync program does not take the Workspace lock, so it can save a file just as Rolecall
+replaces or deletes it. Rolecall keeps the file that really had the name and compares it with the one
+it expected. `internal/store/outside_save.go` does this for notes, job ads, Documents, attached files,
+CVs, built PDFs and the Undo of each.
+
+| Rolecall was | If the file is not the one expected |
+| --- | --- |
+| Replacing it | Rolecall saves its version. The other one goes to `.previous/kept/` beside it, as `<name>-<12 hex digits><ext>`. The change is done, with a warning that says so and gives that path. If a later step of the change fails, the message gives the path too. |
+| Replacing it, and it is now a link or a folder | It is put back, and nothing is changed. The message says so. A link is never moved, as it could lead elsewhere from another folder. |
+| Deleting it | It is put back, and nothing is deleted. The message says that the file changed. |
+| Making a new file, and one of that name appears | That file stays, and nothing is changed. For a new Application, Rolecall takes away only what it had made, and names the folder if that stays. |
+
+While this goes on, a folder `.rolecall-saving-<number>/` beside the file holds one of the versions,
+under its own name. If Rolecall stops there, the next opening of the Workspace, or the next change in
+that folder, clears it up:
+
+- **It deletes no file.**
+- **A file gets its name back** only when the folder shows that Rolecall had taken the name and not yet
+  filled it: the new file is still in `incoming/` there, and the name is free.
+- **Every other file goes to `.previous/kept/`.** That can be the older version, another program's, one
+  that was being deleted, or one that Rolecall had not finished saving. A notice names the folder: in
+  the app and to an AI client, as for privacy (above). Only the program that did it says so, until it closes.
+- **Anything else stays as it is.** Rolecall acts only on a folder with exactly the name and layout that
+  it makes, at a place and for a file name that it manages. If only the name is as Rolecall gives it, the
+  notice names the folder.
+
+Nothing else is put in `.previous/kept/`, so no CV, Document or older copy takes the place of a file
+there. The portable export leaves out `.previous/`, and so these copies too. They can be the only copy
+of what another program saved, so look there before you rely on an export.
+
+What the system does not give:
+
+- **A program that keeps the file open.** If it writes into the open file after Rolecall has compared
+  it, that text goes with the old file. Windows refuses to move a file that is open, unless the
+  program allows it.
+- **A later save.** All this is for the file that Rolecall replaces or deletes. Once Rolecall's file has
+  its name, a save by another program is an ordinary later save: it is in use, and Rolecall says nothing.
+  Only when the disk did not confirm Rolecall's file, so that it is to be taken back, does Rolecall look
+  again. It then leaves the later save, and says so. A save in the instant between that look and the
+  taking back goes to `.previous/kept/`, and the message gives the path.
+- **Windows, and disks that cannot swap two files.** Linux and macOS swap the two versions in one step
+  on their usual disks. Elsewhere there are two steps, and between them the name has no file. Rolecall's
+  own readers of that file wait for up to 3 seconds. Another program that looks then finds none. After a stop it
+  stays so until Rolecall clears up.
+- **Disks without locks.** Another computer may be at work there, so Rolecall leaves a
+  `.rolecall-saving-<number>/` folder alone until it is one hour old. Until then a file can be missing,
+  also after the Workspace is opened or the folder is changed.
+- **Disks with neither links nor a rename that never replaces,** such as exFAT on some systems.
+  Rolecall looks whether the name is free and then takes it. A file that another program makes between
+  the two is replaced, also by a new file of Rolecall's.
+- **Rolecall's own files.** The copies in `.previous/` and `.versions/`, the Sweep report and the logs
+  are written without this.
 
 ## `templates/` (optional document Template overrides)
 
@@ -1112,9 +1416,9 @@ letter case. The backup is never written.
 
 A disk that takes names differing only in letter case for one, such as a Mac's, follows the
 same rules for those clashes, and renames nothing else. Restore asks the disk. Two forms of
-one accented letter, which a Mac takes for one name, also stop the restore. A Save backup also
-holds `rolecall-backup-names.txt`, one quoted path to a line, so that restore can name a file
-lost in copying. The seal does not cover it and nothing is restored from it.
+one accented letter, which a Mac takes for one name, also stop the restore. A Save backup of an
+earlier release also holds `rolecall-backup-names.txt`, one quoted path to a line, so that restore
+can name a file lost in copying. The seal does not cover it and nothing is restored from it.
 
 ## Fixtures
 
@@ -1125,8 +1429,8 @@ tests both load it. Any change to this file updates the fixtures in the same com
 
 `fixtures/v0.11-workspace/` is a SQLite Workspace (version 3) exactly as v0.11.2 left it: two example
 Applications with stand-in PDFs, a Profile and a CV, imported by that release's `rolecall mcp`. It
-tests the upgrade to version 4. `fixtures/v0.12-workspace/` is the same Workspace after `main` at
-`d6db5f03`, just before v0.12, opened it: the last format before V1. It tests what V1 does with a
+tests the upgrade to version 5. `fixtures/v0.12-workspace/` is the same Workspace after `main` at
+`2041f6e4`, just before v0.12, opened it: the last format before V1. It tests what V1 does with a
 current Workspace it has never opened. Never open either in place or remake it with a newer Rolecall.
 
 `examples/workspace/` is the showcase: a fictional Owner with a complete Profile and CV, and
@@ -1149,15 +1453,20 @@ backup is saved before the mark, so a Workspace restored from it is backed up ag
 The preference that tells the Owner about it is `first_open_backup` for number 1, and
 `first_open_backup-2` and so on for the next ones. The first whose name is free is used, so a
 preference of the Owner's with such a name keeps its value. It has `backup` (where it was saved),
-`differs`, `not_held` (each with `path` and `why`), `more` (how many names were left out) and `seen`
-(the notice was dismissed). It means nothing in a database without the mark, and no settings read
+`earlier` (the newest whole backup from before an import or upgrade beside a folder with the
+Workspace's name, when `backup` was saved after one: nothing proves it is this Workspace's, and the
+notice says so),
+`differs`, `not_held` (each with `path` and `why`), `more` (how many names were left out),
+`unconfirmed` (its disk cannot confirm that it was saved) and `seen` (the notice was dismissed). It means nothing in a database without the mark, and no settings read
 holds it.
 
 The database is marked last. **What is marked equals what the backup holds, but for what this open
 made itself, and nothing is replaced that this open did not make.** Just before the mark:
 
 - The backup and every folder that changed are on disk. One failed folder sync stops the open, even
-  if a later one succeeds. Only a file system that has no such operation is let off.
+  if a later one succeeds. A file system that has no such operation is let off only when the open
+  replaces no record: an import, whose files stay, or a database already in this format. The notice
+  then has `unconfirmed`. An upgrade of the format stops instead.
 - Rolecall's files, and what links among them lead to, are compared with the backup. New files in
   `.versions` and `.rolecall-original` count as changes unless they are a copy the import made or a
   Document version the database records.
@@ -1166,7 +1475,9 @@ made itself, and nothing is replaced that this open did not make.** Just before 
   gives no change time, so there it is always read twice.
 - The database is the same file, and no other program has written in it.
 
-If any of these changed, opening starts again. After three tries it stops, unmarked. An import never
+If any of these changed, opening starts again. It starts again too when the only trouble with the
+backup is that files of Rolecall's changed while it was being saved, such as an Editor's temporary
+file that went. After three tries it stops, unmarked. An import never
 replaces a database, folder or backup that another program made meanwhile: it starts again or stops.
 It also stops at a `rolecall.sqlite-wal` or `-journal` without its database. One that appears as the
 database is published stops it too: the database goes back to `.rolecall-original`, and both stay.
@@ -1198,19 +1509,40 @@ connected. Both update metadata files are ignored by the Workspace’s `.gitigno
 
 ### The first backup
 
-It is the whole Workspace folder, with `rolecall.sqlite` as one consistent copy and two files more:
+It is a whole backup. **Save backup**, the backup before a later upgrade of the database format and an
+update backup are whole backups too: each is the whole Workspace folder, with `rolecall.sqlite` as
+one consistent copy and two files more:
 
 - `rolecall-backup-files.txt` lists every file, folder and link that was there, with its SHA-256 or
   where it leads, and why the backup does not hold it in full, if it does not. Its last line is the
   SHA-256 of the rest. An Owner's file with the name of either of these two is stored under another,
   which its line gives. Restore checks every line, and names what the backup lacks and any file the
   list does not have.
+  A backup lists every name and kind (file, folder, link, other) in the folder before it copies
+  anything, and adds what each later reading sees. Each one it does not hold as that kind it names,
+  even one that was moved or removed meanwhile; such a line may be under a name the backup holds as
+  no folder, or not at all. If it is Rolecall's, the backup is not saved. Only these go unnamed, by
+  their exact names and where Rolecall makes them: `.meta-<digits>` files at the root and in its
+  folders, `sent.tmp-<8 hex>` folders directly in an Application folder and `.rolecall-import-`, `-versions-`
+  or `-db-<digits>` folders at the root, each with what is in it, and what every backup leaves out
+  (below).
+  Rolecall does not open a folder with a `rolecall-backup.sha256` at its root, so restore gives an
+  Owner's file of that name the name `rolecall-backup.sha256.yours`, or one like it that is free, and
+  says so.
 - `rolecall-backup.sha256` holds the seal that every release checks, when an older release would
   restore the backup in full. Otherwise it starts `Rolecall backup v2`: an older release refuses it,
   and restore refuses it without the list.
 
-**This version refuses the first open when the backup cannot hold in full what is Rolecall's**, even
-if v0.12 opens that Workspace. The message names the file, says that nothing was changed and says
+Every whole backup leaves out Rolecall's lock and update-in-use files while they are empty, SQLite's
+working files (a journal that is left is kept as `unapplied-sqlite-journal.bin`, or a name like it
+that is free), `.rolecall-update-id` and `.rolecall-privacy-seen.json`. A Save backup copies the
+activity log and feedback notes after the other files, as they grow while Rolecall runs. It takes the
+database snapshot under the Workspace lock and copies the files without it, and fails when one of
+Rolecall's parts changed meanwhile. It names to the Owner every file it does not hold in full. Restore
+also names the files of the list's `differs` lines, as missing or as changed.
+
+**This version refuses a whole backup, and so the first open, when the backup cannot hold in full
+what is Rolecall's**, even if v0.12 opens that Workspace. The message names the file, says that nothing was changed and says
 what to do. Rolecall's are the parts of the Workspace in this file, and anything at the folder's root
 whose name starts with `.rolecall`, `rolecall`, `.previous` or `.meta-`, ignoring case. What stops it:
 
@@ -1218,10 +1550,13 @@ whose name starts with `.rolecall`, `rolecall`, `.previous` or `.meta-`, ignorin
 - a link out of the folder, or to something the backup does not hold in full
 - anything that is not a file, folder or link
 - a path that would be too long in the backup
+- a name or a size that the backup's disk cannot store, or a name that it cannot tell from another there
 
-The Owner's other files never stop it: the list says what the backup lacks. Nor does a submitted file
-that is missing or was edited, which the backup keeps as it was found. An upgrade is stricter: a
-database of version 3 or earlier, so of v0.11 or before, does not open while such a file differs from
+The Owner's other files never stop it: the list says what the backup lacks. What is in a folder that cannot be stored is
+listed as not held too, and never put in another folder of a like name. Nor does a submitted file
+that is missing or was edited, when this is the first open, which keeps it as it was found. A Save
+backup and an update backup refuse such a file. An upgrade is stricter: a
+database of version 4 or earlier, so from before v0.12, does not open while such a file differs from
 its record, as in v0.12.
 
 A later try uses an earlier backup again when it holds exactly what is there, restore would accept

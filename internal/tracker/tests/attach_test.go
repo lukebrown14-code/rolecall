@@ -137,6 +137,7 @@ func TestUndoOfAnAttachedFileThatMovedOn(t *testing.T) {
 	t.Parallel()
 	b := newMoveBench(t)
 	b.add("role", store.StatusDraft, "")
+	b.add("zinc", store.StatusDraft, "")
 	slot := b.slot("role", store.AttachedResume)
 	b.attach(slot, "Mine.pdf", "mine")
 	other, err := store.OpenWorkspace(b.root)
@@ -158,6 +159,13 @@ func TestUndoOfAnAttachedFileThatMovedOn(t *testing.T) {
 		t.Errorf("file = %q, %d undos", got, b.UndoCount())
 	}
 	b.attach(slot, "Mine.pdf", "mine")
+	// The newest records stay: a database without them is an older copy, which refuses every write.
+	if _, _, err := other.Attach(b.slot("zinc", store.AttachedResume), u, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.store.Exclusively(t.Context(), func(*store.Store) error { return nil }); err != nil { // sees them
+		t.Fatal(err)
+	}
 	b.remove("role")
 	if u := b.undo1(); !u.Gone || u.Wrote || u.Attached == nil {
 		t.Errorf("undo in a deleted folder = %+v, want Gone", u)
@@ -184,6 +192,24 @@ func TestUndoOfAnAttachedFileCanBeTriedAgain(t *testing.T) {
 	if got := b.file(slot); got != "One.pdf: 1" {
 		t.Errorf("after the retry: %q", got)
 	}
+}
+
+// An undo that was made and not confirmed is used up: the next Undo reaches the change before it.
+func TestAnUndoThatIsNotConfirmedIsUsedUp(t *testing.T) {
+	t.Parallel()
+	b := newMoveBench(t)
+	a := b.add("role", store.StatusLead, "")
+	b.move(a, store.StatusDraft)
+	slot := b.slot("role", store.AttachedResume)
+	b.attach(slot, "One.pdf", "1")
+	b.lost = "One.pdf"
+	res, err := b.Undo()
+	if !store.Made(err) || !res.Items[0].Wrote || b.UndoCount() != 1 {
+		t.Fatalf("Undo = %+v, %v with %d left", res, err, b.UndoCount())
+	}
+	b.lost = ""
+	b.undo1()
+	b.wantStatus("role", store.StatusLead)
 }
 
 // Moves and attached files share one stack, and an undone Applied sets aside the attached

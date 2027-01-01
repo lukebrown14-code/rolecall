@@ -19,10 +19,13 @@ exercise the whole flow.
 | PDF output | [Document pipeline](documents/pipeline.go) | [Templates](../plugin/templates/) and [build tests](documents/tests/) |
 | Job search and ad collection | [Sweep](sweep/run.go) | [Sources](sweep/sources.go) and [search settings](desktop/screens/settings_search.go) |
 | Follow-ups and deadlines | [Scheduling](schedule/) | [Today](tracker/today.go) and [Stats](reporting/report.go) |
+| Replacing or deleting a file safely | [Confirmed copies](store/replace.go) | [Another program's save at the same moment](store/outside_save.go) |
 | Workspace creation, migration or backup | [Setup](store/workspace_init.go), [migration](store/cutover.go) and [backup](store/backup.go) | [Recovery screen](desktop/screens/recovery.go) |
+| What happens when another program replaces the database or old records | [Database](store/database_file.go) and [old records](store/old_records.go) | [Notices](desktop/screens/templates/shared/replaced-files.html) |
 | Proof that an upgrade loses nothing | [Comparison](testenv/upgrade/compare.go) | [Old Workspaces](../fixtures/old-releases/README.md) |
 | Live refresh | [Filesystem watcher](watch/watch.go) | [Server events](desktop/screens/live_refresh.go) and [browser updates](desktop/screens/static/live-refresh.js) |
 | How a release is signed and trusted | [Release signature](releasesig/releasesig.go) | [Signer](../cmd/rolecall-update-signer/main.go), [update check](desktop/screens/update_prepare.go) and [release workflow](../.github/workflows/release.yml) |
+| Browser submissions and form records | [Submission](store/submission.go) and [form record](store/form_record.go) | [MCP form record tools](mcp/form_record_tools.go) and the [submit guide](../plugin/skills/rolecall/references/submit.md) |
 | AI tools | [MCP tool registration](mcp/tools.go) | [Plugin workflows](../plugin/skills/rolecall/) and [tool reference](../docs/reference/mcp.md) |
 
 ## Naming and tests

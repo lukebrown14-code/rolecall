@@ -120,6 +120,7 @@ type workspaceLock struct {
 	// waited is set once the write whose turn it is has had to wait for another program, and
 	// yieldUntil is when this Store next asks. Only the writer whose turn it is reads or sets them.
 	waited     bool
+	noLocks    bool // the disk has none, as the last writer found
 	yieldUntil time.Time
 	// looked, which only tests set, runs in open between the look at the path and the open.
 	looked func()
@@ -237,6 +238,9 @@ func (s *Store) holdingLock(ctx context.Context, change func(*Store) error) erro
 	if err := s.refuseIfUpgraded(); err != nil {
 		return err
 	}
+	if err := s.refuseIfReplaced(); err != nil {
+		return err
+	}
 	// The last look before the change: a caller told that it was cancelled can rely on
 	// nothing having been written.
 	if ctx.Err() != nil {
@@ -244,7 +248,7 @@ func (s *Store) holdingLock(ctx context.Context, change func(*Store) error) erro
 	}
 	held := *s
 	held.locked = true
-	return change(&held)
+	return held.settleDatabase(change(&held))
 }
 
 // exclusively is Exclusively for a method that has no context to wait by.
@@ -267,7 +271,9 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 	if ctx.Err() != nil {
 		return nil, l.failure(ctx.Err())
 	}
-	ctx, cancel := context.WithTimeoutCause(ctx, l.wait, ErrLocked)
+	callers, limited := ctx.Deadline()
+	own := time.Now().Add(l.wait)
+	ctx, cancel := context.WithDeadlineCause(ctx, own, ErrLocked)
 	defer cancel()
 	select {
 	case l.turn <- struct{}{}:
@@ -291,6 +297,7 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 		<-l.turn
 		return nil, err
 	}
+	l.noLocks = noLocks
 	release = func() {
 		if !noLocks {
 			// Looked at while the lock is still had, so whoever is in line is still there.
@@ -307,8 +314,16 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 	}
 	// Opening and asking for the lock can take long, and the caller may have cancelled, or the
 	// time limit passed, meanwhile.
-	if ctx.Err() != nil {
-		err := l.failure(context.Cause(ctx))
+	reason := context.Cause(ctx)
+	// On a computer that stalled, the clock can pass a limit before ctx is told. The caller's
+	// own limit is not a wait in vain, which would refuse the next write too.
+	if now := time.Now(); reason == nil && limited && callers.Before(own) && !now.Before(callers) {
+		reason = context.DeadlineExceeded
+	} else if reason == nil && !now.Before(own) {
+		reason = ErrLocked
+	}
+	if reason != nil {
+		err := l.failure(reason)
 		l.failed(err)
 		release()
 		return nil, err

@@ -29,10 +29,22 @@ func (f sentFS) CreateTemp(d, p string) (store.AtomicFile, error) {
 	return os.CreateTemp(d, p)
 }
 func (f sentFS) Rename(a, b string) error {
+	if strings.Contains(b, ".rolecall-saving-") { // on its way: only a name in use counts
+		return os.Rename(a, b)
+	}
+	return f.place(a, b, os.Rename)
+}
+
+func (f sentFS) RenameNew(a, b string) error { return f.place(a, b, store.OSFiles{}.RenameNew) }
+
+func (f sentFS) Swap(a, b string) error { return f.place(a, b, store.OSFiles{}.Swap) }
+
+// place gives a file a name that is in use.
+func (f sentFS) place(a, b string, rename func(string, string) error) error {
 	if f.failRename != "" && filepath.Base(b) == f.failRename {
 		return errors.New("injected rename")
 	}
-	return os.Rename(a, b)
+	return rename(a, b)
 }
 func (f sentFS) Remove(p string) error                     { return os.Remove(p) }
 func (f sentFS) MkdirAll(p string, mode os.FileMode) error { return os.MkdirAll(p, mode) }
@@ -258,17 +270,20 @@ func TestRecordSentTightensLooseDrafts(t *testing.T) {
 	}
 }
 
-// An existing sent/ is never touched, and Move says it made none.
-func TestMoveKeepsAnExistingSent(t *testing.T) {
+// An existing sent/ with other documents is renamed whole, and Move says where it is.
+func TestMoveSetsAnotherSentAside(t *testing.T) {
 	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{"resume.md": "new", "sent/resume.md": "earlier"})
 	s := openWorkspace(t, root)
 	r, err := s.Move(folder, store.StatusApplied, time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC))
-	if err != nil || !r.Wrote || r.MadeSent {
-		t.Fatalf("Move = %+v, %v; want wrote, no sent made", r, err)
+	if err != nil || !r.Wrote || !r.MadeSent || r.SetAside != "sent.earlier-2026-02-01" {
+		t.Fatalf("Move = %+v, %v; want the earlier copy set aside", r, err)
 	}
-	if got := sentTree(t, folder); !equalTree(got, map[string]string{"resume.md": "earlier"}) {
-		t.Fatalf("sent/ = %v", got)
+	if got := fileText(t, filepath.Join(folder, "sent", "resume.md")); got != "new" {
+		t.Errorf("sent/resume.md = %q", got)
+	}
+	if got := everyFile(t, filepath.Join(folder, r.SetAside)); !equalTree(got, map[string]string{"resume.md": "earlier"}) {
+		t.Fatalf("%s = %v", r.SetAside, got)
 	}
 }
 

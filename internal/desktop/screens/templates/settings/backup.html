@@ -1,12 +1,12 @@
 {{define "settings-backup"}}
 <section class="setting">
 <h3 class="setting-label">Back up</h3>
-<p class="setting-why">A full copy you can restore from: your Profile, Applications, files and history. Choose a new folder outside the Workspace, and keep the whole of it.</p>
+<p class="setting-why">A full copy you can restore from: your Profile, Applications, history and every other file in the Workspace folder. It names anything it cannot hold. Choose a new folder outside the Workspace, and keep the whole of it.</p>
 <form class="backup-form" id="f-backup" hx-post="{{path "/settings/backup"}}" hx-target="#backup-result">
 <fieldset aria-label="Back up">
 {{template "backup-path-field" (index . "backup-destination")}}
 <button type="submit" class="button-outline">Save backup</button>
-<p id="backup-result" role="status"></p>
+<div id="backup-result" role="status"></div>
 </fieldset>
 </form>
 </section>
@@ -18,7 +18,7 @@
 {{template "backup-path-field" (index . "restore-source")}}
 {{template "backup-path-field" (index . "restore-destination")}}
 <button type="submit" class="button-outline">Restore a copy</button>
-<p id="restore-result" role="status"></p>
+<div id="restore-result" role="status"></div>
 </fieldset>
 </form>
 </section>
@@ -35,8 +35,8 @@
 
 {{define "settings-privacy"}}
 <section class="setting">
-<h3 class="setting-label">Who can read your files</h3>
-{{range .}}<p class="setting-why">{{.}}</p>
+<h3 class="setting-label">Who can read your files, and sent copies to check</h3>
+{{range .}}<p class="setting-why exact">{{.}}</p>
 {{end -}}
 </section>
 {{end}}
@@ -62,13 +62,20 @@
 <span{{if not .Field}} class="error-text"{{end}}>{{.Message}}</span>
 {{end}}
 
+{{define "backup-result"}}<p class="exact">{{.Says}}</p>
+{{range .Folded}}<details>
+<summary>{{.Says}}: {{len .Names}} names</summary>
+<ul class="exact">{{range .Names}}<li>{{.}}</li>{{end}}</ul>
+</details>
+{{end}}{{end}}
+
 {{define "settings-migrate"}}
 <section class="setting">
 <h3 class="setting-label">Use the default Workspace folder</h3>
-<p class="setting-why">Finish edits and pause AI clients first. Rolecall saves a backup in ~/.rolecall/backups and verifies a copy in ~/.rolecall/workspace. Your original stays open. Git history stays behind.</p>
+<p class="setting-why">Finish edits and pause AI clients first. Rolecall saves a backup in ~/.rolecall/backups and verifies a copy in ~/.rolecall/workspace. Your original stays open. Every file in the Workspace folder is copied, and any that cannot be is named.</p>
 <form class="backup-form" hx-post="{{path "/settings/backup/migrate"}}" hx-target="#migration-result" hx-disabled-elt="find button">
 <button type="submit" class="button-outline">Copy to default folder</button>
-<p id="migration-result" role="status"></p>
+<div id="migration-result" role="status"></div>
 </form>
 </section>
 {{end}}

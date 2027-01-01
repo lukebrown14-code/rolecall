@@ -82,12 +82,12 @@ func (a *app) saveProfileFile(t *template.Template) http.HandlerFunc {
 		var edit store.ProfileFileEdit
 		undo := a.undoLog.changeOf(undoTarget{setting: part.id()}, func() (string, undoFunc) {
 			edit, err = a.workspace.WriteProfileFile(name, q.PostForm.Get("text"), doc.Revision())
-			if err != nil || !edit.Changed() {
+			if err != nil && !store.Made(err) || !edit.Changed() {
 				return "", nil
 			}
 			return "Profile · " + part.Name + " saved", a.profileFileUndo(name, edit)
 		})
-		if err != nil {
+		if err != nil && !store.Made(err) {
 			refuse(w, t, part.id(), errors.New(profileFileRefusal(name, err)))
 			return
 		}
@@ -95,20 +95,21 @@ func (a *app) saveProfileFile(t *template.Template) http.HandlerFunc {
 		if !edit.Changed() {
 			message = "No changes to " + part.Name
 		}
-		a.answerProfile(w, t, url.Values{profileFileParam: {name}}, feedback{Message: message, Undo: undo})
+		a.answerProfile(w, t, url.Values{profileFileParam: {name}}, feedback{Message: message + a.warning(err), Undo: undo})
 	}
 }
 
 // profileFileUndo takes back a write to one of the files, to the exact bytes it replaced.
 func (a *app) profileFileUndo(name string, edit store.ProfileFileEdit) undoFunc {
 	return func() (string, error) {
-		if err := a.workspace.PutProfileFileBack(name, edit); err != nil {
-			if errors.Is(err, store.ErrProfileFileChanged) {
-				return "", lostUndo("Profile · Not undone · " + profileDir + name + " changed since.")
-			}
-			return "", errors.New("Profile · Not undone · " + a.problem(err))
+		err := a.workspace.PutProfileFileBack(name, edit)
+		switch {
+		case err == nil, store.Made(err):
+			return "", err
+		case errors.Is(err, store.ErrProfileFileChanged):
+			return "", lostUndo("Profile · Not undone · " + profileDir + name + " changed since.")
 		}
-		return "", nil
+		return "", errors.New("Profile · Not undone · " + a.problem(err))
 	}
 }
 

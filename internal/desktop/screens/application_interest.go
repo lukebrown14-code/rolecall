@@ -49,6 +49,9 @@ func (a *app) saveInterest(t *template.Template) http.HandlerFunc {
 		switch {
 		case errors.Is(err, store.ErrInvalidInterest), errors.Is(err, store.ErrInterestChanged):
 			v.Problem = err.Error()
+		case store.Made(err):
+			v.Problem = a.problem(err)
+			a.changedNow(a.id(r.Folder))
 		case err != nil:
 			v.Problem = "Owner Interest could not be saved."
 		default:

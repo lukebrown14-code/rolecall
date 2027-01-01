@@ -6,7 +6,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -14,29 +13,10 @@ import (
 // A backup copied to a disk that takes two names differing only in letter case for one has
 // lost a file before Rolecall sees it. Restore says which, and why.
 
-// backupNamesFile lists the files a Save backup saved, so that a lost one can be named. The
-// seal does not cover it, and nothing is restored from it.
+// backupNamesFile lists the files a Save backup of an earlier release saved, so that a lost one can
+// be named. The seal does not cover it, and nothing is restored from it. A backup with a list of its
+// own (backupListName) needs none.
 const backupNamesFile = "rolecall-backup-names.txt"
-
-// writeBackupNames saves backupNamesFile in the backup at stage.
-func writeBackupNames(stage string) error {
-	files, err := workspaceFiles(stage, "", sealedNames...)
-	if err != nil {
-		return err
-	}
-	var names []string
-	for rel := range files {
-		if !strings.HasSuffix(rel, string(filepath.Separator)) {
-			names = append(names, filepath.ToSlash(rel))
-		}
-	}
-	slices.Sort(names)
-	var list strings.Builder
-	for _, name := range names {
-		list.WriteString(strconv.Quote(name) + "\n")
-	}
-	return writeNew(filepath.Join(stage, backupNamesFile), []byte(list.String()))
-}
 
 // lostByCase says that name is missing because of other.
 func lostByCase(name, other string) string {

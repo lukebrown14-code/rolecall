@@ -229,6 +229,8 @@ func TestToolErrorsBecomeCodesWithPathOnlyMessages(t *testing.T) {
 		{"unreadable file", &fs.PathError{Op: "open", Path: missing, Err: fs.ErrPermission}, mcp.ExternalFailed, missing + ": cannot be accessed"},
 		{"a rename that failed", &os.LinkError{Op: "rename", Old: secret, New: missing, Err: fs.ErrPermission}, mcp.ExternalFailed, missing + ": cannot be written"},
 		{"a Workspace in use", &os.PathError{Op: "lock", Path: "/ws/.rolecall-lock", Err: store.ErrLocked}, mcp.Refused, "/ws/.rolecall-lock: another program is still writing to the Workspace, so the change was not made. Wait a moment and retry"},
+		{"a database replaced meanwhile", fmt.Errorf("%s: %w", secret, store.ErrDatabaseReplaced), mcp.Refused, store.ErrDatabaseReplaced.Error()},
+		{"a database replaced during the save", fmt.Errorf("%s: %w", secret, store.ErrReplacedMeanwhile), mcp.ExternalFailed, store.ErrReplacedMeanwhile.Error()},
 		{"a Workspace upgraded meanwhile", fmt.Errorf("%s: %w", secret, store.ErrUpgradedWhileOpen), mcp.Refused, "Rolecall was updated while this session was open, so nothing was changed. Ask the Owner to reconnect the Rolecall MCP server or restart the AI client, then retry"},
 		{"a linked lock", &os.PathError{Op: "lock", Path: "/ws/.rolecall-lock", Err: store.ErrLinked}, mcp.Refused, "/ws/.rolecall-lock: is a symlink, and Rolecall writes only to the Workspace's own files"},
 		{"a file edited meanwhile", &os.PathError{Op: "write", Path: missing, Err: store.ErrReplacedChanged}, mcp.Refused, missing + ": changed while it was being replaced, so it was left as it is; read it again"},

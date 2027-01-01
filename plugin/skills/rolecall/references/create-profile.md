@@ -71,14 +71,29 @@ invent values. Use the field names and Contact table rules in `SCHEMA.md` so bot
 reader and Plugin Contact reader can read it. Keep headings as `## Contact` and other top-level
 Profile sections as `## ` headings.
 
-For every Experience, record the employer, dates, approved title(s) and evidence-based bullets
-for the work and results. Keep skills, education, projects and other confirmed facts under clear
+For every Experience, ask for the start and end months and years. Accept years alone when the
+Owner prefers. Use month names and years for known months and `Present` for an ongoing role. Record the
+range on a `**Dates:**` line (for example, `Apr 2020 – Jun 2022`). Leave unknown dates blank. Record
+the employer, approved titles and evidence-based bullets for the work and results. Mark part-time
+work on a `**Work schedule:** Part-time` line.
+
+For each stated total, ask which Experience entries it covers. Under `## Experience totals`, add
+a named `###` entry with a `**Years:**` line (for example, `6+`). For a total covering specific roles,
+add a `**Roles:**` line with their full Experience headings separated by `|`. Omit the line to count
+all roles.
+Keep skills, education, projects and other confirmed facts under clear
 headings. Draft Projects for project facts when useful, and draft a Phrasing bank only from wording the Owner supplied or approved. Draft writing preferences from what the Owner states.
 
 Keep gaps and unresolved questions visible during drafting. Do not add estimates, inferred
 metrics, unapproved titles, or facts merely because they would make the Profile look complete.
 
 ## 3. Review and approve
+
+Call `check_experience_totals` with the proposed master Profile as `text`. Show the Owner the
+supported months or range for each figure, the part-time months, and any roles whose dates were
+unavailable. If a figure exceeds the maximum, show both figures and ask whether to revise or keep
+it. If the Owner keeps it, they can choose **Keep my figure** on the Desktop Profile after saving.
+Call without `text` to check a saved Profile and respect any decision already recorded there.
 
 Show the Owner the complete proposed Profile, including Contact and every Experience, and list
 any unanswered questions or conflicts. Ask the Owner to review the facts and approve the Profile.

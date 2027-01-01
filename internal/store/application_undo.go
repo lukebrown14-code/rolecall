@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,6 +35,15 @@ func (e EditFiles) Size() int { return len(e.Meta.data) + len(e.JD.data) }
 func (e EditFiles) Same(f EditFiles) bool {
 	return e.HasJD == f.HasJD && e.Meta.same(f.Meta) && (!e.HasJD || e.JD.same(f.JD))
 }
+
+// WithJD is e as an Edit left it that wrote data to jd.md.
+func (e EditFiles) WithJD(data []byte) EditFiles {
+	e.JD, e.HasJD = FileBytes{data: data, has: true}, true
+	return e
+}
+
+// WithoutJD is e for an Edit that did not write jd.md.
+func (e EditFiles) WithoutJD() EditFiles { return EditFiles{Meta: e.Meta} }
 
 // EditChangedError refuses the Undo of an Edit because File holds something other than what
 // the Edit left. Nothing was written.
@@ -93,9 +103,16 @@ func (s *Store) PutEditBack(folder string, before, after EditFiles) error {
 		}
 		blank := FileBytes{data: withoutKey(after.Meta.data, keyJDCompleteness), has: true}
 		jdBack := now.JD.same(before.JD)
+		var left error // of jd.md: once it is back the record follows, whether that is confirmed or not
+		if path := filepath.Join(folder, jdFile); jdBack && before.JD.has {
+			// An earlier try may have left it unconfirmed.
+			left = s.alreadySaved(path, keptInHistory)
+		} else if jdBack && after.JD.has {
+			left = s.confirmDeleted(path, keptInHistory)
+		}
 		switch {
 		case jdBack && now.Meta.same(before.Meta):
-			return nil // already undone
+			return left // already undone
 		case !now.Meta.same(after.Meta) && !now.Meta.same(blank):
 			return &EditChangedError{File: metaFile}
 		case !jdBack && !now.JD.same(after.JD):
@@ -105,12 +122,17 @@ func (s *Store) PutEditBack(folder string, before, after EditFiles) error {
 			if err := s.putBack(folder, metaFile, blank, now.Meta); err != nil {
 				return err
 			}
-			if err := s.putBack(folder, jdFile, before.JD, after.JD); err != nil {
-				return err
+			left = s.putBack(folder, jdFile, before.JD, after.JD)
+			if left != nil && !Made(left) {
+				return left
 			}
 			now.Meta = blank
 		}
-		return s.putBack(folder, metaFile, before.Meta, now.Meta)
+		err = s.putBack(folder, metaFile, before.Meta, now.Meta)
+		if err != nil && keptBoth(left) {
+			return withOther(&UnfinishedError{InUse: jdFile, Saved: true, Cause: err, Next: "The other fields are not back yet. Undo again"}, left)
+		}
+		return cmp.Or(err, left)
 	})
 }
 
@@ -136,7 +158,17 @@ func (s *Store) putBack(folder, name string, to, was FileBytes) error {
 		})
 		return err
 	}
-	path := filepath.Join(folder, name)
+	d, err := s.document(folder, name)
+	if err != nil {
+		return err
+	}
+	if !(FileBytes{data: d.before, has: d.before != nil}).same(was) {
+		return &EditChangedError{File: name}
+	}
+	if err := d.confirmKept(d.before); err != nil {
+		return err
+	}
+	path := d.file
 	unchanged := func(string) error {
 		data, err := readIfPresent(path)
 		if err != nil {
@@ -151,13 +183,20 @@ func (s *Store) putBack(folder, name string, to, was FileBytes) error {
 		if err := unchanged(""); err != nil {
 			return err
 		}
-		return s.fs().Remove(path)
+		if err := s.takeAway(path, keptInHistory, holding(was.data), func() error { return unchanged("") }); err != nil {
+			return err
+		}
+		return s.confirmDeleted(path, keptInHistory)
 	}
-	mode, err := preserveMode(path, privateFileMode)
+	old, err := readEarlier(path)
 	if err != nil {
 		return err
 	}
-	return atomicWriteIf(s.files, path, to.data, mode, unchanged)
+	mode := privateFileMode
+	if old != nil {
+		mode = old.mode
+	}
+	return s.exchange(path, to.data, mode, old, keptInHistory, unchanged)
 }
 
 // withoutKey is meta.yml without the top-level scalar key; every other byte stays.

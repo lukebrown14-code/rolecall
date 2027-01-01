@@ -34,7 +34,8 @@ func (b *durableBatch) dir(path string) {
 }
 
 // sync fsyncs every file, then every directory, so each file's data and its entry
-// survive power loss. Afterwards the batch is empty.
+// survive power loss. Afterwards the batch is empty. A disk that cannot flush a folder is let
+// off here: who must know whether a copy is confirmed asks confirmTree.
 func (b *durableBatch) sync() error {
 	b.mu.Lock()
 	files, dirs := b.files, b.dirs
@@ -44,7 +45,10 @@ func (b *durableBatch) sync() error {
 	if err := syncEach(slices.Compact(files), syncFile); err != nil {
 		return err
 	}
-	return syncEach(slices.Compact(dirs), osFiles{}.SyncDir)
+	return syncEach(slices.Compact(dirs), func(dir string) error {
+		_, err := confirmFolders(nil, dir)
+		return err
+	})
 }
 
 // syncFile fsyncs a regular file through a handle that may write, which every platform's
@@ -115,6 +119,17 @@ func (d deferredFiles) Rename(from, to string) error {
 	d.batch.dir(filepath.Dir(to))
 	return nil
 }
+
+func (d deferredFiles) RenameNew(from, to string) error {
+	if err := d.osFiles.RenameNew(from, to); err != nil {
+		return err
+	}
+	d.batch.file(to)
+	d.batch.dir(filepath.Dir(to))
+	return nil
+}
+
+func (deferredFiles) Swap(string, string) error { return errNoSwap }
 
 func (d deferredFiles) Mkdir(path string, mode os.FileMode) error {
 	if err := os.Mkdir(path, mode); err != nil {

@@ -157,7 +157,12 @@ const track = {
       field.value = "Robotics";
       resolve();
     });
-    document.querySelector('[hx-get$="/settings/track/new"]').click();
+    // A live refresh can have just drawn the button again: htmx loses a click it is not yet ready for.
+    (function click() {
+      const button = document.querySelector('[hx-get$="/settings/track/new"]');
+      if (button?.["htmx-internal-data"]?.initHash) button.click();
+      else setTimeout(click, 10);
+    })();
   })`,
   send: `void document.querySelector('#dialog input[name="name"]').form.requestSubmit()`,
 };

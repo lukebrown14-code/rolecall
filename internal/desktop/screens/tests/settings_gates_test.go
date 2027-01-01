@@ -7,6 +7,7 @@ import (
 )
 
 func TestSettingsDocumentsRowsAndWrites(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	page := s.get("/settings?page=documents")
 	// The fixture sets no lengths, so the defaults show, with their unit.
@@ -42,6 +43,7 @@ func TestSettingsDocumentsRowsAndWrites(t *testing.T) {
 
 // A range is refused as a whole when either end changed since the form was drawn.
 func TestSettingsGateOvertaken(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	row := settingRow(t, s.get("/settings?page=documents"), "letter-length")
 	if err := another(t, s.root).SetGate("letterWordMin", "200"); err != nil {
@@ -56,6 +58,7 @@ func TestSettingsGateOvertaken(t *testing.T) {
 }
 
 func TestResumeLengthInDocumentsSettings(t *testing.T) {
+	t.Parallel()
 	s := startMachineSettings(t)
 	says(t, s.post("/settings/gate", url.Values{"key": {"resume-length"}, "resumePageTarget": {"3"}}), "Saved · Resume length: 3 pages at most", "3-page resume")
 	says(t, s.post("/settings/gate", url.Values{"key": {"resume-length"}, "resumePageTarget": {"0"}}), "Enter a page target from 1 to 10")

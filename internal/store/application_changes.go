@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"maps"
+	"path/filepath"
 	"slices"
 )
 
@@ -185,7 +186,7 @@ func (s *Store) EditApplication(folder string, edit ApplicationEdit, reason stri
 
 // EditNotes replaces notes.md with data while it holds the revision was ("" for none),
 // first keeping the text it replaces. It returns the version kept, 0 when there was nothing
-// to keep, and the revision notes.md holds now.
+// to keep, and the revision notes.md holds now, both with an UnfinishedError too.
 func (s *Store) EditNotes(folder string, data []byte, was, reason string) (version int64, now string, err error) {
 	err = s.exclusively(func(s *Store) error {
 		if err := s.applicationRecord(folder); err != nil {
@@ -200,25 +201,21 @@ func (s *Store) EditNotes(folder string, data []byte, was, reason string) (versi
 		}
 		if before.has && bytes.Equal(before.data, data) {
 			now = was
-			return nil
+			return s.alreadySaved(filepath.Join(folder, notesFile), keptInHistory)
 		}
 		if before.has {
-			row, err := s.applicationRow(folder)
-			if err != nil {
-				return err
-			}
-			if version, err = s.keepChange(s.db, row.id, notesFile, before.data, reason); err != nil {
+			if version, err = s.keepNotes(folder, before, reason); err != nil {
 				return err
 			}
 		}
 		after := Notes{data: data, has: true}
 		now = after.Revision()
-		return s.writeNotes(folder, after, was)
+		return s.writeNotes(folder, after, was, keptInHistory)
 	})
-	if err != nil {
+	if err != nil && !Made(err) {
 		return 0, "", err
 	}
-	return version, now, nil
+	return version, now, err
 }
 
 // keepChange stores data, what a change to the Application appID replaced, as a version.

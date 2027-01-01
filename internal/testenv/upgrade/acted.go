@@ -523,7 +523,11 @@ func send(s *store.Store, pending submission) error {
 		return err
 	}
 	if pending.state == store.SubmissionPrepared {
-		if err := step(store.SubmissionRequest{Action: "approve", Approved: true}, "submit_once"); err != nil {
+		revision, err := reviewed(s, folder, pending)
+		if err != nil {
+			return err
+		}
+		if err := step(store.SubmissionRequest{Action: "approve", Approved: true, FormRevision: revision}, "submit_once"); err != nil {
 			return err
 		}
 	}
@@ -541,6 +545,9 @@ func send(s *store.Store, pending submission) error {
 	if err != nil || sent == nil {
 		return errors.Join(err, errors.New("nothing is recorded as sent"))
 	}
+	if record := slices.ContainsFunc(sent.Files, func(f store.SentFile) bool { return f.Path == "sent/form-record.md" }); pending.form && !record {
+		return errors.New("its form record is not kept with what was sent")
+	}
 	got := map[string]string{}
 	for _, file := range sent.Files {
 		if !strings.HasPrefix(file.Path, "sent/out/") {
@@ -557,6 +564,21 @@ func send(s *store.Store, pending submission) error {
 		got[file.Path] = sum(data)
 	}
 	return errors.Join(differences(differs("sent file", pending.files, got))...)
+}
+
+// reviewed is the revision of the form record an Owner approves. An attempt an older release
+// prepared has none, so the client first saves the form with every prepared file attached.
+func reviewed(s *store.Store, folder string, pending submission) (int64, error) {
+	if pending.form {
+		record, err := s.FormRecord(folder)
+		return record.Revision, err
+	}
+	documents := []string{store.AttachedResume}
+	if len(pending.files) > 1 {
+		documents = append(documents, store.AttachedCoverLetter)
+	}
+	record, err := s.SaveFormRecord(folder, store.FormContent{URL: "https://jobs.example.test/apply"}, documents, 0)
+	return record.Revision, err
 }
 
 func differences(found []string) []error {

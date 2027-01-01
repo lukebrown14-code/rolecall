@@ -773,6 +773,14 @@ body:has(.more-panel:popover-open) .masthead-more svg {
   overflow-wrap: anywhere;
 }
 
+/* Text that names files. Two spaces in a name stay two: with one it would be another's. */
+.exact,
+.exact li,
+.first-backup code,
+.first-backup li {
+  white-space: pre-wrap;
+}
+
 /* The frames. <main> fills the window under the masthead; each pane scrolls by itself. */
 
 main {
@@ -2772,4 +2780,10 @@ input:is([type="radio"], [type="checkbox"]) {
   .update-command code {
     flex-basis: 100%;
   }
+}
+
+/* meta.yml lines as written: every space stays, and a long line wraps. */
+.old-details {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

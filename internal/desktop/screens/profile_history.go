@@ -78,15 +78,19 @@ func (a *app) changeProfileRecord(t *template.Template) http.HandlerFunc {
 		was, _ := strconv.ParseInt(field("was"), 10, 64)
 		restore, _ := strconv.ParseInt(field("restore"), 10, 64)
 		c := store.ProfileChange{Action: field("action"), Kind: field("kind"), Text: field("text"), Source: field("source"), Application: field("application"), Reason: field("reason"), Was: was, Restore: restore}
-		if err := a.workspace.ChangeProfileRecord(c); err != nil {
+		err := a.workspace.ChangeProfileRecord(c)
+		if err != nil && !store.Made(err) {
 			message := "Check the text, source and Application. Your changes were not saved."
 			if errors.Is(err, store.ErrProfileChanged) {
 				message = "This version is unavailable. Refresh and try again."
 			}
+			if errors.Is(err, store.ErrFormRestoreOnForm) {
+				message = "That version holds an answer that is asked on each form and never saved. Your answers were not changed."
+			}
 			draw(w, t, "feedback", feedback{Message: message})
 			return
 		}
-		a.answerProfile(w, t, url.Values{paramView: {c.Kind}}, feedback{Message: "Profile updated"})
+		a.answerProfile(w, t, url.Values{paramView: {c.Kind}}, feedback{Message: "Profile updated" + a.warning(err)})
 	}
 }
 
@@ -102,7 +106,8 @@ const (
 // build may then fetch. It is the only writer of the trusted links.
 func (a *app) trustProfileLink(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, q *http.Request) {
-		if err := documents.TrustProfileLink(a.workspace, q.PostFormValue(profileLinkParam)); err != nil {
+		err := documents.TrustProfileLink(a.workspace, q.PostFormValue(profileLinkParam))
+		if err != nil && !store.Made(err) {
 			message := "That link could not be trusted. Your changes were not saved."
 			if errors.Is(err, documents.ErrNotProfileLink) {
 				message = "That link is no longer in the Profile, or is already trusted. Refresh and try again."
@@ -110,6 +115,6 @@ func (a *app) trustProfileLink(t *template.Template) http.HandlerFunc {
 			draw(w, t, "feedback", feedback{Message: message})
 			return
 		}
-		a.answerProfile(w, t, url.Values{paramView: {profileLinksView}}, feedback{Message: "Link trusted"})
+		a.answerProfile(w, t, url.Values{paramView: {profileLinksView}}, feedback{Message: "Link trusted" + a.warning(err)})
 	}
 }

@@ -106,6 +106,9 @@ func (h *undoHolder) run(n uint64) (label string, about undoTarget, err error) {
 	}
 	action, undo, about := h.action, h.undo, h.about
 	note, err := undo()
+	if store.Made(err) {
+		note, err = err.Error(), nil // it is undone, so it is not offered again
+	}
 	if err != nil {
 		var lost lostUndo
 		if errors.As(err, &lost) {

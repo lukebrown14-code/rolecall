@@ -20,6 +20,8 @@ const (
 	reasonChanged   = "changed"
 	reasonNotSaved  = "write_failed"
 	reasonCancelled = "cancelled"
+	// reasonUnconfirmed is a result that was written.
+	reasonUnconfirmed = "saved_but_disk_did_not_confirm"
 )
 
 type checkListingsInput struct {
@@ -33,7 +35,7 @@ type listingRow struct {
 	Title   string `json:"title,omitempty"`
 	Company string `json:"company,omitempty"`
 	State   string `json:"state" jsonschema:"live, gone, closed or unchecked"`
-	Reason  string `json:"reason,omitempty" jsonschema:"why it is unchecked; nothing was written"`
+	Reason  string `json:"reason,omitempty" jsonschema:"why it is unchecked and nothing was written; for another state, what to know of the write that was made"`
 }
 
 type checkListingsOutput struct {
@@ -79,7 +81,10 @@ func listingTools(w *writer, web sweep.Fetcher) []Tool {
 				row.State, row.Reason = found.State, found.Reason
 				if found.State != sweep.ListingUnchecked {
 					if reason := w.recordListing(ctx, row.ID, checks[i].url, found.State); reason != "" {
-						row.State, row.Reason = sweep.ListingUnchecked, reason
+						row.Reason = reason
+						if reason != reasonUnconfirmed {
+							row.State = sweep.ListingUnchecked
+						}
 					}
 				}
 			})
@@ -144,7 +149,7 @@ func (w *writer) listingsToCheck(ids []string, out *checkListingsOutput) ([]list
 }
 
 // recordListing writes what was found for the Lead id, whose ad was fetched from url. It
-// returns "" when it did, and otherwise why not.
+// returns "" when it did, and otherwise why not, or that the disk did not confirm it.
 func (w *writer) recordListing(ctx context.Context, id, url, state string) string {
 	same := false
 	err := w.exclusively(ctx, func(w *writer) error {
@@ -159,6 +164,8 @@ func (w *writer) recordListing(ctx context.Context, id, url, state string) strin
 	switch {
 	case errors.Is(err, errWriteCancelled):
 		return reasonCancelled
+	case store.Made(err):
+		return reasonUnconfirmed
 	case err != nil:
 		return reasonNotSaved
 	case !same:

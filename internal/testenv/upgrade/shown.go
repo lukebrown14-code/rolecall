@@ -45,7 +45,7 @@ func shownFacts(root string) (found facts, err error) {
 	}
 	found = facts{}
 	for _, read := range []func(*store.Store, facts) error{
-		shownApplications, shownProfile, shownSettings, shownCVs, shownRecords,
+		shownApplications, shownProfile, shownSettings, shownCVs, shownRecords, shownImportNotes,
 	} {
 		if err := read(s, found); err != nil {
 			return nil, err
@@ -100,6 +100,11 @@ func shownApplications(s *store.Store, f facts) error {
 			return err
 		}
 		f.set(notes.Text(), "notes", rel)
+		old, err := s.OldDetails(a.Folder)
+		if err != nil {
+			return fmt.Errorf("%s old details: %w", rel, err)
+		}
+		f.set(strings.Join(old, "\n"), "olddetails", rel)
 		submission, err := s.BrowserSubmission(a.Folder, store.SubmissionRequest{Action: "status"})
 		if err != nil {
 			return fmt.Errorf("%s submission: %w", rel, err)
@@ -107,9 +112,40 @@ func shownApplications(s *store.Store, f facts) error {
 		if submission.Attempt != "" {
 			f.set(entry(submission.State, submission.Attempt), "submission", rel)
 		}
+		if err := shownForm(s, f, a.Folder, rel); err != nil {
+			return fmt.Errorf("%s form: %w", rel, err)
+		}
 		if err := shownSent(s, f, a.Folder, rel); err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
+	}
+	return nil
+}
+
+// shownForm is the record of the employer's form, each value written as the database holds it.
+func shownForm(s *store.Store, f facts, folder, rel string) error {
+	record, err := s.FormRecord(folder)
+	if errors.Is(err, store.ErrNoFormRecord) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	bit := func(value *bool) string {
+		if value == nil {
+			return ""
+		}
+		return map[bool]string{false: "0", true: "1"}[*value]
+	}
+	f.set(entry(strconv.FormatInt(record.Revision, 10), record.URL, record.FilledAt, record.Blocked), "form", rel)
+	for _, q := range record.Questions {
+		f.add(entry("question", q.Question, q.Key, bit(q.Sensitive), q.Answer, q.Blank, "", bit(&q.NotKept), bit(&q.NeedsAnswer)), "form", rel, "items")
+	}
+	for _, c := range record.Consents {
+		f.add(entry("consent", c.Text, c.Key, bit(c.Sensitive), "", "", bit(c.Ticked), bit(&c.NotKept), bit(&c.NeedsAnswer)), "form", rel, "items")
+	}
+	for _, file := range record.Files {
+		f.add(entry(file.Document, file.Name), "form", rel, "files")
 	}
 	return nil
 }

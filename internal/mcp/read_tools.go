@@ -441,6 +441,13 @@ func checkWorkspace(s *store.Store) Tool {
 			for _, b := range broken {
 				out.Findings = append(out.Findings, workspaceFinding{Folder: b.Folder, Problem: b.Problem})
 			}
+			for _, record := range s.ChangedOldRecords() {
+				problem := "this old record file is not as Rolecall read it when it imported the Workspace, so the change is not in the records. Tell the Owner"
+				if record.Unread {
+					problem = "Rolecall cannot read this old record file or folder, so it cannot tell whether it changed since the import. The records do not depend on it. Tell the Owner"
+				}
+				out.Findings = append(out.Findings, workspaceFinding{Folder: record.Path, Problem: problem})
+			}
 			// A blocker entry no Sweep tool can read stops them all; say which.
 			var bad *store.RulesError
 			if _, err := s.AdBlockers(sweep.CompileBlockers); errors.As(err, &bad) {

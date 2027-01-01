@@ -29,6 +29,9 @@ var Compared = map[string]Table{
 	"application_contacts":        table("application_id position", "application_id position name role email url"),
 	"application_event_revisions": table("event_id revision", "event_id revision kind title at place contacts notes deadline outcome next_step"),
 	"application_events":          table("id", "id application_id"),
+	"application_form_files":      table("application_id document", "application_id document name digest"),
+	"application_form_items":      table("application_id position", "application_id position kind text answer_key sensitive answer blank ticked not_kept needs_answer"),
+	"application_forms":           table("application_id", "application_id revision url filled_at blocked"),
 	"application_sent_files":      table("path", "application_id path digest"),
 	"applications": table("id", "id folder track_id revision title company url aggregator_url closes fit posted posted_label applicants source "+
 		"filter_reason filter_note filter_overruled followed_up close_reason resume_only cover_letter_requirement location work_arrangement "+
@@ -61,6 +64,11 @@ var Compared = map[string]Table{
 // skipDetailsVersion is the schema version that gave skipped_ads its details, skipDetails.
 const skipDetailsVersion = 4
 
+// formsVersion is the schema version that added formTables, and the one this build makes.
+const formsVersion = 5
+
+var formTables = []string{"application_form_files", "application_form_items", "application_forms"}
+
 var skipDetails = strings.Fields("title company url skipped_on preferences_revision")
 
 // LeftOut is every table, or "table.column", that is not compared, and why.
@@ -75,14 +83,19 @@ func table(key, columns string) Table {
 // Intended is every change an upgrade makes on purpose, and why. The comparison allows these
 // and nothing else.
 var Intended = []struct{ Change, Why string }{
-	{"schema version 2 or 3 becomes 4", "the upgrade ladder (ADR-0018); v0.12 already has 4"},
+	{"schema version 2, 3 or 4 becomes 5", "the upgrade ladder (ADR-0018); v0.12 already has 5"},
 	{"the empty table deleted_items is added to a version 2 database", "version 3 keeps what an MCP client deletes (ADR-0023)"},
 	{"skipped_ads gains title, company, url, skipped_on and preferences_revision, each empty", "version 4 keeps what a Skipped ad was; an older release kept only its digest and the reason"},
+	{"the empty tables application_forms, application_form_items and application_form_files are added to a database before version 5", "version 5 keeps a record of each browser form (ADR-0027)"},
 	{"the database's application_id is set", "it records that this version has opened the Workspace (ADR-0025)"},
 	{"one first_open_backup preference is added, numbered by the application_id", "it tells the Owner where the backup before the upgrade is"},
 	{"rolecall.sqlite, .rolecall-original/ and .versions/ are added to a Workspace from before the database", "the import makes the database and keeps a copy of the records it read; no file of the Owner's is changed"},
-	{".rolecall-original/ is added to a Workspace with a database, legacy records and no such folder", "it marks the records as imported, so that losing the database does not import stale ones"},
+	{".rolecall-original/ is added to a Workspace with a database, legacy records and no such folder", "it marks the records as imported, so that losing the database does not import stale ones. changed-records.json in it notes those records as they are, to tell the Owner of a later change"},
 	{"restoring a backup sets an AI guardrail stored as allow to ask", "an old choice cannot return quietly (SCHEMA.md, ai_guardrails)"},
+	{"an import adds a Track an Application names and workspace.json does not list", "v0.7.4 showed such an Application; the first-open notice names the Track"},
+	{"an import leaves out a folder under jobs/ with no meta.yml and no sent files", "it is no Application (SCHEMA.md); its files stay, and the first-open notice names it unless it is hidden or reserved"},
+	{"the first_open_backup preference of an import also says what it added, left out and did not use", "it tells the Owner which, by file"},
+	{"a followed_up that is not a date is imported as unset", "it reads as unset (SCHEMA.md); its line stays in meta.yml and is shown with the other old details"},
 }
 
 // row is a row's values by column, each written with its type, so that NULL, an empty text
@@ -211,7 +224,7 @@ func rowDifferences(original Original, root string) []string {
 		return []string{"records: " + err.Error()}
 	}
 	var found []string
-	if ladder := (original.version == 2 || original.version == 3) && version == 4; version != original.version && !ladder {
+	if ladder := original.version >= 2 && original.version < formsVersion && version == formsVersion; version != original.version && !ladder {
 		found = append(found, fmt.Sprintf("records: schema version %d, was %d", version, original.version))
 	}
 	for _, name := range slices.Sorted(maps.Keys(original.rows)) {
@@ -221,7 +234,8 @@ func rowDifferences(original Original, root string) []string {
 	}
 	for _, name := range slices.Sorted(maps.Keys(now)) {
 		was, existed := original.rows[name]
-		if ladder := name == "deleted_items" && original.version == 2 && len(now[name]) == 0; !existed && !ladder {
+		step := name == "deleted_items" && original.version == 2 || original.version < formsVersion && slices.Contains(formTables, name)
+		if !existed && (!step || len(now[name]) != 0) {
 			found = append(found, "table "+name+": added")
 		}
 		for _, id := range slices.Sorted(maps.Keys(was)) {

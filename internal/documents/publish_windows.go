@@ -23,7 +23,7 @@ func pdfPublishError(err error, resumeUpdated bool) error {
 			Err:     err,
 		}
 	}
-	return unusable(err)
+	return halfPublished(err, resumeUpdated)
 }
 
 func pdfCleanupWarning(err error) string {

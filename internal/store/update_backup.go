@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/private"
@@ -30,6 +32,8 @@ type UpdateBackup struct {
 	path     string
 	identity string
 	prefix   string
+	// unconfirmed is true when the disk cannot confirm the backup. No older one then goes for it.
+	unconfirmed bool
 }
 
 // BackupForUpdate saves a fresh whole backup before any update files are fetched.
@@ -48,12 +52,7 @@ func (s *Store) BackupForUpdate(ctx context.Context) (UpdateBackup, error) {
 		if err != nil {
 			return err
 		}
-		dbPath := filepath.Join(root, databaseName)
-		info, err := os.Lstat(dbPath)
-		if err != nil {
-			return err
-		}
-		watch, err := watchDatabase(held.db, dbPath, info)
+		watch, err := watchDatabase(held.db, held.opened.path, held.opened.file)
 		if err != nil {
 			return err
 		}
@@ -61,12 +60,12 @@ func (s *Store) BackupForUpdate(ctx context.Context) (UpdateBackup, error) {
 		// Keep one retention set across database formats.
 		prefix := strings.TrimSuffix(backupPrefix(root, 0), "v0-") + "update-"
 		dest := prefix + time.Now().UTC().Format("20060102-150405.000000000-") + rand.Text()
-		saved, err := held.saveWholeBackup(dest, version, true, watch, identity)
+		saved, err := held.saveWholeBackup(dest, version, true, false, watch, identity)
 		if err != nil {
 			return err
 		}
 		held.noteBackup(saved.exposed)
-		backup = UpdateBackup{owner: s, path: dest, identity: identity, prefix: prefix}
+		backup = UpdateBackup{owner: s, path: dest, identity: identity, prefix: prefix, unconfirmed: saved.unconfirmed}
 		backup.retire(false)
 		return nil
 	})
@@ -116,6 +115,9 @@ func (b UpdateBackup) HandedOver(ctx context.Context) {
 // Retire only the excess checked copies of this Workspace and of this outcome.
 // Inaccessible or modified folders are left for the Owner.
 func (b UpdateBackup) retire(handedOver bool) {
+	if b.unconfirmed {
+		return
+	}
 	parent, stem := filepath.Dir(b.prefix), filepath.Base(b.prefix)
 	entries, err := os.ReadDir(parent)
 	if err != nil {
@@ -160,10 +162,20 @@ func isUpdateBackup(id, path, original string, handedOver bool) bool {
 	if err != nil || !slices.Equal(extra, []string{updateBackupMarker}) {
 		return false
 	}
-	for _, entry := range list.entries {
+	for name, entry := range list.entries {
 		stored := filepath.Join(path, filepath.FromSlash(entry.stored))
 		switch entry.kind {
 		case notHeld:
+			if entry.unstorable() {
+				if !list.isNothingNew(path, stored) {
+					return false
+				}
+				continue
+			}
+			// Under what the backup holds as no folder, there is nothing to look for.
+			if i := strings.LastIndex(name, "/"); i > 0 && list.entries[name[:i]].kind != heldFolder {
+				continue
+			}
 			if _, err := os.Lstat(stored); !errors.Is(err, os.ErrNotExist) {
 				return false
 			}
@@ -183,8 +195,41 @@ func isUpdateBackup(id, path, original string, handedOver bool) bool {
 	return err == nil
 }
 
+// isNothingNew reports that at, the place in backup of what its disk could not store, has nothing, or
+// what the backup holds under a name that the disk takes for the same one.
+func (l backupList) isNothingNew(backup, at string) bool {
+	info, err := identify(at)
+	if err != nil {
+		return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || badName(err)
+	}
+	for _, e := range l.entries {
+		if e.kind == notHeld {
+			continue
+		}
+		if held, err := identify(filepath.Join(backup, filepath.FromSlash(e.stored))); err == nil && os.SameFile(held, info) {
+			return true
+		}
+	}
+	return false
+}
+
+const updateBackupMarkHead = "Rolecall update backup v"
+
+// updateBackupMarkForm is the whole of what updateBackupMark writes.
+var updateBackupMarkForm = regexp.MustCompile(`\A` + updateBackupMarkHead + `2\n[A-Z2-7]+\n(?:[0-9a-f]{64}\n){3}(?:true|false)\n\z`)
+
+// isUpdateMark reports that name, in the backup at source, is an update backup's mark, not a file
+// of that name that someone else put there.
+func isUpdateMark(source, name string) bool {
+	if name != updateBackupMarker {
+		return false
+	}
+	data, err := readRegular(filepath.Join(source, name))
+	return err == nil && updateBackupMarkForm.Match(data)
+}
+
 func updateBackupMark(id, dest string, list, seal []byte, handedOver bool) []byte {
-	return fmt.Appendf(nil, "Rolecall update backup v2\n%s\n%x\n%x\n%x\n%t\n", id, sha256.Sum256([]byte(dest)), sha256.Sum256(list), sha256.Sum256(seal), handedOver)
+	return fmt.Appendf(nil, updateBackupMarkHead+"2\n%s\n%x\n%x\n%x\n%t\n", id, sha256.Sum256([]byte(dest)), sha256.Sum256(list), sha256.Sum256(seal), handedOver)
 }
 
 func (b UpdateBackup) retireOne(path string, handedOver bool) {

@@ -374,16 +374,18 @@ func (a *app) createAdd(w http.ResponseWriter, r *http.Request, t *template.Temp
 		return
 	}
 	folder, err := a.createLead(create)
-	if err != nil {
+	if err != nil && !store.Made(err) {
 		submits.release(nonce)
 		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, dialog: err.Error()}, nonce, from))
 		return
 	}
 	// The folder exists now, so a jd.md failure is said in the feedback rather than
 	// retried, which would make a second Lead.
-	message := "Added Lead · " + addDisplay(create)
+	message := "Added Lead · " + addDisplay(create) + a.warning(err)
 	if strings.TrimSpace(ad) != "" {
-		if err := a.workspace.WriteDocument(folder, "jd.md", []byte(strings.TrimSpace(ad)+"\n")); err != nil {
+		if err := a.workspace.WriteDocument(folder, "jd.md", []byte(strings.TrimSpace(ad)+"\n")); store.Made(err) {
+			message += " · " + err.Error()
+		} else if err != nil {
 			message += " · but its ad could not be saved"
 		}
 	}
@@ -400,7 +402,7 @@ func (a *app) createLead(create store.CreateFields) (string, error) {
 		return "", err
 	}
 	if len(tracks) == 0 {
-		if err := a.workspace.AddTrack(create.Track); err != nil {
+		if err := a.workspace.AddTrack(create.Track); err != nil && !store.Made(err) {
 			return "", err
 		}
 	}

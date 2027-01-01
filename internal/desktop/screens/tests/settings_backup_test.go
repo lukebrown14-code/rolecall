@@ -1,7 +1,10 @@
 package screens_test
 
 import (
+	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
@@ -95,6 +98,107 @@ func TestWorkspaceBackupDesktop(t *testing.T) {
 	says(t, restore(dest), "Restored")
 	if apps, err := openProduction(t, dest).Scan(); err != nil || len(apps) != 1 {
 		t.Fatal(apps, err)
+	}
+}
+
+// Save backup names the Owner's file it cannot hold, and Settings no longer says that a copy
+// leaves some behind.
+func TestSaveBackupNamesWhatItCannotHoldOnTheScreen(t *testing.T) {
+	t.Parallel()
+	root := restartWorkspace(t)
+	s := openProduction(t, root)
+	m := signedInMover(t, startWithStore(t, s), root)
+	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	put(t, filepath.Join(root, "certificate.txt"), "mine")
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "scans")); err != nil {
+		t.Skip("no links on this system", err)
+	}
+	backup := filepath.Join(t.TempDir(), "backup")
+	says(t, desktop.post("/settings/backup", url.Values{"destination": {backup}}),
+		"Backup saved", "does not hold these in full: scans (it is a link to", "rolecall-backup-files.txt")
+	if got, err := os.ReadFile(filepath.Join(backup, "certificate.txt")); err != nil || string(got) != "mine" {
+		t.Errorf("certificate.txt = %q, %v", got, err)
+	}
+	says(t, desktop.get("/settings?page=backup-and-export"), "every other file in the Workspace folder")
+}
+
+// The notice after an upgrade that stopped part way names the backup an older version can read.
+func TestTheFirstBackupNoticeNamesTheBackupFromBeforeAnUpgrade(t *testing.T) {
+	t.Parallel()
+	root := restartWorkspace(t)
+	s := openProduction(t, root)
+	m := signedInMover(t, startWithStore(t, s), root)
+	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	record := s.FirstOpenBackup()
+	// What a stopped upgrade records, with the one backup standing for both.
+	record.Earlier = record.Backup
+	record.More = 5
+	value, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec("UPDATE preferences SET value=? WHERE name='first_open_backup'", string(value)); err != nil {
+		t.Fatal(err)
+	}
+	list := filepath.Join(record.Backup, "rolecall-backup-files.txt")
+	says(t, desktop.get("/settings?page=backup-and-export"), "Rolecall cannot tell whether it is of this Workspace", "There are 5 more", list)
+}
+
+// A Workspace opened under the folder name of an earlier one is not told that the earlier one's
+// backup is its own.
+func TestAnotherWorkspaceUnderTheSameNameIsNotToldTheBackupIsItsOwn(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join(t.TempDir(), "workspace")
+	open := func() *store.Store {
+		t.Helper()
+		s, err := store.OpenWorkspace(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	copyFixture := func(name string) {
+		t.Helper()
+		if err := os.CopyFS(root, os.DirFS(filepath.Join("..", "..", "..", "..", "fixtures", name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copyFixture("v0.11-workspace")
+	first := open()
+	theirs := first.FirstOpenBackup().Backup
+	if err := errors.Join(first.Close(), os.RemoveAll(root)); err != nil {
+		t.Fatal(err)
+	}
+	// Another Workspace, already in this format and never opened here.
+	copyFixture("v0.11-workspace")
+	if err := open().Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{"DELETE FROM preferences WHERE name LIKE 'first_open_backup%'", "PRAGMA application_id=0"} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s := open()
+	t.Cleanup(func() { _ = s.Close() })
+	m := signedInMover(t, startWithStore(t, s), root)
+	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	page := desktop.get("/settings?page=backup-and-export")
+	says(t, page, theirs, "Rolecall cannot tell whether it is of this Workspace")
+	if strings.Contains(page, "use the backup saved before the update") {
+		t.Error("the notice claims another Workspace's backup")
 	}
 }
 
@@ -348,4 +452,54 @@ func TestPickerRejectsNetworkFolderBeforeUse(t *testing.T) {
 	for _, field := range []string{"restore-source", "backup-destination"} {
 		says(t, s.post("/settings/backup/pick?field="+field, nil), "Choose a local folder")
 	}
+}
+
+// With very many files the screen says how many and what to do, and folds the names away.
+func TestTheBackupScreensFoldAwayVeryManyNames(t *testing.T) {
+	t.Parallel()
+	root := restartWorkspace(t)
+	s := openProduction(t, root)
+	m := signedInMover(t, startWithStore(t, s), root)
+	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	elsewhere := t.TempDir()
+	var names []string
+	for i := range 25 {
+		names = append(names, fmt.Sprintf("link-%02d", i))
+		if err := os.Symlink(elsewhere, filepath.Join(root, names[i])); err != nil {
+			t.Skip("no links on this system", err)
+		}
+	}
+	backup := filepath.Join(t.TempDir(), "backup")
+	check := func(page, first string) {
+		t.Helper()
+		says(t, page, first, "25 files or folders", "<details>", "<summary>")
+		if count, details := strings.Index(page, "25 files or folders"), strings.Index(page, "<details>"); count > details {
+			t.Error("the count comes after the names")
+		}
+		for _, name := range names {
+			if !strings.Contains(page, "<li>"+name+" (") {
+				t.Errorf("%s is not listed", name)
+			}
+		}
+	}
+	check(desktop.post("/settings/backup", url.Values{"destination": {backup}}), "Backup saved")
+	check(desktop.post("/settings/restore", url.Values{"source": {backup}, "destination": {filepath.Join(t.TempDir(), "restored")}}), "Restored")
+}
+
+// A name is drawn as it is: with one space where it has two, it would be another file's.
+func TestTheBackupScreensKeepEverySpaceOfAName(t *testing.T) {
+	t.Parallel()
+	root := restartWorkspace(t)
+	s := openProduction(t, root)
+	m := signedInMover(t, startWithStore(t, s), root)
+	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "First  Aid.pdf")); err != nil {
+		t.Skip("no links on this system", err)
+	}
+	backup := filepath.Join(t.TempDir(), "backup")
+	says(t, desktop.post("/settings/backup", url.Values{"destination": {backup}}), `<p class="exact">`, "First  Aid.pdf (")
+	says(t, desktop.post("/settings/restore", url.Values{"source": {backup}, "destination": {filepath.Join(t.TempDir(), "restored")}}),
+		`<p class="exact">`, "First  Aid.pdf (")
+	// What keeps the spaces, here and in the notices of the first open and of privacy.
+	says(t, read(t, "../static/app.css"), ".exact,\n.exact li,\n.first-backup code,\n.first-backup li {\n  white-space: pre-wrap;\n}")
 }

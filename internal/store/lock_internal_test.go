@@ -176,6 +176,13 @@ var writers = map[string]func(s *Store, folder string) error{
 	"DismissFirstOpenBackup": func(s *Store, _ string) error {
 		return s.DismissFirstOpenBackup()
 	},
+	"DismissOldRecords": func(s *Store, _ string) error {
+		var keys []string
+		for _, record := range s.ChangedOldRecords() {
+			keys = append(keys, record.Key)
+		}
+		return s.DismissOldRecords(keys)
+	},
 	"DismissPrivacyNotes": func(s *Store, _ string) error {
 		return s.DismissPrivacyNotes()
 	},
@@ -218,12 +225,14 @@ var writers = map[string]func(s *Store, folder string) error{
 	"Move":           func(s *Store, f string) error { return only(s.Move(f, "Draft", lockDay)) },
 	"MoveWithID":     func(s *Store, f string) error { return only(s.MoveWithID(f, "Applied", lockDay, "REQ-1")) },
 	"RecordSent":     func(s *Store, f string) error { return s.RecordSent(sibling(f, "sent")) },
-	"SetAsideSent":   func(s *Store, f string) error { return setAside(s, f) },
-	"WriteDocument":  func(s *Store, f string) error { return s.WriteDocument(f, "resume.md", []byte("New.\n")) },
-	"SaveFetchedAd":  func(s *Store, _ string) error { return only(s.SaveFetchedAd([]byte("{}"))) },
-	"ReplaceJD":      func(s *Store, f string) error { return s.ReplaceJD(f, "# New\n", "full") },
-	"ReplaceFit":     func(s *Store, f string) error { return s.ReplaceFit(f, []byte("Fits.\n"), "Good") },
-	"EnsureNotes":    func(s *Store, f string) error { return s.EnsureNotes(f) },
+	"UndoMove": func(s *Store, f string) error {
+		return only(s.UndoMove(f, "Draft", lockDay, SentUndo{}))
+	},
+	"WriteDocument": func(s *Store, f string) error { return s.WriteDocument(f, "resume.md", []byte("New.\n")) },
+	"SaveFetchedAd": func(s *Store, _ string) error { return only(s.SaveFetchedAd([]byte("{}"))) },
+	"ReplaceJD":     func(s *Store, f string) error { return s.ReplaceJD(f, "# New\n", "full") },
+	"ReplaceFit":    func(s *Store, f string) error { return s.ReplaceFit(f, []byte("Fits.\n"), "Good") },
+	"EnsureNotes":   func(s *Store, f string) error { return s.EnsureNotes(f) },
 	"EditApplication": func(s *Store, f string) error {
 		return only(s.EditApplication(f, ApplicationEdit{Fields: map[string]string{"closes": "2026-12-01"}}, "test"))
 	},
@@ -363,11 +372,6 @@ var writers = map[string]func(s *Store, folder string) error{
 
 func sibling(folder, name string) string { return filepath.Join(filepath.Dir(folder), name) }
 
-// setAside has a sent/ to set aside first, made by hand so that it takes no lock.
-func setAside(s *Store, f string) error {
-	return only(s.SetAsideSent(sibling(f, "sent"), lockDay))
-}
-
 func attachOne(s *Store, f string) error {
 	u, err := ReadUpload("Mine.pdf", strings.NewReader("mine"))
 	if err != nil {
@@ -401,6 +405,14 @@ func prepare(t *testing.T, s *Store, name, folder string) {
 		}
 	}
 	switch name {
+	case "DismissOldRecords":
+		path := filepath.Join(s.root, legacyWorkspaceFile)
+		if err := os.WriteFile(path, []byte("{\"tracks\":[\"Later\"]}"), privateFileMode); err != nil {
+			t.Fatal(err)
+		}
+		if len(s.ChangedOldRecords()) == 0 {
+			t.Fatal("no old record to dismiss")
+		}
 	case "DismissPrivacyNotes":
 		s.NotePrivacy("a note about the disk", true)
 	case "SaveSkippedAd":
@@ -428,7 +440,6 @@ func prepare(t *testing.T, s *Store, name, folder string) {
 		}
 	}
 	path := map[string]string{
-		"SetAsideSent":   filepath.Join(sibling(folder, "sent"), "sent", "resume.md"),
 		"RemoveAttached": filepath.Join(folder, "attached", "resume", "Mine.pdf"),
 		"RemoveCVFile":   filepath.Join(s.root, cvDir, attachedDir, "Mine.pdf"),
 	}[name]
@@ -1200,4 +1211,32 @@ func takePlace(t *testing.T, s *Store) (release func()) {
 		t.Fatal(err)
 	}
 	return func() { leave(); _ = f.Close() }
+}
+
+// lateContext has a deadline that has passed and has not been told, as on a computer that stalled.
+type lateContext struct {
+	context.Context
+	end time.Time
+}
+
+func (c lateContext) Deadline() (time.Time, bool) { return c.end, true }
+
+// A caller's own time limit stops its write and no other: only a wait in vain for the lock
+// refuses the next one while Rolecall is closing.
+func TestACallersPassedLimitDoesNotRefuseTheNextWrite(t *testing.T) {
+	t.Parallel()
+	s, _ := lockBench(t)
+	s.Ending()
+	// The deadline passes while the lock file is opened. A Context of another type is told of it
+	// only by the clock.
+	ctx := lateContext{t.Context(), time.Now().Add(50 * time.Millisecond)}
+	s.lock.looked = func() { time.Sleep(100 * time.Millisecond) }
+	err := s.Exclusively(ctx, func(*Store) error { t.Error("the change ran"); return nil })
+	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrLocked) {
+		t.Errorf("Exclusively = %v, want the caller's own limit", err)
+	}
+	s.lock.looked = nil
+	if err := s.AddTrack("Next"); err != nil {
+		t.Error(err)
+	}
 }

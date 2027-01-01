@@ -98,6 +98,9 @@ type detailView struct {
 	Gap        document
 	Recent     []timelineEvent
 	Latest     *noteView
+	// OldDetails are the lines of meta.yml that Rolecall does not use, shown as plain text,
+	// or OldDetailsProblem why they cannot be read.
+	OldDetails, OldDetailsProblem string
 
 	// The other tabs: Doc is the tab's file, History the Activity tab's lines.
 	Doc     document
@@ -264,6 +267,11 @@ func (a *app) detail(r store.Application, env tracker.Env, ws workspaceFacts, sp
 	switch shown {
 	case tabOverview:
 		a.overview(d, r, history, env)
+		if lines, err := a.workspace.OldDetails(r.Folder); err != nil {
+			d.OldDetailsProblem = "meta.yml can’t be read. A link is not followed."
+		} else {
+			d.OldDetails = store.DocumentText(strings.Join(lines, "\n"))
+		}
 		if len(written) > 0 {
 			last := written[len(written)-1] // a note is added at the end
 			d.Latest = &noteView{Heading: last.Heading, Body: prose([]byte(last.Body))}
@@ -695,7 +703,7 @@ func (a *app) addNote(t *template.Template) http.HandlerFunc {
 		// tab's change in between must not leave the button naming the wrong one.
 		undo := a.undoLog.change(func() (string, undoFunc) {
 			before, wrote, err = a.workspace.AddNote(folder, env.Now.Format("2 Jan 2006"), v.Value, v.Was)
-			if err != nil {
+			if err != nil && !store.Made(err) {
 				return "", nil
 			}
 			return name(id, r) + " · Note added", func() (string, error) {
@@ -706,7 +714,11 @@ func (a *app) addNote(t *template.Template) http.HandlerFunc {
 				return "", nil
 			}
 		})
-		if err != nil {
+		message := "Note saved"
+		if store.Made(err) {
+			// The note is there. Saving it again would add it twice.
+			message += " · " + err.Error()
+		} else if err != nil {
 			v.Actions.Error = "notes.md could not be saved. Your note is kept here."
 			if errors.Is(err, store.ErrNotesChanged) {
 				if now, err := a.workspace.ReadNotes(r.Folder); err == nil {
@@ -718,7 +730,7 @@ func (a *app) addNote(t *template.Template) http.HandlerFunc {
 			return
 		}
 		a.changedNow(id)
-		draw(w, t, "feedback", feedback{Message: "Note saved", Undo: undo})
+		draw(w, t, "feedback", feedback{Message: message, Undo: undo})
 	}
 }
 

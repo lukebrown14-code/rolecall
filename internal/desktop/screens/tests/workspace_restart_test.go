@@ -308,10 +308,8 @@ func TestApplicationsIncomplete(t *testing.T) {
 	t.Parallel()
 	for name, extra := range map[string]string{
 		"invalid":          "  - {status: Invalid, at: 2026-10-01}\n",
-		"unknown":          "custom: kept\n",
 		"nested":           "contacts:\n  - {name: Sam, nickname: S}\n",
 		"duplicate nested": "next_step: {custom: x, custom: y}\n",
-		"bad date":         "followed_up: never\n",
 		"missing sent":     "", "track": "",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -322,7 +320,7 @@ func TestApplicationsIncomplete(t *testing.T) {
 			case "missing sent":
 				writeFile(t, filepath.Join(dir, "sent/manifest.yml"), "schema: 1\nat: 2026-10-01\nfiles:\n  - {path: resume.md, bytes: 10}\n")
 			case "track":
-				meta = strings.Replace(meta, "SWE", "Other", 1)
+				meta = strings.Replace(meta, "SWE", "Other/private", 1) // no Track may have the name
 			}
 			writeFile(t, filepath.Join(dir, "meta.yml"), meta)
 			if err := store.MigrateApplications(root); err == nil || !strings.Contains(err.Error(), "broken") {
@@ -364,11 +362,11 @@ func TestApplicationsCapture(t *testing.T) {
 		}
 	}
 	check()
-	if _, err = ws.SetAsideSent(folder, now); err != nil {
+	if _, err = ws.Move(folder, "Draft", now); err != nil {
 		t.Fatal(err)
 	}
-	if err = ws.RecordSent(folder); err != nil {
-		t.Fatal(err)
+	if r, err := ws.MoveWithID(folder, "Applied", now, "REF-1"); err != nil || !r.MadeSent || r.SetAside == "" {
+		t.Fatalf("Move = %+v, %v", r, err)
 	}
 	check()
 	if _, err = os.Stat(filepath.Join(folder, "meta.yml")); !errors.Is(err, os.ErrNotExist) {

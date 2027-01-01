@@ -107,9 +107,37 @@ func (a Application) BuiltPDFs(document string) []string {
 	return names
 }
 
-// pdfOf reports that a PDF's name says it is that Document's. It is never both: a company
-// or job title can hold the other's words, as in "Resume Writer".
+// CurrentBuiltPDF is the newest build of the given Document, or empty.
+func (a Application) CurrentBuiltPDF(document string) string {
+	switch document {
+	case AttachedResume:
+		return a.currentResumePDF
+	case AttachedCoverLetter:
+		return a.currentLetterPDF
+	}
+	return ""
+}
+
+// PDFsToFreeze lists the current builds and any unclassified PDFs copied on a manual move to Applied.
+func (a Application) PDFsToFreeze() []string {
+	var names []string
+	for _, name := range a.PDFs {
+		if name == a.currentResumePDF || name == a.currentLetterPDF ||
+			(!pdfOf(name, AttachedResume) && !pdfOf(name, AttachedCoverLetter)) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// pdfOf identifies the Document from the current prefix or the legacy naming convention.
 func pdfOf(name, document string) bool {
+	if strings.HasPrefix(name, "resume-") {
+		return document == AttachedResume
+	}
+	if strings.HasPrefix(name, "cover-letter-") {
+		return document == AttachedCoverLetter
+	}
 	stem := strings.TrimSuffix(name, filepath.Ext(name))
 	resume, letter := strings.Contains(stem, "Resume"), strings.Contains(stem, "Cover Letter")
 	if resume && letter {
@@ -146,7 +174,8 @@ type SentFile struct {
 	Attached   bool
 }
 
-// SentCopy lists sent/, or nil when the Application has none. Only regular files count.
+// SentCopy lists sent/, or nil when the Application has none. Only regular files count, and once
+// the Workspace is imported only those recorded as sent.
 func (s *Store) SentCopy(folder string) (*Sent, error) {
 	if err := s.application(folder); err != nil {
 		return nil, err
@@ -180,7 +209,7 @@ func (s *Store) SentCopy(folder string) (*Sent, error) {
 		return nil, err
 	}
 	for _, name := range pdfs {
-		if filepath.Ext(name) != pdfExt {
+		if !strings.EqualFold(filepath.Ext(name), pdfExt) {
 			continue
 		}
 		file := SentFile{Path: path.Join(sentDir, outDir, name), Name: name}
@@ -197,10 +226,20 @@ func (s *Store) SentCopy(folder string) (*Sent, error) {
 	}
 	documentOf := map[string]string{resumeFile: AttachedResume, coverLetterFile: AttachedCoverLetter}
 	for _, name := range top {
-		if slices.Contains(sentFiles, name) {
+		if name == formRecordFile || slices.Contains(sentFiles, name) {
 			sent.Files = append(sent.Files, SentFile{Path: path.Join(sentDir, name), Name: name, Document: documentOf[name]})
 		}
 	}
+	if !s.Imported() {
+		return sent, nil
+	}
+	records, err := sentRecords(s.db, s.relativePath(folder))
+	if err != nil || len(records) != 1 {
+		return nil, errors.Join(err, s.applicationRecord(folder))
+	}
+	sent.Files = slices.DeleteFunc(sent.Files, func(f SentFile) bool {
+		return records[0].digests[sentDir][strings.TrimPrefix(f.Path, sentDir+"/")] == nil
+	})
 	return sent, nil
 }
 
@@ -213,7 +252,7 @@ func regularNames(dir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(dir)
+	entries, err := readDir(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +271,13 @@ func (s *Store) sentAt(folder string) time.Time {
 	if err != nil {
 		return time.Time{}
 	}
-	for line := range strings.Lines(string(b)) {
+	return manifestTime(b)
+}
+
+// manifestTime is when a manifest says the Application was sent, or zero when it says none
+// that can be read.
+func manifestTime(manifest []byte) time.Time {
+	for line := range strings.Lines(string(manifest)) {
 		if value, ok := strings.CutPrefix(line, "at: "); ok {
 			at, _ := time.Parse(time.RFC3339, strings.Trim(strings.TrimSpace(value), `"`))
 			return at

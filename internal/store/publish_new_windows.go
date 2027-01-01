@@ -14,6 +14,15 @@ func publishNew(from, to string) error {
 	return whileInUse(func() error { return publishOnce(from, to) })
 }
 
+// swapNames is not on Windows. ReplaceFileW can keep the file it replaces under a backup name, but it
+// makes two renames too: its error ERROR_UNABLE_TO_MOVE_REPLACEMENT_2 is a stop between them, with no
+// file under the name. It also gives the new file the old one's access list and streams. A rename that
+// replaces is one step, but the file it replaces is gone.
+func swapNames(string, string) error { return errNoSwap }
+
+// renameFree is publishNew: Windows can do it on every disk.
+func renameFree(from, to string) error { return publishNew(from, to) }
+
 // publishOnce is publishNew for what can wait for another day: it gives up at once when anything
 // in from is open.
 func publishOnce(from, to string) error {

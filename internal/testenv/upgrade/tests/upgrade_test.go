@@ -26,7 +26,9 @@ const fixtures = "../../../../fixtures"
 const (
 	fullDatabase = "v0.11.2, every place filled"
 	fullLast     = "v0.12, every place filled"
-	fullFiles    = "before the database, every place filled"
+	// The same at version 4, as main wrote it before v0.12 kept form records.
+	beforeForms = "v0.12 before form records"
+	fullFiles   = "before the database, every place filled"
 	// Made from v0.7.4's, with Applications added that kept no Status history.
 	emptyHistories = "before the database, an empty Status history"
 )
@@ -53,6 +55,15 @@ func collected() map[string]func(testing.TB) string {
 		fixTimes(t, root)
 		return root
 	}
+	// What v0.7.4 opened and an import keeps apart from its records (#636).
+	for name, cases := range oldDetailWorkspaces() {
+		found[name] = func(t testing.TB) string {
+			t.Helper()
+			root := testenv.OldDetailsWorkspace(t, fixtures, cases...)
+			fixTimes(t, root)
+			return root
+		}
+	}
 	for name, folder := range releaseFolders {
 		found[name] = func(t testing.TB) string {
 			t.Helper()
@@ -61,6 +72,24 @@ func collected() map[string]func(testing.TB) string {
 			fixTimes(t, root)
 			return root
 		}
+	}
+	found[beforeForms] = func(t testing.TB) string {
+		t.Helper()
+		root := found[fullLast](t)
+		write(t, root, "DROP TABLE application_form_files", "DROP TABLE application_form_items", "DROP TABLE application_forms", "PRAGMA user_version=4")
+		fixTimes(t, root)
+		return root
+	}
+	return found
+}
+
+// allOldDetails names the Workspace with every one of testenv.OldDetailCases.
+const allOldDetails = "before the database, all four old details"
+
+func oldDetailWorkspaces() map[string][]string {
+	found := map[string][]string{allOldDetails: testenv.OldDetailCases}
+	for _, name := range testenv.OldDetailCases {
+		found["before the database, "+name] = []string{name}
 	}
 	return found
 }
@@ -194,7 +223,9 @@ func nothing(t *testing.T, what string, differences []string) {
 // a name missing here, or a folder missing, or a test that skips, fails.
 var oldReleases = []string{
 	"v0.7.4", "v0.8.0", "v0.9.0", "v0.10.1", "v0.11.2", "last release before V1", "without its recovery folder",
-	"before the database", fullDatabase, fullLast, fullFiles, emptyHistories,
+	"before the database", fullDatabase, fullLast, beforeForms, fullFiles, emptyHistories, allOldDetails,
+	"before the database, " + testenv.UnknownKeys, "before the database, " + testenv.OddFollowUp,
+	"before the database, " + testenv.UnlistedOnly, "before the database, " + testenv.NoRecord,
 }
 
 // failIfSkipped makes a skip of t a failure, so that a comparison which does not run cannot

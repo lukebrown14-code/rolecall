@@ -168,7 +168,7 @@ func entrySpan(e store.ProfileEntry) string {
 // entryAbout is the line under an entry's name.
 func entryAbout(e store.ProfileEntry, words entryWords) string {
 	if words.Titled {
-		return joined(e.Title, entrySpan(e))
+		return joined(e.Title, entrySpan(e), e.Schedule)
 	}
 	return joined(e.Place, entrySpan(e))
 }
@@ -195,7 +195,7 @@ func titlesSummary(e store.ProfileEntry) string {
 func entryValues(part string, e store.ProfileEntry) []string {
 	switch part {
 	case entryDetails:
-		return []string{e.Name, e.Place, e.From, e.To, strconv.FormatBool(e.Current), e.Text}
+		return []string{e.Name, e.Place, e.From, e.To, strconv.FormatBool(e.Current), e.Text, e.Schedule}
 	case entryTitles:
 		return append([]string{e.Title}, e.Variants...)
 	case entryPoints:
@@ -267,11 +267,11 @@ func (a *app) changeProfileEntry(t *template.Template) http.HandlerFunc {
 		}
 		after := store.ParseProfileEntries(kind, entries.Text()).List
 		undo, err := a.changeMaster(read, masterChange{id: c.saved(after), label: about, write: a.sectionWrite(read, part, entries.Text())})
-		if err != nil {
+		if err != nil && !store.Made(err) {
 			refuse(w, t, c.status(), errors.New(profileRefusal(err)))
 			return
 		}
-		a.answerProfile(w, t, at, feedback{Message: about, Undo: undo}, func(page *profilePage) {
+		a.answerProfile(w, t, at, feedback{Message: about + a.warning(err), Undo: undo}, func(page *profilePage) {
 			if c.do == entryAdd && page.Entries != nil {
 				page.Entries.openFirst()
 			}
@@ -429,6 +429,9 @@ func (c *entryChange) readDetails(e *store.ProfileEntry) error {
 		return nil
 	}
 	e.Place, e.From, e.To, e.Current = oneLine(c.form.Get("place")), oneLine(c.form.Get("from")), oneLine(c.form.Get("to")), c.form.Get("now") != ""
+	if c.words.Titled {
+		e.Schedule = oneLine(c.form.Get("schedule"))
+	}
 	if e.Current {
 		e.To = ""
 	}
@@ -463,7 +466,7 @@ func entryText(s string) string {
 func entryNow(part string, e store.ProfileEntry) string {
 	switch part {
 	case entryDetails:
-		return joined(e.Name, e.Place, entrySpan(e), e.Text)
+		return joined(e.Name, e.Place, entrySpan(e), e.Text, e.Schedule)
 	case entryTitles:
 		return joined(append([]string{e.Title}, e.Variants...)...)
 	case entryPoints:

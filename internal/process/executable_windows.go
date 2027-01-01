@@ -127,3 +127,13 @@ func registryString(hive registry.Key, path, name string) string {
 	}
 	return value
 }
+
+// OpenWindowsTarget opens a file or folder using its Windows shell association.
+func OpenWindowsTarget(path string) error {
+	target, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	verb, _ := windows.UTF16PtrFromString("open")
+	return windows.ShellExecute(0, verb, target, nil, nil, windows.SW_SHOWNORMAL)
+}

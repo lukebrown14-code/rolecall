@@ -29,6 +29,8 @@
 <div id="update-corner" data-card-url="{{path "/updates/card"}}" data-pop-up-url="{{path "/updates/pop-up"}}" data-after-open-url="{{path "/updates/after-open"}}" data-claim-url="{{path "/updates/notice/claim"}}" data-post-token="{{$.PostToken}}"></div>
 <div id="corner-pop-ups"></div>
 <div id="corner-announcement" role="status" class="visually-hidden"></div>{{end}}
+{{if .DatabaseReplaced}}{{template "database-replaced-notice"}}{{end}}
+{{with .OldRecords}}{{if .All}}{{template "old-records-notice" .}}{{end}}{{end}}
 {{with .FirstBackup}}{{template "first-backup-notice" .}}{{end}}
 {{with .PrivacyNotes}}{{template "privacy-notice" .}}{{end}}
 <main id="main" tabindex="-1">

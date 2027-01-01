@@ -40,7 +40,7 @@ var openingShapes = map[string]struct {
 }
 
 var backupSteps = map[string][]string{
-	"fresh": {"database copied", "files copied", "list and seal written", "backup read back", "backup about to be saved", "backup saved"},
+	"fresh": {"database copied", "files copied", "list and seal written", "backup read back", "backup about to be saved", "copy named", "backup saved"},
 	"reuse": {"database copied", "earlier backup matches", "earlier backup verified", "backup saved"},
 }
 
@@ -926,7 +926,7 @@ func TestAFolderThatCannotBeMadeDurableStopsTheMark(t *testing.T) {
 			}
 			want := []string{".", "workspace", ".rolecall-copy-*", ".rolecall-copy-*/profile", ".rolecall-copy-*/" + oneApplication}
 			if backup == "reuse" {
-				saved := "workspace-backup-v" + map[string]string{"current": "4", "import": "0"}[shape] + "-*"
+				saved := "workspace-backup-v" + map[string]string{"current": "5", "import": "0"}[shape] + "-*"
 				want = []string{".", "workspace", saved, saved + "/profile", saved + "/" + oneApplication}
 			}
 			for _, name := range want {

@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"errors"
 	"html/template"
 	"io"
@@ -125,7 +126,7 @@ type sentFiles struct {
 }
 
 // sentPlan is what a move to Applied would record for one Application. Kept means a sent/
-// is there already and nothing new is copied.
+// is there already: it stays when it has the same files.
 type sentPlan struct {
 	Kept     bool
 	Files    []sentFiles
@@ -135,9 +136,6 @@ type sentPlan struct {
 
 func sentPlanOf(a store.Application) sentPlan {
 	p := sentPlan{Kept: a.HasSent, NotReady: tracker.NeedsForce(a, store.StatusApplied)}
-	if p.Kept {
-		return p
-	}
 	coverage := tracker.CoverageOf(a)
 	p.Missing = missingNames(coverage)
 	documents := coverage.Documents
@@ -153,16 +151,14 @@ func sentPlanOf(a store.Application) sentPlan {
 		if d.Attached != nil {
 			files.Names = append(files.Names, store.DisplayText(d.Attached.Name)+" · attached")
 		}
-		for _, name := range a.BuiltPDFs(d.Document) {
-			if !listed[name] {
-				files.Names = append(files.Names, store.DisplayText(name)+" · built PDF")
-				listed[name] = true
-			}
+		if name := a.CurrentBuiltPDF(d.Document); name != "" {
+			files.Names = append(files.Names, store.DisplayText(name)+" · built PDF")
+			listed[name] = true
 		}
 		p.Files = append(p.Files, files)
 	}
 	other := sentFiles{Document: "Other PDFs"}
-	for _, name := range a.PDFs {
+	for _, name := range a.PDFsToFreeze() {
 		if !listed[name] {
 			other.Names = append(other.Names, store.DisplayText(name))
 		}
@@ -251,10 +247,8 @@ func (a *app) moveFormFor(now store.Application, values url.Values, refusal stri
 		f.Actions.Commit = "Mark as applied"
 		plan := sentPlanOf(now)
 		f.Sent = &plan
-		if !plan.Kept {
-			f.ApplicationID = &field{ID: "move-application-id", Name: fieldApplicationID, Label: "Employer’s application ID · optional",
-				Value: values.Get(fieldApplicationID)}
-		}
+		f.ApplicationID = &field{ID: "move-application-id", Name: fieldApplicationID, Label: "Employer’s application ID · optional",
+			Value: values.Get(fieldApplicationID)}
 	}
 	if store.ClosedStatus(target) {
 		reason := values.Get(fieldCloseReason)
@@ -323,6 +317,15 @@ func (a *app) problem(err error) string {
 		return "can’t read " + file
 	}
 	return store.DisplayText(err.Error())
+}
+
+// warning ends the message of a change that was made with the outcome err: what the Owner should
+// know of it, or nothing.
+func (a *app) warning(err error) string {
+	if !store.Made(err) {
+		return ""
+	}
+	return " · " + a.problem(err)
 }
 
 // moveDialog is GET /move?app=…, with to= the target to show. It writes nothing.
@@ -492,19 +495,23 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 
 	message := company + " · Moved to " + to
 	if result.KeptSent {
-		message += " (earlier sent copy kept)"
+		message += " (earlier sent copy kept, as it has the same files)"
+	}
+	if result.SetAside != "" {
+		message += " · the earlier sent copy is now in " + result.SetAside
 	}
 	switch {
-	case err != nil:
+	case err != nil && !store.Made(err):
 		message += " · the appointment was not changed: " + a.problem(err)
 	case booking != nil && booking.To == nil:
 		message += " · appointment cleared"
 	case booking != nil:
 		message += " · appointment moved"
 	}
-	if reasonErr != nil {
+	if reasonErr != nil && !store.Made(reasonErr) {
 		message += " · close reason not saved: " + a.problem(reasonErr)
 	}
+	message += cmp.Or(a.warning(reasonErr), a.warning(err))
 	a.answerChange(w, t, before, feedback{Message: message, Undo: undo, moved: id})
 }
 
@@ -575,7 +582,7 @@ func (a *app) dismiss(w http.ResponseWriter, r *http.Request, t *template.Templa
 	var changed *tracker.ChangedError
 	switch {
 	case result.Wrote:
-		a.answerChange(w, t, before, feedback{Message: company + " · Dismissed", Undo: undo, moved: id})
+		a.answerChange(w, t, before, feedback{Message: company + " · Dismissed" + a.warning(err), Undo: undo, moved: id})
 	case errors.As(err, &changed) && changed.Status == store.StatusDismissed, err == nil:
 		a.answerChange(w, t, before, already)
 	case errors.As(err, &changed):
@@ -605,7 +612,7 @@ func (a *app) followedUp(w http.ResponseWriter, r *http.Request, t *template.Tem
 		return company + " · Follow-up recorded", a.sessionUndo(company)
 	})
 	switch {
-	case err != nil:
+	case err != nil && !store.Made(err):
 		a.answerChange(w, t, before, feedback{failedFollowUp: id, Message: company + " · Follow-up not recorded · " + a.problem(err)})
 	case !recorded:
 		a.answerChange(w, t, before, feedback{Message: company + " · A follow-up is already recorded today."})
@@ -614,6 +621,7 @@ func (a *app) followedUp(w http.ResponseWriter, r *http.Request, t *template.Tem
 		if before != nil && before.spec == todayList && !a.followUpsLeft(id) {
 			message += " · All follow-ups recorded"
 		}
+		message += a.warning(err)
 		a.answerChange(w, t, before, feedback{Message: message, Undo: undo})
 	}
 }
@@ -650,7 +658,9 @@ func (a *app) sessionUndo(who string) undoFunc {
 		case u.Changed && u.Edit:
 			return "", lostUndo(who + " · Not undone · " + u.ChangedFile + " changed since you saved it.")
 		case u.Changed:
-			return "", lostUndo(who + " · Not undone · its Status changed since the move.")
+			return "", lostUndo(who + " · Not undone · it was moved, or its sent copy changed, since the move.")
+		case store.Made(err):
+			return "", err
 		case err != nil && u.Wrote:
 			return "", errors.New(who + " · The Status is back, but not all of it was undone: " + a.problem(err) + ". Undo again to finish.")
 		case err != nil:

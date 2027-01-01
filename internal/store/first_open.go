@@ -44,11 +44,18 @@ const backupFailed = "Rolecall could not back up the Workspace, so it did not op
 type FirstOpen struct {
 	// Backup is where the backup was saved, or "" for a Workspace that needed none.
 	Backup string `json:"backup,omitempty"`
+	// Earlier is an older backup, of a folder with this name, from before an import or an upgrade
+	// of the database, when Backup was saved after one. An older Rolecall can read what is in it
+	// and not what is in Backup. After a try that stopped part way it is this Workspace's, but
+	// nothing proves that, so the Owner is told it may be another's.
+	Earlier string `json:"earlier,omitempty"`
 	// Differs are the files that did not match what Rolecall had recorded. The backup
 	// holds them as they were found.
 	Differs []string `json:"differs,omitempty"`
 	// NotHeld are the files the backup does not hold in full.
 	NotHeld []NotHeld `json:"not_held,omitempty"`
+	// Unconfirmed is true when the backup's disk cannot confirm that it was saved.
+	Unconfirmed bool `json:"unconfirmed,omitempty"`
 	// More counts what Differs and NotHeld leave out. The list in the backup has them all.
 	More int `json:"more,omitempty"`
 	// Seen is true once the Owner has dismissed the notice.
@@ -56,10 +63,52 @@ type FirstOpen struct {
 	// Gone is true when there is no backup at Backup now: it was moved or deleted, or this
 	// is a copy of the Workspace.
 	Gone bool `json:"-"`
+	// Import is what an import did, from which the fields below are read.
+	Import *importNotes `json:"import,omitempty"`
+	// TracksAdded are the Tracks an import added, and Skipped the first folders under jobs/
+	// it left out, with MoreSkipped for the rest.
+	TracksAdded []string `json:"-"`
+	Skipped     []string `json:"-"`
+	MoreSkipped []string `json:"-"`
+	// OldFiles are the first meta.yml files with lines Rolecall does not use, and
+	// MoreOldFiles the rest.
+	OldFiles     []string `json:"-"`
+	MoreOldFiles []string `json:"-"`
 }
 
-// BackupList is the name of the full list in the backup.
-func (FirstOpen) BackupList() string { return backupListName }
+// BackupList is the path of the full list in the backup.
+func (f FirstOpen) BackupList() string { return filepath.Join(f.Backup, backupListName) }
+
+// savedAt is how the time is written at the end of a backup's name.
+const savedAt = "20060102-150405.000"
+
+// backupFromBefore is, for a backup of a database that already has this format, the newest whole
+// backup of one that did not yet, saved beside a folder with the Workspace's name, or "".
+func (s *Store) backupFromBefore(backup string) string {
+	root, err := resolve(s.root)
+	if err != nil || !strings.HasPrefix(backup, backupPrefix(root, schemaVersion)) {
+		return ""
+	}
+	parent := filepath.Dir(backup)
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return ""
+	}
+	newest, at := "", ""
+	for _, entry := range entries {
+		path := filepath.Join(parent, entry.Name())
+		for version := range schemaVersion {
+			saved, named := strings.CutPrefix(path, backupPrefix(root, version))
+			if _, err := time.Parse(savedAt, saved); !named || err != nil || !entry.IsDir() || saved <= at {
+				continue
+			}
+			if _, err := readWhole(path); err == nil {
+				newest, at = path, saved
+			}
+		}
+	}
+	return newest
+}
 
 // noticeNames is the most files of a kind that the Owner is told by name.
 const noticeNames = 20
@@ -155,6 +204,16 @@ func writeOpened(tx *sql.Tx, record FirstOpen) error {
 		return err
 	}
 	if record.Backup != "" {
+		notes, noted, err := pendingImportNotes(tx)
+		if err != nil {
+			return err
+		}
+		if notes != nil {
+			record.Import = notes
+			if _, err := tx.Exec("DELETE FROM preferences WHERE name=?", noted); err != nil {
+				return err
+			}
+		}
 		for taken := number == 0; taken; {
 			if number++; number > mostFirstOpenKeys {
 				return errors.New("no preference is free for the record of the first open")
@@ -202,8 +261,38 @@ func (s *Store) FirstOpenBackup() FirstOpen {
 	if record.Backup != "" {
 		_, err := os.Lstat(filepath.Join(record.Backup, backupListName))
 		record.Gone = errors.Is(err, os.ErrNotExist)
+		notes := record.Import
+		if notes == nil {
+			// A notice that could not be recorded leaves them where the import wrote them.
+			notes, _, _ = pendingImportNotes(s.db)
+		}
+		if notes != nil {
+			record.TracksAdded = displayNames(notes.Tracks)
+			record.Skipped, record.MoreSkipped = named(notes.Folders)
+			record.OldFiles, record.MoreOldFiles = named(notes.Files)
+		}
+	}
+	if record.Earlier != "" {
+		if _, err := os.Lstat(filepath.Join(record.Earlier, backupListName)); errors.Is(err, os.ErrNotExist) {
+			record.Earlier = ""
+		}
 	}
 	return record
+}
+
+func displayNames(names []string) []string {
+	var shown []string
+	for _, name := range names {
+		shown = append(shown, DisplayText(name))
+	}
+	return shown
+}
+
+// named splits names into those a notice shows and the rest.
+func named(names []string) (first, more []string) {
+	shown := displayNames(names)
+	at := min(len(shown), noticeNames)
+	return shown[:at], shown[at:]
 }
 
 // DismissFirstOpenBackup records that the Owner has read where the backup is.
@@ -231,6 +320,11 @@ func (e openingLocked) Error() string {
 
 func (e openingLocked) Unwrap() error { return e.err }
 
+// errUnconfirmedBackup stops an upgrade: it changes the database that holds the records, and the
+// backup is then the only copy of them as they were. An import leaves the files it read, and an
+// open without an upgrade replaces no record, so there the Workspace itself is the other copy.
+var errUnconfirmedBackup = errors.New("this disk cannot confirm that the backup was saved, and an update of the Workspace's format needs one that is. Copy the Workspace folder to a disk that can, such as this computer's own, and open it there")
+
 // backupBeforeOpening saves a restorable copy beside the Workspace before this Rolecall
 // changes anything in it: a whole backup the first time it opens it (ADR-0025), and
 // otherwise an ordinary one before an upgrade step (ADR-0021). It returns the whole backup,
@@ -250,6 +344,9 @@ func (s *Store) backupBeforeOpening(watch *databaseWatch) (first *savedBackup, e
 		if first, err = s.backupWhole(version, upgrading, watch); err != nil {
 			return nil, nil, err
 		}
+		if upgrading && first.unconfirmed {
+			return nil, nil, errUnconfirmedBackup
+		}
 		return first, first.exposed, nil
 	}
 	if !upgrading {
@@ -259,8 +356,11 @@ func (s *Store) backupBeforeOpening(watch *databaseWatch) (first *savedBackup, e
 	if err != nil {
 		return nil, nil, err
 	}
-	exposed, err = s.backup(dest)
-	return nil, exposed, err
+	made, err := s.backup(dest)
+	if err == nil && made.unconfirmed {
+		err = errUnconfirmedBackup
+	}
+	return nil, made.exposed, err
 }
 
 // noteBackup notes for the Owner a backup beside the Workspace that others may read, unless what is
@@ -295,7 +395,17 @@ func (s *Store) copyBeforeImport() (*savedBackup, error) {
 	return s.backupWhole(beforeDatabase, false, nil)
 }
 
-// noteNames is names as a sentence lists them.
+// displayed is every one of names as a message shows it. What a backup does not hold, or a
+// restore does not bring back, is never left out.
+func displayed(names []string) []string {
+	shown := make([]string, len(names))
+	for i, name := range names {
+		shown[i] = DisplayText(name)
+	}
+	return shown
+}
+
+// noteNames is names as a sentence lists them, the first noticeNames of them by name.
 func noteNames(names []string) string {
 	shown := slices.Clone(names[:min(len(names), noticeNames)])
 	for i, name := range shown {

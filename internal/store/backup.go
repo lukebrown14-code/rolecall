@@ -2,8 +2,11 @@ package store
 
 import (
 	"bytes"
+	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,11 +14,15 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
 
 	"github.com/lukebrown14-code/rolecall/internal/private"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+	"runtime"
 )
 
 const backupSeal = "rolecall-backup.sha256"
@@ -42,108 +49,318 @@ func digestOfNames(files map[string][sha256.Size]byte) string {
 // backupCopying, when a test sets it, runs during each Backup once the snapshot is taken.
 var backupCopying func()
 
-// backupNames are the Workspace parts a backup copies beside the database. The recovery
-// directory marks the copy as imported, so a later database loss is refused rather than
-// re-imported.
+// backupNames are the Workspace parts, beside the contract's, whose files the database refers to.
+// The recovery directory marks a copy as imported, so a later database loss is refused rather
+// than re-imported.
 var backupNames = []string{versionsDir, resumeSourcesDir, originalDir}
 
-// activityNames are the activity log's files and the feedback notes. A backup copies them
-// as they are when its files are checked, apart from the check: they grow while Rolecall
-// runs, and the database refers to nothing in them.
+// activityNames are the activity log's files and the feedback notes. A Save backup copies them
+// as they are once the other files are copied: they grow while Rolecall runs, and the database
+// refers to nothing in them.
 var activityNames = []string{ActivityFile, activityKept, FeedbackFile}
 
 // sealedNames are the parts a backup's seal covers beside the Workspace contract.
-var sealedNames = append([]string{versionsDir, resumeSourcesDir, databaseName, originalDir}, activityNames...)
+var sealedNames = append([]string{versionsDir, resumeSourcesDir, databaseName, originalDir, archivedJournalName}, activityNames...)
 
-// Backup takes a SQLite snapshot under the Workspace lock, then copies the managed files
-// without it, so other writers wait only for the snapshot. The files must still be as
-// they were at the snapshot: a stat of each taken with it is compared after the copy,
-// and the copy's bytes with the Workspace's, so any change since fails the backup.
+// Backup saves a whole backup (whole_backup.go) of the Workspace to dest: every file in its
+// folder, and a list of them. An Owner's file that it cannot hold in full the list names, and one
+// of Rolecall's stops it. It takes a SQLite snapshot under the Workspace lock, then copies the
+// files without it, so other writers wait only for the snapshot. Rolecall's parts must still be
+// as they were at the snapshot: a stat of each taken with it is compared after the copy, so any
+// change since fails the backup.
 func (s *Store) Backup(dest string) error {
 	_, err := s.backup(dest)
 	return err
 }
 
-// BackupReport is Backup, and says what the Owner must know of who can read the backup, or "".
-func (s *Store) BackupReport(dest string) (note string, err error) {
-	exposed, err := s.backup(dest)
+// FileList is files that the Owner is told of by name after a backup or a restore.
+type FileList struct {
+	// Says is what happened to them, and Then what to do about them or where else they are
+	// listed.
+	Says, Then string
+	Names      []string
+}
+
+// Sentence is the list in one sentence or two, with a space after.
+func (l FileList) Sentence() string {
+	return l.Says + ": " + strings.Join(l.Names, ", ") + ". " + l.Then + " "
+}
+
+func sentences(lists []FileList) string {
+	var all strings.Builder
+	for _, l := range lists {
+		all.WriteString(l.Sentence())
+	}
+	return all.String()
+}
+
+// BackupNote is what the Owner must know of a backup.
+type BackupNote struct {
+	// Rest is what there is to say besides the Lists, or "".
+	Rest string
+	// Lists are the files it does not hold in full.
+	Lists []FileList
+}
+
+// String is the whole note, or "" when there is nothing to say.
+func (n BackupNote) String() string {
+	return strings.TrimSpace(n.Rest + " " + sentences(n.Lists))
+}
+
+// BackupReport is Backup, and says what the Owner must know of the backup: what it does not hold
+// in full, who can read it, and that its disk cannot confirm it.
+func (s *Store) BackupReport(dest string) (note BackupNote, err error) {
+	made, err := s.backup(dest)
+	if err != nil {
+		return note, err
+	}
+	note.Rest = private.Note("This backup", made.exposed)
+	if made.unconfirmed {
+		note.Rest = strings.TrimSpace(note.Rest + " " + unconfirmedNote("backup", "the Workspace or another backup"))
+	}
+	if made.journal != "" {
+		note.Rest = strings.TrimSpace(note.Rest + " The backup kept the remaining SQLite journal as " + made.journal + ".")
+	}
+	if missed := made.list.notHeld(); len(missed) > 0 {
+		note.Lists = []FileList{{
+			Says:  "The backup does not hold these in full",
+			Then:  "Keep your own copy of any you need. " + backupListName + " in the backup lists them all.",
+			Names: withReasons(missed),
+		}}
+	}
+	return note, nil
+}
+
+// withReasons is each of files as a message names it.
+func withReasons(files []NotHeld) []string {
+	names := make([]string, len(files))
+	for i, n := range files {
+		names[i] = DisplayText(n.Path + " (" + n.Why + ")")
+	}
+	return names
+}
+
+// unconfirmedNote tells the Owner that a copy is on a disk that cannot confirm it, and what to
+// keep meanwhile.
+func unconfirmedNote(copied, keep string) string {
+	return "This disk cannot confirm that the " + copied + " was saved, so a power cut soon after could lose it. Keep " + keep + " on another disk too."
+}
+
+// snapshotURL makes the database at path wait for the disk as the Workspace's own does.
+func snapshotURL(path, goos string) string {
+	query := "mode=rwc&_pragma=journal_mode(TRUNCATE)&_pragma=synchronous(EXTRA)"
+	if goos == "darwin" {
+		query += "&_pragma=fullfsync(ON)"
+	}
+	return DatabaseURL(filepath.ToSlash(path), query)
+}
+
+// snapshotOptions, when a test sets it, is added to the address of each copy of a database.
+var snapshotOptions string
+
+// snapshotDatabase configures the destination before SQLite writes its first page.
+func snapshotDatabase(db *sql.DB, path string) error {
+	path, err := Absolute(path)
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	err = conn.Raw(func(raw any) error {
+		writer, ok := raw.(interface {
+			NewBackup(string) (*sqlite.Backup, error)
+		})
+		if !ok {
+			return errors.New("SQLite connection cannot take a snapshot")
+		}
+		snapshot, err := writer.NewBackup(snapshotURL(path, runtime.GOOS) + snapshotOptions)
+		if err != nil {
+			return err
+		}
+		if _, err = snapshot.Step(-1); err != nil {
+			_ = snapshot.Finish() // it repeats the error
+			return err
+		}
+		return snapshot.Finish()
+	})
+	var sqliteErr *sqlite.Error
+	if errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_FULL {
+		return errDiskFull
+	}
+	if err != nil {
+		return err
+	}
+	return finishStagedDatabase(filepath.Dir(path))
+}
+
+var errDiskFull = errors.New("the disk is full, so the database was not copied. Free some space, then try again")
+
+const archivedJournalName = "unapplied-sqlite-journal.bin"
+
+// archiveBackupJournal keeps data left after recovery as name, apart from SQLite's files. It
+// returns the SHA-256 of what it kept, or "" when there is nothing to keep.
+func archiveBackupJournal(root, stage, name string) (string, error) {
+	path := filepath.Join(root, databaseName+"-journal")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
 	if err != nil {
 		return "", err
 	}
-	return private.Note("This backup", exposed), nil
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("expected a regular %s", filepath.Base(path))
+	}
+	if info.Size() == 0 {
+		return "", nil
+	}
+	batch := &durableBatch{}
+	sum, err := copyHashed(path, filepath.Join(stage, name), batch)
+	if err != nil {
+		return "", err
+	}
+	return sum, batch.sync()
 }
 
-// backup is Backup. exposed is why others may read the backup, or nil.
-func (s *Store) backup(dest string) (exposed, err error) {
+// savedCopy is what a Save backup made.
+type savedCopy struct {
+	publishedCopy
+	list backupList
+	// journal is the name under which the backup kept a left SQLite journal, or "".
+	journal string
+}
+
+var errChangedDuringBackup = errors.New("Workspace files changed during backup. Retry after saving edits")
+
+// backup is Backup.
+func (s *Store) backup(dest string) (made savedCopy, err error) {
 	if !s.Imported() {
-		return nil, errors.New("open a complete Workspace before backing up")
+		return made, errors.New("open a complete Workspace before backing up")
 	}
-	return publishCopy([]string{s.root}, dest, func(stage string) error {
+	root, err := resolve(s.root)
+	if err != nil {
+		return made, err
+	}
+	made.publishedCopy, err = publishCopy([]string{root}, dest, func(stage string) error {
+		w, err := newWholeCopy(root)
+		if err != nil {
+			return err
+		}
+		if err := w.look(); err != nil {
+			return err
+		}
+		db := filepath.Join(stage, databaseName)
+		keep := []string{databaseName}
+		apart := map[string]backupEntry{} // what the walk of the folder leaves to be copied alone
 		var before map[string]fileStamp
-		err := s.exclusively(func(s *Store) error {
-			db := filepath.Join(stage, databaseName)
-			if _, err := s.db.Exec("VACUUM INTO ?", db); err != nil {
+		err = s.exclusively(func(s *Store) error {
+			if err := snapshotDatabase(s.db, db); err != nil {
 				return err
+			}
+			// Listed under a name of its own, so a restore checks it and SQLite never applies it.
+			name, err := w.freeName(archivedJournalName)
+			if err != nil {
+				return err
+			}
+			sum, err := archiveBackupJournal(root, stage, name)
+			if err != nil {
+				return err
+			}
+			if sum != "" {
+				made.journal = name
+				keep = append(keep, name)
+				apart[name] = backupEntry{kind: heldFile, is: sum, stored: name}
 			}
 			if err := os.Chmod(db, privateFileMode); err != nil {
 				return err
 			}
-			var err error
-			before, err = workspaceStamps(s.root, backupNames...)
+			before, err = workspaceStamps(root, backupNames...)
 			return err
 		})
 		if err != nil {
 			return err
 		}
-		// SQLite does not flush what VACUUM INTO writes.
-		if err = syncFile(filepath.Join(stage, databaseName)); err != nil {
+		// Explicitly sync the snapshot before publishing it.
+		if err = syncFile(db); err != nil {
 			return err
 		}
+		sum, err := copyHashed(db, "", nil)
+		if err != nil {
+			return err
+		}
+		apart[databaseName] = backupEntry{kind: heldFile, is: sum, stored: databaseName}
 		if backupCopying != nil {
 			backupCopying()
 		}
-		files, err := workspaceFiles(s.root, stage, backupNames...)
-		if err != nil {
+		skips := skipping(databaseFiles)
+		w.skips = func(name string, entry fs.DirEntry) bool {
+			return skips(name, entry) || entry.Type().IsRegular() && slices.Contains(activityNames, name)
+		}
+		if made.list.entries, err = w.copyTo(stage, keep); err != nil {
 			return err
 		}
 		// External editors do not take the Workspace lock, and other writers may have
 		// run since the snapshot.
-		current, err := workspaceFiles(s.root, "", backupNames...)
+		after, err := workspaceStamps(root, backupNames...)
 		if err != nil {
 			return err
 		}
-		after, err := workspaceStamps(s.root, backupNames...)
-		if err != nil {
+		if !maps.Equal(before, after) {
+			return errChangedDuringBackup
+		}
+		if err := copyActivity(root, stage, apart); err != nil {
 			return err
 		}
-		if !maps.Equal(files, current) || !maps.Equal(before, after) {
-			return errors.New("Workspace files changed during backup. Retry after saving edits")
-		}
-		if err := copyActivity(s.root, stage); err != nil {
+		maps.Copy(made.list.entries, apart)
+		w.account(made.list.entries)
+		if err := w.gaps(made.list); err != nil {
 			return err
 		}
-		if err := verifyCopy(stage, nil); err != nil {
+		const copied, strict = true, true
+		if made.list.differs, err = disagreements(stage, made.list, copied, strict); err != nil {
 			return err
 		}
-		return writeBackupNames(stage)
-	})
+		if _, err := writeList(stage, made.list); err != nil {
+			return err
+		}
+		if _, err := readWhole(stage); err != nil {
+			return fmt.Errorf("the backup did not read back: %w", err)
+		}
+		return nil
+	}, func(bool) error { return s.confirmDatabase() })
+	return made, err
 }
 
-// copyActivity copies activityNames under root, as they are now, to stage.
-func copyActivity(root, stage string) error {
+// copyActivity copies each of activityNames that is a file at root, as it is now, to stage, and
+// puts it in held. One that is not a file is left to the walk of the folder.
+func copyActivity(root, stage string, held map[string]backupEntry) error {
+	batch := &durableBatch{}
 	for _, name := range activityNames {
-		data, err := readRegular(filepath.Join(root, name))
-		if errors.Is(err, os.ErrNotExist) {
+		path := filepath.Join(root, name)
+		if info, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
 			continue
-		}
-		if err != nil {
+		} else if err != nil {
 			return err
 		}
-		if err = writeNew(filepath.Join(stage, name), data); err != nil {
-			return err
+		sum, err := copyHashed(path, filepath.Join(stage, name), batch)
+		switch unread := (unreadable{}); {
+		case errors.As(err, &unread):
+			held[name] = backupEntry{kind: notHeld, stored: name, why: reason(unread.err)}
+		case err != nil:
+			why := cannotStore(stage, filepath.Join(stage, name), err)
+			if why == "" {
+				return err
+			}
+			held[name] = backupEntry{kind: notHeld, stored: name, why: why}
+		default:
+			held[name] = backupEntry{kind: heldFile, is: sum, stored: name}
 		}
 	}
-	return nil
+	return batch.sync()
 }
 
 // fileStamp is what a stat says of one Workspace file or folder: enough to see that it
@@ -154,7 +371,7 @@ type fileStamp struct {
 	mode    os.FileMode
 }
 
-// workspaceStamps stats what workspaceFiles would copy.
+// workspaceStamps stats the parts of the Workspace at root: its contract and extra.
 func workspaceStamps(root string, extra ...string) (map[string]fileStamp, error) {
 	stamps := map[string]fileStamp{}
 	for _, name := range append(workspaceNames(), extra...) {
@@ -163,10 +380,17 @@ func workspaceStamps(root string, extra ...string) (map[string]fileStamp, error)
 			continue
 		}
 		err := filepath.WalkDir(path, func(path string, entry fs.DirEntry, err error) error {
+			// What cannot be read is for the copy to name, with what to do about it.
+			if errors.Is(err, os.ErrPermission) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}
 			info, err := entry.Info()
+			if errors.Is(err, os.ErrPermission) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}
@@ -203,6 +427,14 @@ type RestoreReport struct {
 	// NotHeld are files that were in the backed-up folder and did not come back in full,
 	// because the backup does not hold them.
 	NotHeld []NotHeld
+	// Missing are files Rolecall had recorded that were gone when the backup was saved.
+	Missing []string
+	// Changed are files that were not as Rolecall had recorded them when the backup was saved.
+	// They are restored as the backup holds them.
+	Changed []string
+	// SealKeptAs is the name under which the Owner's own file named like the backup's seal was
+	// restored, or "".
+	SealKeptAs string
 	// Renamed are what this system could not hold under its own name.
 	Renamed []Renamed
 	// RenamedList is the file beside the restored folder that lists every one of Renamed.
@@ -211,26 +443,46 @@ type RestoreReport struct {
 	Unlisted []string
 	// Exposed says that others may read the restored Workspace, and why, or is "".
 	Exposed string
+	// Unconfirmed is true when the disk cannot confirm that the restored Workspace was saved.
+	Unconfirmed bool
 }
 
 // Note is what the Owner must know of the restore, as sentences each with a space after it:
-// what did not come back, which Guardrails were set from Allow to Ask each time, and whether
-// others can read it. It is empty when there is nothing to say.
+// the Lists, then the Rest. It is empty when there is nothing to say.
 func (r RestoreReport) Note() string {
-	var note strings.Builder
-	if len(r.NotHeld) > 0 {
-		names := make([]string, len(r.NotHeld))
-		for i, n := range r.NotHeld {
-			names[i] = n.Path + " (" + n.Why + ")"
+	return sentences(r.Lists()) + r.Rest()
+}
+
+// Lists are what did not come back, and what was already wrong when the backup was saved.
+func (r RestoreReport) Lists() []FileList {
+	var lists []FileList
+	add := func(says, then string, names []string) {
+		if len(names) > 0 {
+			lists = append(lists, FileList{says, then, names})
 		}
-		note.WriteString("Not restored in full, because the backup does not hold them: " + noteNames(names) + ". ")
+	}
+	add("Not restored in full, because the backup does not hold them",
+		"Copy any you need from the folder the backup was made from.", withReasons(r.NotHeld))
+	add("Missing from where Rolecall had recorded them when the backup was saved, so not restored there",
+		"Look for them in the folder the backup was made from.", displayed(r.Missing))
+	add("Not as Rolecall had recorded them when the backup was saved, and restored as the backup holds them",
+		"Check them before you rely on them.", displayed(r.Changed))
+	add("Not restored, because the backup's list does not name them",
+		"They are still in the backup folder.", displayed(r.Unlisted))
+	return lists
+}
+
+// Rest is what there is to say besides the Lists, each sentence with a space after it: what was
+// given another name, which Guardrails were set from Allow to Ask each time, and whether others
+// can read the restored Workspace.
+func (r RestoreReport) Rest() string {
+	var note strings.Builder
+	if r.SealKeptAs != "" {
+		note.WriteString(backupSeal + " was restored as " + DisplayText(r.SealKeptAs) + ", because Rolecall takes a folder with a file of the first name for a backup and does not open it. ")
 	}
 	if len(r.Renamed) > 0 {
 		fmt.Fprintf(&note, "%d files or folders were given another name, because this computer cannot keep the old one. Every one is listed in %s. ",
 			len(r.Renamed), DisplayText(r.RenamedList))
-	}
-	if len(r.Unlisted) > 0 {
-		note.WriteString("Not restored, because the backup's list does not name them: " + noteNames(r.Unlisted) + ". They are still in the backup folder. ")
 	}
 	if len(r.GuardrailsSetToAsk) > 0 {
 		names := make([]string, len(r.GuardrailsSetToAsk))
@@ -242,8 +494,15 @@ func (r RestoreReport) Note() string {
 	if r.Exposed != "" {
 		note.WriteString(r.Exposed + " ")
 	}
+	if r.Unconfirmed {
+		note.WriteString(unconfirmedNote("restored Workspace", "the backup") + " ")
+	}
 	return note.String()
 }
+
+var errBackupAside = errors.New("this backup may be incomplete or out of date: Rolecall could not finish saving it. Choose another backup")
+
+var errRestoreFull = errors.New("the disk for the restored Workspace is full, so nothing was restored. The backup is as it was. Free some space, or choose a folder on another disk, then try again")
 
 // RestoreBackupReport is RestoreBackup, and reports what it changed. Before the Workspace is
 // published, and after the seal is verified, every Guardrail at Allow is set to Ask in the
@@ -257,11 +516,21 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 	if leadsInsideWSL(dest) {
 		return report, fmt.Errorf("%w Choose a new folder on a Windows disk for the restored Workspace.", ErrInsideWSL)
 	}
+	name := filepath.Base(filepath.Clean(source))
+	if real, err := resolve(source); err == nil {
+		name = filepath.Base(real)
+	}
+	if unfinishedName.MatchString(name) {
+		return report, errBackupAside
+	}
 	var listExposed error // why others may read RenamedList, which is beside the Workspace
-	exposed, err := publishCopy(append(protected, source), dest, func(stage string) error {
+	made, err := publishCopy(append(protected, source), dest, func(stage string) error {
 		seal, err := readRegular(filepath.Join(source, backupSeal))
 		if err != nil {
 			return fmt.Errorf("expected a Rolecall backup folder: %w", err)
+		}
+		if string(seal) == asideSeal {
+			return errBackupAside
 		}
 		folds := windowsNames
 		if !folds {
@@ -289,6 +558,12 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 		if err := plan.settle(stage); err != nil {
 			return err
 		}
+		if report.SealKeptAs, err = keepSealNameFree(stage); err != nil {
+			return err
+		}
+		if err := finishStagedDatabase(filepath.Join(stage, originalDir)); err != nil {
+			return err
+		}
 		if report.Renamed = renamed(plan.to); len(report.Renamed) > 0 {
 			if report.RenamedList, listExposed, err = writeRenamedList(filepath.Clean(dest), report.Renamed); err != nil {
 				return err
@@ -298,86 +573,272 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 			return nil // from before the database, and so before Guardrails
 		}
 		report.GuardrailsSetToAsk, err = askInsteadOfAllow(stage)
-		return err
-	})
+		if err != nil {
+			return err
+		}
+		return finishStagedDatabase(stage)
+	}, nil)
 	if err != nil {
 		if report.RenamedList != "" {
 			_ = os.Remove(report.RenamedList) // it names a folder that was not made
 		}
+		if diskFull(err) && !made.aside {
+			err = errRestoreFull
+		}
 		return RestoreReport{}, err
 	}
-	report.Exposed = private.Note("The restored Workspace", exposed)
-	if exposed == nil {
+	report.Unconfirmed = made.unconfirmed
+	report.Exposed = private.Note("The restored Workspace", made.exposed)
+	if made.exposed == nil {
 		report.Exposed = private.Note("The list of renamed files", listExposed)
 	}
 	return report, nil
 }
 
-// publishCopy makes a new folder at dest from what copyFiles puts in the empty one it is given.
-// exposed is why others may read it, or nil.
-func publishCopy(protected []string, dest string, copyFiles func(string) error) (exposed, err error) {
+// keepSealNameFree renames what the restored folder at stage has under the name of the backup's
+// seal, an Owner's own file, which would keep the folder from being opened. It returns the new
+// name, or "".
+func keepSealNameFree(stage string) (string, error) {
+	path := filepath.Join(stage, backupSeal)
+	seal, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	name, err := (&wholeCopy{root: stage}).freeName(backupSeal + ".yours")
+	if err != nil {
+		return "", err
+	}
+	// A link that led to it follows. Each is read before the file has its new name.
+	moved := map[string]string{}
+	if err := filepath.WalkDir(stage, func(at string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.Type()&fs.ModeSymlink == 0 {
+			return err
+		}
+		link, err := os.Readlink(at)
+		if err != nil {
+			return err
+		}
+		if renamed := linkAfterRename(at, link, seal, name); renamed != link {
+			moved[at] = renamed
+		}
+		return nil
+	}); err != nil {
+		return "", err
+	}
+	if err := os.Rename(path, filepath.Join(stage, name)); err != nil {
+		return "", err
+	}
+	for at, link := range moved {
+		if err := errors.Join(os.Remove(at), os.Symlink(link, at)); err != nil {
+			return "", err
+		}
+	}
+	return name, nil
+}
+
+// linkAfterRename is what the link at must say once file, which has the name of the backup's
+// seal, has name. Each step of link is looked up as the system takes it, through other links.
+func linkAfterRename(at, link string, file fs.FileInfo, name string) string {
+	if filepath.IsAbs(link) {
+		return link
+	}
+	const sep = string(filepath.Separator)
+	parts := strings.Split(filepath.FromSlash(link), sep)
+	changed := false
+	for i, part := range parts {
+		if !strings.EqualFold(part, backupSeal) {
+			continue
+		}
+		// Not filepath.Join, which would take ".." before it follows a link.
+		is, err := os.Lstat(filepath.Dir(at) + sep + strings.Join(strings.Split(filepath.FromSlash(link), sep)[:i+1], sep))
+		if err == nil && os.SameFile(is, file) {
+			parts[i], changed = name, true
+		}
+	}
+	if !changed {
+		return link
+	}
+	return strings.Join(parts, sep)
+}
+
+// publishedCopy is what is known of a new folder that publishCopy made.
+type publishedCopy struct {
+	// exposed is why others may read it, or nil.
+	exposed error
+	// unconfirmed is true when its disk has no way to confirm it. It is then no reason to delete
+	// or replace anything that has no other safe copy.
+	unconfirmed bool
+	// aside is true for one that failed once it had its name, and is still there.
+	aside bool
+}
+
+// publishCopy makes a new folder at dest from what copyFiles puts in the empty one it is given. A
+// disk that fails to confirm it is an error. So is one from still, which runs just before the
+// folder gets its name and again after, with named, unless it is nil. A backup has no seal that a restore accepts
+// until that last look is over, so one that a stopped program left is refused. Once the folder has
+// its name it is never deleted: after an error it is put aside.
+func publishCopy(protected []string, dest string, copyFiles func(string) error, still func(named bool) error) (made publishedCopy, err error) {
 	if !filepath.IsAbs(dest) {
-		return nil, errors.New("choose an absolute path for a new folder")
+		return made, errors.New("choose an absolute path for a new folder")
 	}
 	dest = filepath.Clean(dest)
 	if err := refuseProgramFolder(dest); err != nil {
-		return nil, err
+		return made, err
 	}
 	if _, err := os.Lstat(dest); !errors.Is(err, os.ErrNotExist) {
 		if err != nil {
-			return nil, err
+			return made, err
 		}
-		return nil, errors.New("destination already exists")
+		return made, errors.New("destination already exists")
 	}
 	parent, err := filepath.EvalSymlinks(filepath.Dir(dest))
 	if err != nil {
-		return nil, err
+		return made, err
 	}
 	for _, source := range protected {
 		root, err := resolve(source)
 		if err != nil {
-			return nil, err
+			return made, err
 		}
 		if rel, err := filepath.Rel(root, parent); err == nil && (rel == "." || filepath.IsLocal(rel)) {
-			return nil, errors.New("choose a folder outside the Workspace and backup")
+			return made, errors.New("choose a folder outside the Workspace and backup")
 		}
 	}
-	stage, exposed, err := private.MkdirTemp(parent, ".rolecall-copy-")
+	stage, exposed, err := private.MkdirTemp(parent, stagePrefix)
+	made.exposed = exposed
 	if err != nil {
-		return nil, err
+		return made, err
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
+	mine, err := identify(stage)
+	if err != nil {
+		return made, err
+	}
+	defer func() {
+		// Another program may have put a folder of its own there.
+		if now, err := identify(stage); err == nil && os.SameFile(now, mine) {
+			_ = os.RemoveAll(stage)
+		}
+	}()
 	if err = copyFiles(stage); err != nil {
-		return nil, tooLong(err)
+		return made, tooLong(err)
 	}
-	// For what was written after the rest was synced.
-	if err = (osFiles{}).SyncDir(stage); err != nil {
-		return nil, err
+	unsealed := "" // the name of the seal until then
+	if still != nil {
+		if unsealed, err = holdSeal(stage); err != nil {
+			return made, err
+		}
+	}
+	// Every folder again: some was written after the rest was synced, and one that cannot be
+	// confirmed makes the whole copy so.
+	confirmed, err := confirmTree(stage)
+	if err != nil {
+		return made, err
 	}
 	if err = atStep(dest, stepPublishing); err != nil {
-		return nil, err
+		return made, err
+	}
+	if still == nil {
+		still = func(bool) error { return nil }
+	}
+	if err = errors.Join(reachable(stage, dest), still(false)); err != nil {
+		return made, err
 	}
 	if err = publishNew(stage, dest); err != nil {
-		return nil, tooLong(err)
+		return made, tooLong(err)
 	}
-	if err = reachable(dest); err == nil {
-		err = osFiles{}.SyncDir(parent)
+	named, err := confirmFolders(nil, parent)
+	made.unconfirmed = !confirmed || !named
+	if err == nil {
+		err = atStep(dest, stepPublished)
+	}
+	if err == nil {
+		err = still(true)
+	}
+	if err == nil && unsealed != "" {
+		if err = os.Rename(filepath.Join(dest, unsealed), filepath.Join(dest, backupSeal)); err == nil {
+			_, err = confirmFolders(nil, dest)
+		}
 	}
 	if err != nil {
-		// Taken back, so that no later try takes it for one that is on disk.
-		return nil, errors.Join(tooLong(err), publishNew(dest, stage))
+		made.aside = true
+		return made, fmt.Errorf("%w. %s", tooLong(err), putAside(dest, mine))
 	}
-	return exposed, nil
+	return made, nil
 }
 
-// reachable is an error for a copy with a path that cannot be used: its name may be longer
-// than that of the folder it was made in, and every system limits the length of a path.
-func reachable(dir string) error {
-	return filepath.WalkDir(dir, func(_ string, entry fs.DirEntry, err error) error {
-		if err == nil {
-			_, err = entry.Info()
+// holdSeal gives the backup's seal at stage another name, and puts asideSeal in its place.
+func holdSeal(stage string) (name string, err error) {
+	seal := filepath.Join(stage, backupSeal)
+	name = backupSeal + "." + rand.Text()
+	if err := os.Rename(seal, filepath.Join(stage, name)); err != nil {
+		return "", err
+	}
+	return name, writeNew(seal, []byte(asideSeal))
+}
+
+// asidePrefix begins the name of a copy that failed once it had its name. No name of a backup does.
+const asidePrefix = "do-not-use-"
+
+// stagePrefix begins the name of a copy that is being made.
+const stagePrefix = ".rolecall-copy-"
+
+// unfinishedName is a name that putAside gives, or publishCopy before a copy is whole. A restore refuses
+// it: the program may have been stopped before it wrote asideSeal.
+var unfinishedName = regexp.MustCompile("^(" + asidePrefix + "[A-Z2-7]{26}-|" + regexp.QuoteMeta(stagePrefix) + "[0-9]+$)")
+
+// asideSeal takes the place of a failed backup's seal, or of one that is not checked yet, so that a
+// restore refuses it under any name.
+const asideSeal = "This backup may be incomplete or out of date. Do not restore it.\n"
+
+// putAside gives the failed copy at dest a name that is not taken for a good one, and says where
+// it is. What another program put at dest meanwhile stays as it is.
+func putAside(dest string, mine os.FileInfo) string {
+	const warn = "may be incomplete or out of date. Do not use it"
+	if now, err := identify(dest); err != nil || !os.SameFile(now, mine) {
+		return "The copy that was saved as " + DisplayText(dest) + " is not there now. It " + warn
+	}
+	at := filepath.Join(filepath.Dir(dest), asidePrefix+rand.Text()+"-"+filepath.Base(dest))
+	if publishNew(dest, at) != nil {
+		at = dest
+	}
+	// A restored Workspace has no seal, and gets none.
+	if seal, err := os.OpenFile(filepath.Join(at, backupSeal), os.O_WRONLY|os.O_TRUNC, 0); err == nil {
+		_, _ = seal.WriteString(asideSeal)
+		_ = seal.Close()
+	}
+	return "The copy is in " + DisplayText(at) + " and " + warn
+}
+
+// confirmTree is confirmFolders for dir and every folder in it.
+func confirmTree(dir string) (confirmed bool, err error) {
+	var dirs []string
+	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			dirs = append(dirs, path)
 		}
 		return err
+	})
+	if err != nil {
+		return false, err
+	}
+	return confirmFolders(nil, dirs...)
+}
+
+// reachable is an error for a copy at stage with a path that could not be used once it is named dest:
+// that may be longer, and every system limits the length of a path.
+func reachable(stage, dest string) error {
+	return filepath.WalkDir(stage, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		// Nothing is at dest yet, and a system says first that a path is too long.
+		if _, err = os.Lstat(dest + strings.TrimPrefix(path, stage)); errors.Is(err, syscall.ENAMETOOLONG) {
+			return tooLong(err)
+		}
+		return nil
 	})
 }
 
@@ -550,26 +1011,52 @@ func checkCopied(stage string, files map[string][sha256.Size]byte, seal []byte) 
 }
 
 func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
+	unsettled, err := checkSnapshot(db, files)
+	if err == nil && len(unsettled) > 0 {
+		return fmt.Errorf("a copy of what was sent is not where the database says: %s", unsettled[0])
+	}
+	return err
+}
+
+// checkSnapshot refuses files that are not as db records them, but for unsettledSent, whose names it
+// returns.
+func checkSnapshot(db *sql.DB, files map[string][sha256.Size]byte) (found []string, err error) {
 	if err := checkDatabase(db, true); err != nil {
-		return err
+		return nil, err
 	}
 	if err := checkIntegrity(db); err != nil {
-		return err
+		return nil, err
 	}
 	wrong, err := mismatches(db, files)
 	if err != nil || len(wrong) == 0 {
-		return err
+		return nil, err
 	}
-	if wrong[0].browser {
-		return fmt.Errorf("missing or damaged browser submission file: %s", wrong[0].path)
+	unsettled, err := unsettledSent(db, files)
+	if err != nil {
+		return nil, err
 	}
-	return fmt.Errorf("missing or damaged submitted file, Document version or imported Resume: %s", wrong[0].path)
+	for _, m := range wrong {
+		name := filepath.ToSlash(m.path)
+		if !unsettled[name] {
+			return nil, m.refusal()
+		}
+		found = append(found, name)
+	}
+	slices.Sort(found)
+	return found, nil
 }
 
 // mismatch is one file that is not as the database records it.
 type mismatch struct {
 	path    string
 	browser bool
+}
+
+func (m mismatch) refusal() error {
+	if m.browser {
+		return fmt.Errorf("missing or damaged browser submission file: %s", m.path)
+	}
+	return fmt.Errorf("missing or damaged submitted file, Document version or imported Resume: %s", m.path)
 }
 
 // mismatches are every file the database records that files lacks or holds differently.
@@ -612,6 +1099,32 @@ func mismatches(db *sql.DB, files map[string][sha256.Size]byte) ([]mismatch, err
 	return wrong, rows.Err()
 }
 
+func holdsDigest(files map[string][sha256.Size]byte, path string, want []byte) bool {
+	got, ok := files[path]
+	return ok && bytes.Equal(got[:], want)
+}
+
+// holdsUpload reports that dir holds the staged PDF of document. Its name varies.
+func holdsUpload(files map[string][sha256.Size]byte, dir, document string, want []byte) bool {
+	for path := range files {
+		if filepath.Dir(path) == dir && pdfOf(filepath.Base(path), document) && holdsDigest(files, path, want) {
+			return true
+		}
+	}
+	return false
+}
+
+// uploadIn names the staged PDF of document that dir lacks or holds changed: the one there by
+// its name, and otherwise the one an earlier Rolecall gave it.
+func uploadIn(files map[string][sha256.Size]byte, dir, document string) string {
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		if filepath.Dir(path) == dir && pdfOf(filepath.Base(path), document) {
+			return path
+		}
+	}
+	return filepath.Join(dir, map[string]string{AttachedResume: "Resume.pdf", AttachedCoverLetter: "Cover Letter.pdf"}[document])
+}
+
 // A confirmation can stop after publishing sent/ but before recording Applied.
 // In either location the exact approved uploads must still be recoverable.
 func submissionMismatches(db *sql.DB, files map[string][sha256.Size]byte) (wrong []mismatch, _ error) {
@@ -619,30 +1132,32 @@ func submissionMismatches(db *sql.DB, files map[string][sha256.Size]byte) (wrong
 	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='browser_submissions')").Scan(&exists); err != nil || !exists {
 		return nil, err
 	}
-	rows, err := db.Query(`SELECT a.folder,b.attempt,b.resume,b.letter,b.manifest
+	rows, err := db.Query(`SELECT a.folder,b.attempt,b.state,b.resume,b.letter,b.manifest
  FROM browser_submissions b JOIN applications a ON a.id=b.application_id`)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var folder, attempt string
+		var folder, attempt, state string
 		var resume, letter, manifest []byte
-		if err := rows.Scan(&folder, &attempt, &resume, &letter, &manifest); err != nil {
+		if err := rows.Scan(&folder, &attempt, &state, &resume, &letter, &manifest); err != nil {
 			return nil, err
 		}
 		dir := filepath.Join(folder, submissionPrefix+attempt)
 		sent := filepath.Join(folder, sentDir)
-		if _, published := files[sent+string(filepath.Separator)]; published && manifest != nil {
+		// An interrupted attempt may have published sent/, a copy of the staged files still in
+		// dir. When confirming, an earlier Rolecall renamed dir to sent/ instead.
+		_, published := files[sent+string(filepath.Separator)]
+		if path := filepath.Join(sent, sentManifest); published && manifest != nil && !holdsDigest(files, path, manifest) {
+			wrong = append(wrong, mismatch{path: path, browser: true})
+		}
+		if _, staged := files[dir+string(filepath.Separator)]; !staged && published && manifest != nil && state == SubmissionVerify {
 			dir = sent
 		}
-		for name, want := range map[string][]byte{"out/Resume.pdf": resume, "out/Cover Letter.pdf": letter, sentManifest: manifest} {
-			if want == nil {
-				continue
-			}
-			path := filepath.Join(dir, name)
-			if got, ok := files[path]; !ok || !bytes.Equal(got[:], want) {
-				wrong = append(wrong, mismatch{path: path, browser: true})
+		for document, want := range map[string][]byte{AttachedResume: resume, AttachedCoverLetter: letter} {
+			if want != nil && !holdsUpload(files, filepath.Join(dir, outDir), document, want) {
+				wrong = append(wrong, mismatch{path: uploadIn(files, filepath.Join(dir, outDir), document), browser: true})
 			}
 		}
 	}

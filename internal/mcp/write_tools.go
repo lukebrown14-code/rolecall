@@ -120,10 +120,16 @@ func writeTools(w *writer) []Tool {
 // place the Owner's Guardrails are checked, in that same turn (writer.guarded).
 func writeTool[In, Out any](w *writer, name, description string, effect Effect, run func(*writer, In) (Out, error)) Tool {
 	return newTool(name, description, effect, func(ctx context.Context, req *sdk.CallToolRequest, in In) (out Out, question *questionResult, err error) {
+		ran := false
 		question, err = w.guarded(ctx, req, name, in, func(w *writer) (err error) {
 			out, err = run(w, in)
+			ran = err == nil
 			return err
 		})
+		// What the end of the write says is about all of the change that run made.
+		if result, ok := any(&out).(interface{ made(error) error }); ok && ran {
+			err = result.made(err)
+		}
 		return out, question, err
 	})
 }
@@ -235,6 +241,15 @@ type captureLeadOutput struct {
 	ID             string   `json:"id" jsonschema:"the new Application folder, relative to jobs/"`
 	JDCompleteness string   `json:"jd_completeness,omitempty" jsonschema:"what was recorded for the text of ad_ref; left out when it cannot be told"`
 	Warnings       []string `json:"warnings,omitempty"`
+}
+
+// made is warned.made for a result with a list of warnings.
+func (o *captureLeadOutput) made(err error) error {
+	if !store.Made(err) {
+		return err
+	}
+	o.Warnings = append(o.Warnings, err.Error())
+	return nil
 }
 
 // fields are the meta.yml keys the client gave: all of the input but the ad's text and the
@@ -428,8 +443,8 @@ type updateJDOutput struct {
 	ID             string `json:"id"`
 	JDCompleteness string `json:"jd_completeness"`
 	// Fit is the Fit the Application already had, judged on the text this replaced.
-	Fit      string `json:"fit,omitempty"`
-	Warning  string `json:"warning,omitempty"`
+	Fit string `json:"fit,omitempty"`
+	warned
 	Previous string `json:"previous,omitempty" jsonschema:"where the ad's text as it was is kept, relative to the Workspace"`
 }
 
@@ -450,12 +465,12 @@ func (w *writer) updateJD(in updateJDInput) (updateJDOutput, error) {
 		return out, e
 	}
 	var previous string
-	if err := w.replacing(&previous).ReplaceJD(a.Folder, in.JDMarkdown, in.JDCompleteness); err != nil {
+	if err := out.made(w.replacing(&previous).ReplaceJD(a.Folder, in.JDMarkdown, in.JDCompleteness)); err != nil {
 		return out, about(a.Folder, err)
 	}
-	out = updateJDOutput{ID: in.ID, JDCompleteness: in.JDCompleteness, Fit: a.Fit, Previous: previous}
+	out.ID, out.JDCompleteness, out.Fit, out.Previous = in.ID, in.JDCompleteness, a.Fit, previous
 	if a.Fit != "" {
-		out.Warning = "the Application already has a Fit, " + a.Fit + ", judged on the earlier text: assess it again with set_fit"
+		out.warn("the Application already has a Fit, " + a.Fit + ", judged on the earlier text: assess it again with set_fit")
 	}
 	return out, nil
 }
@@ -471,6 +486,7 @@ type setFitOutput struct {
 	ID       string `json:"id"`
 	Fit      string `json:"fit"`
 	Previous string `json:"previous,omitempty" jsonschema:"where fit.md as it was is kept, relative to the Workspace"`
+	warned
 }
 
 // setFit is docs/reference/mcp.md's set_fit.
@@ -490,7 +506,7 @@ func (w *writer) setFit(in setFitInput) (setFitOutput, error) {
 	if _, err := w.documentPath(a, keyFit, "reasoning_markdown", in.Reasoning); err != nil {
 		return out, err
 	}
-	if err := w.replacing(&out.Previous).ReplaceFit(a.Folder, markdownBytes(in.Reasoning), in.Fit); err != nil {
+	if err := out.made(w.replacing(&out.Previous).ReplaceFit(a.Folder, markdownBytes(in.Reasoning), in.Fit)); err != nil {
 		return setFitOutput{}, about(a.Folder, err)
 	}
 	out.ID, out.Fit = in.ID, in.Fit
@@ -505,9 +521,9 @@ type writeDocumentInput struct {
 }
 
 type writeDocumentOutput struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Warning  string `json:"warning,omitempty"`
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	warned
 	Previous string `json:"previous,omitempty" jsonschema:"where the file as it was is kept, relative to the Workspace"`
 }
 
@@ -529,16 +545,15 @@ func (w *writer) writeDocument(in writeDocumentInput) (writeDocumentOutput, erro
 	if err != nil {
 		return out, err
 	}
-	// The same text again is not written: a new file time would make its PDF look out of date.
+	// The same text again is only confirmed: a new file time would make its PDF look out of date.
 	data := markdownBytes(in.Markdown)
 	was, readErr := w.store.ReadBuildFile(path)
 	same := readErr == nil && bytes.Equal(was, data)
-	if !same {
-		if err := w.replacing(&out.Previous).WriteDocument(a.Folder, applicationFiles[in.Kind], data); err != nil {
-			return writeDocumentOutput{}, about(path, err)
-		}
+	if err := out.made(w.replacing(&out.Previous).WriteDocument(a.Folder, applicationFiles[in.Kind], data)); err != nil {
+		return writeDocumentOutput{}, about(path, err)
 	}
-	out.ID, out.Kind, out.Warning = in.ID, in.Kind, pdfWarning(a, in.Kind, !same)
+	out.ID, out.Kind = in.ID, in.Kind
+	out.warn(pdfWarning(a, in.Kind, !same))
 	return out, nil
 }
 
@@ -589,9 +604,9 @@ type moveApplicationOutput struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
 	// Moved is false when the Application was already there, and nothing was written.
-	Moved     bool   `json:"moved"`
-	SentSaved bool   `json:"sent_saved" jsonschema:"a copy of what was sent was saved in sent/"`
-	Warning   string `json:"warning,omitempty"`
+	Moved     bool `json:"moved"`
+	SentSaved bool `json:"sent_saved" jsonschema:"a copy of what was sent was saved in sent/"`
+	warned
 }
 
 // moveApplication starts a separate session for each call. MCP has no undo tool,
@@ -631,7 +646,10 @@ func (w *writer) moveApplication(in moveApplicationInput) (moveApplicationOutput
 	}
 	out = moveApplicationOutput{ID: in.ID, Status: in.Status, Moved: moved.Wrote, SentSaved: moved.MadeSent}
 	if moved.KeptSent {
-		out.Warning = "sent/ was already there and is unchanged, so it may not match what was sent now"
+		out.Warning = "sent/ was already there with the same documents, so it was kept and no new copy was made"
+	}
+	if moved.SetAside != "" {
+		out.Warning = "an earlier sent/ is now in " + moved.SetAside + "/, because its documents are not the ones recorded now. Tell the Owner"
 	}
 	return out, nil
 }

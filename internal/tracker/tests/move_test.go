@@ -23,23 +23,52 @@ import (
 )
 
 // moveFS is the OS with writes that can be made to fail: fail sees the path a file is
-// published to, or a folder renamed to.
-type moveFS struct{ fail func(path string) error }
+// published to, a folder renamed to or a folder flushed.
+type moveFS struct {
+	fail func(path string) error
+	// lost, when it names a file, fails every folder flush once that file is deleted.
+	lost *string
+}
 
 func (f moveFS) CreateTemp(dir, pattern string) (store.AtomicFile, error) {
 	return os.CreateTemp(dir, pattern)
 }
 func (f moveFS) Rename(from, to string) error {
+	if strings.Contains(to, ".rolecall-saving-") { // on its way: only a name in use counts
+		return os.Rename(from, to)
+	}
+	return f.place(from, to, os.Rename)
+}
+
+func (f moveFS) RenameNew(from, to string) error { return f.place(from, to, store.OSFiles{}.RenameNew) }
+
+func (f moveFS) Swap(from, to string) error { return f.place(from, to, store.OSFiles{}.Swap) }
+
+// place gives a file a name that is in use.
+func (f moveFS) place(from, to string, rename func(string, string) error) error {
 	if err := f.fail(to); err != nil {
 		return err
 	}
-	return os.Rename(from, to)
+	return rename(from, to)
 }
-func (moveFS) Remove(p string) error                     { return os.Remove(p) }
+func (f moveFS) Remove(p string) error {
+	err := os.Remove(p)
+	if err == nil && filepath.Base(p) == *f.lost {
+		*f.lost = lostNow
+	}
+	return err
+}
 func (moveFS) MkdirAll(p string, mode os.FileMode) error { return os.MkdirAll(p, mode) }
 func (moveFS) Mkdir(p string, mode os.FileMode) error    { return os.Mkdir(p, mode) }
 func (moveFS) RemoveAll(p string) error                  { return os.RemoveAll(p) }
-func (moveFS) SyncDir(string) error                      { return nil }
+func (f moveFS) SyncDir(p string) error {
+	if *f.lost == lostNow {
+		return errDisk
+	}
+	return f.fail(p)
+}
+
+const lostNow = "/"
 
 var errDisk = errors.New("disk full")
 
@@ -57,6 +86,7 @@ type moveBench struct {
 	*tracker.Session
 	now  time.Time
 	fail func(path string) error // nil lets every write through
+	lost string                  // as moveFS has it
 }
 
 func newMoveBench(t *testing.T) *moveBench {
@@ -82,7 +112,7 @@ func (b *moveBench) open() {
 			return nil
 		}
 		return b.fail(path)
-	}})
+	}, &b.lost})
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -436,21 +466,22 @@ func TestAppliedFreezesSentAndUndoSetsItAside(t *testing.T) {
 	}
 }
 
-// A sent/ from before the move is kept by the move and by its undo; and an application ID
-// no new sent/ would hold refuses the move.
-func TestAnEarlierSentIsNeverTouched(t *testing.T) {
+// A sent/ from before the move that has other documents is set aside whole, and the undo puts it
+// back.
+func TestAnEarlierSentIsSetAsideAndComesBack(t *testing.T) {
 	t.Parallel()
 	b := newMoveBench(t)
 	a := b.add("role", store.StatusRejected, "", append([]string{"sent/resume.md"}, ready...)...)
-	before := b.tree()
-	if _, err := b.Move(a, store.StatusApplied, tracker.MoveOptions{ApplicationID: "X"}); !errors.Is(err, store.ErrNoNewSent) || b.tree() != before || b.UndoCount() != 0 {
-		t.Fatalf("an application ID was dropped: %v", err)
-	}
-	if r := b.move(a, store.StatusApplied); !r.KeptSent || r.MadeSent {
+	const aside = "sent.earlier-2026-10-01"
+	if r := b.move(a, store.StatusApplied); r.KeptSent || !r.MadeSent || r.SetAside != aside {
 		t.Fatalf("%+v", r)
 	}
-	if res, err := b.Undo(); err != nil || res.Items[0].SentSetAside || !b.exists("role", "sent/resume.md") || b.exists("role", "sent/manifest.yml") {
-		t.Fatalf("undo touched the earlier sent/: %+v %v", res, err)
+	if !b.exists("role", "sent/manifest.yml") || !b.exists("role", aside+"/resume.md") || b.exists("role", aside+"/manifest.yml") {
+		t.Fatal("the earlier sent/ was not set aside whole")
+	}
+	if res, err := b.Undo(); err != nil || !res.Items[0].SentSetAside || b.exists("role", aside) ||
+		!b.exists("role", "sent/resume.md") || b.exists("role", "sent/manifest.yml") || !b.exists("role", "sent.undone-2026-10-01/manifest.yml") {
+		t.Fatalf("undo did not put the earlier sent/ back: %+v %v", res, err)
 	}
 }
 

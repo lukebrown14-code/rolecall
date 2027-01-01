@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -71,24 +72,60 @@ func (s *Store) importAttachments(tx *sql.Tx, folder string, id int64) error {
 	return nil
 }
 
-// Save any previously unseen file before replacement. Pending uploads use
-// the same interrupted-publication recovery as drafts and builds.
-func (s *Store) stageAttachment(slot Slot, before, next *Upload) (*managedDocument, int64, error) {
+// stageAttachment makes a confirmed copy of every file held in the Slot, before next replaces them
+// or, when it is nil, they are removed. An Application's go to its history. The general CV has
+// none, so its go to .previous/, unless they are copied already; where says which it was. Pending
+// uploads use the same interrupted-publication recovery as drafts and builds.
+func (s *Store) stageAttachment(slot Slot, dir string, held []*Attached, before, next *Upload, copied []*Attached) (_ *managedDocument, version int64, where string, err error) {
 	if slot == CVSlot() {
-		return nil, 0, nil
+		if copied != nil {
+			for _, a := range held {
+				i := slices.IndexFunc(copied, func(c *Attached) bool { return c.Version() == a.Version() })
+				if i < 0 || a.sum != nil && !bytes.Equal(a.sum, copied[i].sum) {
+					return nil, 0, "", ErrAttachedChanged
+				}
+				a.sum = copied[i].sum
+			}
+			return nil, 0, keptDeleted, nil
+		}
+		for _, a := range held {
+			u, err := readBack(dir, a)
+			if err != nil {
+				return nil, 0, "", err
+			}
+			if err := s.keepBeside(&earlierFile{path: filepath.Join(dir, a.Name), data: u.data, at: a.At}); err != nil {
+				return nil, 0, "", err
+			}
+		}
+		return nil, 0, keptBeside, nil
 	}
 	d, err := s.document(slot.folder, attachmentHistoryName(slot.document))
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, "", err
 	}
 	if before != nil {
 		before.restoredFrom = d.latest
 		if err = s.db.QueryRow("SELECT source FROM document_versions WHERE id=?", d.latest).Scan(&before.source); err != nil {
-			return nil, 0, err
+			return nil, 0, "", err
+		}
+	}
+	// More than one is what a crash or another program left. Only the newest was recorded.
+	for _, a := range held[min(1, len(held)):] {
+		u, err := readBack(dir, a)
+		if err != nil {
+			return nil, 0, "", err
+		}
+		older := *d
+		older.attachmentName = a.Name
+		if err = older.setAttachmentSource(slot.folder, slot.document, a.At); err != nil {
+			return nil, 0, "", err
+		}
+		if err = older.keep(u.data, "Older attached file"); err != nil {
+			return nil, 0, "", err
 		}
 	}
 	if next == nil {
-		return nil, 0, nil
+		return nil, 0, keptInHistory, d.confirmKept(d.before)
 	}
 	d.attachmentName = next.name
 	reason := "Attached"
@@ -96,10 +133,12 @@ func (s *Store) stageAttachment(slot Slot, before, next *Upload) (*managedDocume
 		reason = fmt.Sprintf("Restored version %d", next.restoredFrom)
 		d.source = next.source
 	} else if err = d.setAttachmentSource(slot.folder, slot.document, time.Time{}); err != nil {
-		return nil, 0, err
+		return nil, 0, "", err
 	}
-	version, err := d.record(s.db, next.data, s.versionActor(), reason, true)
-	return d, version, err
+	if version, err = d.record(s.db, next.data, s.versionActor(), reason, true); err != nil {
+		return nil, 0, "", err
+	}
+	return d, version, keptInHistory, d.confirmKept(d.before)
 }
 
 // An attachment can be the only source. A nil source records an absent draft.

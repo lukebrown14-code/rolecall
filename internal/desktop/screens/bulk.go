@@ -301,13 +301,13 @@ func (a *app) bulkUndo(label string) undoFunc {
 				moved++
 			}
 		}
-		if err != nil {
+		if err != nil && !store.Made(err) {
 			return "", errors.New(label + " · Only part of the batch was undone: " + a.problem(err) + ". Undo again to finish.")
 		}
 		if moved > 0 {
-			return "", lostUndo(label + " · Not undone · " + plural(moved, "one Application had", "some Applications had") + " moved on since.")
+			return "", lostUndo(label + " · Not undone · " + plural(moved, "one Application had", "some Applications had") + " moved on since." + a.warning(err))
 		}
-		return "", nil
+		return "", err
 	}
 }
 
@@ -321,16 +321,21 @@ func (a *app) bulkMessage(picks []bulkPick, to string, reached []tracker.BulkMov
 		}
 	}
 	message := bulkLabel(wroteBulk(reached), to)
+	for _, m := range reached {
+		if m.SetAside != "" {
+			message += " · the earlier sent copy of " + name(a.id(m.App.Folder), m.App) + " is now in " + m.SetAside
+		}
+	}
 	if len(changed) > 0 {
 		message += " · " + strings.Join(changed, ", ") + " changed since it was listed"
 	}
 	if reasons := bulkReasons(picks); len(reasons) > 0 {
 		message += " · skipped: " + strings.Join(reasons, ", ")
 	}
-	if err != nil {
+	if err != nil && !store.Made(err) {
 		message += " · stopped: " + a.problem(err)
 	}
-	return message
+	return message + a.warning(err)
 }
 
 // bulkReasons is why each skipped pick would not move, in the order they were selected and

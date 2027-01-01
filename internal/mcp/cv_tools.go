@@ -82,6 +82,7 @@ type writeCVOutput struct {
 	Path     string `json:"path" jsonschema:"the file written, relative to the Workspace"`
 	Replaced bool   `json:"replaced" jsonschema:"a CV of that name was there before"`
 	Previous string `json:"previous,omitempty" jsonschema:"where the CV as it was is kept, relative to the Workspace"`
+	warned
 }
 
 // writeCV is docs/reference/mcp.md's write_cv. It takes the names build_cv does, and the Markdown
@@ -105,6 +106,7 @@ func (w *writer) writeCV(in writeCVInput) (writeCVOutput, error) {
 		return out, e
 	}
 	replaced, err := w.replacing(&out.Previous).WriteCV(name, markdownBytes(in.Markdown), in.Replace)
+	err = out.made(err)
 	var spelling *store.CVSpellingError
 	switch {
 	case errors.Is(err, store.ErrCVExists):

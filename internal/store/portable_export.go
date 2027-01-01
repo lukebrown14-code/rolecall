@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 )
@@ -22,7 +23,8 @@ skipped-ads.json for Skipped ads, applications.csv in a spreadsheet, and profile
 The documents/ directory contains byte-for-byte copies under their Workspace paths.
 
 Handle this archive as private. It can contain contact details, career evidence
-and its sources, application history, event revisions, notes, reusable answers and original Documents.
+and its sources, application history, event revisions, the answers entered in
+employers' forms, notes, reusable answers and original Documents.
 CSV values beginning with a formula character are prefixed with an apostrophe for
 spreadsheet safety. The JSON preserves the original values.
 
@@ -41,6 +43,9 @@ type portableApplication struct {
 	AggregatorURL          string
 	CoverLetterRequirement string
 	Events                 []ApplicationEvent `json:"events,omitempty"`
+	Form                   *FormRecord        `json:"form,omitempty"`
+	// OldDetails are the lines of meta.yml that Rolecall does not use.
+	OldDetails []string `json:"old_details,omitempty"`
 }
 
 // WritePortableExport writes a ZIP of readable Workspace data to a staging writer.
@@ -108,6 +113,11 @@ func (s *Store) writePortableExport(ctx context.Context, z *zip.Writer, root *os
 			}
 		}
 	}
+	if s.Imported() {
+		if err := s.exportWithoutRecord(ctx, z, root); err != nil {
+			return err
+		}
+	}
 	for _, pattern := range []string{"*.md", "attached/*", "out/*/*.pdf", "out/*/*.docx"} {
 		if err := exportFiles(ctx, z, root, cvDir, pattern); err != nil {
 			return err
@@ -146,10 +156,23 @@ func (s *Store) portableApplications() ([]portableApplication, error) {
 			Assessment: app.Assessment, OwnerInterest: app.OwnerInterest, AggregatorURL: app.AggregatorURL,
 			CoverLetterRequirement: app.CoverLetterRequirement,
 		}
+		// A meta.yml that is no ordinary file has no lines to give, as a link has no file.
+		if info, err := os.Lstat(filepath.Join(app.Folder, metaFile)); err == nil && info.Mode().IsRegular() {
+			if row.OldDetails, err = s.OldDetails(app.Folder); err != nil {
+				return nil, err
+			}
+		}
 		if s.Imported() {
 			row.Events, err = s.ApplicationEvents(strings.TrimPrefix(row.Folder, "jobs/"))
 			if err != nil {
 				return nil, err
+			}
+			form, err := s.FormRecord(app.Folder)
+			if err != nil && !errors.Is(err, ErrNoFormRecord) {
+				return nil, err
+			}
+			if err == nil {
+				row.Form = &form
 			}
 		}
 		rows = append(rows, row)
@@ -236,6 +259,34 @@ func exportEntry(z *zip.Writer, name, content string) error {
 	}
 	_, err = io.WriteString(w, content)
 	return err
+}
+
+// exportWithoutRecord writes every file of the folders under jobs/ that are no Application,
+// which no other part of the export holds. Hidden files and links are left out, as elsewhere.
+func (s *Store) exportWithoutRecord(ctx context.Context, z *zip.Writer, root *os.Root) error {
+	folders, err := s.foldersWithoutRecord()
+	if err != nil {
+		return err
+	}
+	for _, folder := range folders {
+		err := fs.WalkDir(root.FS(), folder, func(name string, entry fs.DirEntry, err error) error {
+			switch {
+			case err != nil:
+				return err
+			case name != folder && (strings.HasPrefix(entry.Name(), ".") || strings.Contains(entry.Name(), "\\")):
+				if entry.IsDir() {
+					return fs.SkipDir
+				}
+			case entry.Type().IsRegular():
+				return exportOriginal(ctx, z, root, name, entry)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Match only Rolecall file layouts. Never descend through symlinks and never

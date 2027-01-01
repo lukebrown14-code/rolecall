@@ -46,7 +46,7 @@ func (r *reader) importCreates() {
 		}
 	}
 	// No resume was brought in, so the Profile interview is at its first question.
-	r.facts.set("What was your role, employer and date range?", "onboarding", "question")
+	r.facts.set(firstQuestion, "onboarding", "question")
 }
 
 // recordFiles are the files SCHEMA.md gives profile/, jobs/ and cv/.
@@ -61,13 +61,17 @@ var recordFiles = func() *regexp.Regexp {
 }()
 
 func (r *reader) unknownFiles() {
+	// A folder with no record may hold any file.
+	leftOut := r.leftOut()
 	for _, folder := range []string{"profile", "jobs", "cv"} {
 		err := filepath.WalkDir(filepath.Join(r.root, folder), func(name string, entry fs.DirEntry, err error) error {
 			if err != nil || entry.IsDir() {
 				return err
 			}
 			rel, err := filepathRel(r.root, name)
-			if err == nil && !recordFiles.MatchString(rel) {
+			if err == nil && !recordFiles.MatchString(rel) && !slices.ContainsFunc(leftOut, func(left string) bool {
+				return strings.HasPrefix(rel, left+"/")
+			}) {
 				err = fmt.Errorf("%s: a record file the reader does not know", rel)
 			}
 			return err
@@ -151,6 +155,7 @@ const atImport = "at import"
 func (r *reader) legacyApplications() {
 	found, err := filepath.Glob(filepath.Join(r.root, "jobs", "*", "*", "meta.yml"))
 	r.err = errorsFirst(r.err, err)
+	var records []string
 	for _, name := range found {
 		rel, err := filepathRel(r.root, filepath.Dir(name))
 		r.err = errorsFirst(r.err, err)
@@ -158,6 +163,7 @@ func (r *reader) legacyApplications() {
 		if !ok {
 			continue
 		}
+		records = append(records, rel)
 		if err := r.meta(rel, data); err != nil {
 			r.err = errorsFirst(r.err, fmt.Errorf("%s/meta.yml: %w", rel, err))
 		}
@@ -193,6 +199,7 @@ func (r *reader) legacyApplications() {
 		r.sent(rel)
 		r.readiness(rel, nil)
 	}
+	r.importNotes(records)
 }
 
 // matches are the files of the Application folder rel that pattern names, as slash paths.
@@ -220,6 +227,8 @@ const metaKeys = "schema title company track url aggregator_url closes fit cover
 // meta reads one meta.yml: `key: value` lines, next_step, and the status_log and contacts
 // lists.
 func (r *reader) meta(rel string, data []byte) error {
+	data, old := splitOld(data)
+	r.facts.set(strings.Join(old, "\n"), "olddetails", rel)
 	lines, err := yamlLines(data)
 	if err != nil {
 		return err

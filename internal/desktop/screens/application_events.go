@@ -94,6 +94,8 @@ func (a *app) saveApplicationEvent(t *template.Template) http.HandlerFunc {
 			switch {
 			case err == nil:
 				view.Saved = true
+			case store.Made(err):
+				view.Saved, view.Problem = true, a.problem(err)
 			case errors.As(err, &input):
 				view.Problem, view.Draft = input.Reason, &form
 			case errors.Is(err, store.ErrApplicationEventConflict), errors.Is(err, store.ErrApplicationEventMissing):

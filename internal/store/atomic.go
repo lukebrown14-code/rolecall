@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -20,14 +21,27 @@ type AtomicFile interface {
 type FileSystem interface {
 	CreateTemp(string, string) (AtomicFile, error)
 	Rename(string, string) error
+	// RenameNew is Rename that never replaces: it is fs.ErrExist when there is anything at the new
+	// name.
+	RenameNew(string, string) error
+	// Swap makes each of two names the other's file, in one operation. A disk or system that has
+	// none gives an error that errors.Is knows as errors.ErrUnsupported, and has changed nothing.
+	Swap(string, string) error
 	Remove(string) error
 	MkdirAll(string, os.FileMode) error
 	Mkdir(string, os.FileMode) error
 	RemoveAll(string) error
-	// SyncDir flushes a directory's entries, so a rename into it survives power loss.
+	// SyncDir flushes a directory's entries, so a rename into it survives power loss. A file
+	// system that has no way to do it gives an error that cannotConfirm knows; confirmFolders
+	// tells that from a failure.
 	SyncDir(string) error
 }
 type osFiles struct{}
+
+// OSFiles is the FileSystem of the disk, for a test's own to build on.
+type OSFiles = osFiles
+
+var errNoSwap = fmt.Errorf("this disk cannot swap two files: %w", errors.ErrUnsupported)
 
 type flushedOSFile struct{ *os.File }
 
@@ -42,6 +56,13 @@ func (osFiles) CreateTemp(dir, pattern string) (AtomicFile, error) {
 }
 func (osFiles) Rename(a, b string) error {
 	return whileInUse(func() error { return os.Rename(a, b) })
+}
+func (osFiles) RenameNew(a, b string) error { return renameFree(a, b) }
+func (osFiles) Swap(a, b string) error {
+	if err := swapNames(a, b); err != nil {
+		return &os.LinkError{Op: "swap", Old: a, New: b, Err: err}
+	}
+	return nil
 }
 func (osFiles) Remove(path string) error {
 	return whileInUse(func() error { return os.Remove(path) })
@@ -60,7 +81,7 @@ type checkedSync struct {
 
 func (c *checkedSync) SyncDir(path string) error {
 	err := c.FileSystem.SyncDir(path)
-	if c.failed == nil {
+	if c.failed == nil && !cannotConfirm(err) {
 		c.failed = err
 	}
 	return err
@@ -121,44 +142,24 @@ func atomicWrite(files FileSystem, path string, data []byte, mode os.FileMode) e
 
 // atomicWriteIf is atomicWrite with a precondition checked after the temporary file is
 // durable and just before the rename: a non-nil error from check abandons the write. check
-// is given the temporary file's path. The parent directory is synced after the rename, best effort.
+// is given the temporary file's path. The parent directory is synced after the rename, best
+// effort, so this is for Rolecall's own files: exchange writes what the Owner has.
 func atomicWriteIf(files FileSystem, path string, data []byte, mode os.FileMode, check func(temp string) error) error {
-	fs := fsOrOS(files)
-	f, err := fs.CreateTemp(filepath.Dir(path), ".meta-*")
+	staged, err := stageFile(files, path, data, mode)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = fs.Remove(f.Name()) }()
-	closed := false
-	defer func() {
-		if !closed {
-			_ = f.Close()
-		}
-	}()
-	if err = f.Chmod(mode); err != nil {
-		return err
-	}
-	if _, err = f.Write(data); err != nil {
-		return err
-	}
-	if err = f.Sync(); err != nil {
-		return err
-	}
-	err = f.Close()
-	closed = true
-	if err != nil {
-		return err
-	}
+	defer staged.drop()
 	if check != nil {
-		if err = check(f.Name()); err != nil {
+		if err := check(staged.temp); err != nil {
 			return err
 		}
 	}
-	if err = fs.Rename(f.Name(), path); err != nil {
+	if err := staged.place(); err != nil {
 		return err
 	}
 	// Best effort: the file is already whole; this only makes the rename itself durable.
-	_ = fs.SyncDir(filepath.Dir(path))
+	_, _ = confirmFolders(files, filepath.Dir(path))
 	return nil
 }
 

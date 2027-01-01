@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"unsafe"
 
+	"github.com/lukebrown14-code/rolecall/internal/process"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -17,7 +19,6 @@ var (
 	procParseDisplayName = shell32.NewProc("SHParseDisplayName")
 	procSelectItems      = shell32.NewProc("SHOpenFolderAndSelectItems")
 	procFindChild        = shell32.NewProc("ILFindChild")
-	procExecute          = shell32.NewProc("ShellExecuteW")
 )
 
 // RevealPaths selects every file in Explorer. Files in different folders are opened
@@ -26,12 +27,23 @@ func RevealPaths(paths ...string) error {
 	if len(paths) == 0 {
 		return ErrNoPaths
 	}
+	return withExplorerApartment(func() error {
+		return revealGroups(paths)
+	})
+}
+
+func withExplorerApartment(action func() error) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err != nil {
+	// S_FALSE (1) is success when COM is already initialized on this thread.
+	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err != nil && err != syscall.Errno(1) {
 		return err
 	}
 	defer windows.CoUninitialize()
+	return action()
+}
+
+func revealGroups(paths []string) error {
 	groups := map[string][]string{}
 	var order []string
 	for _, p := range paths {
@@ -42,8 +54,8 @@ func RevealPaths(paths ...string) error {
 		groups[folder] = append(groups[folder], p)
 	}
 	for _, folder := range order {
-		if err := selectGroup(folder, groups[folder]); err != nil {
-			if openErr := openFolder(folder); openErr != nil {
+		if err := selectGroup(folder, groups[folder], selectExplorerItems); err != nil {
+			if openErr := process.OpenWindowsTarget(folder); openErr != nil {
 				return fmt.Errorf("select files in Explorer: %v; open folder: %w", err, openErr)
 			}
 		}
@@ -57,14 +69,14 @@ func parsePIDL(path string) (unsafe.Pointer, error) {
 		return nil, err
 	}
 	var pidl unsafe.Pointer
-	hr, _, _ := procParseDisplayName.Call(0, 0, uintptr(unsafe.Pointer(w)), 0, uintptr(unsafe.Pointer(&pidl)), 0)
+	hr, _, _ := procParseDisplayName.Call(uintptr(unsafe.Pointer(w)), 0, uintptr(unsafe.Pointer(&pidl)), 0, 0)
 	if int32(hr) < 0 {
 		return nil, syscall.Errno(uint32(hr))
 	}
 	return pidl, nil
 }
 
-func selectGroup(folder string, paths []string) error {
+func selectGroup(folder string, paths []string, selectItems func(unsafe.Pointer, []uintptr) error) error {
 	folderID, err := parsePIDL(folder)
 	if err != nil {
 		return err
@@ -89,31 +101,13 @@ func selectGroup(folder string, paths []string) error {
 		}
 		children = append(children, child)
 	}
-	var childPtr uintptr
-	if len(children) > 0 {
-		childPtr = uintptr(unsafe.Pointer(&children[0]))
-	}
-	hr, _, _ := procSelectItems.Call(uintptr(folderID), uintptr(len(children)), childPtr, 0)
-	runtime.KeepAlive(children)
-	runtime.KeepAlive(files)
-	if int32(hr) < 0 {
-		return syscall.Errno(uint32(hr))
-	}
-	return nil
+	return selectItems(folderID, children)
 }
 
-func openFolder(folder string) error {
-	verb, _ := windows.UTF16PtrFromString("open")
-	target, err := windows.UTF16PtrFromString(folder)
-	if err != nil {
-		return err
-	}
-	ret, _, callErr := procExecute.Call(0, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(target)), 0, 0, 1)
-	if ret <= 32 {
-		if callErr != syscall.Errno(0) {
-			return callErr
-		}
-		return fmt.Errorf("ShellExecuteW returned %d", ret)
+func selectExplorerItems(folderID unsafe.Pointer, children []uintptr) error {
+	hr, _, _ := procSelectItems.Call(uintptr(folderID), uintptr(len(children)), uintptr(unsafe.Pointer(&children[0])), 0)
+	if int32(hr) < 0 {
+		return syscall.Errno(uint32(hr))
 	}
 	return nil
 }

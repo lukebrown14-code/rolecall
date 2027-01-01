@@ -4,12 +4,14 @@ import (
 	dbsql "database/sql"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	"github.com/lukebrown14-code/rolecall/internal/testenv/upgrade"
 )
 
@@ -33,7 +35,7 @@ func requireNamed(t *testing.T, differences []string, want ...string) {
 }
 
 // write runs statements on the Workspace's database as no release would: with its guards off.
-func write(t *testing.T, root string, statements ...string) {
+func write(t testing.TB, root string, statements ...string) {
 	t.Helper()
 	db, err := dbsql.Open("sqlite", store.DatabaseURL(filepath.ToSlash(filepath.Join(root, "rolecall.sqlite")), "mode=rw"))
 	if err != nil {
@@ -63,6 +65,9 @@ var alterations = map[string]string{
 	"application_contacts":        "name='altered'",
 	"application_event_revisions": "notes='altered'",
 	"application_events":          "application_id=application_id+1",
+	"application_form_files":      "digest=zeroblob(32)",
+	"application_form_items":      "answer='altered'",
+	"application_forms":           "filled_at='altered'",
 	"application_sent_files":      "digest=zeroblob(32)",
 	"applications":                "title='altered'",
 	"browser_submissions":         "state='verify'",
@@ -95,6 +100,9 @@ var shownAs = map[string]string{
 	"application_assessments":     "assessment/",
 	"application_contacts":        "/contacts",
 	"application_event_revisions": "event/",
+	"application_form_files":      "form/",
+	"application_form_items":      "form/",
+	"application_forms":           "form/",
 	"deleted_items":               "deleted/",
 	"discovery_thresholds":        "preference/",
 	"document_versions":           "history/",
@@ -130,7 +138,7 @@ func oneRow(table string) string {
 }
 
 // Every table of the full database loses a row, has one altered and, for a list an Owner
-// reads in order, gains one.
+// reads in order, gains one. The tables that began with v0.12 have rows only in its Workspace.
 func TestComparisonNamesADamagedRecord(t *testing.T) {
 	t.Parallel()
 	u := upgradedOnce(t, fullDatabase)
@@ -138,6 +146,10 @@ func TestComparisonNamesADamagedRecord(t *testing.T) {
 		t.Fatalf("damage is done to %v, want every compared table: %v", got, want)
 	}
 	for _, table := range slices.Sorted(maps.Keys(upgrade.Compared)) {
+		u := u
+		if strings.HasPrefix(table, "application_form") {
+			u = upgradedOnce(t, fullLast)
+		}
 		t.Run(table+" removed", func(t *testing.T) {
 			t.Parallel()
 			root := damaged(t, u)
@@ -162,6 +174,7 @@ func TestComparisonNamesADamagedRecord(t *testing.T) {
 		"a second notice":   {`INSERT INTO preferences VALUES('first_open_backup-9','{}')`, `row added`},
 		"a column dropped":  {"ALTER TABLE onboarding DROP COLUMN draft", "table onboarding [id=int64 1] draft"},
 		"the version moved": {"PRAGMA user_version=2", "schema version 2, was 3"},
+		"a form added":      {"INSERT INTO application_forms VALUES(1,1,'https://jobs.example.test','2030-01-01T00:00:00Z','')", "table application_forms: added"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -314,4 +327,57 @@ func TestComparisonNamesADamagedRestore(t *testing.T) {
 	requireNamed(t, differences, "table applications [")
 	requireNamed(t, differences, "file cv/general.md")
 	requireNamed(t, differences, "V1 fact cv/general/body")
+}
+
+// A dropped old line is named by what the screens read, apart from the file that changed, as
+// is a Track or a folder the Owner is no longer told of (#636).
+func TestComparisonNamesADroppedOldLine(t *testing.T) {
+	t.Parallel()
+	u := upgradedOnce(t, allOldDetails)
+	for folder, lines := range testenv.OldLines(testenv.OldDetailCases...) {
+		for _, line := range lines {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			t.Run(path.Base(folder)+" "+line, func(t *testing.T) {
+				t.Parallel()
+				root := damaged(t, u)
+				meta := filepath.Join(root, filepath.FromSlash(folder), "meta.yml")
+				data, err := os.ReadFile(meta)
+				if err != nil {
+					t.Fatal(err)
+				}
+				dropped := strings.Replace(string(data), line+"\n", "", 1)
+				if dropped == string(data) {
+					t.Fatalf("no line %q", line)
+				}
+				if err := os.WriteFile(meta, []byte(dropped), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				requireNamed(t, upgrade.Differences(u.original, root, u.upgrade), "V1 ", "olddetails/"+folder)
+			})
+		}
+	}
+	t.Run("the setting that lists the Tracks holds a name", func(t *testing.T) {
+		t.Parallel()
+		root := damaged(t, u)
+		write(t, root, `UPDATE preferences SET value='["Nope"]' WHERE name='tracks'`)
+		requireNamed(t, upgrade.Differences(u.original, root, u.upgrade), "table preferences")
+	})
+	// The notice's record of the import must say exactly what the old files did.
+	for name, change := range map[string]string{
+		"nothing of what the import did": "json_remove(value,'$.import')",
+		"a folder left out":              "json_remove(value,'$.import.folders[0]')",
+		"a file with old lines":          "json_remove(value,'$.import.files[0]')",
+		"a Track added":                  "json_remove(value,'$.import.tracks[0]')",
+		"a folder twice":                 "json_insert(value,'$.import.folders[#]',json_extract(value,'$.import.folders[0]'))",
+		"a field nobody knows":           "json_set(value,'$.import.extra',1)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := damaged(t, u)
+			write(t, root, "UPDATE preferences SET value="+change+" WHERE name='first_open_backup'")
+			requireNamed(t, upgrade.Differences(u.original, root, u.upgrade), "first-open notice")
+		})
+	}
 }

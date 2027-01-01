@@ -172,11 +172,22 @@ func liftSubject(typst string) (subject, body string) {
 	return strip(first), rest
 }
 
-// The PDF names, which readers classify by "Resume" and "Cover Letter" (SCHEMA.md).
+// Readers identify Application PDFs by their document prefix (SCHEMA.md).
 
-func resumePDF(owner, label string) string { return owner + " Resume " + label + ".pdf" }
+func resumePDF(label string) string { return applicationPDF("resume", label) }
 
-func letterPDF(owner, label string) string { return owner + " " + label + " Cover Letter.pdf" }
+func letterPDF(label string) string { return applicationPDF("cover-letter", label) }
+
+// Keep path separators and NUL for compile to reject.
+var notInPDFName = regexp.MustCompile(`[^\p{L}\p{M}\p{N}/\\\x00]+`)
+
+func applicationPDF(document, label string) string {
+	label = strings.Trim(notInPDFName.ReplaceAllString(lower(label), "-"), "-")
+	if label == "" {
+		label = "application"
+	}
+	return document + "-" + label + ".pdf"
+}
 
 // generalCV is the CV whose PDF carries no name of its own.
 const generalCV = "general"
@@ -185,5 +196,5 @@ func cvPDF(owner, stem string) string {
 	if lower(stem) == generalCV {
 		return owner + " Resume.pdf"
 	}
-	return resumePDF(owner, titlecase(stem))
+	return owner + " Resume " + titlecase(stem) + ".pdf"
 }

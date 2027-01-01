@@ -1,6 +1,6 @@
 # Upgrade and roll back
 
-Database migrations move forward only (`1 → 2 → 3 → 4`). Always save a verified backup before upgrading so you have a clean rollback copy that an older release can open.
+Database migrations move forward only (`1 → 2 → 3 → 4 → 5`). Always save a verified backup before upgrading so you have a clean rollback copy that an older release can open.
 
 ## Before upgrading
 
@@ -23,6 +23,16 @@ the Workspace writable, then open it again. Rolecall tells you where the first b
 notice and under **Settings → Backup and export**. It never removes these backups. Delete old ones
 yourself; keep them as private as the Workspace. A new Workspace needs none.
 
+An open can stop after it has updated the records, for example when the computer shuts down. The
+next open then saves a second backup, which older releases cannot read. The notice names both. Rolecall
+finds the first one by the folder's name, so it cannot tell whether that backup is of this Workspace or
+of another that had the same name: check what is in it before you go back to it.
+
+Some disks, such as some network and removable ones, cannot confirm that a backup was saved. Rolecall
+still opens the Workspace there and says so in the notice; keep a copy of the backup on another disk.
+It does not change the database format there. Copy the Workspace folder to this computer's own disk
+and open it there.
+
 The number after `-backup-v` is the Workspace version, and `-v0-` is from before the database
 (v0.7.4 and earlier). Restore any of them with `rolecall restore`.
 
@@ -34,6 +44,20 @@ The first backup holds the whole Workspace folder as it was found, your own file
   does, because it changes the database format.
 - **Which of your own files the backup does not hold in full, and why**: one that could not be read, a
   link that leads out of the folder, or a file that never stopped changing. Restoring names them again.
+- **Tracks Rolecall added**, from v0.7.4 or earlier: an Application named a Track that
+  `workspace.json` did not list.
+- **Folders under `jobs/` with no `meta.yml`**, from v0.7.4 or earlier: they are not Applications,
+  and their files are left as they are. A folder with sent files and no `meta.yml` stops the
+  upgrade.
+- **Each `meta.yml` with lines Rolecall does not use**, such as `salary:` or a mistyped key. Check
+  these: a mistyped key means the value was not read.
+
+Those lines stay in the file. Each Application shows its own under **Old details Rolecall does not
+use**, and the portable export includes them. Your AI client is not given them.
+
+A list, a `|` block or other indented lines under such a key stop the upgrade, as v0.12 and v0.7.4
+could not read them. The message names the file and the line. Put the value on the key's line, or
+move it to `notes.md` in the same folder, then open again.
 
 Rolecall's own files must all be in it. If one cannot be copied, such as a submitted file you have no
 permission to read, this version does not open the Workspace, even if v0.12 does. The message names
@@ -66,7 +90,7 @@ flowchart TD
 | **`rolecall doctor` or `rolecall export` opens an older `rolecall.sqlite`** | Leaves the database untouched and asks you to open the Workspace once in Rolecall first |
 | **Older SQLite release opens a newer `rolecall.sqlite`** | Refuses before writing (`written by a newer Rolecall`); install the newer release or restore a backup made by the older one |
 | **Running `rolecall mcp` stays open across an upgrade** | Refuses every write until you restart Rolecall or reconnect MCP (for example, `/mcp` in Claude Code) |
-| **`v0.7.4` or earlier opens a migrated SQLite Workspace** | Ignores `rolecall.sqlite` and reads only frozen pre-import legacy files ([SCHEMA.md](../../reference/SCHEMA.md)) |
+| **`v0.7.4` or earlier opens a migrated SQLite Workspace** | Ignores `rolecall.sqlite` and reads only frozen pre-import legacy files ([SCHEMA.md](../../reference/SCHEMA.md)). If it changes them, this version names each changed file in a notice, once per change. Make the change again in Rolecall to keep it |
 
 ## Roll back
 

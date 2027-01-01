@@ -24,8 +24,8 @@ type deleteDocumentOutput struct {
 	ID   string `json:"id"`
 	File string `json:"file"`
 	// Version is the one removed, for restore_document_version.
-	Version int64  `json:"version" jsonschema:"the version removed: restore_document_version brings it back with was 0"`
-	Warning string `json:"warning,omitempty"`
+	Version int64 `json:"version" jsonschema:"the version removed: restore_document_version brings it back with was 0"`
+	warned
 }
 
 type restoreDocumentInput struct {
@@ -39,6 +39,7 @@ type documentVersionOutput struct {
 	ID      string `json:"id"`
 	File    string `json:"file"`
 	Version int64  `json:"version" jsonschema:"the current version now"`
+	warned
 }
 
 type removeAttachedInput struct {
@@ -98,16 +99,16 @@ func (w *writer) deleteDocument(in deleteDocumentInput) (deleteDocumentOutput, e
 	if err != nil {
 		return out, err
 	}
-	if err := w.store.DeleteDocument(a.Folder, name, in.Was); err != nil {
+	if err := out.made(w.store.DeleteDocument(a.Folder, name, in.Was)); err != nil {
 		return out, documentError(path, err)
 	}
-	out = deleteDocumentOutput{ID: in.ID, File: in.File, Version: in.Was}
+	out.ID, out.File, out.Version = in.ID, in.File, in.Was
 	var left []string
 	for _, pdf := range a.BuiltPDFs(in.File) {
 		left = append(left, "out/"+pdf)
 	}
 	if len(left) > 0 {
-		out.Warning = "its built PDF is still there and out of date (" + strings.Join(left, ", ") + "): delete it too if the Owner asked"
+		out.warn("its built PDF is still there and out of date (" + strings.Join(left, ", ") + "): delete it too if the Owner asked")
 	}
 	return out, nil
 }
@@ -141,14 +142,12 @@ func (w *writer) restoreDocumentVersion(in restoreDocumentInput) (documentVersio
 			return out, documentError(path, err)
 		}
 	}
-	if err := w.store.RestoreDocument(a.Folder, name, in.Version, in.Was); err != nil {
+	if err := out.made(w.store.RestoreDocument(a.Folder, name, in.Version, in.Was)); err != nil {
 		return out, documentError(path, err)
 	}
-	now, err := currentVersion(w.store, a.Folder, name)
-	if err != nil {
-		return out, about(path, err)
-	}
-	return documentVersionOutput{ID: in.ID, File: in.File, Version: now}, nil
+	out.ID, out.File = in.ID, in.File
+	w.versionNow(&out, a.Folder, name)
+	return out, nil
 }
 
 // attachedState is what a change to an attached file needs: the Slot, the file in it, nil
@@ -199,14 +198,23 @@ func (w *writer) attachFile(in attachInput) (documentVersionOutput, error) {
 	if err != nil {
 		return out, err
 	}
-	if _, _, err := w.store.Attach(slot, upload, held.Version()); err != nil {
+	_, _, err = w.store.Attach(slot, upload, held.Version())
+	if err := out.made(err); err != nil {
 		return out, documentError(a.Folder, err)
 	}
-	now, err := currentVersion(w.store, a.Folder, name)
+	out.ID, out.File = in.ID, attachedPrefix+in.Document
+	w.versionNow(&out, a.Folder, name)
+	return out, nil
+}
+
+// versionNow puts the current version of name in out, once a change to it was made. The change
+// stays made when that cannot be read, so it is then a warning.
+func (w *writer) versionNow(out *documentVersionOutput, folder, name string) {
+	version, err := currentVersion(w.store, folder, name)
 	if err != nil {
-		return out, about(a.Folder, err)
+		out.warn("the change was made, but the version it has now could not be read, so version is 0. Call document_history for it")
 	}
-	return documentVersionOutput{ID: in.ID, File: attachedPrefix + in.Document, Version: now}, nil
+	out.Version = version
 }
 
 func (w *writer) removeAttachedFile(in removeAttachedInput) (deleteDocumentOutput, error) {
@@ -218,8 +226,10 @@ func (w *writer) removeAttachedFile(in removeAttachedInput) (deleteDocumentOutpu
 	if held == nil {
 		return out, &Error{Code: NotFound, Path: filepath.Join(a.Folder, "attached", in.Document), Reason: "has no attached file"}
 	}
-	if _, err := w.store.RemoveAttached(slot, held.Version()); err != nil {
+	_, err = w.store.RemoveAttached(slot, held.Version())
+	if err := out.made(err); err != nil {
 		return out, documentError(a.Folder, err)
 	}
-	return deleteDocumentOutput{ID: in.ID, File: attachedPrefix + in.Document, Version: in.Was}, nil
+	out.ID, out.File, out.Version = in.ID, attachedPrefix+in.Document, in.Was
+	return out, nil
 }

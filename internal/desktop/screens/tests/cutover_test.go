@@ -113,7 +113,7 @@ func TestCutoverRetry(t *testing.T) {
 	root := restartWorkspace(t)
 	original := restartFile(t, root, restartMeta)
 	// Settings succeeded on the private copy when Application import fails.
-	bad := "unsupported_value: original\n" + original
+	bad := "fit: Excellent\n" + original
 	put(t, filepath.Join(root, restartMeta), bad)
 	if _, err := store.OpenWorkspace(root); err == nil || !strings.Contains(err.Error(), "retry") || !strings.Contains(err.Error(), filepath.Join(root, restartMeta)) {
 		t.Fatalf("failure should name the file to repair and how to retry: %v", err)

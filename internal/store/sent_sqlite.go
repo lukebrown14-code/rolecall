@@ -7,15 +7,22 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
 // Keep the packet itself on disk. Pin every file, including attachments,
-// manifest and PDFs, to the bytes that were present at import or submission.
+// manifest and PDFs, to the bytes that were present at import.
 func (s *Store) indexSent(tx *sql.Tx, folder string, id int64) error {
+	return s.indexSentFiles(tx, folder, id, false)
+}
+
+// indexSentFiles pins the files in sent/. With listed, only those that its manifest lists and the
+// manifest itself: anything else there was not sent.
+func (s *Store) indexSentFiles(tx *sql.Tx, folder string, id int64, listed bool) error {
 	dir := filepath.Join(folder, sentDir)
 	info, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -25,30 +32,52 @@ func (s *Store) indexSent(tx *sql.Tx, folder string, id int64) error {
 		return err
 	}
 	if !info.IsDir() {
-		return &advised{err: errors.New("sent is not a folder"), path: dir, do: "Move that file out of the Application's folder"}
+		return notSentFolder(dir)
 	}
-	sizes := map[string]int{}
-	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		data, err := readRegular(path)
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-		sizes[filepath.ToSlash(rel)] = len(data)
-		sum := sha256.Sum256(data)
-		_, err = tx.Exec("INSERT INTO application_sent_files(application_id,path,digest) VALUES(?,?,?)", id, s.relativePath(path), sum[:])
-		return err
-	})
+	files, err := readSent(dir)
 	if err != nil {
 		return err
 	}
-	if _, ok := sizes[sentManifest]; !ok {
+	if err := checkManifest(dir, files); err != nil {
+		return err
+	}
+	if listed {
+		manifest := filepath.Join(dir, sentManifest)
+		data, err := readRegular(manifest)
+		if err != nil {
+			return err
+		}
+		entries, err := manifestEntries(manifest, data)
+		if err != nil {
+			return err
+		}
+		maps.DeleteFunc(files, func(name string, _ frozenFile) bool {
+			return name != sentManifest && !slices.ContainsFunc(entries, func(e manifestEntry) bool { return e.path == name })
+		})
+	}
+	return s.recordPacket(tx, folder, id, files)
+}
+
+// recordPacket records files as those of sent/.
+func (s *Store) recordPacket(tx *sql.Tx, folder string, id int64, files map[string]frozenFile) error {
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		sum := files[name].sum
+		if _, err := tx.Exec("INSERT INTO application_sent_files(application_id,path,digest) VALUES(?,?,?)",
+			id, s.relativePath(filepath.Join(folder, sentDir, filepath.FromSlash(name))), sum[:]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func notSentFolder(path string) error {
+	return &advised{err: errors.New("sent is not a folder"), path: path, do: "Move that file out of the Application's folder"}
+}
+
+// checkManifest refuses the sent copy in dir, which has files, when its manifest lists one that
+// is not there or has another size. A copy without a manifest passes.
+func checkManifest(dir string, files map[string]frozenFile) error {
+	if _, ok := files[sentManifest]; !ok {
 		return nil
 	}
 	manifest := filepath.Join(dir, sentManifest)
@@ -61,7 +90,7 @@ func (s *Store) indexSent(tx *sql.Tx, folder string, id int64) error {
 		return err
 	}
 	for _, entry := range entries {
-		if actual, found := sizes[entry.path]; !found || entry.size != actual {
+		if actual, found := files[entry.path]; !found || entry.size != actual.size {
 			return &advised{err: fmt.Errorf("missing or incomplete sent file %q", entry.path), path: manifest, line: entry.line,
 				do: "Put that file back in sent/ as it was sent, from a copy or a backup"}
 		}
@@ -113,18 +142,23 @@ func (s *Store) verifySent(f *os.File) error {
 	return err
 }
 
-func (s *Store) registerSent(folder string) error {
+// registerSent records the packet that publishSent returned.
+func (s *Store) registerSent(folder string, packet map[string]frozenFile) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var id int64
-	if err = tx.QueryRow("SELECT id FROM applications WHERE folder=?", s.relativePath(folder)).Scan(&id); err != nil {
-		return err
-	}
-	if err = s.indexSent(tx, folder, id); err != nil {
+	if err = s.registerPacket(tx, folder, packet); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+func (s *Store) registerPacket(tx *sql.Tx, folder string, packet map[string]frozenFile) error {
+	var id int64
+	if err := tx.QueryRow("SELECT id FROM applications WHERE folder=?", s.relativePath(folder)).Scan(&id); err != nil {
+		return err
+	}
+	return s.recordPacket(tx, folder, id, packet)
 }

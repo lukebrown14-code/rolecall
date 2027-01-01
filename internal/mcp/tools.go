@@ -31,7 +31,9 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 		tools = append(tools, documentTools(w)...)
 		// Application details (docs/reference/mcp.md → Application details): edit and restore.
 		tools = append(tools, applicationEditTools(w)...)
-		tools = append(tools, writeTool(w, "browser_submission", "Check status before preparing current PDFs. Only submit_once permits one browser click after explicit Owner approval. Verify any uncertain outcome before confirm or not_received. Never retry automatically.", Destructive, (*writer).browserSubmission))
+		tools = append(tools, writeTool(w, "browser_submission", "Check status before preparing current PDFs. Save the filled form with save_form_record. approve needs the revision of the record the Owner reviewed, and only submit_once permits one browser click after explicit Owner approval. Verify any uncertain outcome before confirm or not_received. When the Owner says they submitted a prepared form themselves, use owner_submitted with the files the employer received. Never retry a submission automatically.", Destructive, (*writer).browserSubmission))
+		// Form records (docs/reference/mcp.md → Form records): save, read and list.
+		tools = append(tools, formRecordTools(s, w)...)
 	}
 	// Write tools (docs/reference/mcp.md): capture, update, Fit, Documents and Status. permissions.go
 	// says what they may write.
@@ -166,6 +168,29 @@ func newTool[In, Out any](name, description string, effect Effect, run func(cont
 			return nil, out, nil
 		})
 	}}
+}
+
+// warned is the part of a result that tells what the Owner should know of a change that was made.
+type warned struct {
+	Warning string `json:"warning,omitempty" jsonschema:"what to tell the Owner; the change was made, so do not repeat it"`
+}
+
+// warn adds text to the warning.
+func (o *warned) warn(text string) {
+	if o.Warning != "" && text != "" {
+		o.Warning += ". "
+	}
+	o.Warning += text
+}
+
+// made is err, or nil when the change was made all the same. What err says is then the warning of a
+// normal result, with its IDs, so that the client does not make the change again.
+func (o *warned) made(err error) error {
+	if !store.Made(err) {
+		return err
+	}
+	o.warn(err.Error())
+	return nil
 }
 
 // profileWrite is the result of a tool that writes a Profile version, which its activity

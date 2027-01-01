@@ -37,7 +37,7 @@ func (c CV) FileName() string { return c.Name + ".md" }
 // CVs reads every cv/*.md, general first and the rest by name. A Workspace with no cv/
 // folder has none.
 func (s *Store) CVs() ([]CV, error) {
-	entries, err := os.ReadDir(filepath.Join(s.root, cvDir))
+	entries, err := readDir(filepath.Join(s.root, cvDir))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -72,16 +72,16 @@ func (s *Store) CVs() ([]CV, error) {
 func (s *Store) readCV(name string) (CV, error) {
 	rel := filepath.Join(cvDir, name+".md")
 	path := filepath.Join(s.root, rel)
-	b, err := os.ReadFile(path)
+	b, err := orAfterTrade(path, os.ReadFile)
 	if err != nil {
 		return CV{}, err
 	}
-	info, err := os.Stat(path)
+	info, err := orAfterTrade(path, os.Stat)
 	if err != nil {
 		return CV{}, err
 	}
 	cv := CV{Name: name, Path: filepath.ToSlash(rel), Body: DocumentText(string(b)), OutDir: filepath.Join(s.root, cvDir, outDir, name)}
-	pdfs, err := os.ReadDir(cv.OutDir)
+	pdfs, err := readDir(cv.OutDir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return CV{}, err
 	}
@@ -90,7 +90,7 @@ func (s *Store) readCV(name string) (CV, error) {
 		if !pdf.Type().IsRegular() || !strings.EqualFold(filepath.Ext(pdf.Name()), ".pdf") {
 			continue
 		}
-		pdfInfo, err := pdf.Info()
+		pdfInfo, err := entryInfo(cv.OutDir, pdf)
 		if err != nil {
 			return CV{}, err
 		}
@@ -128,14 +128,14 @@ func (e *CVSpellingError) Error() string { return "the CV is spelled " + e.Name 
 // capitals. Where the disk ignores case, reading or writing the name would reach that file.
 // Everything that opens a CV by a name it was given asks first.
 func (s *Store) CheckCVSpelling(name string) error {
-	entries, err := os.ReadDir(filepath.Join(s.root, cvDir))
+	file := name + documentExt
+	entries, err := readDirFor(filepath.Join(s.root, cvDir), file)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	file := name + documentExt
 	for _, entry := range entries {
 		if entry.Name() != file && strings.EqualFold(entry.Name(), file) {
 			return &CVSpellingError{Name: strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))}
@@ -168,15 +168,15 @@ func (s *Store) writeCV(name string, data []byte, replace bool) (replaced bool, 
 		return false, err
 	}
 	path := filepath.Join(dir, file)
-	// A client's replacement keeps every CV it replaces; .previous/ holds only one.
+	// Every CV that is replaced is kept; .previous/ holds only one.
 	var kept []byte
-	if replace && s.keepsPrevious {
+	if replace {
 		if kept, err = s.keepReplacedCV(name, path, data); err != nil {
 			return false, err
 		}
 	}
 	// Looked at again just before the rename, so a file that appeared meanwhile is kept.
-	err = s.replace(path, data, privateFileMode, func() error {
+	err = s.replace(path, data, privateFileMode, keptDeleted, func() error {
 		if kept != nil {
 			if now, err := readRegular(path); err != nil || !bytes.Equal(now, kept) {
 				return &os.PathError{Op: opWrite, Path: path, Err: ErrReplacedChanged}
@@ -197,10 +197,10 @@ func (s *Store) writeCV(name string, data []byte, replace bool) (replaced bool, 
 		replaced = true
 		return nil
 	})
-	if err != nil {
+	if err != nil && !Made(err) {
 		return false, err
 	}
-	return replaced, nil
+	return replaced, err
 }
 
 // OpenCVPDF opens a CV's built PDF for download, never through a link. A CV with no PDF,
@@ -231,7 +231,7 @@ func (s *Store) OpenCVPDF(cv CV) (io.ReadSeekCloser, string, time.Time, error) {
 
 // openRegular opens a regular file, so a link put in its place is never followed.
 func openRegular(path string) (*os.File, error) {
-	seen, err := os.Lstat(path)
+	seen, err := orAfterTrade(path, os.Lstat)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +239,7 @@ func openRegular(path string) (*os.File, error) {
 	if !seen.Mode().IsRegular() {
 		return nil, &os.PathError{Op: opRead, Path: path, Err: errors.New("not a regular file")}
 	}
-	f, err := os.Open(path)
+	f, err := orAfterTrade(path, os.Open)
 	if err != nil {
 		return nil, err
 	}

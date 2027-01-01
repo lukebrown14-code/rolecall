@@ -40,6 +40,13 @@
 {{- else}}
 <p class="muted">No notes yet.</p>
 {{- end}}
+{{- if or .OldDetails .OldDetailsProblem}}
+<div class="sub"><h2>Old details Rolecall does not use (from meta.yml)</h2></div>
+{{- with .OldDetails}}
+<pre class="prose plain old-details" hx-disable>{{.}}</pre>
+{{- end}}
+{{- with .OldDetailsProblem}}<p class="muted">{{.}}</p>{{end}}
+{{- end}}
 </div>
 {{- end}}
 

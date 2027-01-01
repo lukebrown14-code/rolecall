@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -19,6 +20,9 @@ import (
 
 // ErrFormAnswerKey reports a key that names no answer the file takes.
 var ErrFormAnswerKey = errors.New("is not a form answer that can be changed")
+
+// ErrFormAnswerOnForm reports a question that is asked on each form, so never saved.
+var ErrFormAnswerOnForm = errors.New("is asked on the form itself and never saved")
 
 // ErrFormAnswerValue reports a value its key does not take, or that is not one line of text.
 var ErrFormAnswerValue = errors.New("is not a value this form answer takes")
@@ -35,6 +39,9 @@ func (s *Store) ChangeFormAnswer(key string, value *string, was string) (revisio
 	section, field, err := formAnswerName(key)
 	if err != nil {
 		return "", err
+	}
+	if q, _ := commonQuestionFor(key); value != nil && q.onForm {
+		return "", ErrFormAnswerOnForm
 	}
 	if value != nil && (strings.TrimSpace(*value) == "" || !utf8.ValidString(*value) || strings.ContainsFunc(*value, unicode.IsControl)) {
 		return "", ErrFormAnswerValue
@@ -59,6 +66,9 @@ func (s *Store) ChangeFormAnswer(key string, value *string, was string) (revisio
 		if err != nil {
 			return err
 		}
+		if next, err = dateAnswer(next, key, value, time.Now()); err != nil {
+			return err
+		}
 		revision = was
 		if next == string(doc.data) {
 			return nil
@@ -73,10 +83,10 @@ func (s *Store) ChangeFormAnswer(key string, value *string, was string) (revisio
 		revision = profileRevision([]byte(next))
 		return tx.Commit()
 	})
-	if err != nil {
+	if err != nil && !Made(err) {
 		return "", err
 	}
-	return revision, nil
+	return revision, err
 }
 
 // formAnswerName splits key into its section, "" at the top, and field. The schema and
@@ -89,7 +99,7 @@ func formAnswerName(key string) (section, field string, err error) {
 			return "", "", ErrFormAnswerKey
 		}
 	}
-	if !keyPattern.MatchString(field) || !knownFormKey(section, field) || section == "" && (field == formSchemaKey || field == formPolicyKey) {
+	if !keyPattern.MatchString(field) || !knownFormKey(section, field) || section == answeredSection || section == "" && (field == formSchemaKey || field == formPolicyKey) {
 		return "", "", ErrFormAnswerKey
 	}
 	return section, field, nil

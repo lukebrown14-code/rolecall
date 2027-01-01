@@ -755,6 +755,19 @@ func TestUnsentApplicationCannotBeClosed(t *testing.T) {
 	}
 }
 
+// The client is told that the move was made, in a normal result, so that it does not try again.
+func TestAMoveThatTheDiskDoesNotConfirmIsToldAsMade(t *testing.T) {
+	session, root := workspaceCopy(t)
+	testenv.LastFlushFails(t)
+	out := decode[moveOut](t, callTool(t, session, "move_application", map[string]any{"id": "SWE/status-draft", "status": "Applied", "force": true}))
+	if !out.Moved || !out.SentSaved || !strings.Contains(out.Warning, "the disk did not confirm it") || currentStatus(t, session, "SWE/status-draft") != "Applied" {
+		t.Errorf("move = %+v", out)
+	}
+	if manifest := read(t, inJobs(root, "SWE/status-draft/sent/manifest.yml")); manifest == "" {
+		t.Error("sent/ has no manifest")
+	}
+}
+
 func TestMoveToAppliedFreezesWhatWasSent(t *testing.T) {
 	t.Parallel()
 	session, root := workspaceCopy(t)
@@ -773,11 +786,16 @@ func TestMoveToAppliedFreezesWhatWasSent(t *testing.T) {
 	if again.Moved || again.SentSaved {
 		t.Errorf("a repeat = %+v, want nothing written", again)
 	}
-	// docs-ready is Ready and already has a sent/: it is kept, and an id has nowhere to go.
-	refuses(t, session, root, "move_application", map[string]any{"id": "SWE/docs-ready", "status": "Applied", "application_id": "X-1"}, mcp.Refused)
+	// docs-ready is Ready and already has a sent/ of other documents, which the client is told of.
+	aside := decode[moveOut](t, callTool(t, session, "move_application", map[string]any{"id": "SWE/docs-ready", "status": "Applied", "application_id": "X-1"}))
+	if !aside.Moved || !aside.SentSaved || !strings.Contains(aside.Warning, "sent.earlier-") {
+		t.Errorf("move with a sent/ = %+v, want a warning", aside)
+	}
+	// Moved back and again with nothing changed, the copy is kept.
+	callOK(t, session, "move_application", map[string]any{"id": "SWE/docs-ready", "status": "Draft"})
 	kept := decode[moveOut](t, callTool(t, session, "move_application", map[string]any{"id": "SWE/docs-ready", "status": "Applied"}))
-	if !kept.Moved || kept.SentSaved || kept.Warning == "" {
-		t.Errorf("move with a sent/ = %+v, want a warning", kept)
+	if !kept.Moved || kept.SentSaved || !strings.Contains(kept.Warning, "same documents") {
+		t.Errorf("a repeat of the same documents = %+v, want it kept", kept)
 	}
 	refuses(t, session, root, "move_application", map[string]any{"id": "SWE/fern", "status": "Draft", "application_id": "X-1"}, mcp.Invalid)
 	refuses(t, session, root, "move_application", map[string]any{"id": "SWE/fern", "status": "Hired"}, mcp.Invalid)

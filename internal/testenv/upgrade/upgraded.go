@@ -19,6 +19,8 @@ import (
 const (
 	recoveryName = ".rolecall-original/"
 	versionsName = ".versions/"
+	// seenRecordsName is the note of the old record files as an upgrade found them.
+	seenRecordsName = "changed-records.json"
 )
 
 // legacyNames are the parts of a Workspace from before the database that an import copies
@@ -34,7 +36,8 @@ var emptyContent = sum(nil)
 //   - to a Workspace from before the database, the database; .versions/ with one file per
 //     Document version, named by its digest; and .rolecall-original/ with a copy of each file
 //     it read, the same versions, and an empty lock;
-//   - to a Workspace with a database and legacy records, an empty .rolecall-original/.
+//   - to a Workspace with a database and legacy records, an empty .rolecall-original/, and in one
+//     without copies a note of what those records are now, by their SHA-256.
 func addedFiles(original Original, now map[string]string) []string {
 	want := map[string]string{}
 	_, had := original.files[recoveryName]
@@ -64,6 +67,9 @@ func addedFiles(original Original, now map[string]string) []string {
 		}
 	case !had && hasLegacyRecords(original):
 		want[recoveryName] = ""
+		if note, ok := now[recoveryName+seenRecordsName]; ok {
+			want[recoveryName+seenRecordsName] = note
+		}
 	}
 	var found []string
 	for _, name := range slices.Sorted(maps.Keys(want)) {
@@ -103,6 +109,9 @@ var imported = map[string]string{
 	"application_contacts":        "the contacts of each meta.yml",
 	"application_event_revisions": "",
 	"application_events":          "",
+	"application_form_files":      "",
+	"application_form_items":      "",
+	"application_forms":           "",
 	"application_sent_files":      "each file of each sent/ folder, under its Application, with its digest",
 	"applications":                "one row per meta.yml, at revision 1, with a value only where it gives one",
 	"browser_submissions":         "",
@@ -113,7 +122,7 @@ var imported = map[string]string{
 	"interview_preparation":       "",
 	"onboarding":                  "one row with no resume and no draft",
 	"paused_tracks":               "",
-	"preferences":                 "each key of workspace.json, and the first-open notice",
+	"preferences":                 "each key of workspace.json, the first-open notice, and what the import added or left out",
 	"profile_records":             "one per Profile file but form-answers.yml",
 	"profile_sections":            "the Profile files",
 	"profile_versions":            "one per Profile record",
@@ -126,7 +135,7 @@ var imported = map[string]string{
 	"status_history":              "each status_log entry",
 	"target_roles":                "the role catalogue of jobs/roles.json",
 	"track_positioning":           "",
-	"tracks":                      "the tracks of workspace.json, at revision 1",
+	"tracks":                      "the tracks of workspace.json, then any an Application names, at revision 1",
 }
 
 // importedRows is every row of an imported database that imported does not allow, and every
@@ -188,6 +197,10 @@ func importedRows(original Original, root string) []string {
 			preferences = append(preferences, entry(key))
 		}
 	}
+	// An added Track needs the setting that lists them, which workspace.json may not have had.
+	if original.facts["importnote/tracks"] != "" && !slices.Contains(preferences, entry("tracks")) {
+		preferences = append(preferences, entry("tracks"))
+	}
 	notice, _, err := noticeKey(root)
 	if err != nil {
 		found = append(found, "records: "+err.Error())
@@ -195,7 +208,13 @@ func importedRows(original Original, root string) []string {
 	if notice != "" {
 		preferences = append(preferences, entry(notice))
 	}
+	// exactly takes apart the list it is given.
+	listsTracks := slices.Contains(preferences, entry("tracks"))
 	exactly("preferences", "SELECT name FROM preferences", preferences)
+	if listsTracks {
+		// The tracks table holds the names; the setting that lists them holds none.
+		exactly("preferences", "SELECT value FROM preferences WHERE name='tracks'", []string{entry("[]")})
+	}
 
 	var sent, versions, records []string
 	for name, content := range original.files {
@@ -344,7 +363,15 @@ func noticeProblems(original Original, root, restored string) []string {
 		return []string{"first-open notice: " + err.Error()}
 	}
 	backup, _ := record["backup"].(string)
-	if len(record) != 1 || !strings.Contains(filepath.Base(backup), "-backup-") {
+	noted, hasNotes := record["import"]
+	if wrong := noteProblem(original.facts, noted); wrong != "" {
+		return []string{"first-open notice: " + wrong}
+	}
+	fields := 1
+	if hasNotes {
+		fields++
+	}
+	if len(record) != fields || !strings.Contains(filepath.Base(backup), "-backup-") {
 		return []string{"first-open notice: it says more, or less, than where the backup is: " + value}
 	}
 	held, err := readFiles(backup)
