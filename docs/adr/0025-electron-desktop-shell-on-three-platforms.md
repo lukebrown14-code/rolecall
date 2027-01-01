@@ -44,7 +44,7 @@ Go program as a child process. The screens, the store, the rules and `rolecall m
   the main way to install there, because it avoids the warning a downloaded copy gets. For Windows,
   Rolecall applies to SignPath Foundation, which signs open source projects for free. If it refuses,
   Windows builds ship unsigned with instructions. The Microsoft Store is left until after V1.
-- **V1 supports Windows 10 and 11 on x64.** An ARM build is later work.
+- **The Windows version supports Windows 10 and 11 on x64, from v1.1.** An ARM build is later work.
 - **Linux moves to system packages**: `.deb` for Ubuntu and Debian, `.rpm` for Fedora and the Arch
   package. Electron's sandbox needs a permission on Ubuntu 24.04 that a copy in the home folder cannot
   set up. The install script picks the package and asks for the administrator password. The sandbox
@@ -61,8 +61,10 @@ Go program as a child process. The screens, the store, the rules and `rolecall m
   for the current shell, released as 0.10.x. `main` is merged into `v1` after each one.
 - **Windows needs a real Workspace lock before anyone uses it.** Today the Go code compiles there but
   runs without one, so the Desktop app and an AI client could overwrite each other.
-- **V1 is one release, `v1.0.0`, for all three systems.** It ships once each has passed its checks on
-  a real computer. Previews for one system may come earlier, marked as previews. The current shell
+- **`v1.0.0` ships for Linux and macOS, and Windows follows in v1.1.** The Owner changed this on
+  1 January 2027; the first plan was one release for all three systems. macOS has Owners on 0.x, but
+  there is no Windows version yet, so nobody loses one by waiting. Windows tests still run on every
+  change. Each system ships once it has passed its checks on a real computer. Previews for one system may come earlier, marked as previews. The current shell
   ships until then and is removed at the cutover. Previews are GitHub Actions downloads for a few
   testers, used only with a copy of a Workspace.
 - **Idle memory has a limit of 350 MiB** with the shipped graphics setting, Go included, on the

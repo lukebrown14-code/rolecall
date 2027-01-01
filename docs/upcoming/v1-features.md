@@ -4,16 +4,10 @@ A summary of the open `v1` issues.
 
 # 1. Electron desktop app
 
-- One app for macOS, Linux and Windows, replacing the old window
+- One app for macOS and Linux, replacing the old window. Windows follows in v1.1
 - Native menus, shortcuts, reminders and downloads
 - Clear startup and error handling
 - Locked-down pages and network
-
-## Windows
-
-- Installer with no WSL needed
-- Private Workspaces, PDFs and AI clients work
-- Easy move from WSL
 
 ## macOS
 
@@ -32,7 +26,7 @@ A summary of the open `v1` issues.
 # 3. Updates
 
 - Check for new versions and see what's new
-- Install from the app on Windows and Linux
+- Install from the app on Linux
 - Back up and verify before installing
 
 # 4. App improvements
@@ -47,3 +41,10 @@ A summary of the open `v1` issues.
 - Plain-English Release notes and upgrade guide
 - Testing on real computers
 - Safety and readiness reviews
+
+# Later, in v1.1: Windows
+
+- Installer with no WSL needed
+- Private Workspaces, PDFs and AI clients work
+- Easy move from WSL
+- Install updates from the app

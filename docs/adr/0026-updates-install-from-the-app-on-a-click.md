@@ -59,8 +59,8 @@ preventing that.
 
 ## Consequences
 
-- **A broken updater cannot deliver its own fix.** V1 waits for real update tests on Windows and
-  Linux, and for a separate safety review.
+- **A broken updater cannot deliver its own fix.** Each system waits for real update tests and a
+  separate safety review: Linux before v1.0, Windows before v1.1 (ADR-0025).
 - The updater needs its own code for Windows and for each kind of Linux package.
 - Owners on 0.10.x have no update check, so the app cannot tell them about V1. They run the install
   command once, and the upgrade guide says so.
