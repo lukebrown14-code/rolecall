@@ -592,6 +592,44 @@ async function readAd(contents, href) {
   console.log("The hostile job ad stayed text. No file, download or browser opened.");
 }
 
+// The window must not even connect to a second local service. Count connections
+// and datagrams without reading any data or answering the peer.
+async function checkPeerTraffic(contents) {
+  const traffic = new Set();
+  const tcp = require("node:net").createServer((socket) => {
+    traffic.add("TCP");
+    socket.destroy();
+  });
+  const udp = require("node:dgram").createSocket("udp4");
+  udp.on("message", () => traffic.add("UDP"));
+  tcp.listen(0, "127.0.0.1");
+  udp.bind(0, "127.0.0.1");
+  await Promise.all([once(tcp, "listening"), once(udp, "listening")]);
+  try {
+    await contents.executeJavaScript(`(async () => {
+      const peer = new RTCPeerConnection({
+        iceTransportPolicy: "relay",
+        iceServers: [{
+          urls: ["turn:127.0.0.1:${tcp.address().port}?transport=tcp",
+                 "turn:127.0.0.1:${udp.address().port}?transport=udp"],
+          username: "fixture", credential: "fixture",
+        }],
+      });
+      try {
+        peer.createDataChannel("test");
+        await peer.setLocalDescription(await peer.createOffer());
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      } finally {
+        peer.close();
+      }
+    })()`);
+    assert.deepEqual([...traffic], [], "Unexpected WebRTC traffic over " + [...traffic].join(", "));
+  } finally {
+    tcp.close();
+    udp.close();
+  }
+}
+
 async function checkNetwork(window) {
   const contents = window.webContents;
   const server = createServer((_request, response) => response.end("control"));
@@ -749,6 +787,7 @@ async function test(window) {
   const hasLead = `Boolean(${leadLink})`;
   assert.ok(!await contents.executeJavaScript(hasLead), "The fictional Lead already exists");
   await checkNetwork(window);
+  await checkPeerTraffic(contents);
   await captureLead();
   const href = await waitFor(contents, `${leadLink}?.href`, "The Lead link did not appear through live refresh");
   console.log("Leads refreshed after an MCP write.");

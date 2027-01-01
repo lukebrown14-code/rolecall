@@ -14,6 +14,8 @@ Launching `rolecall` creates `~/.rolecall/workspace` with private permissions (`
 
 The first time you open a file after updating, Rolecall shows the whole Editor command and asks before it starts. Approve only a command you recognise. Rolecall remembers your approval and asks again whenever the command changes, including a change to `$VISUAL` or `$EDITOR`. **Cancel** keeps your settings and files as they are.
 
+A long command appears in parts. If you choose **Next** or **Approve** in the first second, Rolecall shows the same part again to prevent an accidental click.
+
 Keep the command within 600 characters as Rolecall shows it between the quotes. Plain letters, digits and single spaces count as one each. For example, Rolecall shows `é` as `\u00e9` (six characters) and `😀` as `\U0001f600` (ten). If two spaces occur together, Rolecall shows every space as `\x20` (four characters).
 
 In [Browser mode](browser-mode.md), in the older desktop window or after two cancelled questions in one run, approve it from a terminal with this command.

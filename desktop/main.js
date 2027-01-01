@@ -230,7 +230,7 @@ function guardSaves(window, origin) {
 
   async function ask() {
     const { signal } = answered;
-    const { response } = await dialog.showMessageBox(window, {
+    const { response } = await askAboutSave(window, {
       type: "question",
       title: "Rolecall",
       message: "Rolecall is still saving your change.",
@@ -341,8 +341,19 @@ async function openExternal(raw) {
   }
 }
 
-// One native question at a time, so a click meant for one cannot answer another.
+// A page can ask only one question at a time. A close must still be able
+// to ask, even during a reload review, so count both until they settle.
 let questionOpen = false;
+let saveQuestions = 0;
+
+async function askAboutSave(window, options) {
+  saveQuestions++;
+  try {
+    return await dialog.showMessageBox(window, options);
+  } finally {
+    saveQuestions--;
+  }
+}
 
 const maxPageLinkLength = 8000;
 const maxHostLength = 253; // the longest name DNS allows
@@ -384,7 +395,7 @@ async function showPageLink(window, raw, confirm, refuse, signal) {
   }
 
   const result = tooLong ? { error: "This link is too long to open." } : await openExternal(raw);
-  if (!result.error || signal.aborted || window.isDestroyed()) return;
+  if (!result.error || saveQuestions || signal.aborted || window.isDestroyed()) return;
   if (confirm && (!url || tooLong)) refuse();
   const { response } = await dialog.showMessageBox(window, {
     type: "info",
@@ -454,7 +465,7 @@ function openWindow(origin, hold, sessionEnded, linkSignal) {
   });
   contents.on("did-navigate", () => { inputExpires = 0; });
   const openFromPage = async (url) => {
-    if (questionOpen || linkSignal.aborted) return;
+    if (questionOpen || saveQuestions || linkSignal.aborted) return;
     const confirm = performance.now() >= inputExpires;
     inputExpires = 0;
     if (confirm && refusals >= 2) return;
@@ -529,6 +540,7 @@ function startDesktop() {
   let stopping = false;
   let failure; // settles when the Owner closes the message about what went wrong
   let signIn;
+  let networkReady;
   let window;
   let saves;
   let queuedReload;
@@ -658,6 +670,7 @@ function startDesktop() {
   };
 
   async function redeemSignIn(url) {
+    await networkReady;
     // A failed Chromium navigation can log its full URL. Use the window's
     // in-memory session to sign in, then navigate to the address without the token.
     const response = await window.webContents.session.fetch(url.href, {
@@ -679,7 +692,7 @@ function startDesktop() {
 
   async function confirmReload(reload) {
     try {
-      const { response } = await dialog.showMessageBox(window, {
+      const { response } = await askAboutSave(window, {
         type: "question",
         title: "Rolecall",
         message: "Your Workspace has changed.",
@@ -755,6 +768,7 @@ function startDesktop() {
   }
 
   async function ownerDialog(message, open) {
+    if (saveQuestions) return { error: "Rolecall already has a question open." };
     if (questionOpen) return { error: "Rolecall already has a folder picker open." };
     questionOpen = true;
     const id = Number(message.request_id);
@@ -779,14 +793,22 @@ function startDesktop() {
     const parts = command.match(/.{1,160}/g);
     for (const [i, part] of parts.entries()) {
       const last = i === parts.length - 1;
-      const { response } = await dialog.showMessageBox(window, {
+      const options = {
         type: "warning", title: "Rolecall", defaultId: 0, cancelId: 0,
         message: `Editor command (${i + 1} of ${parts.length}, escaped)\n` +
           (last ? "Allow Rolecall to run this command until it changes?" : "Review the entire command before approving."),
         detail: part.match(/.{1,32}/g).join("\n"),
         buttons: ["Cancel", last ? "Approve" : "Next"],
-      });
-      if (response !== 1 || window.isDestroyed()) return {};
+      };
+      // A click can arrive just after the previous question disappeared.
+      // Cancel always works. A quick Next or Approve repeats this part.
+      for (;;) {
+        if (saveQuestions) return {};
+        const opened = performance.now();
+        const { response } = await dialog.showMessageBox(window, options);
+        if (response !== 1 || window.isDestroyed()) return {};
+        if (performance.now() - opened >= 1000) break;
+      }
     }
     return { approved: true };
   }
@@ -862,6 +884,13 @@ function startDesktop() {
         expected = "request";
         const linkMessages = new AbortController();
         window = openWindow(signIn.origin, hold, finish, linkMessages.signal);
+        // WebRTC TCP does not go through webRequest. Only Go's exact address
+        // may connect directly, even on loopback. Keep UDP disabled as well.
+        networkReady = window.webContents.session.setProxy({
+          mode: "fixed_servers",
+          proxyRules: "http://127.0.0.1:1",
+          proxyBypassRules: `<-loopback>;${signIn.host}`,
+        });
         saves = guardSaves(window, signIn.origin);
         Object.assign(window, saves, {
           giveUp() {
