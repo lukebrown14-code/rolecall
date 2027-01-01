@@ -64,6 +64,7 @@ func refused(t *testing.T, web sweep.Fetcher, raw string) {
 }
 
 func TestFetchRefusesLocalAddresses(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{
 		"http://127.0.0.1:9/", "http://127.8.9.1:9/", "http://0.0.0.0:9/", "http://localhost:9/",
 		"http://10.0.0.1/", "http://172.16.0.1/", "http://192.168.1.1/", "http://100.64.0.1/",
@@ -78,6 +79,7 @@ func TestFetchRefusesLocalAddresses(t *testing.T) {
 }
 
 func TestFetchNeverReachesALocalServer(t *testing.T) {
+	t.Parallel()
 	server, hits := countingServer(t)
 	refused(t, guarded, server.URL)
 	// A name is judged by the address it resolves to.
@@ -88,6 +90,7 @@ func TestFetchNeverReachesALocalServer(t *testing.T) {
 }
 
 func TestFetchRefusesARedirectToALocalAddress(t *testing.T) {
+	t.Parallel()
 	local, hits := countingServer(t)
 	for _, target := range []string{local.URL, strings.Replace(local.URL, "127.0.0.1", "localhost", 1), "http://[::1]:9/", "http://192.168.1.1/"} {
 		outside := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -109,6 +112,7 @@ func TestFetchRefusesARedirectToALocalAddress(t *testing.T) {
 }
 
 func TestGetReportsARefusedAddressAsAFailedSource(t *testing.T) {
+	t.Parallel()
 	server, _ := countingServer(t)
 	body, err := guarded.Get(t.Context(), server.URL, time.Second)
 	if body != "" || err == nil || !strings.Contains(err.Error(), "local network address") {

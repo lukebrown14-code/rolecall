@@ -3,8 +3,9 @@ package store
 import (
 	"database/sql"
 	"errors"
-	"os"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,23 +17,12 @@ import (
 // currentDatabase imports the restart fixture, closes it and returns its root.
 func currentDatabase(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("../../fixtures/restart-workspace")); err != nil {
-		t.Fatal(err)
-	}
-	s, err := OpenWorkspace(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return root
+	return copyRestartImported(t)
 }
 
 func execAll(t *testing.T, root string, statements ...string) {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(root, databaseName))
+	db, err := sql.Open("sqlite", filepath.Join(root, databaseName)+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +36,7 @@ func execAll(t *testing.T, root string, statements ...string) {
 
 func versionOf(t *testing.T, root string) int {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(root, databaseName))
+	db, err := sql.Open("sqlite", filepath.Join(root, databaseName)+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +50,7 @@ func versionOf(t *testing.T, root string) int {
 
 func hasTable(t *testing.T, root, name string) bool {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(root, databaseName))
+	db, err := sql.Open("sqlite", filepath.Join(root, databaseName)+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,21 +65,21 @@ func hasTable(t *testing.T, root, name string) bool {
 // The shapes a version-1 database has had, each older one built on the one after it.
 var (
 	// f10a597, the first release with the shared database: today's tables, version 1.
-	shapeF10a597 = []string{"DROP TABLE deleted_items", "PRAGMA user_version=1"}
+	shapeF10a597 = slices.Concat(newFormTables, []string{oldSkipShape, "DROP TABLE deleted_items", "PRAGMA user_version=1"})
 	// Before onboarding and Track settings.
-	shapeBeforeSettings = append(shapeF10a597,
+	shapeBeforeSettings = append(slices.Clip(shapeF10a597),
 		"DROP TABLE interview_answers", "DROP TABLE onboarding", "DROP TABLE resume_sources",
 		"DROP TABLE paused_tracks", "DROP TABLE track_positioning", "DROP TABLE search_preferences",
 		"DROP TABLE skipped_ads", "DROP TABLE discovery_thresholds")
 	// Before events, assessments, submissions, attachments and the cover letter rule.
-	shapeBeforeEvents = append(shapeBeforeSettings,
+	shapeBeforeEvents = append(slices.Clip(shapeBeforeSettings),
 		"DROP TABLE browser_submissions", "DROP TABLE application_assessments",
 		"DROP TABLE interview_preparation", "DROP TABLE application_event_revisions",
 		"DROP TABLE application_events",
 		"ALTER TABLE document_versions DROP COLUMN attachment_name",
 		"ALTER TABLE applications DROP COLUMN cover_letter_requirement")
 	// Before Shortlisted and Accepted were Statuses.
-	shapeNarrowHistory = append(shapeBeforeEvents,
+	shapeNarrowHistory = append(slices.Clip(shapeBeforeEvents),
 		"DROP TRIGGER immutable_update", "DROP TRIGGER immutable_delete",
 		"ALTER TABLE status_history RENAME TO wide_history",
 		strings.NewReplacer("'Shortlisted',", "", "'Accepted',", "").Replace(applicationHistorySchema),
@@ -99,6 +89,7 @@ var (
 // A writer upgrades a database of each earlier shape to the current version, and the
 // result reads and accepts what the latest shape allows.
 func TestEveryPriorShapeUpgrades(t *testing.T) {
+	t.Parallel()
 	for name, shape := range map[string][]string{
 		"f10a597": shapeF10a597, "before settings": shapeBeforeSettings,
 		"before events": shapeBeforeEvents, "narrow history": shapeNarrowHistory,
@@ -136,8 +127,9 @@ func TestEveryPriorShapeUpgrades(t *testing.T) {
 
 // A step that fails leaves the database as it was: version and shape.
 func TestAFailedUpgradeStepChangesNothing(t *testing.T) {
+	t.Parallel()
 	root := currentDatabase(t)
-	execAll(t, root, append(shapeBeforeEvents, "UPDATE applications SET folder='../outside/x/y'")...)
+	execAll(t, root, append(slices.Clip(shapeBeforeEvents), "UPDATE applications SET folder='../outside/x/y'")...)
 	if s, err := OpenWorkspace(root); err == nil {
 		_ = s.Close()
 		t.Fatal("upgraded a database with an invalid Application path")
@@ -153,6 +145,7 @@ func TestAFailedUpgradeStepChangesNothing(t *testing.T) {
 // Once upgraded, a database is trusted by its version: reopening runs no step, so a
 // table dropped since stays dropped.
 func TestReopeningRunsNoStep(t *testing.T) {
+	t.Parallel()
 	root := currentDatabase(t)
 	execAll(t, root, shapeF10a597...)
 	for range 2 {
@@ -182,6 +175,7 @@ func TestReopeningRunsNoStep(t *testing.T) {
 
 // A new import starts at the current version: it needs no step.
 func TestANewImportIsCurrent(t *testing.T) {
+	t.Parallel()
 	root := currentDatabase(t)
 	if v := versionOf(t, root); v != schemaVersion {
 		t.Errorf("version = %d, want %d", v, schemaVersion)
@@ -190,6 +184,7 @@ func TestANewImportIsCurrent(t *testing.T) {
 
 // A database newer than this build is refused by a writer and by inspection.
 func TestANewerDatabaseIsRefused(t *testing.T) {
+	t.Parallel()
 	root := currentDatabase(t)
 	execAll(t, root, "PRAGMA user_version="+strconv.Itoa(schemaVersion+1))
 	if s, err := OpenWorkspace(root); !errors.Is(err, ErrNewerWorkspace) {
@@ -212,6 +207,7 @@ func TestANewerDatabaseIsRefused(t *testing.T) {
 // A program that was open while a newer Rolecall upgraded the database stops writing, to the
 // database and to files, until it is restarted.
 func TestAnOpenStoreStopsWritingAfterAnUpgrade(t *testing.T) {
+	t.Parallel()
 	root := currentDatabase(t)
 	s, err := OpenWorkspace(root)
 	if err != nil {
@@ -244,6 +240,7 @@ func TestAnOpenStoreStopsWritingAfterAnUpgrade(t *testing.T) {
 
 // Inspection never upgrades: an older database is refused with what to do, and kept.
 func TestInspectionRefusesAnOlderDatabase(t *testing.T) {
+	t.Parallel()
 	root := currentDatabase(t)
 	execAll(t, root, shapeF10a597...)
 	s, err := Open(root)
@@ -258,5 +255,42 @@ func TestInspectionRefusesAnOlderDatabase(t *testing.T) {
 	}
 	if v := versionOf(t, root); v != 1 {
 		t.Errorf("version changed to %d", v)
+	}
+}
+
+func TestSkippedAdsUpgradeFromVersion3(t *testing.T) {
+	t.Parallel()
+	root := populated(t)
+	execAll(t, root, append(slices.Clone(newFormTables), oldSkipShape, "PRAGMA user_version=3")...)
+	before, files := databaseContents(t, root), ownerFiles(t, root)
+	s, err := OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ad := SkippedAd{Track: "SWE", URL: "https://example.test/jobs/1", Company: "Fern", Title: "Engineer"}
+	got, err := s.DiscoverySkip(ad, "An ad.")
+	if err != nil || got != (SkippedAd{Track: "SWE", AdKey: skipKey(ad.URL, "", "", ""), Reason: "too junior"}) {
+		t.Fatalf("legacy skip = %+v, %v", got, err)
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if versionOf(t, root) != schemaVersion || !maps.Equal(files, ownerFiles(t, root)) {
+		t.Fatal("upgrade failed or changed files")
+	}
+	backups := backupsOf(t, root)
+	if len(backups) != 1 {
+		t.Fatalf("backups = %v", backups)
+	}
+	restored := filepath.Join(t.TempDir(), "restored")
+	if err = RestoreBackup(backups[0], restored); err != nil {
+		t.Fatal(err)
+	}
+	if versionOf(t, restored) != 3 || !maps.Equal(before, databaseContents(t, restored)) {
+		t.Fatal("backup did not restore version 3 intact")
+	}
+	execAll(t, root, append(slices.Clone(newFormTables), oldSkipShape)...)
+	if !maps.Equal(before, databaseContents(t, root)) {
+		t.Fatal("upgrade changed existing data or definitions")
 	}
 }

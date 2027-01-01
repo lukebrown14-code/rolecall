@@ -48,6 +48,7 @@ func TestTheActivityLogTravelsWithABackup(t *testing.T) {
 
 // The log stays bounded: once it is full it is kept as one older file and a new one starts.
 func TestTheActivityLogIsBounded(t *testing.T) {
+	t.Parallel()
 	s, _ := sqliteFern(t)
 	a := Activity{Event: "background", Source: "watch", Outcome: "failed", Error: strings.Repeat("x", activityErrorLimit)}
 	for range 3 * activityLimit / activityErrorLimit {
@@ -71,6 +72,7 @@ func TestTheActivityLogIsBounded(t *testing.T) {
 
 // An error keeps an address's host only, and stays one short line.
 func TestActivityErrorsKeepOnlyHosts(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]string{
 		"Get \"https://jobs.example.test/apply?token=s3cret\": timeout": `Get "https://jobs.example.test": timeout`,
 		"two\nlines":                     "two lines",
@@ -86,6 +88,7 @@ func TestActivityErrorsKeepOnlyHosts(t *testing.T) {
 // A commit poll that fails is recorded once, not on every tick, until it recovers or fails
 // another way; a commit it then sees still refreshes the pages.
 func TestAFailingCommitPollIsRecordedOncePerFailure(t *testing.T) {
+	t.Parallel()
 	s, _ := sqliteFern(t)
 	results := []error{errors.New("disk I/O error"), errors.New("disk I/O error"), nil, errors.New("database is locked")}
 	version := func() (int64, error) {
@@ -120,6 +123,7 @@ func TestAFailingCommitPollIsRecordedOncePerFailure(t *testing.T) {
 // A record never waits for the Workspace lock, so logging cannot hold up, or be held up
 // by, a writer in this process or another.
 func TestARecordDoesNotWaitForTheWorkspaceLock(t *testing.T) {
+	t.Parallel()
 	s, _ := sqliteFern(t)
 	other, err := OpenWorkspace(s.root)
 	if err != nil {
@@ -146,6 +150,7 @@ func TestARecordDoesNotWaitForTheWorkspaceLock(t *testing.T) {
 
 // A record lists each host once, sorted, and at most activityHostLimit of them.
 func TestActivityHostsAreSortedAndBounded(t *testing.T) {
+	t.Parallel()
 	if got := activityHosts([]string{"b.test", "a.test", "b.test"}); strings.Join(got, " ") != "a.test b.test" {
 		t.Errorf("activityHosts = %q", got)
 	}

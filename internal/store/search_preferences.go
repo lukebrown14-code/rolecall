@@ -166,7 +166,12 @@ func readSearchPreferences(tx *sql.Tx, root, track string) (SearchPreferences, s
 	if err := rows.Err(); err != nil {
 		return result, id, err
 	}
-	snapshot, err := json.Marshal(result)
+	// A remembered decision also depends on Workspace and per-Source rules.
+	paused, err := pausedTracks(tx)
+	if err != nil {
+		return result, id, err
+	}
+	snapshot, err := json.Marshal([]any{result, paused[track], w.Values[settingSearchRules], w.Values[settingSources], w.Values[settingBlockers], w.Values[settingDropBlockers]})
 	if err != nil {
 		return result, id, err
 	}

@@ -356,20 +356,26 @@ func TestProfileDrift(t *testing.T) {
 	noRust := strings.Replace(driftProfile, "- No cloud certifications", "- No Rust experience", 1)
 
 	for _, c := range []struct {
-		name, profile, status, document, text, says string
+		name, app, profile, status, document, text, says string
 	}{
-		{"a clean draft", driftProfile, "Draft", "resume.md", cut, ""},
-		{"a removed metric", removed, "Lead", "resume.md", cut, "40%"},
-		{"not yet unavailable", driftProfile, "Draft", "cover-letter.md", rust, ""},
-		{"a fact moved to not available", noRust, "Draft", "cover-letter.md", rust, "Rust"},
-		{"sent Applications are ignored", driftProfile, "Applied", "resume.md", "- Grew revenue by 900%\n", ""},
-		{"an invented metric", driftProfile, "Draft", "resume.md", "- Grew revenue by 900%\n", "900%"},
-		{"an empty document", driftProfile, "Draft", "resume.md", "  \n", ""},
+		{"a clean draft", "", driftProfile, "Draft", "resume.md", cut, ""},
+		{"a removed metric", "", removed, "Lead", "resume.md", cut, "40%"},
+		{"not yet unavailable", "", driftProfile, "Draft", "cover-letter.md", rust, ""},
+		{"a fact moved to not available", "", noRust, "Draft", "cover-letter.md", rust, "Rust"},
+		{"sent Applications are ignored", "", driftProfile, "Applied", "resume.md", "- Grew revenue by 900%\n", ""},
+		{"an invented metric", "", driftProfile, "Draft", "resume.md", "- Grew revenue by 900%\n", "900%"},
+		{"an employer's digits are its name", "4-Sight", driftProfile, "Draft", "cover-letter.md", "I want to join 4-Sight.\n", ""},
+		{"an employer's digits do not excuse a claim", "4-Sight", driftProfile, "Draft", "cover-letter.md", "Made the build 4x faster at 4-Sight.\n", "4"},
+		{"an empty document", "", driftProfile, "Draft", "resume.md", "  \n", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := t.TempDir()
 			put(t, filepath.Join(root, "profile", "master-profile.md"), c.profile)
-			meta := putApplication(t, root, "acme", "", c.status)
+			app := c.app
+			if app == "" {
+				app = "acme"
+			}
+			meta := putApplication(t, root, app, "", c.status)
 			put(t, filepath.Join(filepath.Dir(meta), c.document), c.text)
 			session := rulesSession(t, root)
 			before := readAll(t, root)
@@ -380,7 +386,7 @@ func TestProfileDrift(t *testing.T) {
 				if len(out.Stale) != 0 {
 					t.Fatalf("stale = %+v", out.Stale)
 				}
-			} else if len(out.Stale) != 1 || out.Stale[0].ID != "SWE/acme" || out.Stale[0].Document != c.document ||
+			} else if len(out.Stale) != 1 || out.Stale[0].ID != "SWE/"+app || out.Stale[0].Document != c.document ||
 				!strings.Contains(out.Stale[0].Reasons[0], c.says) {
 				t.Fatalf("stale = %+v, want %s naming %s", out.Stale, c.document, c.says)
 			}

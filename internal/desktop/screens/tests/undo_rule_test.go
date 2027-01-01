@@ -294,7 +294,7 @@ var undoRows = map[string]struct {
 	},
 	"Track removed": {
 		first: each(tracks("SWE", "Data", "Platform"), pause("Data", true), salary("Data", "AUD 90,000"), func(s *store.Store) error {
-			_, err := s.DiscoverySkip("Data", "https://example.test/jobs/1", "Example", "Analyst", "", "Too junior")
+			_, err := s.DiscoverySkip(store.SkippedAd{Track: "Data", URL: "https://example.test/jobs/1", Company: "Example", Title: "Analyst", Reason: "Too junior"}, "")
 			return err
 		}, func(s *store.Store) error {
 			return s.SaveTrackPositioning("Data", store.TrackPositioning{Emphasis: "Reporting"})
@@ -424,7 +424,7 @@ func allSettings(t *testing.T, s *store.Store) string {
 			p, err := s.TrackPositioning(track)
 			must(t, err)
 			p.Revision = 0
-			reason, err := s.DiscoverySkip(track, "https://example.test/jobs/1", "Example", "Analyst", "", "")
+			reason, err := s.DiscoverySkip(store.SkippedAd{Track: track, URL: "https://example.test/jobs/1", Company: "Example", Title: "Analyst", Reason: ""}, "")
 			must(t, err)
 			all = append(all, p, reason)
 		}
@@ -437,8 +437,7 @@ func allSettings(t *testing.T, s *store.Store) string {
 // alone is a Workspace that only another writer has changed.
 func alone(t *testing.T, changes ...func(*store.Store) error) string {
 	t.Helper()
-	root := filepath.Join(t.TempDir(), "workspace")
-	must(t, testenv.PrepareSQLiteFixture(root, fixture))
+	root := testenv.ImportedFixture(t, fixture)
 	s := another(t, root)
 	must(t, each(changes...)(s))
 	return allSettings(t, s)
@@ -461,6 +460,7 @@ func wantSettings(t *testing.T, got, want string) {
 // Every change is made by a second Store in this process, and the first of each kind by
 // another process too.
 func TestEveryUndoFollowsTheRule(t *testing.T) {
+	t.Parallel()
 	for name, row := range undoRows {
 		first := row.first
 		if first == nil {
@@ -534,6 +534,7 @@ func TestUndoTrackAddAfterAnMCPRename(t *testing.T) {
 
 // The form cannot save criteria that are a JSON null, but a Track that holds them holds its own.
 func TestUndoOfTheSamePutsBackNullCriteria(t *testing.T) {
+	t.Parallel()
 	for name, beside := range map[string]func(*store.Store) error{
 		"alone": each(), "beside every Track's": words(func(v *store.SearchCriteria) { v.Avoid = "Travel" }), "beside its own": salary("SWE", "AUD 1"),
 	} {

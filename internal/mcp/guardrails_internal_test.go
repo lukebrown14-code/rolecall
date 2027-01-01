@@ -49,7 +49,7 @@ var guardedTools = map[string]Guardrail{
 
 var everydayTools = []string{"capture_lead", "discover_lead", "import_applications", "update_jd", "set_fit", "set_role_assessment",
 	"write_document", "write_cv", "build_documents", "build_cv", "run_sweep", "check_listings", "fetch_ad", "record_manual_search",
-	"save_interview_preparation", "record_feedback"}
+	"save_interview_preparation", "save_form_record", "record_feedback"}
 
 func TestEachWritingToolHasTheGuardingIssue492Gives(t *testing.T) {
 	s, _ := servedTools(t)
@@ -169,7 +169,7 @@ func TestTheCheckRefusesWhatItCannotRead(t *testing.T) {
 // Profile Guardrail.
 func TestOnboardingIsGuardedWhenTheProfileCannotBeRead(t *testing.T) {
 	s, _ := servedTools(t)
-	db, err := sql.Open("sqlite", filepath.Join(s.Root(), "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(s.Root(), "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}

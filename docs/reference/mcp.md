@@ -252,7 +252,7 @@ calls.
 - **Everyday work** has no Guardrail: `capture_lead`, `discover_lead`, `import_applications`,
   `update_jd`, `set_fit`, `set_role_assessment`, `write_document`, `write_cv`, `build_documents`,
   `build_cv`, `run_sweep`, `check_listings`, `fetch_ad`, `record_manual_search`,
-  `save_interview_preparation`, `record_feedback`, `export_pdf`, which changes nothing in the
+  `save_interview_preparation`, `save_form_record`, `record_feedback`, `export_pdf`, which changes nothing in the
   Workspace, and `document_history`, which only records versions of files changed outside Rolecall.
 - **Its own approval:** `browser_submission` keeps it in every mode.
 - **Read-only tools** and `profile_onboarding` with `status` are never guarded.
@@ -275,7 +275,7 @@ calls.
 |---|---|---|
 | `list_applications` | `status?`, `track?`, `fit?`, `query?` (title/company text), `follow_up_due?` | id, title, company, track, Status, Fit, closes, Ready steps, malformed flag, `follow_up` |
 | `get_application` | `id` | all `meta.yml` keys, `status_log`, Document state and progress, including `pdf_ready` for each current built or attached PDF and separate out-of-date flags, which Inputs exist, `follow_up` |
-| `get_document_preparation` | `id` | Application revision, saved ad, primary Track positioning, Cover letter requirement, current length and Key Skills limits, remaining readiness steps |
+| `get_document_preparation` | `id` | Application revision, saved ad, primary Track positioning, Cover letter requirement, current length and Key Skills limits, remaining readiness steps, and a `warnings` line when the saved ad is not the full one |
 | `read_application_file` | `id`, `file`: `jd` · `gaps` · `fit` · `resume` · `cover-letter` · `follow-up` · `prep` · `answers` · `notes` | the file's text, and for `notes` its `revision` for `edit_notes` |
 | `read_cv` | `name`, as `write_cv` takes it | `name`, `path`, `revision` and the `text` of `cv/<name>.md`, at most 1 MiB. Read it before replacing or deleting it |
 | `find_duplicates` | `url?`, `title?`, `company?` | Applications that are likely duplicates (SCHEMA.md rule) |
@@ -312,7 +312,8 @@ parse.
 | `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `ad_ref`, `warnings` | open-world and not read-only; saves no Application, only the short-lived copy `ad_ref` names. Refuses, as `invalid` with kind `too_long`, a `url` over 2,000 characters or with a query string over 1,024, before any request. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
 | `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health, `jobs_found` and `incomplete` | roles to assess with favourable signals come first, then those in `search_area.preferred_place`, then by title; sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
-| `lookup_discovery` | capture fields directly | decision, optional id, reason or previous_skip | read before rating. Checks saved duplicates first, then excluded titles, then remembered Track skips. Assess only `assess` results unless the Owner requests another look. Manual capture remains available |
+| `lookup_discovery` | capture fields directly | decision, optional id, reason or previous_skip | read before rating. Checks saved duplicates first. Reassess stale skips before applying current title exclusions. Assess only `assess` results unless the Owner requests another look. Manual capture remains available |
+| `list_skipped_ads` | `track` | `ads` | Skipped ads for one Track, newest first. Older entries have only the Track, ad key and reason |
 | `discover_lead` | `ad` (capture fields), `assessment` (role assessment fields without id), `listing_status?`, `preferences_revision?`, `required?`, `deal_breaker?`, `one_off?`, `remember_skip?` | decision, optional id, reason, listing_status and previous_skip | automatic discovery in a migrated Workspace. Only saved creates a Lead. Duplicate returns its existing id. Review, excluded and skipped create no Application |
 | `capture_lead` | track, `url?`, title, company (both optional with `ad_ref`), `ad_ref?` or `jd_markdown`, `jd_completeness?`, `cover_letter_requirement?`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `jd_completeness` of an `ad_ref` ad, `warnings` | creates the folder and its first `Lead` entry. Makes no web request. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap, or whose title matches an excluded word. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again, `previous` | `destructiveHint`; replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
@@ -423,8 +424,7 @@ rather than reporting 0 jobs. A board read only in part has `incomplete: true` a
 how many jobs are missing, such as those past the 1,000 cap or beyond the first page of a
 Michael Page category. So has a board whose ad text was cut short by the time limit.
 
-**Saving a refused ad.** When the Owner asks for an ad to be saved anyway, and only then,
-Automatic discovery reads the Track’s `get_search_preferences` revision. For free-text
+**Automatic discovery.** Read the Track’s `get_search_preferences` revision. For free-text
 hard criteria pass that revision as `preferences_revision`, `required` as met, unmet or
 unknown and `deal_breaker` as present, absent or unknown. Missing or stale checks need
 review. Automatic capture ignores both manual overrides. Hard rules always apply.
@@ -432,9 +432,19 @@ review. Automatic capture ignores both manual overrides. Hard rules always apply
 The `thresholds` category in `save_search_preferences` and `resolve_temporary_search`
 takes `minimum_fit` (default Medium) and optional `minimum_interest` (default unrestricted).
 Each rating is High, Medium or Low. A Track replaces the entire category until reset.
-A requested `one_off` uses the same shape for one call. With Owner opt-in,
-`remember_skip` stores a Track-scoped identity digest and reason for excluded or skipped
-ads. A previous skip is informational and never prevents a fresh decision.
+A requested `one_off` uses the same shape for one call.
+
+**Skipped ads.** By default `discover_lead` records `excluded` and `skipped` results.
+Explicit `remember_skip: false` opts out for that call. A repeat updates the same
+Track entry with the title, company, URL, reason, date and preferences revision.
+No ad text is kept. A `review` or `duplicate` creates no entry.
+`lookup_discovery` returns `assess` with `previous_skip` after a one-off threshold,
+when the revision is unknown or when preferences (including inherited values)
+or Search rules change. The Owner can open Settings → Tracks, choose a Track
+and use **Save as Lead** once the job details are known. This clears the skip from every Track
+and protects the Lead from Search rules.
+
+**Saving a refused ad.** Use overrides only when the Owner asks to save the ad anyway.
 
 Manual `capture_lead` takes two options, both `false` by default. They are options of the call, never
 `meta.yml` keys, and each overrides only its own refusal. Validation still applies.
@@ -658,7 +668,7 @@ Keep private advice in Private context and preferences in Settings.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | `warning?`, `previous` | `destructiveHint`; atomic write; Resume and Cover letter become Written. Warns when it leaves a PDF out of date. The same text again is not written |
-| `build_documents` | `id`, `skip_url_check?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | runs the Template build; a Lead or Shortlisted Application with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
+| `build_documents` | `id`, `skip_url_check?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results, and a `warnings` line when the saved ad is not the full one | runs the Template build; a Lead or Shortlisted Application with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
 | `write_cv` | `name`, `markdown`, `replace?` | `name`, `path`, `replaced`, `previous` | `destructiveHint`; atomic write of `cv/<name>.md`, private. Refuses a CV already there unless `replace`, which a client passes only for a CV the Owner asked to have changed, after reading it with `read_cv`. Touches no other CV |
 | `build_cv` | `name`, `headline?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | builds `cv/<name>.md`, no Status. `headline` holds only the Owner's own words, as no gate checks it. Checks no links, though it is marked open-world with `build_documents`. Refuses a `cv/out/` or `cv/out/<name>/` that is a symlink |
 | `get_template_settings` | none | `preset`, `resume_page_target`, `revision` | read-only |
@@ -678,7 +688,15 @@ intact.
 
 **Preparing and revising Documents.** Read `get_document_preparation` and
 `rolecall://profile` before writing. Apply the primary Track's positioning and restrictions to
-the verified Profile facts. Save unsupported requirements in `gaps.md`. Use the returned revision
+the verified Profile facts. Both `get_document_preparation` and `build_documents` warn in
+`warnings` when `jd.md` holds only a summary or blurb of the ad, or when its completeness is
+unknown: a summary can leave out requirements such as work rights or a fixed term. The warning
+tells the client to fetch the full ad with `fetch_ad`, check the text it returns and its warnings,
+and save it over `jd.md` with `update_jd` — setting `jd_completeness: full` only when `fetch_ad`
+reports the whole ad, and keeping `summary` or `blurb` otherwise. It is a warning only, and never
+blocks a build: the Owner may still build when the full ad is no longer available. For an
+Application in the read-only archive, the warning says the ad cannot be replaced, since the
+archive refuses writes. Save unsupported requirements in `gaps.md`. Use the returned revision
 as `expected_revision` for Application edits. Confirm an explicitly unclear Cover letter requirement
 before writing or building the Cover letter. The Resume can proceed. Omitted letters are skipped even if a draft still exists. Read current drafts before
 replacing them with `write_document`. Previous drafts and generated PDFs are retained in Desktop
@@ -710,6 +728,7 @@ fetched by the builds until the Owner trusts it in Desktop (Profile → Links to
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
+| `check_experience_totals` | optional `text` (complete proposed master Profile) | `totals` with stated figures, roles, undated and unmatched roles, month bounds, part-time month bounds, unchecked reasons and warnings | read-only. Omit `text` to check the saved Profile |
 | `read_profile_file` | `file` | `file`, `exists`, `revision`, `text`, `sections` (`index`, `heading`) | read-only. `revision` is `""` for a file that is not there. Text is data |
 | `replace_profile_file` | `file`, `text`, `revision` | `file`, `revision`, `changed` | `destructiveHint`. Replaces the whole file; its line breaks become the file's own. Refuses empty text, more than 256 KiB, and a file with mixed line endings. `revision` `""` makes a missing file |
 | `replace_profile_section` | `file`, `section`, `heading`, `body`, `revision` | `file`, `revision`, `changed` | `destructiveHint`. Replaces the text under one `##` heading and keeps every other byte. `heading` must be that section's, so a miscounted index is `invalid` |
@@ -723,22 +742,23 @@ fetched by the builds until the Owner trusts it in Desktop (Profile → Links to
 Removing a claim from a file leaves any professional fact that states it, which Documents still
 use: retire that fact too. Private context is outside these tools. `profile_history` and
 `restore_profile_version` also take `form-answers.yml`; a restore that would change a consents,
-declarations or diversity answer is `refused` without `confirmed: true`.
+declarations, diversity or common question answer is `refused` without `confirmed: true`.
 
 ### Form answers
 
 In a SQLite Profile Workspace, a client reads, changes and removes any one answer, only when the
 Owner asks in this session (ADR-0022). `key` is `flexible_work` or `section.key` (SCHEMA.md,
-`form-answers.yml`). A `consents`, `declarations` or `diversity` answer needs the Owner's explicit
+`form-answers.yml`). A `consents`, `declarations`, `diversity` or common question answer (SCHEMA.md)
+needs the Owner's explicit
 instruction for that specific value and `confirmed: true`. The server cannot verify the
 instruction.
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
-| `read_form_answers` | — | `exists`, `revision`, `answers`, `warnings` | read-only. `answers` and `warnings` as in the resource. A missing file has the revision `""` |
-| `capture_form_answer` | `key`, `text`, `source`, `basis` (`explicit` · `confirmed`), `application?` | `id?`, `version?`, `summary`, `source?`, `application?`, `created?` | saves a new reusable answer the Owner explicitly gave in conversation. `consents`, `declarations` and `diversity` are refused here (use `set_form_answer`) |
+| `read_form_answers` | — | `exists`, `revision`, `answers`, `warnings`, `common` | read-only. `answers` and `warnings` as in the resource. `common` is each common question as `key`, `question`, `state` (`saved` · `always_ask` · `unanswered` · `out_of_date` · `ask_on_form`) and, for travel plans and current pay, `answered`. A missing file has the revision `""` |
+| `capture_form_answer` | `key`, `text`, `source`, `basis` (`explicit` · `confirmed`), `application?` | `id?`, `version?`, `summary`, `source?`, `application?`, `created?` | saves a new reusable answer the Owner explicitly gave in conversation. `consents`, `declarations`, `diversity` and common questions are refused here (use `set_form_answer`) |
 | `correct_form_answer` | `key`, `previous`, `text`, `source`, `basis` (`explicit` · `confirmed`), `application?` | `id?`, `version?`, `summary`, `source?`, `application?`, `created?` | `destructiveHint`. Replaces `previous` (the current answer read from `rolecall://profile/form-answers`) with the Owner's explicit correction |
-| `set_form_answer` | `key`, `value`, `revision`, `confirmed?` | `key`, `revision`, `changed` | `destructiveHint`. Adds or changes one answer of at most 300 characters on one line, and keeps every other line |
+| `set_form_answer` | `key`, `value`, `revision`, `confirmed?` | `key`, `revision`, `changed`, `note?` | `destructiveHint`. Adds or changes one answer of at most 300 characters on one line, and keeps every other line. `always_ask` as the value of a common question means ask every time. Relatives at the company and a declaration that the answers are true are `refused`. Saving travel plans or current pay also writes its `answered` day. `note` asks the client to tell the Owner that a saved answer switched to `always_ask` stays in Profile history and backups |
 | `remove_form_answer` | `key`, `revision`, `confirmed?` | `key`, `revision`, `changed` | `destructiveHint`. Removes that answer's line. `not_found` when there is none |
 
 ### Documents and attached files
@@ -762,7 +782,7 @@ read, and refuses any other.
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
-| `delete_track` | `name`, `revision`, `confirmed` | `deleted_item` | `destructiveHint`. Only when the Owner asks for that Track by name, with `confirmed: true`. Refused while any Application uses it. Takes its role families, positioning, pause state, search preferences and remembered skips |
+| `delete_track` | `name`, `revision`, `confirmed` | `deleted_item` | `destructiveHint`. Only when the Owner asks for that Track by name, with `confirmed: true`. Refused while any Application uses it. Takes its role families, positioning, pause state, search preferences and Skipped ads |
 | `delete_target_role` | `id`, `revision` | `deleted_item` | `destructiveHint` |
 | `delete_cv` | `name`, `revision` | `deleted_item` | `destructiveHint`. Removes `cv/<name>.md` and the PDF and DOCX files in `cv/out/<name>/` |
 | `read_general_cv_file` | — | `name?`, `size?`, `version` | read-only. `version` is `""` when nothing is attached. It does not return the file |
@@ -851,7 +871,8 @@ changes. Existing role edits go through `save_target_role`.
 
 - `answers` holds each answer that is not blank, a section's under its name; `schema` and
   `unknown_policy` are always there. `needs_sponsorship` is a boolean; the rest is text.
-  An answer that is not there is unknown: ask the Owner.
+  An answer that is not there is unknown: ask the Owner. An `always_ask` or out of date answer
+  is not there; `read_form_answers` says why.
 - `warnings` is `[]` for a clean file. Each entry names the `line` and the unknown section or
   key (`identity.legal_frist`) that was left out of `answers`. It never carries a value.
 - A file that breaks the format, or whose `schema`, `unknown_policy`, `consents` or
@@ -893,12 +914,81 @@ clicks Submit. See the [Harness procedure](../../plugin/skills/rolecall/referenc
 Pass the Application `id` and `action`. Use `status` to recover an attempt.
 `prepare` returns private local PDF paths for browser upload only and an `attempt`.
 Every subsequent change requires that attempt. `cancel` discards a prepared review.
-`approve` requires `approved: true` and durably marks the attempt `verify` before
+`approve` requires `approved: true` and `form_revision`, the revision of the
+[form record](#form-records) the Owner reviewed. It is refused unless that is the current
+revision and the record is `ready_for_approval`. It durably marks the attempt `verify` before
 returning `submit_once`. While unresolved, `get_application.submission_state` shows
 `verify` and conflicting Status moves are refused. Only `confirm` or `not_received`
-with `confirmed: true` resolve it. Confirmation saves just the staged PDFs and optional
-receipt in the sent packet and records Applied. Manual submissions retain their
+with `confirmed: true` resolve it. Confirmation saves just the staged PDFs the form record lists and the optional
+receipt, with the form record as text, in the sent packet and records Applied. If that is
+interrupted, repeat `confirm`. Once the sent packet is saved, its receipt and time stand: a
+repeat may leave `receipt` out, but one with a different receipt is refused.
+
+If the sent packet of an interrupted submission, its manifest included, was changed or had a file added, the next
+`confirm`, `owner_submitted` or `cancel` keeps it whole in `sent.unfinished-<date>/`. The first two
+then make the packet again from the staged PDFs, with its first receipt and time. Only files its manifest lists are recorded as
+sent. If the staged PDFs are gone too, the call is refused and nothing changes. While such a folder
+is there, `set_aside` names it: tell the Owner.
+
+`owner_submitted` records that the Owner submitted a `prepared` attempt themselves. It
+closes the attempt and moves the Application to Applied in one call.
+
+| Field | Rule |
+| --- | --- |
+| `confirmed` | Required `true`: the Owner said they submitted it. No success page is needed |
+| `sent` | Required: each prepared file the employer received, `resume`, `cover-letter` or both. Only those staged PDFs are saved in the sent packet. Refused with any other action |
+| `receipt` | Optional, as for `confirm` |
+
+An attempt in `verify` is refused and still needs `confirm` or `not_received`.
+
+Before anything else, a valid call blocks `approve` for that attempt twice: with a mark in
+the staged folder and in SQLite. Either one is enough, and it lasts until the record is
+finished or cancelled. If saving then fails or is interrupted, the attempt stays prepared:
+repeat `owner_submitted`. `approve` can still be granted if neither was saved: Rolecall
+refused or never received the call, could not get the Workspace lock or read the attempt,
+was stopped before its first write, or both writes failed. Every `owner_submitted` error
+therefore tells the client not to approve or submit again.
+
+Repeating a call that
+succeeded returns `applied` only for the same attempt, files and receipt. Anything else is
+refused and changes nothing.
+
+Manual submissions retain their
 existing Desktop route when no attempt is outstanding.
+
+### Form records
+
+What a client entered in an employer's form, for the Owner to review before saying yes and to
+look back on ([ADR 0027](../adr/0027-keep-a-record-of-each-browser-form.md)). Each Application
+has at most one. A client may fill several forms, but each approval and submission is of one
+Application.
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `save_form_record` | `id`, `revision`, `url`, `questions`, `consents`, `files`, `blocked?` | the record, as `read_form_record` | everyday work. Replaces the whole record at the revision read, `0` for a new one |
+| `read_form_record` | `id` | `id`, `revision`, `state`, `reason?`, `filled_at`, `url`, `blocked?`, `questions`, `consents`, `files` | read-only. `not_found` when there is none |
+| `list_form_records` | `state?` | `forms`: `id`, `title`, `company`, `state`, `reason?`, `url`, `filled_at`, `revision`, `needs_answers` | read-only. Without `state`, every form not submitted. `needs_answers` lists the questions that wait. It returns no answers |
+
+| Input | Shape |
+|---|---|
+| `questions` | `question`, `sensitive?`, `key?` and one of `answer`, `blank` (why) and `not_kept`. `needs_answer` goes with `blank` |
+| `consents` | `text`, `sensitive?`, `key?` and one of `ticked` and `not_kept`. `needs_answer` goes with `ticked: false` |
+| `files` | `resume` and/or `cover-letter`: prepared files attached to the form. Rolecall records their names and digests |
+
+- **State** is worked out on each read. `blocked` says why in `reason`: what the client reported,
+  no prepared or current PDFs, or an approved attempt that is not settled. `needs_answers` has a
+  question or consent with `needs_answer`. `ready_for_approval` means `approve` would go ahead.
+  `submitted` is final. `owner_submitted` corrects `files` to those the Owner says were received.
+- **A change is a new revision**, so an approval of the earlier one is refused. Saving the same
+  record again only updates `filled_at`. Once approved, the record cannot change: use
+  `not_received` if Submit was certainly never clicked, then prepare, save and approve again.
+- **Sensitive answers** follow [SCHEMA.md](SCHEMA.md#form-records). `sensitive` left out counts as
+  `true`, and a sensitive answer is kept only when it is the one the Owner saved. `not_kept` says that the
+  item was answered and the answer is not saved. An `answer` that is not kept always makes a
+  new revision, because Rolecall cannot tell whether it changed.
+- At most 300 questions and consents and 256 KiB.
+
+### Browser submission smoke test
 
 For an interactive smoke test, run these commands from the repository root.
 

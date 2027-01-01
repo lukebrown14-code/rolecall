@@ -320,6 +320,21 @@ func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
 	return rows.Err()
 }
 
+func holdsDigest(files map[string][sha256.Size]byte, path string, want []byte) bool {
+	got, ok := files[path]
+	return ok && bytes.Equal(got[:], want)
+}
+
+// holdsUpload reports that dir holds the staged PDF of document. Its name varies.
+func holdsUpload(files map[string][sha256.Size]byte, dir, document string, want []byte) bool {
+	for path := range files {
+		if filepath.Dir(path) == dir && pdfOf(filepath.Base(path), document) && holdsDigest(files, path, want) {
+			return true
+		}
+	}
+	return false
+}
+
 // A confirmation can stop after publishing sent/ but before recording Applied.
 // In either location the exact approved uploads must still be recoverable.
 func validateSubmissionFiles(db *sql.DB, files map[string][sha256.Size]byte) error {
@@ -327,30 +342,32 @@ func validateSubmissionFiles(db *sql.DB, files map[string][sha256.Size]byte) err
 	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='browser_submissions')").Scan(&exists); err != nil || !exists {
 		return err
 	}
-	rows, err := db.Query(`SELECT a.folder,b.attempt,b.resume,b.letter,b.manifest
+	rows, err := db.Query(`SELECT a.folder,b.attempt,b.state,b.resume,b.letter,b.manifest
  FROM browser_submissions b JOIN applications a ON a.id=b.application_id`)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var folder, attempt string
+		var folder, attempt, state string
 		var resume, letter, manifest []byte
-		if err := rows.Scan(&folder, &attempt, &resume, &letter, &manifest); err != nil {
+		if err := rows.Scan(&folder, &attempt, &state, &resume, &letter, &manifest); err != nil {
 			return err
 		}
 		dir := filepath.Join(folder, submissionPrefix+attempt)
 		sent := filepath.Join(folder, sentDir)
-		if _, published := files[sent+string(filepath.Separator)]; published && manifest != nil {
+		// An interrupted attempt may have published sent/, a copy of the staged files still in
+		// dir. When confirming, an earlier Rolecall renamed dir to sent/ instead.
+		_, published := files[sent+string(filepath.Separator)]
+		if path := filepath.Join(sent, sentManifest); published && manifest != nil && !holdsDigest(files, path, manifest) {
+			return fmt.Errorf("missing or damaged browser submission file: %s", path)
+		}
+		if _, staged := files[dir+string(filepath.Separator)]; !staged && published && manifest != nil && state == SubmissionVerify {
 			dir = sent
 		}
-		for name, want := range map[string][]byte{"out/Resume.pdf": resume, "out/Cover Letter.pdf": letter, sentManifest: manifest} {
-			if want == nil {
-				continue
-			}
-			path := filepath.Join(dir, name)
-			if got, ok := files[path]; !ok || !bytes.Equal(got[:], want) {
-				return fmt.Errorf("missing or damaged browser submission file: %s", path)
+		for document, want := range map[string][]byte{AttachedResume: resume, AttachedCoverLetter: letter} {
+			if want != nil && !holdsUpload(files, filepath.Join(dir, outDir), document, want) {
+				return fmt.Errorf("missing or damaged browser submission %s in %s", document, dir)
 			}
 		}
 	}

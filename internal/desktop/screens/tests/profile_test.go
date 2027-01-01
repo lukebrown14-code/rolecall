@@ -112,6 +112,7 @@ func TestProfileDirectoryGroupsEveryPart(t *testing.T) {
 }
 
 func TestProfileDirectoryMarksTheDisplayedDestination(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, map[string]string{"profile/projects.md": "# Projects\n", "cv/general.md": "# Sam\n"})
 	importWorkspace(t, root)
 	r := startWithStore(t, migratedSettings(t, root))
@@ -640,5 +641,39 @@ func TestProfileStartRefusesAFileThatAppearedMeanwhile(t *testing.T) {
 	says(t, answer, "This changed while you were editing.", "Name: Pat")
 	if got := masterProfile(t, root); got != started {
 		t.Errorf("the file was overwritten: %q", got)
+	}
+}
+
+func TestProfileKeepsStatedExperienceUntilDatesChange(t *testing.T) {
+	t.Parallel()
+	root := profileWorkspace(t, "## Experience\n\n### Studio\n**Dates:** 2020-01 – 2020-12\n\n## Summary\n\nDeveloper with five years of experience.\n", nil)
+	s := startLists(t, root)
+	page := s.get("/profile?section=Experience", "")
+	if !strings.Contains(page, "five years") || !strings.Contains(page, "12 months") || !strings.Contains(page, "Keep my figure") {
+		t.Fatal("missing stated or supported figure, or keep action")
+	}
+	action := address(t, page, "hx-post", "/profile/experience/keep")
+	kept := s.form(action, url.Values{"experience_key": {hiddenValue(t, page, "experience_key")}, "experience_revision": {hiddenValue(t, page, "experience_revision")}})
+	if !strings.Contains(kept, "Figure kept") {
+		t.Fatal("keep action did not succeed")
+	}
+	page = s.get("/profile?section=Experience", "")
+	if strings.Contains(page, "Keep my figure") {
+		t.Fatal("kept figure still warns")
+	}
+	action, was := sectionForm(t, s, "Experience")
+	s.form(action, url.Values{"was": {was}, "text": {"### Studio\n**Dates:** 2020-02 – 2020-12"}})
+	page = s.get("/profile?section=Experience", "")
+	if !strings.Contains(page, "11 months") || !strings.Contains(page, "Keep my figure") {
+		t.Fatal("warning did not return after dates changed")
+	}
+}
+
+func TestExperienceDatePlaceholdersUseMonthNames(t *testing.T) {
+	t.Parallel()
+	s := startLists(t, profileWorkspace(t, contactMaster, nil))
+	page := s.get("/profile?section=Experience", "")
+	if !strings.Contains(page, `placeholder="Apr 2020 or 2020"`) {
+		t.Fatal("Experience form should suggest a month name")
 	}
 }

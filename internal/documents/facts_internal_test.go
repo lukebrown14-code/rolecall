@@ -1,6 +1,7 @@
 package documents
 
 import (
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"math/rand/v2"
 	"strings"
 	"testing"
@@ -93,7 +94,7 @@ func TestTheFactGateReadsALongRunOnce(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			done := make(chan []string, 1)
-			go func() { done <- gates.FactErrors(tc.text, tc.letter) }()
+			go func() { done <- gates.FactErrors(tc.text, tc.letter, "") }()
 			select {
 			case errs := <-done:
 				if !strings.Contains(strings.Join(errs, "\n"), tc.want) {
@@ -110,7 +111,7 @@ func TestTheFactGateReadsALongRunOnce(t *testing.T) {
 func TestANumberInALongRunIsChecked(t *testing.T) {
 	t.Parallel()
 	text := strings.Repeat("a/", 40_000) + "98765/" + strings.Repeat("b/", 40_000)
-	errs := Gates{}.FactErrors(text, false)
+	errs := Gates{}.FactErrors(text, false, "")
 	if len(errs) != 1 || !strings.Contains(errs[0], "number '98765'") {
 		t.Errorf("errors = %d, want the one number", len(errs))
 	}
@@ -123,5 +124,32 @@ func TestAMarkerInsideAWordIsNoPlaceholder(t *testing.T) {
 	}
 	if found := placeholders("-XXXX, TODO"); len(found) != 2 {
 		t.Errorf("placeholders = %q, want both", found)
+	}
+}
+
+func TestExperienceMetadataAndDateFormats(t *testing.T) {
+	g := Gates{}
+	g.Profile.Master = "<!-- rolecall:keep-experience a726" + strings.Repeat("b", 60) + " -->\n\n## Experience\n\n### Studio\n**Dates:** 2020-04 – 2022-06\n**Canonical title:** Designer\n\n## Summary\n"
+	if len(g.FactErrors("Led a team of 726 people.", false, "")) == 0 {
+		t.Fatal("a keep marker approved an unsupported number")
+	}
+	if errs := g.FactErrors("## Professional Experience\n\n### Designer — Studio | Apr 2020 – Jun 2022\n", false, ""); len(errs) != 0 {
+		t.Fatalf("equivalent dates rejected: %v", errs)
+	}
+}
+
+func TestStarterProfileGuideSuppliesNoApprovedNumbers(t *testing.T) {
+	g := Gates{}
+	g.Profile.Master = store.ProfileSkeleton(nil)
+	for _, claim := range []string{"Led 6 people.", "Led 6+ people."} {
+		if len(g.FactErrors(claim, false, "")) == 0 {
+			t.Errorf("starter Profile approved %q", claim)
+		}
+	}
+}
+
+func TestExperienceDateMonthSpellings(t *testing.T) {
+	if normalDates("April 2020 – Sept 2022") != normalDates("Apr 2020 – Sep 2022") {
+		t.Fatal("equivalent month spellings differ")
 	}
 }

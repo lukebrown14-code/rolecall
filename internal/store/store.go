@@ -30,8 +30,10 @@ type Application struct {
 	AttachedResume, AttachedCoverLetter                                  *Attached `json:"-"`
 	JDHasText, ResumeHasText, CoverLetterHasText, GapsHasText            bool
 	HasJD, HasNotes, HasFit, HasGaps, HasResume, HasCoverLetter, HasSent bool
-	Schema                                                               int
-	URL, Closes, Fit                                                     string
+	// SentSetAside names each sent.unfinished-* folder there, or is "".
+	SentSetAside     string `json:"-"`
+	Schema           int
+	URL, Closes, Fit string
 	// Structured ratings are separate from the shared legacy scan format.
 	Assessment    RoleAssessment `json:"-"`
 	OwnerInterest Rating         `json:"-"`

@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"regexp"
 	"slices"
@@ -709,8 +711,9 @@ func sectionLines(was, is string) []line {
 // the one that replaces it.
 func formAnswerAsked(argument string) func(*writer, call) (subject, error) {
 	return func(w *writer, c call) (subject, error) {
-		answers, err := readFormAnswers(w.store)
-		if err != nil {
+		// The file as it is: an always_ask or out of date answer is still what changes.
+		answers, err := w.store.FormAnswers()
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return subject{}, err
 		}
 		values, key := answers.Answers, c.text(argKey)

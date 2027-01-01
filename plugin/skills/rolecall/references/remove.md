@@ -14,7 +14,7 @@ exactly what will change and get the Owner's approval before calling the tool.
 1. Call `read_form_answers` and keep its `revision`.
 2. Change one answer with `set_form_answer`, or remove it with `remove_form_answer`. `key` is
    `flexible_work` or `section.key`, such as `work_rights.notice`.
-3. A `consents`, `declarations` or `diversity` answer needs the Owner's explicit instruction for
+3. A `consents`, `declarations`, `diversity` or [common question](common-questions.md) answer needs the Owner's explicit instruction for
    that specific value. Never infer it. Set `confirmed: true` only then.
 
 To undo, call `profile_history` with `file: form-answers.yml`, then `restore_profile_version`

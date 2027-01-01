@@ -22,6 +22,7 @@ func folders(apps []store.Application) []string {
 }
 
 func TestSearchAllFindsEveryStatusAndItsPeople(t *testing.T) {
+	t.Parallel()
 	apps := sample()
 	x := tracker.NewIndex(apps)
 	all := x.SearchAll(tracker.Query{Env: env}, tracker.GroupAll)
@@ -53,6 +54,7 @@ func TestSearchAllFindsEveryStatusAndItsPeople(t *testing.T) {
 }
 
 func TestSortsKeepUnreadableLastAndTheViewsOrderBetweenEquals(t *testing.T) {
+	t.Parallel()
 	broken := role("broken", store.StatusLead, "2026-06-01", func(a *store.Application) {
 		a.Company, a.Malformed = "", &store.ParseError{}
 	})
@@ -87,6 +89,7 @@ func TestSortsKeepUnreadableLastAndTheViewsOrderBetweenEquals(t *testing.T) {
 }
 
 func TestPipelineFollowUpsView(t *testing.T) {
+	t.Parallel()
 	x := tracker.NewIndex(sample())
 	q := tracker.Query{Env: env, Screen: tracker.Pipeline, View: tracker.ViewFollowUps}
 	got := folders(x.Rows(q))

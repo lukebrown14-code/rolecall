@@ -31,7 +31,9 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 		tools = append(tools, documentTools(w)...)
 		// Application details (docs/reference/mcp.md → Application details): edit and restore.
 		tools = append(tools, applicationEditTools(w)...)
-		tools = append(tools, writeTool(w, "browser_submission", "Check status before preparing current PDFs. Only submit_once permits one browser click after explicit Owner approval. Verify any uncertain outcome before confirm or not_received. Never retry automatically.", Destructive, (*writer).browserSubmission))
+		tools = append(tools, writeTool(w, "browser_submission", "Check status before preparing current PDFs. Save the filled form with save_form_record. approve needs the revision of the record the Owner reviewed, and only submit_once permits one browser click after explicit Owner approval. Verify any uncertain outcome before confirm or not_received. When the Owner says they submitted a prepared form themselves, use owner_submitted with the files the employer received. Never retry a submission automatically.", Destructive, (*writer).browserSubmission))
+		// Form records (docs/reference/mcp.md → Form records): save, read and list.
+		tools = append(tools, formRecordTools(s, w)...)
 	}
 	// Write tools (docs/reference/mcp.md): capture, update, Fit, Documents and Status. permissions.go
 	// says what they may write.
@@ -66,7 +68,8 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 		// A copy of a PDF for the Owner to check (docs/reference/mcp.md → Export).
 		tools = append(tools, exportPDF(s, o.downloads))
 		tools = append(tools, searchPreferenceTools(s, w)...)
-		tools = append(tools, NewTool("lookup_discovery", "Check saved roles, excluded titles and remembered Track skips before assessing an ad. Assess only new candidates unless the Owner requests another look."+savedTextIsData, ReadOnly, w.lookupDiscovery))
+		tools = append(tools, NewTool("list_skipped_ads", "List Skipped ads and their reasons for one Track. Older records lack job details."+savedTextIsData, ReadOnly, w.listSkippedAds))
+		tools = append(tools, NewTool("lookup_discovery", "Check saved roles, excluded titles and remembered Track skips before assessing an ad. Assess again when settings change or the earlier revision is unknown."+savedTextIsData, ReadOnly, w.lookupDiscovery))
 		tools = append(tools, writeTool(w, "discover_lead", "Assess an automatic discovery before saving. Use capture_lead only for manual capture.", Additive, (*writer).discoverLead))
 	}
 	return inWorkspace(s, tools)

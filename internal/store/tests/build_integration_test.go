@@ -17,6 +17,7 @@ import (
 // neither, so it skips there. Install the tools locally
 // to run it: brew install pandoc typst poppler.
 func TestBuildProducesReadyApplication(t *testing.T) {
+	t.Parallel()
 	tools := []string{"pandoc", "typst"}
 	for _, tool := range tools {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -87,7 +88,7 @@ func TestBuildProducesReadyApplication(t *testing.T) {
 	if drafts != 1 {
 		t.Fatalf("Draft entries = %d, want 1 (log: %+v)", drafts, built.StatusLog)
 	}
-	if !strings.Contains(strings.Join(built.PDFs, "|"), "Alex Quinn Resume Acme Developer.pdf") {
+	if !strings.Contains(strings.Join(built.PDFs, "|"), "resume-acme.pdf") {
 		t.Fatalf("resume PDF missing: %v", built.PDFs)
 	}
 }

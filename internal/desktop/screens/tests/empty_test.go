@@ -168,7 +168,8 @@ func TestTodayEmptyStates(t *testing.T) {
 // An unreadable Application names its folder, and never the record's contents, and offers
 // Rescan.
 func TestUnreadableRecordShowsPathAndLineOnly(t *testing.T) {
-	root := testenv.SQLiteFixture(t, fixture)
+	t.Parallel()
+	root := testenv.ImportedFixture(t, fixture)
 	s := emptyRun(t, root, new(int32))
 	damage(t, root, "SWE/fern")
 	page := s.page("/leads?app=SWE%2Ffern")
@@ -215,7 +216,7 @@ func TestUnreadableSQLiteRecordNamesNoFile(t *testing.T) {
 	t.Parallel()
 	root := restartWorkspace(t)
 	ws := openProduction(t, root)
-	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}

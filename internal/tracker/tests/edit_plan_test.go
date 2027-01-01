@@ -29,6 +29,7 @@ func editFormOf(a store.Application, typed map[tracker.FieldKey]string) tracker.
 }
 
 func TestEditPlanUsesOneDayForRelativeDates(t *testing.T) {
+	t.Parallel()
 	saved := store.Application{Track: "SWE", Status: store.StatusLead}
 	form := editFormOf(saved, map[tracker.FieldKey]string{tracker.KeyCloses: "tomorrow", tracker.KeyNextAt: "tomorrow"})
 	day := fieldWed
@@ -48,6 +49,7 @@ func TestEditPlanUsesOneDayForRelativeDates(t *testing.T) {
 }
 
 func TestEditPlanPreservesConcurrentAndUnknownValues(t *testing.T) {
+	t.Parallel()
 	saved := store.Application{Title: "Engineer", Track: "SWE", Status: store.StatusLead}
 	form := editFormOf(saved, map[tracker.FieldKey]string{tracker.KeyTitle: "Senior Engineer"})
 	saved.Track = "New track"

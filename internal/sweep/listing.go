@@ -213,9 +213,9 @@ func signInTitle(page string) bool {
 			icons++
 		case t.end == svgElement && icons > 0:
 			icons--
-		case t.start == "title" && icons == 0:
+		case t.start == titleElement && icons == 0:
 			inTitle = true
-		case t.end == "title" && inTitle:
+		case t.end == titleElement && inTitle:
 			done = true
 		case inTitle:
 			title.WriteString(t.text)

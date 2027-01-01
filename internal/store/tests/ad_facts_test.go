@@ -12,6 +12,7 @@ import (
 )
 
 func TestAdFactKeysAreRead(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	folder := writeLead(t, s, "facts", leadHead+"recruiter: Wattle Talent\nemployment_type: contract\nterm_months: 6\nextension: possible\n"+
 		"sponsorship: offered\npay_min: 95.5\npay_max: 110\npay_unit: hour\ncurrency: USD\ncloses_unclear: true\njd_completeness: blurb\n"+
@@ -33,6 +34,7 @@ func TestAdFactKeysAreRead(t *testing.T) {
 }
 
 func TestBadAdFactKeysAreMalformed(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	for i, c := range []struct {
 		column string
@@ -51,6 +53,7 @@ func TestBadAdFactKeysAreMalformed(t *testing.T) {
 func f64(v float64) *float64 { return &v }
 
 func TestEstimatePay(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		facts    store.AdFacts
 		fx       map[string]float64
@@ -77,6 +80,7 @@ func TestEstimatePay(t *testing.T) {
 }
 
 func TestVisaAndPayFXAreReadAndWritten(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	if err := s.SetVisa(store.VisaNeedsSponsorship, "true"); err != nil {
 		t.Fatal(err)
@@ -104,6 +108,7 @@ func TestVisaAndPayFXAreReadAndWritten(t *testing.T) {
 
 // The import refuses a visa or pay_fx setting it cannot read, rather than store it.
 func TestImportRefusesBadVisaAndPayFX(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{`"visa":{"max_contract_months":0}`, `"visa":{"needs_sponsorship":"yes"}`, `"visa":[]`, `"pay_fx":{"usd":1.5}`, `"pay_fx":{"USD":"x"}`} {
 		root := t.TempDir()
 		writeWorkspaceJSON(t, root, `{"tracks":["SWE"],`+bad+"}\n")
@@ -115,6 +120,7 @@ func TestImportRefusesBadVisaAndPayFX(t *testing.T) {
 }
 
 func TestKeysNormalise(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"Senior Data Engineer (Contract)":  "senior data engineer",
 		"The Level-3 Engineer, a Platform": "3 engineer platform",
@@ -139,6 +145,7 @@ func TestKeysNormalise(t *testing.T) {
 }
 
 func TestLikelyDuplicates(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	folders := func(apps []store.Application) []string {
 		var out []string
@@ -174,6 +181,7 @@ func TestLikelyDuplicates(t *testing.T) {
 }
 
 func TestFitGapsAndCommonGaps(t *testing.T) {
+	t.Parallel()
 	got := store.FitGaps("# Fit\n\n## Strengths\n- Go\n\n## Gaps (for gaps.md if proceeding)\n- **Terraform** — asked twice\n- `Kafka`: streaming\n" +
 		"* On-call - nights\n- terraform\n\n## Next\n- Not a gap\n")
 	if want := []string{"terraform", "kafka", "on-call"}; !reflect.DeepEqual(got, want) {

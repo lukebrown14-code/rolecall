@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -365,7 +366,8 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 		return err
 	}
 	folder, a := in.folder, in.app
-	company := titlecase(a.Company)
+	company := companyTitlecase(a.Company)
+	employer := strip(a.Company)
 	omit, err := r.Store.ContactOmit(a.Track)
 	if err != nil {
 		return unusable(err)
@@ -376,11 +378,15 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 	headline := r.gates.Profile.Headline(a.Track)
 	values := r.substitutions(headline, omit...)
 
-	documents, err := r.chooseDocuments(in, company+" "+titlecase(a.Title))
+	label := company
+	if in.sharesCompany {
+		label += " " + titlecase(a.Title)
+	}
+	documents, err := r.chooseDocuments(in, label)
 	if err != nil {
 		return err
 	}
-	if err := r.gateDocuments(ctx, documents, company, headline, in.jd, opts); err != nil {
+	if err := r.gateDocuments(ctx, documents, employer, headline, in.jd, opts); err != nil {
 		return err
 	}
 	// Every PDF is made and checked before the first is published.
@@ -405,6 +411,8 @@ type applicationInputs struct {
 	folder             string
 	jd, resume, letter string
 	app                *store.Application
+	// sharesCompany: another Application past Lead is to the same company.
+	sharesCompany bool
 }
 
 // readApplication reads the Application in folder and its Documents, refusing a folder
@@ -447,11 +455,27 @@ func (r *run) readApplication(folder string) (applicationInputs, error) {
 		return in, &Failure{Kind: Malformed, Message: "\n  the Application record is malformed and was not touched:\n  " + a.Malformed.Error()}
 	}
 	in.app = a
+	if in.sharesCompany, err = r.sharesCompany(a); err != nil {
+		return in, unusable(err)
+	}
 	return in, nil
 }
 
+// sharesCompany reports that another Application past Lead is to a's company, so the
+// company alone would give both the same PDF names.
+func (r *run) sharesCompany(a *store.Application) (bool, error) {
+	all, err := r.Store.Scan()
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(all, func(o store.Application) bool {
+		return o.Folder != a.Folder && o.Malformed == nil && o.Status != store.StatusLead &&
+			strings.EqualFold(titlecase(o.Company), titlecase(a.Company))
+	}), nil
+}
+
 // chooseDocuments is the Documents to build, noting each one skipped and why. label names
-// the role in the PDFs' names.
+// the employer in the PDFs' names.
 func (r *run) chooseDocuments(in applicationInputs, label string) ([]document, error) {
 	a := in.app
 	unclear := a.CoverLetterRequirement == store.LetterUnclear
@@ -460,8 +484,8 @@ func (r *run) chooseDocuments(in applicationInputs, label string) ([]document, e
 	}
 	var documents []document
 	for _, d := range []document{
-		{resumeName, resumeTemplate, resumePDF(r.contact.Name(), label), in.resume},
-		{letterName, letterTemplate, letterPDF(r.contact.Name(), label), in.letter},
+		{resumeName, resumeTemplate, resumePDF(label), in.resume},
+		{letterName, letterTemplate, letterPDF(label), in.letter},
 	} {
 		if skip := skipReason(d, a); skip != "" {
 			r.note(skip)
@@ -693,9 +717,9 @@ func (r *run) overrides() ([]string, error) {
 // text and returns it.
 func (r *run) compile(ctx context.Context, d document, values []substitution) ([]byte, error) {
 	// A title or company from an ad must not steer where the PDF is written.
-	if d.pdfName != filepath.Base(d.pdfName) || strings.ContainsRune(d.pdfName, 0) {
+	if d.pdfName != filepath.Base(d.pdfName) || strings.ContainsAny(d.pdfName, "/\\\x00") {
 		return nil, &Failure{Kind: GateFailed, Message: "\n  " + d.name + " cannot be built: the PDF name " + repr(d.pdfName) +
-			" is not a file name. Take the \"/\" out of the title or company in meta.yml, or the Profile name."}
+			" is not a file name. Remove path separators or NUL from the title or company in meta.yml, or the Profile name."}
 	}
 	scratch, err := os.MkdirTemp("", "rolecall-build-*")
 	if err != nil {

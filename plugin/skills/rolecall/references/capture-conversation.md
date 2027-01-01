@@ -24,7 +24,8 @@ tell the Owner and leave the Profile untouched.
      as `questions.drivers_licence`. Check the existing `questions` keys first, so one
      question is not saved twice. Never use `questions` for consents, declarations,
      diversity or anything specific to one employer. Leave consents,
-     declarations and diversity answers out of conversation capture. When the Owner asks to change
+     declarations and diversity answers out of conversation capture. For visa expiry, travel
+     plans, current pay and other common form questions, use [Common form questions](common-questions.md). When the Owner asks to change
      or remove one, use [Remove or restore](remove.md).
    - Include a short provenance label such as “Owner conversation about project
      scope”. Omit transcripts and private details. Set `basis` to `explicit`

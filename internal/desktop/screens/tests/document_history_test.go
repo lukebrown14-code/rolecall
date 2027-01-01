@@ -11,6 +11,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -104,7 +105,7 @@ func TestManagedRegeneration(t *testing.T) {
 func TestManagedInterrupt(t *testing.T) {
 	t.Parallel()
 	s, folder := managedWorkspace(t)
-	db, err := sql.Open("sqlite", filepath.Join(s.Root(), "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(s.Root(), "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +282,7 @@ func TestManagedUpgrade(t *testing.T) {
 	writeFile(t, filepath.Join(folder, ".previous/gaps.md"), "previous")
 	put(t, filepath.Join(folder, "gaps.md"), "current")
 	importWorkspace(t, root)
-	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +392,7 @@ func TestAttachedPDFSource(t *testing.T) {
 				if err = ws.Close(); err != nil {
 					t.Fatal(err)
 				}
-				db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+				db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -440,7 +441,7 @@ func TestAttachedPDFSource(t *testing.T) {
 				}
 			}
 			checkStale()
-			if _, err = s.BrowserSubmission(folder, store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); err == nil {
+			if _, err = s.BrowserSubmission(folder, store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: testenv.ReviewedForm(t, s, folder)}); err == nil {
 				t.Fatal("approved stale packet")
 			}
 			if _, err = s.BrowserSubmission(folder, store.SubmissionRequest{Action: "cancel", Attempt: packet.Attempt}); err != nil {

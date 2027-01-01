@@ -22,6 +22,7 @@ func withoutFit(text string) string {
 }
 
 func TestPatchChangesOnlyThatKey(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	folder := filepath.Join(s.Root(), "jobs/SWE/orbit")
 	before := metaText(t, s, folder)
@@ -35,6 +36,7 @@ func TestPatchChangesOnlyThatKey(t *testing.T) {
 }
 
 func TestAppendStatus(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	folder := filepath.Join(s.Root(), "jobs/SWE/orbit")
 	if _, err := s.AppendStatus(folder, "Offer", time.Date(2026, 11, 11, 1, 2, 3, 0, time.UTC)); err != nil {
@@ -53,6 +55,7 @@ func TestAppendStatus(t *testing.T) {
 }
 
 func TestWritesRefuseMalformedAndInvalidValues(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	malformed := filepath.Join(s.Root(), "jobs/SWE/fern")
 	if err := setColumn(t, s, malformed, "fit", "nonsense"); err != nil {
@@ -81,6 +84,7 @@ func TestWritesRefuseMalformedAndInvalidValues(t *testing.T) {
 // A patch builds on the record as it is now, not as the Store last read it, so another
 // writer's change is kept.
 func TestPatchRereadsTheRecord(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	if _, err := s.Scan(); err != nil {
 		t.Fatal(err)
@@ -103,6 +107,7 @@ func TestPatchRereadsTheRecord(t *testing.T) {
 // followed_up is set as one patched key, read back, and removed again leaving the record
 // as it was. A value that is not a date reads as unset, not malformed.
 func TestSetFollowedUp(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	folder := filepath.Join(s.Root(), "jobs/SWE/orbit")
 	before := metaText(t, s, folder)
@@ -134,6 +139,7 @@ func TestSetFollowedUp(t *testing.T) {
 }
 
 func TestRecordChanges(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS("../../../examples/workspace")); err != nil {
 		t.Fatal(err)

@@ -122,7 +122,7 @@ func listTracks(t *testing.T, root string) {
 // another program would.
 func sqlExec(t *testing.T, root, query string, args ...any) {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -729,7 +729,7 @@ func TestHtmxSettings(t *testing.T) {
 func TestWorkspaceTextIsEscaped(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join(t.TempDir(), `<img src=x onerror=alert(1)>"'&`)
-	if err := testenv.PrepareSQLiteFixture(root, fixture); err != nil {
+	if err := os.CopyFS(root, os.DirFS(testenv.ImportedFixture(t, fixture))); err != nil {
 		t.Fatal(err)
 	}
 	r := startIn(t, root)
@@ -835,7 +835,8 @@ var cachedBuild = sync.OnceValues(func() (string, error) {
 	}
 	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
 	binary := filepath.Join(dir, "rolecall")
-	if out, err := exec.Command("go", "build", "-o", binary, "../../../../cmd/rolecall").CombinedOutput(); err != nil {
+	args := append(append([]string{"build"}, testenv.BuildTagArgs()...), "-o", binary, "../../../../cmd/rolecall")
+	if out, err := exec.Command("go", args...).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build: %s %w", out, err)
 	}
 	return binary, nil

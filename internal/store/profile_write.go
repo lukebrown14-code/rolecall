@@ -148,6 +148,9 @@ func (s *Store) setProfileSection(name string, index int, body, was string) (bef
 		span := spans[index]
 		lead, _, tail := blankEdges(text[span.bodyStart:span.bodyEnd])
 		out := text[:span.bodyStart] + lead + profileBlock(body, lineEnding(text)) + tail + text[span.bodyEnd:]
+		if name == masterProfileName {
+			out = carryExperienceKeeps(text, out)
+		}
 		if writeErr := tx.replaceProfile(name, []byte(out), was); writeErr != nil {
 			return writeErr
 		}

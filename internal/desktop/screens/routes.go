@@ -219,6 +219,7 @@ func (a *app) routes() http.Handler {
 	r.get(trackNewPath, a.trackNewHandler(settingsT))
 	r.post("/settings/track/add", a.addTrack(settingsT))
 	r.post(trackStatePath, a.setTrackState(settingsT))
+	r.post(saveSkippedPath, a.saveSkippedAd(settingsT))
 	r.post(trackOverridePath, a.saveTrackOverride(settingsT))
 	r.get(trackRolePath, a.trackRoleHandler(settingsT))
 	r.post(trackRolePath, a.saveTrackRole(settingsT))

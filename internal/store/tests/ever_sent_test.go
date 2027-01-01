@@ -28,6 +28,7 @@ func logged(t *testing.T, statuses ...string) (*store.Store, string) {
 
 // No Search rule dismisses an Application that was sent, wherever its Status is now.
 func TestTheRulesLeaveWhatWasSent(t *testing.T) {
+	t.Parallel()
 	for log, sent := range map[string]bool{
 		"Lead": false, "Lead Draft": false, "Lead Dismissed Lead": false, "Lead Draft Lead": false,
 		"Lead Applied Lead": true, "Applied Draft": true, "Lead Draft Applied Interviewing Offer Draft": true,
@@ -54,6 +55,7 @@ func TestTheRulesLeaveWhatWasSent(t *testing.T) {
 }
 
 func TestPipelineBuildKeepsSentStage(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ from, want string }{{"Shortlisted", "Draft"}, {"Applied", "Applied"}, {"Accepted", "Accepted"}} {
 		s, folder := logged(t, tc.from)
 		if _, err := s.AppendDraft(folder, time.Now()); err != nil {
@@ -67,6 +69,7 @@ func TestPipelineBuildKeepsSentStage(t *testing.T) {
 }
 
 func TestSentStatusMatchesKnownHistory(t *testing.T) {
+	t.Parallel()
 	for _, status := range store.Statuses {
 		want := status != store.StatusLead && status != store.StatusShortlisted &&
 			status != store.StatusDraft && status != store.StatusDismissed

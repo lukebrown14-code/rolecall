@@ -144,6 +144,9 @@ The Status of an Application the Owner has committed to but not yet sent.
 The Status of a sent Application the employer turned down.
 _Avoid_: dismissed (for this)
 
+**Skipped ads**:
+Ads the AI client skipped or excluded before saving an Application. Each Track lists them with reasons. The Owner can save an identified ad as a Lead that Search rules leave alone.
+
 **Dismissed**:
 The Status of an unsent Application the Owner chose not to pursue. Kept and restorable, and skipped by future Sweeps.
 _Avoid_: rejected, deleted, passed (for this)
@@ -220,6 +223,10 @@ _Avoid_: done
 
 **Built**:
 A Document's second step: its PDF is in `out/`, drawn as "✓ PDF" beside the Document's name ("✓ Resume ○ PDF"). A PDF older than its Document is out of date ("⚠ PDF") and is not Built until built again (SCHEMA.md). Every needed Document Built is Ready.
+
+**Form record**:
+What the AI client entered in an employer's form for one Application: the answers, blanks, consents and files. The Owner reviews it before approving the submission.
+_Avoid_: form answers (for this)
 
 **Attached file**:
 A file the Owner picks in the Desktop app to send as an Application's Resume or Cover letter, or as their general CV: a copy kept in the Workspace, at most one for each. A current PDF in a Document slot counts toward Ready. Attach, replace and remove change only the copy.
