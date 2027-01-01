@@ -206,6 +206,21 @@ A Guardrail's refusal has the code `refused` and a message that starts with one 
 | `changed:` | the item changed between the prompt and the approval | reads the item again and checks with the Owner |
 | `unapproved:` | the answer matches no waiting prompt: it was used already, came too late, or came with other arguments | stops, unless the Owner now asks for the change |
 
+### Tested clients
+
+Results of trying the Guardrails in real, signed-in clients (#499), recorded 2026-12-31.
+Claude Code's version and the Guardrail modes tried were not recorded.
+
+| Client | Result |
+|---|---|
+| Claude Code | tested, works |
+| Claude Desktop | untested |
+| Codex CLI | untested |
+| Cursor | untested |
+| VS Code | untested |
+| opencode | untested |
+| Gemini CLI | untested |
+
 ### Asking the Owner
 
 The server asks through MCP elicitation, in form mode with no fields to fill in. Only the action

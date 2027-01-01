@@ -438,6 +438,13 @@ func (w *kqueue) openWatch(name string, flags uint32, listDir bool) (added, list
 		info.isDir = fi.IsDir()
 	}
 
+	// Registering replaces the flags a descriptor has. A directory recorded as its
+	// parent's child keeps those Add gave it, read here so that an Add cannot come between.
+	// (Rolecall's change; see README.md.)
+	if listDir {
+		flags |= info.dirFlags
+	}
+
 	err = w.register([]int{info.wd}, unix.EV_ADD|unix.EV_CLEAR|unix.EV_ENABLE, flags)
 	if err != nil {
 		if !alreadyWatching { // else watches still holds it, and closes it
@@ -707,10 +714,9 @@ func (w *kqueue) sendCreateIfNew(path string, fi os.FileInfo) error {
 
 func (w *kqueue) internalWatch(name string, fi os.FileInfo) (string, error) {
 	if fi.IsDir() {
-		// mimic Linux providing delete events for subdirectories, but preserve
+		// mimic Linux providing delete events for subdirectories; openWatch preserves
 		// the flags used if currently watching subdirectory
-		info, _ := w.watches.byPath(name)
-		return w.addWatch(name, info.dirFlags|unix.NOTE_DELETE|unix.NOTE_RENAME, true)
+		return w.addWatch(name, unix.NOTE_DELETE|unix.NOTE_RENAME, true)
 	}
 
 	// Watch file to mimic Linux inotify.
