@@ -64,5 +64,9 @@ if sudo grep -q '^rolecall ' "$profiles"; then
     echo "Rolecall's AppArmor profile is still loaded" >&2
     exit 1
 fi
-run_apt purge -y rolecall
+
+# A local .deb with no remaining configuration disappears from APT on removal.
+if dpkg-query -W rolecall >/dev/null 2>&1; then
+    run_apt purge -y rolecall
+fi
 test "$(fingerprint)" = "$before"
