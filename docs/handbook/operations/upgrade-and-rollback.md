@@ -17,8 +17,9 @@ Debian or Arch Linux package, the command installs exactly that version and keep
 package. Follow the steps above it: save a backup, close Rolecall and close any AI client. Then paste
 it into a terminal.
 
-The command needs [Cosign](https://docs.sigstore.dev/cosign/system_config/installation/). Before it
-asks for your administrator password, it checks that:
+The command uses Cosign to check who made the download. If you don't have it, the command
+[downloads it for that run only](../setup/install.md#verify-a-download). Before it asks for your
+administrator password, it checks that:
 
 - Rolecall is installed as that kind of package, and is not newer than the version shown
 - Rolecall and every AI client of yours that uses it are closed
