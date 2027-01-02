@@ -25,7 +25,8 @@ async function open(page) {
 
 // Where the middle of an element is, once it has been scrolled to. Chromium drops a click on what
 // it has not drawn yet, so the element must be in the same place two frames later.
-const middle = (selector) => ready(`(async () => {
+const placeOf = (selector) => inPage(`(async () => {
+  if (document.readyState !== "complete" || document.querySelector(".htmx-added, .htmx-settling")) return null;
   const find = () => document.querySelector(${JSON.stringify(selector)});
   const place = () => {
     const { x, y, width, height } = find()?.getBoundingClientRect() ?? {};
@@ -38,7 +39,12 @@ const middle = (selector) => ready(`(async () => {
   await frame();
   const now = place();
   return now && now.x === before?.x && now.y === before.y ? now : null;
-})()`, `${selector} did not appear`);
+})()`);
+async function middle(selector) {
+  let place;
+  await until(async () => (place = await placeOf(selector)), `${selector} did not appear`);
+  return place;
+}
 
 // A real click. count is 2 for the second of a double-click, as Chromium counts it.
 function clickAt(place, count = 1) {
@@ -46,7 +52,31 @@ function clickAt(place, count = 1) {
     contents.sendInputEvent({ ...place, type, button: "left", clickCount: count });
   }
 }
-const click = async (selector) => clickAt(await middle(selector));
+// A live refresh can redraw an element just as it is pressed, and then no click reaches it, or
+// htmx has not read it yet. Says whether the click counted.
+async function press(selector) {
+  const place = await placeOf(selector);
+  if (!place) return false;
+  await inPage(`void (window.pressed = false, window.addEventListener("click", ({ target }) => {
+    const hit = target.closest(${JSON.stringify(selector)});
+    window.pressed = Boolean(hit && (!hit.matches("[hx-get], [hx-post]") || hit["htmx-internal-data"]?.initHash));
+  }, { capture: true, once: true }))`);
+  clickAt(place);
+  for (let i = 0; i < 20; i++, await delay(50)) {
+    if (await inPage("window.pressed !== false")) return true; // or another page has come
+  }
+  return false;
+}
+const click = (selector) => until(() => press(selector), `${selector} could not be pressed`);
+
+// Opens a tab. One pressed while a live refresh is on its way is lost, so press it until it opens.
+const openTab = (tab) => until(async () => {
+  await press(`#tab-${tab}`);
+  for (let i = 0; i < 40; i++, await delay(50)) {
+    if (await inPage(`document.querySelector("#tab-${tab}")?.getAttribute("aria-pressed") === "true"`)) return true;
+  }
+  return false;
+}, `The ${tab} tab did not open`);
 
 const textOf = (selector) => inPage(`document.querySelector(${JSON.stringify(selector)})?.textContent.replace(/\\s+/g, " ").trim() || ""`);
 const valueOf = (selector) => inPage(`document.querySelector(${JSON.stringify(selector)}).value`);
@@ -58,19 +88,10 @@ const asks = (message) => ready('document.getElementById("leave").open', message
 const type = (selector, text) => until(async () => {
   const field = `document.querySelector(${JSON.stringify(selector)})`;
   await inPage(`${field}?.closest("details")?.setAttribute("open", "")`);
-  await click(selector);
-  await delay(50);
-  if (!await inPage(`document.activeElement === ${field}`)) return false;
+  if (!await press(selector) || !await inPage(`document.activeElement === ${field}`)) return false;
   await contents.insertText(text);
   return inPage(`${field}?.value.includes(${JSON.stringify(text)})`);
 }, `${selector} could not be typed in`);
-
-// For a press that may be repeated: a live refresh can redraw the button just as it is pressed.
-const press = (selector, expression, message) => until(async () => {
-  await click(selector);
-  for (let i = 0; i < 40; i++, await delay(50)) if (await inPage(expression)) return true;
-  return false;
-}, message);
 
 const scrolled = (selector) => inPage(`document.querySelector(${JSON.stringify(selector)}).scrollTop`);
 
@@ -125,8 +146,7 @@ async function aReadingTabOpensNearItsTop() {
   await ready('document.querySelector("#record-body h1")?.textContent.includes("reading")', "The record did not open");
   await inPage('void (document.getElementById("record").scrollTop = 60)');
   const before = await scrolled("#record");
-  await click("#tab-jd");
-  await ready(`document.querySelector("#tab-jd").getAttribute("aria-pressed") === "true"`, "The Description did not open");
+  await openTab("jd");
   await delay(300);
   assert.ok(await scrolled("#record") <= before + 10, `The record went from ${before} to ${await scrolled("#record")}`);
   // Nor does a live refresh of what is being read lose the place.
@@ -147,7 +167,8 @@ async function aSavedBackupIsNotAnUnsavedEdit() {
     await open("settings?page=backup-and-export");
     const folder = "#backup-destination";
     const choose = '[hx-post*="field=backup-destination"]';
-    await press(choose, `!!document.querySelector("${folder}").value`, "No backup folder was chosen");
+    await click(choose);
+    await ready(`document.querySelector("${folder}").value`, "No backup folder was chosen");
     const chosen = await valueOf(folder);
     // Someone else takes the name first, so the backup is refused.
     mkdirSync(chosen);
@@ -159,7 +180,8 @@ async function aSavedBackupIsNotAnUnsavedEdit() {
     await asks("A refused backup no longer counted as unsaved");
     await click('#leave [value="stay"]');
 
-    await press(choose, `document.querySelector("${folder}").value !== ${JSON.stringify(chosen)}`, "No second folder was chosen");
+    await click(choose);
+    await ready(`document.querySelector("${folder}").value !== ${JSON.stringify(chosen)}`, "No second folder was chosen");
     await click("#f-backup [type=submit]");
     await ready('document.getElementById("backup-result").textContent.includes("Backup saved")', "The backup was not saved");
     assert.ok(existsSync(await valueOf(folder)), "The page no longer says where the backup is");
@@ -358,9 +380,8 @@ async function interviewTextIsNotDroppedWithoutAsking() {
 
   // Nothing typed, nothing asked.
   await click("#application-events > details > summary");
-  await click("#tab-overview");
-  await ready(`document.querySelector("#tab-overview").getAttribute("aria-pressed") === "true"`, "A tab did not open with nothing typed");
-  await click("#tab-interviews");
+  await openTab("overview");
+  await openTab("interviews");
   await ready(`!!document.querySelector(${JSON.stringify(title)})`, "Interviews did not open again");
 
   await addEvent();
@@ -420,7 +441,7 @@ async function interviewTextIsNotDroppedWithoutAsking() {
   await asks("The second time, nothing was asked");
   await click('#leave [value="leave"]');
   await ready('document.querySelector("#tab-overview").getAttribute("aria-pressed") === "true"', "Discard did not open the tab");
-  await click("#tab-interviews");
+  await openTab("interviews");
   await ready(`!!document.querySelector(${JSON.stringify(title)})`, "Interviews did not open again");
   await addEvent();
   await click('.masthead-link[href*="/leads"]');
@@ -572,12 +593,14 @@ async function goingBackAsksFirst() {
   await delay(500);
   await open(address("submitted", "SWE/mallee-robotics-software-engineer-fleet-tools-2026-11-03"));
   const interviews = `!!document.querySelector(${JSON.stringify(title)})`;
-  await press("#tab-interviews", interviews, "Interviews did not open");
+  await openTab("interviews");
+  await ready(interviews, "Interviews did not open");
 
   // Nothing typed, nothing asked. This Back stays within the page.
   await mouse("back");
   await ready(overview, "Back did not open Overview with nothing typed");
-  await press("#tab-interviews", interviews, "Interviews did not open again");
+  await openTab("interviews");
+  await ready(interviews, "Interviews did not open again");
   await addEvent();
   await keepsAfterAsking(() => mouse("back"), half, "Back to another tab");
   await keepsAfterAsking(() => contents.reload(), half, "A reload");
