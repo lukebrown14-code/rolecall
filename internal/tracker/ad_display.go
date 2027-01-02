@@ -47,7 +47,13 @@ func StatedPay(f store.AdFacts) string {
 
 // BriefPay is the pay in few enough words for a column: "$160k to $180k" a year, or
 // "$1,000 to $1,150 a day".
-func BriefPay(f store.AdFacts) string {
+func BriefPay(f store.AdFacts) string { return payWords(f, true) }
+
+// FullPay is the same pay to the dollar, and says that a yearly one is: "$160,000 to $180,000 a
+// year".
+func FullPay(f store.AdFacts) string { return payWords(f, false) }
+
+func payWords(f store.AdFacts, brief bool) string {
 	if f.PayMin == nil {
 		return ""
 	}
@@ -57,7 +63,7 @@ func BriefPay(f store.AdFacts) string {
 	}
 	yearly := f.PayUnit == store.PayYear || f.PayUnit == ""
 	amount := func(v float64) string {
-		if yearly && v >= thousand {
+		if brief && yearly && v >= thousand {
 			return sign + strconv.Itoa(store.RoundThousands(v)) + "k"
 		}
 		return sign + fieldMoney(v)
@@ -66,8 +72,11 @@ func BriefPay(f store.AdFacts) string {
 	if f.PayMax != nil && amount(*f.PayMax) != out {
 		out += " to " + amount(*f.PayMax)
 	}
-	if yearly {
+	if yearly && brief {
 		return out
+	}
+	if yearly {
+		return out + " a year"
 	}
 	if f.PayUnit == store.PayHour {
 		return out + " an hour"

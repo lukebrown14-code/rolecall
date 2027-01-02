@@ -24,7 +24,7 @@
 {{- end}}
 {{- with .ApplicationID}}<div class="move-block">{{template "field" .}}</div>{{end}}
 {{- with .Reason}}{{template "move-reason" .}}{{end}}
-{{- if .Appointment}}{{template "move-appointment" .}}{{end}}
+{{- if .Appointment}}{{template "move-appointment" .}}{{else}}{{with .Booked}}<input type="hidden" name="booked" value="{{.}}">{{end}}{{end}}
 {{- if .More}}
 <fieldset class="move-more">
 {{- with .MoreHead}}<legend>{{.}} <span class="muted">optional</span></legend>{{end}}

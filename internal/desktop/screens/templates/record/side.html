@@ -15,7 +15,7 @@
 <section class="side-block" id="documents" aria-labelledby="documents-heading">
 <h2 id="documents-heading">Documents</h2>
 {{template "record-slots" .Files}}
-<p class="hint">{{with .Need}}{{.}} {{end}}Your AI client writes these. You can also attach a file, or drop one here.</p>
+<p class="hint">{{with .Need}}{{.}} {{end}}{{if .Prompts}}Your AI client writes these. You can also attach a file, or drop one here.{{else}}Attach each file, or drop it here.{{end}}</p>
 </section>
 {{- end}}
 <section class="side-block">
@@ -46,6 +46,7 @@
 {{- end}}
 {{- with .AddPerson}}<button type="button" id="add-person" class="button quiet" hx-get="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">{{template "icon-plus"}}Add a person</button>{{end}}
 </section>
+{{- if .Prompts}}
 <section class="side-block" aria-labelledby="ask-heading">
 <h2 id="ask-heading">Ask your AI client</h2>
 <p class="hint">It works outside Rolecall. Copy a prompt into it.</p>
@@ -54,6 +55,7 @@
 <li><a class="button quiet" id="record-handoff" href="{{.Handoff}}">{{template "icon-move"}}Send a task to your AI client…</a></li>
 </ul>
 </section>
+{{- end}}
 <section class="side-block">
 <details class="fold" id="full-history">
 <summary id="full-history-toggle"><h2>Full history</h2> <span class="count">{{len .History}}</span></summary>

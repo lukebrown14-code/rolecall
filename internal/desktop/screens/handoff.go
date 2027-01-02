@@ -34,6 +34,13 @@ var handoffTasks = [...]struct{ ID, Label, PromptPhrase string }{
 // promptInterview is the task a briefing offers.
 const promptInterview = "Prepare for an interview"
 
+// usesAI reports an AI client that has connected, or can be sent a task. Without one a prompt is
+// no use, so none is offered.
+func (a *app) usesAI() bool {
+	_, connected := a.workspace.LastClientConnection()
+	return connected || a.handoffs.available()
+}
+
 type copyPrompt struct{ Label, Text string }
 
 func promptsForApplication(id string) []copyPrompt {

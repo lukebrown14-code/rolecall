@@ -32,3 +32,13 @@ reviews:
     page_sources: {"docs/reference/desktop-pipe.md": {"docs/reference/desktop-pipe.md": "4bd62595302d1cc77576c6f6f6d4ed7cf611b8d117850cb7ab0d4cf8cd100354", "internal/desktop/pipe/pipe.go": "7637a15c5ff56e1b4a69d69f4a31ebcb452b71a09017ee535c77fc8316d4c798", "internal/desktop/pipe/reveal_unix.go": "0333560df9da72d4dd67308f56ea5fab2bd19477fc3be06f5c98c1f1678a925e", "internal/desktop/pipe/reveal_windows.go": "c79817f91c8be5716982f3c52b8ea79c4a96a573b5b59a8ddf92106348016067", "internal/reveal/reveal_darwin.go": "9617ec863be2f3c6f202d538f1f05bd8657e948c3acb1029864f37fd94ea9797", "internal/reveal/reveal_linux.go": "d6798b2b883fe8109b74f547c74cbc2da01bb21bbc3ab39fc098f7d0ac279111", "internal/reveal/reveal_windows.go": "1f4057808559cd8b71277ecaccd3f4cee29b277fec1ecc7918d96c19e3ec7819", "cmd/rolecall/desktop_pipe.go": "fe1e2af647aab409a6878bb134721e6a4c511f94d351ff43c41fd920fbee946a", "desktop/main.js": "b69f7c01d7790ab052e1208c081b3a03a7dfd9c5fec8f0eb16c6054d73a892aa", "desktop/tests/smoke.js": "b21a9140a0093bff3be36daed70f2e55158ab8cbf65ae783670e32fc66d03b28"}}
     findings: {}
     summary: "Updated the native actions contract after moving reveal to Go on all supported desktops."
+  - date: "2027-01-02T16:31:54Z"
+    skill: "design review"
+    scope: "Daybook redesign, full app at bf36ebfc"
+    version: null
+    commit: "04f5b91aeabf09755e5e2ffc4653e34f5b947d5d"
+    dirty: true
+    files_reviewed: ["internal/desktop/screens/add_line.go", "internal/desktop/screens/record.go", "internal/desktop/screens/register.go", "internal/desktop/screens/round.go", "internal/desktop/screens/static/app.css", "internal/desktop/screens/static/shell.js", "internal/desktop/screens/today.go"]
+    files_changed: []
+    findings: {"high": 8, "medium": 20, "low": 10}
+    summary: "Three independent reviewers covered the look against the approved design, everyday tasks, and accessibility and sizes. All findings were fixed, or kept with a reason in the pull request. Not checked with a real screen reader, a connected AI client or the native window."

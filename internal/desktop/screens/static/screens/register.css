@@ -453,6 +453,13 @@ body:has(.feedback-box) .table-wrap {
   font: var(--type-meta);
 }
 
+/* A title takes one line here. The record has the whole of it. */
+.grid .title-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .sub-line.same {
   color: var(--ink-2);
 }
@@ -609,7 +616,7 @@ body:has(.feedback-box) .table-wrap {
 .c-status { width: 6.75rem; }
 .c-what { width: 11.5rem; }
 .c-fit { width: 5.5rem; }
-.c-interest { width: 6.25rem; }
+.c-interest { width: 7rem; }
 .c-pay { width: 8.25rem; }
 :is(.c-resume, .c-cover, .c-track, .c-location, .c-arrangement, .c-source, .c-added, .c-applied, .c-closes, .c-moved) { width: 8rem; }
 .c-person { width: 9.5rem; }
@@ -730,31 +737,31 @@ button.row-title[aria-expanded="true"] svg {
   margin: var(--s-3) 0 0 calc(var(--s-3) * -1);
 }
 
-.facts {
+.summary .facts {
   display: grid;
   gap: var(--s-1);
   margin: 0;
   border: 0;
 }
 
-.facts > div {
+.summary .facts > div {
   display: grid;
   grid-template-columns: 4.5rem minmax(0, 1fr);
   gap: var(--s-2);
   align-items: baseline;
 }
 
-.facts dt {
+.summary .facts dt {
   color: var(--ink-3);
   font: var(--type-meta);
 }
 
-.facts dd {
+.summary .facts dd {
   width: auto;
   margin: 0;
 }
 
-.facts select {
+.summary .facts select {
   width: auto;
   min-width: 7rem;
   font: var(--type-body);
@@ -896,6 +903,11 @@ button.row-title[aria-expanded="true"] svg {
     padding: 0 var(--pad) var(--s-2) var(--gutter);
     background: var(--double);
     text-align: left;
+    white-space: normal;
+  }
+
+  .cell-actions {
+    flex-wrap: wrap;
   }
 
   .grid .part-row, .grid .part-row th {
@@ -997,13 +1009,65 @@ button.row-title[aria-expanded="true"] svg {
   cursor: default;
 }
 
-@media (max-height: 34rem) {
+/* In the very narrowest the date goes above the name as well. */
+@container page (max-width: 20.5rem) {
+  .grid thead tr, .grid tbody tr:not(.part-row) {
+    grid-template-columns: calc(var(--pad) + var(--check)) minmax(0, 1fr);
+  }
+
+  .grid thead .c-when {
+    display: none;
+  }
+
+  .grid tbody tr:not(.part-row) > .c-when {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--s-2);
+    grid-row: 1;
+    padding: var(--s-2) var(--pad) 0 var(--gutter);
+  }
+
+  .grid tbody :is(.c-role, .c-act) {
+    grid-column: 2;
+  }
+}
+
+/* A short window: the page scrolls as one, and the rows always have room. */
+@media (max-height: 34rem), (max-width: 44rem) and (max-height: 46rem) {
+  .list-page {
+    overflow-y: auto;
+  }
+
+  .list-page > * {
+    flex: none;
+  }
+
+  .list-page > .table-wrap {
+    min-height: 16rem;
+    max-height: calc(100vh - 3rem);
+  }
+
   .list-head {
-    padding-block: var(--s-3) var(--s-2);
+    padding-block: var(--s-2);
+  }
+
+  .list-title h1 {
+    font: var(--type-heading);
   }
 
   .list-line {
-    font: var(--type-body);
+    display: none;
+  }
+
+  .toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .toolbar > * {
+    flex: none;
   }
 
   .list-foot {

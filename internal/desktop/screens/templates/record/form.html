@@ -35,11 +35,11 @@
 {{.Value}}</textarea>
 {{- else}}
 <input id="{{.ID}}" name="{{.Name}}" type="{{or .Kind "text"}}" value="{{.Value}}" placeholder="{{.Placeholder}}" autocomplete="off"{{template "record-field-marks" .}}
-{{- if .Clash}} hx-get="{{.Clash}}" hx-trigger="change" hx-target="#{{.ID}}-clash" hx-swap="innerHTML"{{end}}>
+{{- if .Day}} hx-get="{{or .Clash (path "/record/day")}}" hx-vals='{"of":"{{.Name}}"{{if .Past}},"past":"1"{{end}}}' hx-trigger="load, input changed delay:200ms" hx-target="#{{.ID}}-echo" hx-swap="innerHTML" hx-disinherit="*"{{end}}>
 {{- end}}
 {{- if .Error}}<span class="error-text" id="{{.ID}}-error">{{.Error}}</span>
 {{- else if .Hint}}<small class="field-hint" id="{{.ID}}-hint">{{.Hint}}</small>{{end}}
-{{- if .Clash}}<small class="clash" id="{{.ID}}-clash" role="status"></small>{{end}}
+{{- if .Day}}<small class="day-echo" id="{{.ID}}-echo" role="status"></small>{{end}}
 </div>
 {{- end}}
 {{- end}}

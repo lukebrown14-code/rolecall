@@ -50,7 +50,7 @@ type todayAction struct {
 	Href, Get, Post string
 	Fields          []hiddenField
 	Open            string // a web address outside Rolecall
-	Copy            string // text to copy
+	Copy, Copied    string // text to copy, and what is said once it is ("Link copied.")
 	Write           bool   // Get is a POST that answers in the dialog, as a download does
 	Primary, Quiet  bool
 }
@@ -460,7 +460,7 @@ func (d todayDrawing) details(i tracker.Dated) []string {
 			if level := i.App.FitLevel(); level != "" {
 				facts[0] = string(level) + " fit"
 			}
-			if pay := tracker.StatedPay(i.App.AdFacts); i.App.PayMin != nil && pay != "" {
+			if pay := tracker.BriefPay(i.App.AdFacts); pay != "" {
 				facts = append(facts, pay)
 			}
 			return []string{strings.Join(facts, ", ")}
@@ -497,6 +497,11 @@ func (d todayDrawing) actions(i tracker.Dated, row todayRow, main bool) []todayA
 	dialog := func(id, label, path string) todayAction {
 		return todayAction{ID: id, Label: label, Name: label + " with " + row.Company, Get: d.app.dialogHref(path, row.app, paramEvent, ref)}
 	}
+	asks := func(id string) todayAction {
+		how := dialog(id, wordHow, eventOutcomePath)
+		how.Name = howName(row.Company)
+		return how
+	}
 	reschedule := dialog("date-"+row.ID, "Reschedule", eventWhenPath)
 	reschedule.Quiet = true
 	if i.Kind == tracker.DatedReply {
@@ -506,12 +511,18 @@ func (d todayDrawing) actions(i tracker.Dated, row todayRow, main bool) []todayA
 	switch i.Kind {
 	case tracker.DatedInterview, tracker.DatedAssessment:
 		if i.Passed(d.env.Now) {
-			how := dialog(open.ID, wordHow, eventOutcomePath)
+			how := asks(open.ID)
 			how.Primary = main
 			return []todayAction{how, reschedule}
 		}
 		brief := row.Href + "&" + paramBrief + "=" + ref
-		return []todayAction{{ID: open.ID, Label: "Prepare", Name: "Prepare for " + row.Company, Href: brief, Primary: main}, reschedule}
+		actions := []todayAction{{ID: open.ID, Label: wordBriefing, Name: "Briefing for " + row.Company, Href: brief, Primary: main}}
+		if i.Underway(d.env.Now) {
+			how := asks("how-" + row.ID)
+			how.Quiet = true
+			return append(actions, how)
+		}
+		return append(actions, reschedule)
 	case tracker.DatedCloses, tracker.DatedExpiry:
 		switch {
 		case i.App.Status == store.StatusLead:

@@ -110,6 +110,11 @@
   min-width: 0;
 }
 
+.found > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .found .row-title {
   display: inline;
   overflow: visible;

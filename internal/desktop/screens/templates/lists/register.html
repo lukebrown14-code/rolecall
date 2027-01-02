@@ -126,7 +126,7 @@
 {{- range .Cells}}
 {{- if eq .Kind "role"}}
 <th scope="row" class="c-role">{{if $row.Toggle}}<button type="button" class="row-title" id="name-{{$row.ID}}" aria-expanded="{{if $row.Summary}}true{{else}}false{{end}}"{{if $row.Summary}} aria-controls="about-{{$row.ID}}"{{end}} hx-get="{{$row.Toggle}}" {{template "register-swap"}} hx-sync="#rows:replace"{{if $row.Fresh}} autofocus{{end}}>{{template "icon-chevron"}}<span>{{$row.Company}}</span></button>
-{{- else}}<a class="row-title" id="name-{{$row.ID}}" href="{{$row.Href}}"{{if $row.Fresh}} autofocus{{end}}>{{$row.Company}}</a>{{end}}<span class="sub-line">{{if $row.New}}<strong class="new">New</strong> {{end}}{{$row.Title}}</span>
+{{- else}}<a class="row-title" id="name-{{$row.ID}}" href="{{$row.Href}}"{{if $row.Fresh}} autofocus{{end}}>{{$row.Company}}</a>{{end}}<span class="sub-line title-line" title="{{$row.Title}}">{{if $row.New}}<strong class="new">New</strong> {{end}}{{$row.Title}}</span>
 {{- with $row.Age}}<span class="sub-line">{{.}}</span>{{end}}
 {{- with $row.Same}}<span class="sub-line same">Same role as another, at {{.}}</span>{{end}}
 {{- with $row.Folded}}<span class="folded sub-line">{{range .}}<span class="{{.Class}}{{with .Stage}} {{.}}{{end}}">{{.Top}}</span>{{end}}</span>{{end}}

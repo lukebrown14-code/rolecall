@@ -39,4 +39,4 @@
 {{- end}}
 
 {{- /* rescan (string, the button's label): re-read the Workspace and refresh open views. */}}
-{{- define "rescan"}}<button type="button" class="button-outline" hx-post="{{path "/rescan"}}" hx-swap="none">{{.}}</button>{{end}}
+{{- define "rescan"}}<button type="button" class="button quiet" hx-post="{{path "/rescan"}}" hx-swap="none">{{.}}</button>{{end}}

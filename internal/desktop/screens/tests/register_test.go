@@ -300,6 +300,27 @@ func TestATickedRowThatLeftTheListStopsTheWholeBatch(t *testing.T) {
 	}
 }
 
+// The way back from a record is the page of the list that holds its row.
+func TestBackGoesToThePageTheRecordIsOn(t *testing.T) {
+	t.Parallel()
+	m := moveStart(t, many(25)...)
+	rows := rowsOf(t, m.get("/applications?sort=role&page=2"))
+	if len(rows) != 5 {
+		t.Fatalf("page 2 holds %v", rows)
+	}
+	says(t, m.get("/applications?sort=role&app="+url.QueryEscape(rows[0])), `/applications?page=2&amp;sort=role"`)
+	says(t, m.get("/applications?app=SWE%2Fcompany-01&sort=role"), `/applications?sort=role"`)
+}
+
+// A narrow window has no room for the long names.
+func TestTheSpineHasShortNamesForANarrowWindow(t *testing.T) {
+	t.Parallel()
+	page := moveStart(t).get("/today")
+	for long, short := range map[string]string{"Waiting to hear": "Waiting", "Interviews &amp; offers": "Interviews", "All applications": "All", "How it’s going": "Going"} {
+		says(t, page, `<span class="long">`+long+`</span><span class="short">`+short+`</span>`)
+	}
+}
+
 func TestBulkRoutesNeedThePageToken(t *testing.T) {
 	t.Parallel()
 	m := moveStart(t, many(1)...)
@@ -322,7 +343,10 @@ func TestPreparingOffersTheNextThingToDo(t *testing.T) {
 	wantRows(t, page, "ready", "empty")
 	says(t, between(t, page, `<tr id="row-SWE/ready"`, "</tr>"), "PDF ready", "Record as applied")
 	empty := between(t, page, `<tr id="row-SWE/empty"`, "</tr>")
-	says(t, empty, "Not written", "Copy resume prompt")
+	says(t, empty, "Not written", ">Attach resume</a>")
+	silent(t, empty, "Copy resume prompt") // no AI client to paste it into
+	connectAI(t, m.root)
+	says(t, between(t, m.get("/preparing"), `<tr id="row-SWE/empty"`, "</tr>"), "Copy resume prompt")
 	silent(t, empty, "Record as applied</button>\n<details")
 }
 
@@ -406,7 +430,7 @@ func TestTheRoundGoesThroughEachFollowUp(t *testing.T) {
 	says(t, page, "3 of 5", "Reminder set for Mon 23 Nov.")
 	says(t, m.meta("company-02"), "2026-11-23")
 	press("n")
-	says(t, page, "4 of 5", "Why did company-03 say no?")
+	says(t, page, "4 of 5", `Before this: company-03</h3>`, "Why did they say no?")
 	m.wantHistory("company-03", "Applied", "Rejected")
 
 	why := roundForm(t, page, "why")

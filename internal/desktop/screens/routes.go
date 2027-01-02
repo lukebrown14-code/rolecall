@@ -110,6 +110,8 @@ func (a *app) applicationHref(x store.Application) string { return a.home(x).Hre
 // screen is one entry in the spine. Path is what path takes, not a whole address.
 type screen struct {
 	Name, Path string
+	// Short is the name in the spine of a narrow window, when Name is too long for it.
+	Short string
 	// Rescan is the label of the button that re-reads the Workspace, on the screens that
 	// carry it.
 	Rescan string
@@ -120,11 +122,11 @@ var (
 	todayScreen     = screen{Name: "Today", Path: "/today"}
 	leadsScreen     = screen{Name: "Leads", Path: "/leads"}
 	preparingScreen = screen{Name: string(tracker.PlacePreparing), Path: "/preparing"}
-	waitingScreen   = screen{Name: string(tracker.PlaceWaiting), Path: "/waiting"}
-	talkingScreen   = screen{Name: string(tracker.PlaceTalking), Path: "/interviews"}
-	allScreen       = screen{Name: "All applications", Path: "/applications"}
+	waitingScreen   = screen{Name: string(tracker.PlaceWaiting), Short: "Waiting", Path: "/waiting"}
+	talkingScreen   = screen{Name: string(tracker.PlaceTalking), Short: "Interviews", Path: "/interviews"}
+	allScreen       = screen{Name: "All applications", Short: "All", Path: "/applications"}
 	searchScreen    = screen{Name: "Search", Path: "/search"}
-	statsScreen     = screen{Name: "How it’s going", Path: "/stats"}
+	statsScreen     = screen{Name: "How it’s going", Short: "Going", Path: "/stats"}
 	profileScreen   = screen{Name: "Profile", Path: "/profile", Rescan: "Refresh"}
 	settingsScreen  = screen{Name: "Settings", Path: "/settings"}
 	helpScreen      = screen{Name: "Help", Path: "/help"}

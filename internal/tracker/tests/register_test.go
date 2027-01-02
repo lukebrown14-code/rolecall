@@ -258,4 +258,8 @@ func TestBriefPay(t *testing.T) {
 			t.Errorf("BriefPay = %q, want %q", got, want)
 		}
 	}
+	yearly := store.AdFacts{PayMin: n(160000), PayMax: n(182500), PayUnit: store.PayYear, Currency: "AUD"}
+	if got, want := tracker.FullPay(yearly), "$160,000 to $182,500 a year"; got != want {
+		t.Errorf("FullPay = %q, want %q", got, want)
+	}
 }

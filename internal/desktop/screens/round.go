@@ -48,8 +48,7 @@ type roundView struct {
 	Company *roundCompany
 	Summary string
 	// Why asks after one that said no, so that it never slows the next.
-	Why     *closeReasonInput
-	WhyName string
+	Why *closeReasonInput
 }
 
 type roundCompany struct {
@@ -109,7 +108,7 @@ func (a *app) roundAt(ids []string, tally string, last uint64, refusal string) r
 		if now, problem := a.current(ids[i]); problem == "" {
 			v.LastName = name(ids[i], now)
 			if tally[i:i+1] == didNo {
-				v.Why, v.WhyName = closeReasonOf(now.CloseReason), v.LastName
+				v.Why = closeReasonOf(now.CloseReason)
 			}
 		}
 	}
@@ -391,7 +390,11 @@ func (a *app) openRow(x store.Application, events []store.ApplicationEvent, env 
 	case full:
 		row.Sub = x.Status
 		if since, ok := tracker.LastContact(x, events, env.Now); ok {
-			row.Sub += ", silent for " + plural(schedule.DaysBetween(since, store.Today(env.Now)), "day", "days")
+			if days := schedule.DaysBetween(since, store.Today(env.Now)); days > 0 {
+				row.Sub += ", silent for " + plural(days, "day", "days")
+			} else {
+				row.Sub += ", in touch today"
+			}
 		}
 	case x.Status == store.StatusOffer:
 		row.Sub = "Made you an offer"

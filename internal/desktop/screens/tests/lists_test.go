@@ -300,7 +300,7 @@ func TestLeadsOmitOnlyRedundantAnnualPay(t *testing.T) {
 		moveRecord{slug: "contract", company: "Azalea", status: "Lead", lines: []string{"pay_min: 900", "pay_unit: day", "currency: AUD"}},
 		moveRecord{slug: "overseas", company: "Fern", status: "Lead", lines: []string{"pay_min: 100000", "pay_unit: year", "currency: USD"}},
 	)
-	for id, want := range map[string]string{"local": "$110,000/year AUD<", "contract": "$900/day AUD · ~A$207k/yr", "overseas": "$100,000/year USD · ~A$155k/yr"} {
+	for id, want := range map[string]string{"local": "$110,000 a year<", "contract": "$900/day AUD · ~A$207k/yr", "overseas": "$100,000/year USD · ~A$155k/yr"} {
 		says(t, between(t, m.get("/leads?open=SWE%2F"+id), `class="summary-row"`, "</tr>"), want)
 	}
 }

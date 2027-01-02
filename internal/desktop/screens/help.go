@@ -59,6 +59,7 @@ var helpParts = []helpPart{
 		{"Up, Down, Home, End", "Move through a list. On Leads, an open summary follows."},
 		{"Shift and a tick box", "Tick every row between two."},
 		{"Ctrl F", "Filter the list you are on, or search. On a Mac, Command F."},
+		{"Ctrl Z", "Undo the last change, when you are not typing. On a Mac, Command Z."},
 		{"Escape", "Close a menu or dialog. It asks before discarding what you typed."},
 	}},
 }

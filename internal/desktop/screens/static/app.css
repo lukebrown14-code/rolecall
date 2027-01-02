@@ -305,7 +305,7 @@ code {
   position: absolute;
   top: -10rem;
   left: 1rem;
-  z-index: 2;
+  z-index: 40;
   padding: .5rem 1rem;
   color: var(--on-hi);
   background: var(--hi);
@@ -987,6 +987,26 @@ body {
   }
 }
 
+/* In a short window every destination still fits. */
+@media (max-height: 34rem) {
+  .spine {
+    gap: var(--s-2);
+    padding-block: var(--s-2);
+  }
+
+  .spine :is(.spine-link, .spine-add, .spine-search) {
+    min-height: 1.6rem;
+  }
+
+  .spine-nav + .spine-nav {
+    padding-top: var(--s-2);
+  }
+
+  .private {
+    display: none;
+  }
+}
+
 /* A short set of choices that save at once. One of several is joined up; any of several has a
    box to tick. */
 .choices {
@@ -1225,7 +1245,7 @@ main {
   min-height: 0;
 }
 
-main:focus {
+:is(main, h1):focus {
   outline: none;
 }
 
@@ -1495,6 +1515,17 @@ label, legend {
   font: var(--type-body);
 }
 
+/* One arrow in both themes, over whatever colour the place gives the control. */
+select {
+  appearance: none;
+  padding-right: 1.6rem !important;
+  background-image: url("caret.svg") !important;
+  background-repeat: no-repeat !important;
+  background-position: right .5rem center !important;
+  background-size: .75rem !important;
+  text-overflow: ellipsis;
+}
+
 textarea {
   resize: vertical;
 }
@@ -1726,7 +1757,13 @@ input:is([type="radio"], [type="checkbox"]) {
   font-weight: 400;
 }
 
-.clash:not(:empty) {
+.day-echo {
+  color: var(--ink-2);
+  font: var(--type-meta);
+  font-weight: 600;
+}
+
+.clash {
   color: var(--red);
 }
 
@@ -1969,7 +2006,7 @@ input:is([type="radio"], [type="checkbox"]) {
     text-underline-offset: .3em;
   }
 
-  .directory [aria-current="page"], .option:has(input:checked) {
+  .directory [aria-current="page"], .option:has(input:checked), .choices .choice:is([aria-pressed="true"], [aria-current="page"]) {
     border: 2px solid Highlight;
   }
 
@@ -1985,7 +2022,7 @@ input:is([type="radio"], [type="checkbox"]) {
     border: 1px solid CanvasText;
   }
 
-  :focus-visible {
+  :focus-visible:not(main, h1) {
     outline: 2px solid Highlight !important;
     outline-offset: -3px !important;
   }

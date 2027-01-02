@@ -20,7 +20,7 @@ const (
 	wordAddLead   = "Add a Lead"
 	wordOpenAd    = "Open ad"
 	wordApplied   = "Record as applied"
-	wordHow       = "Record how it went"
+	wordHow       = "How did it go?"
 	wordAddDate   = "Add a date"
 	paramBrief    = "brief"
 	paramEvent    = "event"
@@ -147,7 +147,7 @@ func (d recordDrawing) talking(followed todayAction, due bool) []todayAction {
 		if next.Kind != tracker.DatedInterview && next.Kind != tracker.DatedAssessment {
 			return []todayAction{d.reschedule(*next, idFirst)}
 		}
-		out := []todayAction{{ID: idFirst, Label: "Briefing", Name: "Briefing for " + d.who, Href: d.briefHref(eventRef(*next)), Primary: true}}
+		out := []todayAction{{ID: idFirst, Label: wordBriefing, Name: "Briefing for " + d.who, Href: d.briefHref(eventRef(*next)), Primary: true}}
 		if next.Underway(d.env.Now) {
 			how := d.outcome(*next, idSecond)
 			how.Quiet = true
@@ -181,8 +181,11 @@ func (d recordDrawing) settle(gone tracker.Dated) todayAction {
 			{Name: fieldRevision, Value: revisionOf(gone.Event)}, {Name: fieldOutcome, Value: upperFirst(word) + " " + tracker.ShortDate(d.today(), d.env.Now) + "."}}}
 }
 
+// howName is that question with the company in it, for a screen reader.
+func howName(company string) string { return "How did it go with " + company + "?" }
+
 func (d recordDrawing) outcome(i tracker.Dated, id string) todayAction {
-	return d.dialog(id, wordHow, wordHow+" with "+d.who, eventOutcomePath, paramEvent, eventRef(i))
+	return d.dialog(id, wordHow, howName(d.who), eventOutcomePath, paramEvent, eventRef(i))
 }
 
 func (d recordDrawing) reschedule(i tracker.Dated, id string) todayAction {

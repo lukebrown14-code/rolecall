@@ -192,6 +192,7 @@ type moveForm struct {
 	ApplicationID    *field
 	Reason           *closeReasonInput
 	Appointment      *appointmentInput
+	Booked           string // the offer's reply date, which this answers and so clears
 	// More is what the new Status wants to know, all of it optional, under MoreHead.
 	MoreHead string
 	More     []recordField
@@ -304,7 +305,7 @@ func (a *app) moveFormFor(now store.Application, values url.Values, refusal stri
 			f.Carried = append(f.Carried, hiddenField{Name: typed.name, Value: value})
 		}
 	}
-	if schedule.NextStepBooked(now, a.clock()) {
+	if f.Booked = replyGiven(now, target); f.Booked == "" && schedule.NextStepBooked(now, a.clock()) {
 		step := now.NextStep
 		env, _ := a.env()
 		in := &appointmentInput{
@@ -337,7 +338,7 @@ func (a *app) moreFor(now store.Application, to string) (head string, fields []r
 		if schedule.AppliedDate(now) != nil {
 			return "", nil // the day it was first sent is known
 		}
-		return "", []recordField{hinted(optional(dayField("move-sent-on", fieldSentOn, "Sent on", "")), "Leave it empty if you sent it today.")}
+		return "", []recordField{hinted(past(optional(dayField("move-sent-on", fieldSentOn, "Sent on", ""))), "Leave it empty if you sent it today.")}
 	case store.StatusInterviewing:
 		if schedule.NextStepBooked(now, a.clock()) {
 			return "", nil // the appointment is asked about instead
@@ -389,7 +390,7 @@ func (a *app) readMore(r *http.Request, now store.Application, to string) (x mov
 			return x, "", ""
 		}
 		today := store.Today(a.clock()).Format(time.DateOnly)
-		at, ok := a.readWhen(value(fieldSentOn), "")
+		at, ok := a.readPast(value(fieldSentOn))
 		switch {
 		case !ok || len(at) != len(time.DateOnly):
 			return x, notADate, fieldSentOn
@@ -576,11 +577,29 @@ func echoStep(typed string, now time.Time) string {
 	return join([]string{date.Format("2 Jan 2006"), step.Time(), relative(step.Day(), now)})
 }
 
+// replyDate reports a next step that is only the day an offer needs its answer.
+func replyDate(step store.NextStep) bool {
+	return step.Time() == "" && strings.HasPrefix(strings.ToLower(step.What), "reply")
+}
+
+// replyGiven is now's appointment when it is only the day an offer needs an answer, and to answers
+// it. The move takes it away without asking; any other appointment is the Owner's to decide.
+func replyGiven(now store.Application, to string) string {
+	answered := to == store.StatusAccepted || to == store.StatusWithdrawn
+	if now.Status != store.StatusOffer || !answered || now.NextStep == nil || !replyDate(*now.NextStep) {
+		return ""
+	}
+	return seenStep(now.NextStep)
+}
+
 // bookingChoice reads what the Owner chose for now's appointment. refusal is set when the
 // move must not be made yet; newAt marks that it is about the new date.
 func (a *app) bookingChoice(now store.Application, r *http.Request) (change *tracker.NextStepChange, refusal string, newAt bool) {
 	plan := r.PostFormValue(fieldPlan)
 	booked := schedule.NextStepBooked(now, a.clock())
+	if step := replyGiven(now, r.PostFormValue(fieldTo)); booked && step != "" && step == r.PostFormValue(fieldBooked) {
+		return &tracker.NextStepChange{}, "", false
+	}
 	if booked {
 		switch {
 		case r.PostFormValue(fieldBooked) != seenStep(now.NextStep):

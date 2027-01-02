@@ -145,8 +145,15 @@ func TestRecordAsAppliedOnAnEarlierDay(t *testing.T) {
 	says(t, m.get("/move?app=SWE%2Flate&to=Applied"), `name="sent_on"`, "Leave it empty if you sent it today.")
 
 	says(t, m.move("late", "Applied", "force", "1", "sent_on", "2031-01-01"), "That day has not come yet.", `id="move-sent-on-error"`, `value="2031-01-01"`)
-	says(t, m.move("late", "Applied", "force", "1", "sent_on", "soonish"), "Enter a real date.")
+	says(t, m.move("late", "Applied", "force", "1", "sent_on", "soonish"), "Not a date. Try friday, 18 dec or 18/12/2026.")
 	m.wantHistory("late", "Lead", "Draft")
+
+	// A day with no year, or a weekday, is the last one there was, and reads back before it is saved.
+	for typed, want := range map[string]string{"28 sep": "→ Mon 28 Sep 2026", "24 dec": "→ Wed 24 Dec 2025", "mon": "→ Mon 16 Nov 2026", "2031-01-01": "→ Wed 1 Jan 2031", "soonish": ""} {
+		if got := m.get("/record/day?of=sent_on&past=1&sent_on=" + url.QueryEscape(typed)); got != want {
+			t.Errorf("sent on %q reads as %q, want %q", typed, got, want)
+		}
+	}
 
 	// Sent before it was saved here, on 1 October.
 	page := m.move("late", "Applied", "force", "1", "sent_on", "2026-09-28")

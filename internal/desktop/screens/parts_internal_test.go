@@ -108,7 +108,7 @@ func TestShowcaseDrawsEveryPart(t *testing.T) {
 			`<select id="fit" name="fit" aria-invalid="true" aria-describedby="fit-error" autofocus>`,
 			`<div class="state">`, `jobs/SWE/cedar-lake/meta.yml · line 4`,
 			`<button type="button" class="button-primary" hx-get="/leads/add" hx-target="#dialog-body"`,
-			`<button type="button" class="button-outline" hx-post="/rescan" hx-swap="none">Rescan</button>`,
+			`<button type="button" class="button quiet" hx-post="/rescan" hx-swap="none">Rescan</button>`,
 			`Undo last change<small>Fern &amp; Fig · Follow-up recorded</small>`,
 		},
 		"dialog": {

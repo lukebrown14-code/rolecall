@@ -150,7 +150,7 @@ func (d recordDrawing) briefing(ref string) *briefing {
 
 // rehearse fills in what they may ask and what to ask them.
 func (d recordDrawing) rehearse(b *briefing, e *store.ApplicationEvent, ref string, write bool) {
-	if prompts := promptsForApplication(d.id); write {
+	if prompts := promptsForApplication(d.id); write && d.app.usesAI() {
 		i := slices.IndexFunc(prompts, func(p copyPrompt) bool { return p.Label == promptInterview })
 		b.Prompt = &prompts[max(i, 0)]
 	}

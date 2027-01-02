@@ -825,6 +825,10 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 		}
 		css = strings.ReplaceAll(css, src, "")
 	}
+	if code, _ := get("/static/caret.svg"); code != http.StatusOK {
+		t.Error("the arrow of a select is not embedded")
+	}
+	css = strings.ReplaceAll(css, `url("caret.svg")`, "")
 	if status != http.StatusOK || !strings.Contains(css, "prefers-color-scheme: dark") || strings.Contains(css, "url(") || strings.Contains(css, "@import") {
 		t.Errorf("app.css: status %d, or not both themes, or it loads another file", status)
 	}

@@ -614,7 +614,7 @@ func (e Entry) sortKey(col string, env Env, fx map[string]float64) string {
 			return fmt.Sprintf("9%012d", math.MaxInt32-max(0, on.Unix()/daySeconds))
 		}
 		rank := "1"
-		if e.Next.Late {
+		if e.Next.Late || e.Next.Due && a.Status == store.StatusInterviewing {
 			rank = "0"
 		} else if e.Next.Due {
 			rank = "2"

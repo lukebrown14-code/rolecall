@@ -82,7 +82,7 @@ func TestTodayPutsEachDateInItsPlace(t *testing.T) {
 			lines: []string{`next_step: {at: 2026-11-18, what: "Send the task"}`}})
 	says(t, page, "<h1>Friday 20 November</h1>", `One more date after Thu 26 Nov`)
 	today := between(t, page, `id="due" tabindex`, "</section>")
-	says(t, today, `<strong class="stroke">15:00</strong><span>in 6 h</span>`, "First call", "With Ada", ">Prepare</a>", "due Ltd", ">Shortlist</button>")
+	says(t, today, `<strong class="stroke">15:00</strong><span>in 6 h</span>`, "First call", "With Ada", ">Briefing</a>", "due Ltd", ">Shortlist</button>")
 	if strings.Count(today, `class="stroke"`) != 1 {
 		t.Error("only the next thing to happen takes the highlighter")
 	}

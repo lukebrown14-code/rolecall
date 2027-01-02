@@ -11,13 +11,13 @@
 </div>
 <nav class="spine-nav" aria-label="Work">
 {{- range .Work}}
-<a class="spine-link" href="{{$.Href .}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{.Name}}
+<a class="spine-link" href="{{$.Href .}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{if .Short}}<span class="long">{{.Name}}</span><span class="short">{{.Short}}</span>{{else}}{{.Name}}{{end}}
 {{- if eq .Name "Today"}}{{template "due-count" $.DueCount}}{{else if eq .Name "Leads"}}{{template "lead-count" $.Leads}}{{end}}</a>
 {{- end}}
 </nav>
 <nav class="spine-nav" aria-label="You and Rolecall">
 {{- range .Second}}
-<a class="spine-link" href="{{path .Path}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{.Name}}</a>
+<a class="spine-link" href="{{path .Path}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{if .Short}}<span class="long">{{.Name}}</span><span class="short">{{.Short}}</span>{{else}}{{.Name}}{{end}}</a>
 {{- end}}
 </nav>
 <div class="spine-foot">

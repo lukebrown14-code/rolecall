@@ -14,7 +14,7 @@
 {{- else if .Get}}
 <button type="button" id="{{.ID}}" class="{{$class}}" {{if .Write}}hx-post{{else}}hx-get{{end}}="{{.Get}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="{{.Name}}">{{.Label}}</button>
 {{- else if .Copy}}
-<button type="button" id="{{.ID}}" class="{{$class}}" data-copy="{{.Copy}}" data-copied="Link copied." aria-label="{{.Name}}">{{.Label}}</button>
+<button type="button" id="{{.ID}}" class="{{$class}}" data-copy="{{.Copy}}" data-copied="{{or .Copied "Link copied."}}" aria-label="{{.Name}}">{{.Label}}</button>
 {{- else if .Open}}
 <a id="{{.ID}}" class="{{$class}}" href="{{.Open}}" target="_blank" rel="noopener noreferrer" aria-label="{{.Name}}">{{.Label}}</a>
 {{- else}}

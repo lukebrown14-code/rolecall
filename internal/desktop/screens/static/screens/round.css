@@ -76,10 +76,24 @@
   letter-spacing: var(--track-title);
 }
 
-.round-why {
+/* The company just answered for, kept apart from the one being asked about. */
+.round-last {
   margin-top: var(--s-4);
-  padding-top: var(--s-3);
-  border-top: 1px solid var(--rule);
+  padding: var(--s-3) var(--s-4);
+  background: var(--sunk);
+}
+
+.round-last h3 {
+  margin: 0;
+  font: var(--type-label);
+}
+
+.round-last .text-btn {
+  margin: var(--s-2) 0 0 calc(var(--s-2) * -1);
+}
+
+.round-last .field {
+  margin-top: var(--s-2);
 }
 
 .open-list {

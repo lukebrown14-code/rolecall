@@ -124,7 +124,7 @@ type recordDrawing struct {
 // recordPage draws the Application an address names, or says why it cannot. ids is the list it
 // was opened from.
 func (a *app) recordPage(spec *listSpec, state listState, apps []store.Application, ids []string, env tracker.Env, ws workspaceFacts) *recordPage {
-	p := &recordPage{ID: state.app, Back: a.backFrom(spec, state)}
+	p := &recordPage{ID: state.app, Back: a.backFrom(spec, state, 0)}
 	folder := a.folderOf(state.app)
 	at := slices.IndexFunc(apps, func(r store.Application) bool { return folder != "" && r.Folder == folder })
 	if at < 0 {
@@ -134,7 +134,9 @@ func (a *app) recordPage(spec *listSpec, state listState, apps []store.Applicati
 		return p
 	}
 	r := apps[at]
-	p.Pager = a.pagerFor(spec, state, ids)
+	if p.Pager = a.pagerFor(spec, state, ids); p.Pager != nil {
+		p.Back = a.backFrom(spec, state, p.Pager.At-1)
+	}
 	if r.Malformed != nil {
 		p.Broken = a.unreadable(r)
 		// The store's reason names the rule the line broke, never the file's text (ADR-0005).
@@ -174,15 +176,16 @@ func (a *app) recordPage(spec *listSpec, state listState, apps []store.Applicati
 	return p
 }
 
-// backFrom is the way out of a record: Today or Search when it was opened from there, else its list.
-func (a *app) backFrom(spec *listSpec, state listState) link {
+// backFrom is the way out of a record: Today or Search when it was opened from there, else its
+// list, at the page that holds the row at this place in it. shell.js then finds the row.
+func (a *app) backFrom(spec *listSpec, state listState, at int) link {
 	switch state.from {
 	case fromToday:
 		return link{Label: todayScreen.Name, Href: a.path(todayScreen.Path)}
 	case fromSearch:
 		return link{Label: searchScreen.Name, Href: a.href(searchScreen)}
 	}
-	state.app, state.brief = "", ""
+	state.app, state.brief, state.page = "", "", at/pageRows+1
 	return link{Label: spec.screen.Name, Href: a.address(spec.screen, state)}
 }
 
@@ -302,6 +305,9 @@ const (
 	closeSalary     = "salary"
 )
 
+// dayAndMonth is a day in the margin, whose year, when it is another one, is in the words under it.
+const dayAndMonth = "2 Jan"
+
 // moment is the one date that matters on the record.
 func (d recordDrawing) moment() recordMoment {
 	r, now, today := d.r, d.env.Now, d.today()
@@ -311,13 +317,16 @@ func (d recordDrawing) moment() recordMoment {
 			return recordMoment{Top: wordToday, Sub: word, Now: true}
 		}
 		sub := word + ", " + strings.ReplaceAll(lowerFirst(relative(at.Format(time.DateOnly), now)), " ", " ")
-		return recordMoment{Top: tracker.ShortDate(at, now), Sub: sub, Now: days == 1}
+		if at.Year() != now.Year() {
+			sub = strconv.Itoa(at.Year()) + ", " + sub
+		}
+		return recordMoment{Top: at.Format(dayAndMonth), Sub: sub, Now: days == 1}
 	}
 	// What has happened is dated, even when it was today: the date and the words under it read as
 	// one phrase.
 	did := func(at time.Time, word string) recordMoment {
 		m := on(at, word)
-		m.Top, m.Now = tracker.ShortDate(at, now), false
+		m.Top, m.Now = at.Format(dayAndMonth), false
 		return m
 	}
 	was := func(word string) recordMoment {
@@ -560,7 +569,7 @@ func offerPay(r store.Application) string {
 	if r.OfferPay == nil {
 		return ""
 	}
-	return tracker.StatedPay(store.AdFacts{PayMin: r.OfferPay, PayUnit: cmp.Or(r.PayUnit, store.PayYear), Currency: r.Currency})
+	return tracker.FullPay(store.AdFacts{PayMin: r.OfferPay, PayUnit: cmp.Or(r.PayUnit, store.PayYear), Currency: r.Currency})
 }
 
 // offerNote finds a figure on a line of the notes that speaks of an offer.

@@ -303,6 +303,7 @@ type registerDrawing struct {
 	same    map[string]store.Application
 	now     heldNow
 	notes   map[string]string
+	usesAI  bool
 }
 
 // workEvents is every Application's events by folder, none when they cannot be read.
@@ -324,7 +325,7 @@ func (a *app) eventsOf(r store.Application) []store.ApplicationEvent {
 }
 
 func (a *app) buildRegister(spec *listSpec, v viewChoice, state listState, apps []store.Application, tracks []string, env tracker.Env, ws workspaceFacts) listPageData {
-	d := registerDrawing{todayDrawing: todayDrawing{app: a, env: env, ws: ws}, spec: spec, reg: v.register, state: state, words: tracker.Words(state.text), notes: map[string]string{}}
+	d := registerDrawing{todayDrawing: todayDrawing{app: a, env: env, ws: ws}, spec: spec, reg: v.register, state: state, usesAI: a.usesAI(), words: tracker.Words(state.text), notes: map[string]string{}}
 	d.entries = tracker.Entries(apps, a.workEvents(), env)
 	if spec == waitingList && state.from == "" {
 		d.now = a.held.current()
@@ -833,7 +834,9 @@ func (a *app) pagerOf(s screen, st listState, rows int) *pager {
 func (d *registerDrawing) empty(apps int) *emptyState {
 	a := d.app
 	if apps == 0 {
-		return a.noneYet()
+		e := d.nothingHere()
+		e.Primary = a.noneYet().Primary
+		return e
 	}
 	if len(d.all) > 0 {
 		e := &emptyState{Heading: "No matches", Text: "Nothing here matches. Try fewer words, or search everything.",
@@ -843,6 +846,12 @@ func (d *registerDrawing) empty(apps int) *emptyState {
 		}
 		return e
 	}
+	return d.nothingHere()
+}
+
+// nothingHere says what the list is for, when it holds nothing.
+func (d *registerDrawing) nothingHere() *emptyState {
+	a := d.app
 	to := func(heading, text, label string, s screen) *emptyState {
 		return &emptyState{Heading: heading, Text: text, Primary: &emptyAction{Label: label, Href: a.path(s.Path)}}
 	}
@@ -863,5 +872,5 @@ func (d *registerDrawing) empty(apps int) *emptyState {
 	case tracker.PlaceClosed:
 		return to("Nothing closed", "Rejected and withdrawn applications are kept here with their history.", "All applications", allScreen)
 	}
-	return a.noneYet() // only records that cannot be read
+	return a.noneYet() // no record, or only ones that cannot be read
 }

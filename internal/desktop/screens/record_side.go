@@ -166,7 +166,7 @@ func (d recordDrawing) eventRow(e store.ApplicationEvent, over bool) recordDate 
 	switch {
 	case done:
 		if len(d.preparations(e.ID)) > 0 {
-			row.Actions = append(row.Actions, todayAction{ID: "brief-" + ref, Label: "Briefing", Name: "Briefing for " + e.Title, Href: d.briefHref(ref), Quiet: true})
+			row.Actions = append(row.Actions, todayAction{ID: "brief-" + ref, Label: wordBriefing, Name: "Briefing for " + e.Title, Href: d.briefHref(ref), Quiet: true})
 		}
 		row.Actions = append(row.Actions, edit)
 	case row.Late:
@@ -265,7 +265,10 @@ func (d recordDrawing) side() recordSide {
 	a, r := d.app, d.r
 	sent := a.sentCopy(r)
 	s := recordSide{WasSent: store.SentStatus(r.Status) || sent != nil && !r.Unsent(), Files: a.files(r, d.id), People: peopleOf(r),
-		Prompts: promptsForApplication(d.id), Handoff: a.dialogHref(handoffPath, d.id), History: d.history()}
+		History: d.history()}
+	if a.usesAI() {
+		s.Prompts, s.Handoff = promptsForApplication(d.id), a.dialogHref(handoffPath, d.id)
+	}
 	if s.WasSent {
 		s.Sent, s.SentNote = a.submitted(d.id, sent, d.env), "Kept as sent, read-only."
 		if on, ok := d.sentDay(); ok {

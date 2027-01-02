@@ -22,6 +22,7 @@ const (
 	wordToday       = "Today"
 	wordTomorrow    = "Tomorrow"
 	wordStatus      = "Status"
+	wordBriefing    = "Briefing"
 	wordPay         = "Pay"
 	wordFit         = "Fit"
 	wordInterest    = "Interest"
@@ -43,7 +44,7 @@ func day(date string, now time.Time) string {
 // queuePay keeps the annual equivalent only when it adds a conversion.
 func queuePay(f store.AdFacts, ws workspaceFacts) string {
 	if f.PayUnit == store.PayYear && (f.Currency == "AUD" || f.Currency == "") {
-		return tracker.StatedPay(f)
+		return tracker.FullPay(f)
 	}
 	pay, _ := tracker.PayText(f, ws.payFX)
 	return pay

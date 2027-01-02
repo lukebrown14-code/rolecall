@@ -381,8 +381,13 @@
   .entry .do {
     grid-column: 2;
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-start;
     margin-top: var(--s-2);
+  }
+
+  .entry .do .button {
+    white-space: nowrap;
   }
 }
 

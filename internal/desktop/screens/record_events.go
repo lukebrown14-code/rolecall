@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"html/template"
+	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -370,7 +371,7 @@ func (a *app) saveOutcome(w http.ResponseWriter, r *http.Request, t *template.Te
 			step = &tracker.NextStepChange{To: &store.NextStep{At: at, What: d.NextStep}}
 		}
 	}
-	a.recordSave(w, r, t, now, recordChange{message: "Recorded how " + lowerFirst(e.Title) + " went.", label: "How it went", said: "Recorded how it went."},
+	a.recordSave(w, r, t, now, recordChange{message: "Recorded how it went: " + strings.TrimRight(e.Title, ".") + ".", label: "How it went", said: "Recorded how it went."},
 		refuseIn(w, t, f), func() (undoFunc, error) { return a.saveEventAs(r, now, e, d, step) })
 }
 
@@ -427,6 +428,12 @@ func (a *app) saveReschedule(w http.ResponseWriter, r *http.Request, t *template
 // clash names what else is booked on a chosen day: GET /record/event/clash?app=&day=.
 func (a *app) clash(w http.ResponseWriter, r *http.Request, _ *template.Template, now store.Application) {
 	w.Header().Set("Content-Type", htmlType)
+	at, ok := a.readWhen(r.Form.Get(cmp.Or(r.Form.Get(paramOf), fieldDay)), "")
+	if !ok {
+		return
+	}
+	on, _, _ := strings.Cut(at, "T")
+	_, _ = io.WriteString(w, template.HTMLEscapeString(echoDay(at, ok)))
 	apps, err := a.applications(false)
 	if err != nil {
 		return
@@ -435,12 +442,12 @@ func (a *app) clash(w http.ResponseWriter, r *http.Request, _ *template.Template
 	var also []string
 	for _, i := range a.today(apps, env).Dated {
 		booked := i.Kind == tracker.DatedInterview || i.Kind == tracker.DatedAssessment || i.Kind == tracker.DatedStep
-		if !booked || i.Day.Format(time.DateOnly) != r.Form.Get(fieldDay) || i.App.Folder == now.Folder {
+		if !booked || i.Day.Format(time.DateOnly) != on || i.App.Folder == now.Folder {
 			continue
 		}
 		also = append(also, strings.TrimSpace(name(a.id(i.App.Folder), i.App)+" "+i.Time))
 	}
 	if len(also) > 0 {
-		_, _ = w.Write([]byte(template.HTMLEscapeString("Also that day: " + joinWords(also) + ".")))
+		_, _ = io.WriteString(w, ` <span class="clash">`+template.HTMLEscapeString("Also that day: "+joinWords(also)+".")+"</span>")
 	}
 }

@@ -239,6 +239,7 @@ Give an element an `hx-get`, `hx-trigger="rolecall:refresh"` and one of:
 - htmx attributes are inherited. Put `hx-disinherit="hx-target hx-select hx-swap"` on an
   opted-in element that has buttons inside.
 - Give focusable elements a stable `id`, so htmx gives focus back after a swap.
+- A new page takes the keyboard to its title, or to the row of the record just left (`arrive` in `static/shell.js`).
 - No `autofocus` in a refreshed region, except on a field with an error.
 - A swap is skipped while its target holds typed text or `data-draft`. Mark a refused
   draft with `data-draft`. Under `data-keep-drafts` the swap goes ahead and the forms with

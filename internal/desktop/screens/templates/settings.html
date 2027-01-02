@@ -3,7 +3,7 @@
 
 {{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/controls.css"}}"><link rel="stylesheet" href="{{path "/static/screens/settings.css"}}"><script src="{{path "/static/screens/desk.js"}}" defer></script><script src="{{path "/static/screens/settings-ai-client.js"}}" defer></script>{{end}}
 
-{{define "desk-line"}}<p>Changes save as you make them, and can be undone.</p>{{end}}
+{{define "desk-line"}}<p>Switches and choices save at once. Typed answers have a Save button.</p>{{end}}
 
 {{define "desk"}}{{template "settings-desk" .Data}}{{end}}
 

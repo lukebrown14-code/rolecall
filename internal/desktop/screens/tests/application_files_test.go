@@ -88,7 +88,7 @@ func TestAttachReplaceRemoveAndUndo(t *testing.T) {
 	}
 	s := startLists(t, root)
 	const at = "/preparing?app=SWE%2Ffern"
-	says(t, pane(t, s.get(at, "")), "Still needs a resume and a cover letter.", "Not written", `aria-label="Attach a Resume file"`, "Your AI client writes these.")
+	says(t, pane(t, s.get(at, "")), "Still needs a resume and a cover letter.", "Not written", `aria-label="Attach a Resume file"`, "Attach each file, or drop it here.")
 
 	first := attachAt(t, s, "resume")
 	done := s.upload(first, "Sam résumé.md", []byte("# One\n"))

@@ -161,7 +161,7 @@ func TestARecordIsOnePage(t *testing.T) {
 	// The page has its own heading for a file, so the file's title is not repeated.
 	silent(t, page, "<h2>Fit</h2>", "<h2>Platform Engineer</h2>", ">Cover letter, working copy</button>", "aria-pressed")
 	bare := pane(t, s.get("/preparing?app=SWE%2Forbit", ""))
-	says(t, bare, "Ask your AI client", "Ads get taken down.")
+	says(t, bare, "Ads get taken down.")
 	silent(t, bare, "Gaps your Profile does not cover", "The text as saved")
 }
 

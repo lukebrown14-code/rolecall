@@ -3,8 +3,10 @@ package screens
 import (
 	"context"
 	"html/template"
+	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -16,8 +18,11 @@ import (
 // each change is made, recorded with its Undo and answered with the record redrawn.
 
 const (
-	kindDate inputKind = "date"
 	kindTime inputKind = "time"
+
+	dayPath   = "/record/day"
+	paramOf   = "of"
+	paramPast = "past"
 
 	fieldRevision = "revision"
 	wordSave      = "Save"
@@ -36,7 +41,10 @@ type recordField struct {
 	Rows        int
 	Check, Pair bool
 	Optional    bool
-	// Clash asks for what else is booked on the day, as it is chosen.
+	// Day is a typed date, read back as it is typed: a path that answers with the date. One that
+	// has Past has happened, so "18 dec" is the last one.
+	Day, Past bool
+	// Clash answers in its place, with what else is booked on the day.
 	Clash string
 }
 
@@ -96,6 +104,7 @@ func (a *app) recordRoutes(r router, t *template.Template) {
 	both(practicePath, a.practiceDialog, a.savePractice)
 	both(askPath, nil, a.saveAsk)
 	r.get(clashPath, a.aboutRecord(t, a.clash))
+	r.get(dayPath, a.dayEcho)
 }
 
 // aboutRecord reads the Application a request is about, from its address or its form.
@@ -187,8 +196,62 @@ func (a *app) readWhen(date, clock string) (at string, ok bool) {
 	return tracker.ParseNextStepAt(strings.TrimSpace(date+" "+clock), a.clock())
 }
 
+// readPast reads a date that has happened. One typed with no year, or as a weekday, is the last
+// one there was.
+func (a *app) readPast(typed string) (day string, ok bool) {
+	day, ok = a.readWhen(typed, "")
+	at, err := time.Parse(time.DateOnly, day)
+	today := store.Today(a.clock())
+	if !ok || err != nil || !at.After(today) || fullYear.MatchString(typed) {
+		return day, ok
+	}
+	if weekdayName.MatchString(typed) {
+		const week = 7
+		for at.After(today) {
+			at = at.AddDate(0, 0, -week)
+		}
+		return at.Format(time.DateOnly), true
+	}
+	if last := at.AddDate(-1, 0, 0); strings.ContainsAny(typed, " /") && !last.After(today) {
+		return last.Format(time.DateOnly), true
+	}
+	return day, ok
+}
+
+var (
+	fullYear    = regexp.MustCompile(`\d{4}`)
+	weekdayName = regexp.MustCompile(`(?i)^\s*(next )?(mon|tue|wed|thu|fri|sat|sun)`)
+)
+
+func past(f recordField) recordField { f.Past = true; return f }
+
+// dayEcho is GET /record/day?of=NAME&NAME=…: the day a typed date is read as.
+func (a *app) dayEcho(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", htmlType)
+	query := r.URL.Query()
+	read := func(s string) (string, bool) { return a.readWhen(s, "") }
+	if query.Get(paramPast) != "" {
+		read = a.readPast
+	}
+	// Only a parsed date reaches the page.
+	_, _ = io.WriteString(w, template.HTMLEscapeString(echoDay(read(query.Get(query.Get(paramOf))))))
+}
+
+// echoDay is a stored day as a date field reads it back, or "".
+func echoDay(at string, ok bool) string {
+	day, _, _ := strings.Cut(at, "T")
+	on, err := time.Parse(time.DateOnly, day)
+	if !ok || err != nil {
+		return ""
+	}
+	return "→ " + on.Format("Mon "+fullDate)
+}
+
 func dayField(id, name, label, value string) recordField {
-	return recordField{field: field{ID: id, Name: name, Label: label, Kind: kindDate, Value: value}, Pair: true}
+	if at, err := time.Parse(time.DateOnly, value); err == nil {
+		value = at.Format(fullDate)
+	}
+	return recordField{field: field{ID: id, Name: name, Label: label, Value: value, Placeholder: "friday, or 18 dec"}, Day: true, Pair: true}
 }
 
 func timeField(id, name, label, value string) recordField {
@@ -210,7 +273,7 @@ func hinted(f recordField, hint string) recordField { f.Hint = hint; return f }
 
 func focused(f recordField) recordField { f.Autofocus = true; return f }
 
-const notADate = "Enter a real date."
+const notADate = "Not a date. Try friday, 18 dec or 18/12/2026."
 
 // dayWords is a stored date and time in words for a message.
 func (a *app) dayWords(at string) string {

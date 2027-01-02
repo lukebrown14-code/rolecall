@@ -27,7 +27,6 @@
 <button id="round-quiet" name="do" value="q" class="button button-outline">No reply. Close it</button>
 <button id="round-skip" name="do" value="-" class="button quiet">Skip</button>
 </div>
-{{- if $.LastName}}<p><button id="round-undo" name="do" value="undo" class="text-btn">Undo {{$.LastName}}</button></p>{{end}}
 {{- else}}
 <p class="round-end">{{if eq .Of 1}}That is the only one.{{else}}That is all {{.Of}}.{{end}}</p>
 <p>{{.Summary}}</p>
@@ -36,14 +35,20 @@
 {{- if .LastName}}<button id="round-undo" name="do" value="undo" class="button quiet">Undo {{.LastName}}</button>{{end}}
 </div>
 {{- end}}
+{{- if .LastName}}
+<section class="round-last" aria-labelledby="round-last-name">
+<h3 id="round-last-name">{{if .Company}}Before this: {{end}}{{.LastName}}</h3>
 {{- with .Why}}
-<div class="field round-why">
-<label for="round-reason">Why did {{$.WhyName}} say no? <span class="muted">optional</span></label>
+<div class="field">
+<label for="round-reason">Why did they say no? <span class="muted">optional</span></label>
 <select id="round-reason" name="close_reason" data-instant hx-post="{{path "/round"}}" hx-target="#dialog-body" hx-swap="innerHTML" hx-trigger="change" hx-include="closest form" hx-vals='{"do":"why"}'>
 <option value="">Not recorded</option>
 {{- $now := .Value}}{{range .Suggested}}{{if and (ne .Value "no-response") (ne .Value "took-offer")}}<option value="{{.Value}}"{{if eq .Value $now}} selected{{end}}>{{.Label}}</option>{{end}}{{end -}}
 </select>
 </div>
+{{- end}}
+{{- if .Company}}<button id="round-undo" name="do" value="undo" class="text-btn">Undo {{.LastName}}</button>{{end}}
+</section>
 {{- end}}
 </form>
 {{- end}}

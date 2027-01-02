@@ -87,8 +87,8 @@
 }
 
 :is(.record, .brief) h1 {
-  font: var(--type-title);
-  letter-spacing: var(--track-title);
+  font: var(--type-display);
+  letter-spacing: var(--track-display);
   overflow-wrap: anywhere;
 }
 
@@ -149,6 +149,7 @@
 .state-line {
   max-width: 62ch;
   margin: var(--s-3) 0;
+  font: var(--type-statement);
 }
 
 .did {
@@ -196,6 +197,19 @@
   align-items: center;
   gap: 0 .3em;
   min-height: var(--control-s);
+  overflow-wrap: anywhere;
+}
+
+.facts dd > *, .add-facts .button {
+  min-width: 0;
+}
+
+.add-facts {
+  flex: none;
+}
+
+.add-facts .button {
+  white-space: nowrap;
 }
 
 .facts select {
@@ -908,9 +922,35 @@
   }
 }
 
+@media (max-height: 34rem) {
+  :is(.record, .brief) h1 {
+    font: var(--type-heading);
+  }
+
+  .state-line {
+    font: var(--type-reading-s);
+  }
+}
+
 @media (max-width: 68rem) {
   .moment > .when strong {
     font: var(--type-heading);
+  }
+}
+
+/* In the narrowest window the date goes above the name, which then has the whole width. */
+@media (max-width: 30rem) {
+  .moment {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--s-2);
+    background: none;
+  }
+
+  .moment > .when {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--s-2);
   }
 }
 

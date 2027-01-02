@@ -264,7 +264,8 @@ func (d *registerDrawing) nextCell(e tracker.Entry, soonest bool) registerCell {
 		return registerCell{Kind: cellWhen}
 	}
 	c := d.dayCell(n.Day)
-	c.Late, c.Stroke = n.Late, soonest
+	// An interview gone quiet is late; a follow-up on what was only sent is a nudge.
+	c.Late, c.Stroke = n.Late || n.Due && e.App.Status == store.StatusInterviewing, soonest
 	if n.Time != "" && !n.Late {
 		c.Sub = n.Time
 	}
@@ -430,8 +431,14 @@ func (d *registerDrawing) rowActions(e tracker.Entry, id string) (actions, menu 
 		if tracker.CoverageOf(r).Documents[0].Covered() {
 			file = "cover letter"
 		}
+		if !d.usesAI {
+			actions = []todayAction{{ID: "open-files-" + id, Label: "Attach " + strings.TrimPrefix(file, "cover "), Name: "Open " + company + " to attach the " + file, Quiet: true,
+				Href: d.app.home(r).Href + "#documents"}}
+			break
+		}
 		actions = []todayAction{{ID: "prompt-" + id, Label: "Copy " + strings.TrimPrefix(file, "cover ") + " prompt", Name: "Copy the prompt that drafts the " + file + " for " + company, Quiet: true,
-			Copy: "Use the Rolecall skill to draft the " + file + " for Application " + quotedID(id) + "."}}
+			Copied: "Prompt copied. Paste it into your AI client.",
+			Copy:   "Use the Rolecall skill to draft the " + file + " for Application " + quotedID(id) + "."}}
 	}
 	if ad := webAddress(r.URL); ad != "" {
 		menu = append(menu, todayAction{ID: "ad-" + id, Label: wordOpenAd, Name: "Open the ad from " + company, Open: ad})

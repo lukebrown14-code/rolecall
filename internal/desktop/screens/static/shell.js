@@ -1,5 +1,5 @@
 /* The little the shell needs a script for. Everything else is HTML, htmx and CSS. It keeps
-   no state of its own beyond the page, and adds no keyboard shortcuts.
+   no state of its own beyond the page.
 
    Markup it answers to (internal/desktop/screens/README.md):
      #dialog-body           a swap opens the dialog, an empty one closes it
@@ -60,6 +60,12 @@
 
   function hasDraft(root) {
     return edited(root) || root.querySelector("[data-draft]") !== null;
+  }
+
+  // Whether leaving this page would lose something typed on it: a page of settings, or a note,
+  // a question or an ad on a record.
+  function unsaved() {
+    return drafts().length > 0 || all(document, ".note-form, .ask-form").some(hasDraft);
   }
 
   // The forms on a page of settings whose text is not saved.
@@ -221,11 +227,47 @@
     }
   });
 
+  // Ctrl or Cmd with Z takes back the last change. In a field it is the field's own.
+  document.addEventListener("keydown", function (event) {
+    if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.repeat || event.key.toLowerCase() !== "z" ||
+        document.querySelector("dialog[open]") || event.target.closest("textarea, input:not([type=checkbox], [type=radio])")) {
+      return;
+    }
+    var undo = document.querySelector("#undo-last button");
+    if (undo) {
+      event.preventDefault();
+      undo.click();
+    }
+  });
+
+  // A new page takes the keyboard with it: to the row of the record just left, else to its title.
+  function arrive() {
+    var moved = window.navigation && window.navigation.activation && window.navigation.activation.from;
+    var from = moved && moved.url || document.referrer;
+    var waiting = all(document, "[autofocus]").some(function (field) { return field.getClientRects().length; });
+    if (!from || window.location.hash || waiting || document.activeElement !== document.body) {
+      return;
+    }
+    var left = new URL(from).searchParams.get("app");
+    var row = left && !new URLSearchParams(window.location.search).has("app") && all(document, "main [data-tick], main a[href]").find(function (entry) {
+      return entry.href ? new URL(entry.href).searchParams.get("app") === left : entry.value === left;
+    });
+    if (row) {
+      row = !row.href && row.closest("tr").querySelector(".row-title") || row;
+      row.scrollIntoView({ block: "center" });
+    } else {
+      row = document.querySelector("main h1") || byId("main");
+      row.tabIndex = -1;
+    }
+    row.focus({ preventScroll: true });
+  }
+  arrive();
+
   // A link away from unsaved text asks first.
   document.addEventListener("click", function (event) {
     var link = event.target.closest("a[href]");
     if (!link || event.button || event.ctrlKey || event.metaKey || event.shiftKey || link.target || link.hasAttribute("download") || link.hasAttribute("data-abandon") ||
-        link.getAttribute("href").charAt(0) === "#" || !drafts().length) {
+        link.getAttribute("href").charAt(0) === "#" || !unsaved()) {
       return;
     }
     event.preventDefault();

@@ -63,10 +63,19 @@ func TestDesktopHandoffShowsInterventionAndCommittedWork(t *testing.T) {
 	}
 }
 
+// connectAI records an AI client, as its first call does. Prompts wait for one.
+func connectAI(t *testing.T, root string) {
+	t.Helper()
+	if err := another(t, root).RecordClientConnection(t.Context(), "Claude Code"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDesktopHandoffUnavailableKeepsManualPath(t *testing.T) {
 	for _, adapter := range []string{"", filepath.Join(t.TempDir(), "missing-adapter")} {
 		t.Setenv("ROLECALL_HANDOFF_ADAPTER", adapter)
 		s := startLists(t, workspaceWith(t, record{"SWE/fern", draftMeta, nil}))
+		connectAI(t, s.root)
 		page := s.get("/preparing?app=SWE%2Ffern", "")
 		href := address(t, pane(t, page), "href", "/handoff?")
 		_, handoff := s.fetch(href)
@@ -87,6 +96,9 @@ func TestDesktopHandoffUnavailableKeepsManualPath(t *testing.T) {
 func TestApplicationOffersCopyPromptsForHandoffTasks(t *testing.T) {
 	t.Setenv("ROLECALL_HANDOFF_ADAPTER", "")
 	s := startLists(t, workspaceWith(t, record{"SWE/fern", draftMeta, nil}))
+	says(t, pane(t, s.get("/preparing?app=SWE%2Ffern", "")), "Attach each file, or drop it here.")
+	silent(t, pane(t, s.get("/preparing?app=SWE%2Ffern", "")), "Use the Rolecall skill", "Ask your AI client")
+	connectAI(t, s.root)
 	fullPage := s.get("/preparing?app=SWE%2Ffern", "")
 	page := pane(t, fullPage)
 	for _, prompt := range []string{

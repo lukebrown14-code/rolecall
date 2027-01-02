@@ -12,8 +12,8 @@
      button.row-title    opens a summary under its row; the arrow keys take an open one along
      [data-clear-asks]   clears the questions of the Filters menu
 
-   The ticks are kept here, across pages and filters, and dropped for a row that leaves the
-    list. Up, Down, Home and End go from row to row. */
+   The ticks are kept here, across pages and filters. Only those the list holds as it is filtered
+   count: the others wait for their row to come back. Up, Down, Home and End go from row to row. */
 (function () {
   "use strict";
 
@@ -38,15 +38,15 @@
     return ids ? ids.split("\n") : [];
   }
 
+  // The ticked rows that the list holds now.
+  function picked() {
+    return every().filter(function (id) { return ticked.has(id); });
+  }
+
   function draw() {
     span();
     var ids = every();
-    var known = new Set(ids);
-    ticked.forEach(function (id) {
-      if (!known.has(id)) {
-        ticked.delete(id);
-      }
-    });
+    var count = picked().length;
     var boxes = all("[data-tick]");
     boxes.forEach(function (box) {
       box.checked = ticked.has(box.value);
@@ -59,12 +59,12 @@
       page.checked = here > 0 && here === boxes.length;
       page.indeterminate = here > 0 && here < boxes.length;
     }
-    all("[data-ticked]").forEach(function (n) { n.textContent = ticked.size; });
+    all("[data-ticked]").forEach(function (n) { n.textContent = count; });
     all("[data-every-count]").forEach(function (n) { n.textContent = ids.length; });
     var bar = one("[data-tick-bar]");
     if (bar) {
-      bar.hidden = ticked.size === 0;
-      bar.querySelector("[data-tick-every]").hidden = here < boxes.length || ticked.size >= ids.length;
+      bar.hidden = count === 0;
+      bar.querySelector("[data-tick-every]").hidden = here < boxes.length || count >= ids.length;
     }
   }
 
@@ -126,7 +126,7 @@
 
   document.addEventListener("htmx:configRequest", function (event) {
     if (event.detail.elt.matches("[data-picks]")) {
-      event.detail.parameters.pick = Array.from(ticked);
+      event.detail.parameters.pick = picked();
     }
   });
 

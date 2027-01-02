@@ -232,7 +232,7 @@ func TestRecordHowItWent(t *testing.T) {
 	says(t, m.change("do-record", "outcome", "Good", "next_step", "Send samples"), "Say by when")
 	says(t, m.change("do-record", "outcome", "Good", "by", "2026-11-25"), "Say what happens next.")
 	page := m.change("do-record", "outcome", "They liked the demo.", "next_step", "Send samples", "by", "2026-11-25")
-	says(t, page, "Recorded how phone screen went.", "They liked the demo.")
+	says(t, page, "Recorded how it went: Phone screen.", "They liked the demo.")
 	says(t, m.meta("fern"), `next_step: {at: 2026-11-25, what: "Send samples"}`)
 	says(t, pane(t, m.get("/applications?app=SWE%2Ffern")), "Send samples.")
 	says(t, m.undo(page), "Undone")
@@ -246,7 +246,8 @@ func TestADateSaysWhatItClashesWith(t *testing.T) {
 	m := moveStart(t,
 		moveRecord{slug: "fern", company: "Fern", status: "Interviewing"},
 		moveRecord{slug: "orbit", company: "Orbit", status: "Interviewing", lines: []string{`next_step: {at: 2026-12-03T10:30, what: "Panel"}`}})
-	says(t, m.get("/record/event/clash?app=SWE%2Ffern&day=2026-12-03"), "Orbit")
+	says(t, m.get("/record/event/clash?app=SWE%2Ffern&day=2026-12-03"), "→ Thu 3 Dec 2026", "Orbit")
+	says(t, m.get("/record/event/clash?app=SWE%2Ffern&of=day&day=3+dec"), "→ Thu 3 Dec 2026", "Orbit")
 	silent(t, m.get("/record/event/clash?app=SWE%2Ffern&day=2026-12-04"), "Orbit")
 	silent(t, m.get("/record/event/clash?app=SWE%2Forbit&event=next&day=2026-12-03"), "Orbit")
 }
