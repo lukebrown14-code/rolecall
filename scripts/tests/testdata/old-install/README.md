@@ -7,7 +7,9 @@ Each archive was first checked against its release's `checksums.txt`.
 | --- | --- |
 | `install-<tag>.sh` | `scripts/install.sh` at that tag, unchanged. The tests run it to make an old install |
 | `files-<tag>.txt` | The paths in that release's `rolecall_linux_amd64.tar.gz`. The `arm64` archive has the same paths, and `nogui` has them without `dev.rolecall.Rolecall.*` |
-| `released-files.txt` | The SHA-256 and path of every file in every Linux archive, from v0.2.0 to v0.11.2, as `sha256sum` prints them |
+| `released-files.txt` | Every file in every Linux archive, from v0.2.0 to v0.11.2, as `<sha256>  <tag>/<path>`. A hash belongs to one release, so a file of another release is not mistaken for part of this one |
+
+`CONTRIBUTING.md` says how to add a later 0.x release to the list.
 
 v0.1.1 has no Linux archive. v0.1.0, v0.10.0 and v0.11.0 were tagged but never released.
 

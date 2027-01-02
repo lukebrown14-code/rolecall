@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,9 +34,18 @@ import (
 // system package (systemPaths) are in a temporary folder.
 //
 // How does the script know a file is one Rolecall released? The tests put a list beside the
-// packaged program, releasedList, with lines as sha256sum prints them. The package is signed, so
-// the list is too, and every Linux package can carry the same one. testdata/old-install has the
-// real list.
+// packaged program, releasedList. Each line is as sha256sum prints it, for TAG/PATH, so a hash
+// belongs to one release. The package is signed, so the list is too, and every Linux package can
+// carry the same one. testdata/old-install has the real list.
+//
+// What the harness keeps away from this computer:
+//   - Every program it starts has a temporary HOME, an environment of its own and a PATH that holds
+//     only the stand-ins and the tools named below. It runs no program outside the temporary folder.
+//   - A script that names any other system path, such as /usr/bin/sudo, is not run (systemPathsLeft).
+//     That reads the text. It cannot see a path that the script puts together while it runs.
+//
+// The steps (stepScript) are uses of rm, mv and the like. If #541 deletes from Go, the harness must
+// count and stop each deletion there instead. The tests that use steps fail until it does.
 
 const (
 	appID        = "dev.rolecall.Rolecall"
@@ -51,6 +61,15 @@ const (
 // systemPaths are where a system package puts Rolecall. The script under test must name them in
 // full, as it does today, or the copy would look for the package on this computer.
 var systemPaths = []string{"/usr/bin/rolecall", "/opt/rolecall", "/usr/lib/rolecall", "/usr/share/rolecall", "/usr/share/applications"}
+
+// tools are the commands of this computer that a script under test may use. None can become root,
+// install a package or reach the network, apart from curl, which only gets file:// addresses.
+var tools = []string{
+	"awk", "basename", "cat", "chmod", "cmp", "comm", "cp", "curl", "cut", "date", "diff", "dirname",
+	"env", "expr", "false", "find", "grep", "gzip", "head", "id", "ls", "ln", "mkdir", "mktemp", "mv", "od",
+	"printf", "readlink", "realpath", "rm", "rmdir", "sed", "sh", "sha256sum", "sleep", "sort", "stat",
+	"tail", "tar", "tee", "test", "timeout", "touch", "tr", "true", "uname", "uniq", "unlink", "wc", "xargs",
+}
 
 // pending541 skips a test until #541 writes the code it checks.
 func pending541(t *testing.T) {
@@ -69,6 +88,8 @@ type oldMachine struct {
 	setPrefix bool   // the Owner set it, so the V1 install gets it too
 	steps     string
 	sudoLog   string
+	unpacked  string // exists once the stand-in for apt has put the package in place
+	tools     string
 	// installed is what the old script added, as the tests found it on disk.
 	installed snapshot
 }
@@ -82,14 +103,19 @@ func newOldMachine(t *testing.T) *oldMachine {
 	m := &oldMachine{installEnv: newInstallEnv(t, "Linux", "x86_64"), dir: dir, installed: snapshot{}}
 	m.home = filepath.Join(dir, "home")
 	m.prefix = filepath.Join(m.home, ".local")
-	m.steps, m.sudoLog = filepath.Join(t.TempDir(), "steps"), filepath.Join(t.TempDir(), "sudo.log")
+	m.steps = filepath.Join(t.TempDir(), "steps")
+	m.sudoLog, m.unpacked = filepath.Join(m.steps, "sudo.log"), filepath.Join(m.steps, "unpacked")
+	m.tools = t.TempDir()
+	for _, tool := range tools {
+		link(t, realTool(t, tool), filepath.Join(m.tools, tool))
+	}
 	for _, folder := range []string{m.home, m.steps, m.disk(""), m.system(""), m.packaged("")} {
 		must(t, os.MkdirAll(folder, 0o755))
 	}
 	m.linuxRelease("ubuntu", "24.04")
 	m.stub("cosign", "exit 0")
 	m.stub("apt-get", "exit 99") // only sudo may run it
-	m.stub("sudo", m.sudoScript(`cp -a "`+m.packaged("")+`/." "`+m.system("")+`/"`))
+	m.stub("sudo", m.sudoScript(m.unpack()))
 	// These refresh shared caches. The real ones would add files that differ between computers.
 	m.stub("update-desktop-database", "exit 0")
 	m.stub("gtk-update-icon-cache", "exit 0")
@@ -205,7 +231,7 @@ func oldReleaseList(t *testing.T) string {
 	var list strings.Builder
 	for _, tag := range oldReleases {
 		for _, path := range oldReleaseFiles(t, tag) {
-			fmt.Fprintf(&list, "%x  %s\n", sha256.Sum256([]byte(oldContent(tag, path))), path)
+			fmt.Fprintf(&list, "%x  %s/%s\n", sha256.Sum256([]byte(oldContent(tag, path))), tag, path)
 		}
 	}
 	return list.String()
@@ -233,7 +259,7 @@ func (m *oldMachine) installOldFiles(tag string, files map[string]string) {
 	old := &installEnv{t: m.t, release: m.t.TempDir()}
 	old.publish("rolecall_linux_amd64.tar.gz", archive(m.t, files))
 	m.record(func() {
-		out, err := m.runScript(filepath.Join(oldTestdata, "install-"+tag+".sh"),
+		out, err := m.runScript(filepath.Join(oldTestdata, "install-"+tag+".sh"), nil,
 			"ROLECALL_VERSION="+tag, "ROLECALL_BASE_URL=file://"+old.release, "ROLECALL_PREFIX="+m.prefix)
 		if err != nil {
 			m.t.Fatalf("install %s: %v\n%s", tag, err, out)
@@ -261,7 +287,11 @@ func (m *oldMachine) leave(folder, tag string, paths ...string) {
 	}
 	m.record(func() {
 		for _, path := range paths {
-			write(m.t, filepath.Join(m.prefix, "share", folder, path), oldContent(tag, path), 0o644)
+			mode := os.FileMode(0o644)
+			if path == "rolecall" {
+				mode = 0o755
+			}
+			write(m.t, filepath.Join(m.prefix, "share", folder, path), oldContent(tag, path), mode)
 		}
 	})
 }
@@ -280,6 +310,9 @@ func (m *oldMachine) installV1(settings ...string) (string, error) {
 	for _, path := range systemPaths {
 		content = bytes.ReplaceAll(content, []byte(path), []byte(m.system(path)))
 	}
+	if left := systemPathsLeft(string(content), m.dir); len(left) != 0 {
+		m.t.Fatalf("refusing to run %s: these get past the stand-ins: %q", source, left)
+	}
 	script := filepath.Join(m.t.TempDir(), "install.sh")
 	must(m.t, os.WriteFile(script, content, 0o600))
 
@@ -287,7 +320,7 @@ func (m *oldMachine) installV1(settings ...string) (string, error) {
 	if m.setPrefix {
 		env = append(env, "ROLECALL_PREFIX="+m.prefix)
 	}
-	out, err := m.runScript(script, append(env, settings...)...)
+	out, err := m.runScript(script, nil, append(env, settings...)...)
 	// Administrator access is for the package only, never for deleting.
 	if log, _ := os.ReadFile(m.sudoLog); len(log) != 0 {
 		for _, line := range strings.Split(strings.TrimSpace(string(log)), "\n") {
@@ -299,15 +332,14 @@ func (m *oldMachine) installV1(settings ...string) (string, error) {
 	return out, err
 }
 
-func (m *oldMachine) runScript(script string, settings ...string) (string, error) {
+func (m *oldMachine) runScript(script string, args []string, settings ...string) (string, error) {
 	m.t.Helper()
 	if err := checkTemporaryHome(m.home); err != nil {
 		m.t.Fatalf("refusing to run %s: %v", script, err)
 	}
 	script, err := filepath.Abs(script)
 	must(m.t, err)
-	// Nothing comes from the real environment, so no setting can lead out of the temporary folder.
-	env := []string{"HOME=" + m.home, "PATH=" + m.path(true), "TMPDIR=" + m.t.TempDir(), "LANG=C.UTF-8", "USER=fictional-owner", "LOGNAME=fictional-owner"}
+	env := m.env(m.stubs)
 	for _, setting := range settings {
 		name, _, set := strings.Cut(setting, "=")
 		env = slices.DeleteFunc(env, func(old string) bool { return strings.HasPrefix(old, name+"=") })
@@ -317,7 +349,7 @@ func (m *oldMachine) runScript(script string, settings ...string) (string, error
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sh", script)
+	cmd := exec.CommandContext(ctx, filepath.Join(m.tools, "sh"), append([]string{script}, args...)...)
 	cmd.Dir, cmd.Env, cmd.WaitDelay = m.home, env, 5*time.Second
 	// A session of its own has no terminal to ask for a password, and can be stopped as a whole.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -329,13 +361,78 @@ func (m *oldMachine) runScript(script string, settings ...string) (string, error
 	return string(out), err
 }
 
-// path is the Owner's PATH: the old command comes first, as it does on a real computer.
-func (m *oldMachine) path(stubs bool) string {
-	path := filepath.Join(m.prefix, "bin") + ":" + m.system("usr/bin") + ":/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-	if stubs {
-		return m.stubs + ":" + path
+// env is the whole environment of every program a test starts. Nothing in it comes from this
+// computer. stubs is a folder to put first on the PATH, if any.
+func (m *oldMachine) env(stubs string) []string {
+	// The old command comes before the system package, as it does on a real computer.
+	path := filepath.Join(m.prefix, "bin") + ":" + m.system("usr/bin") + ":" + m.tools
+	if stubs != "" {
+		path = stubs + ":" + path
 	}
-	return path
+	return []string{
+		"HOME=" + m.home, "PATH=" + path, "TMPDIR=" + m.t.TempDir(), "LANG=C.UTF-8",
+		"USER=fictional-owner", "LOGNAME=fictional-owner",
+	}
+}
+
+var errOutside = errors.New("not run: it is outside the temporary folder")
+
+// runInside runs a program only if it is, once links are followed, in the temporary folder.
+func (m *oldMachine) runInside(program string, args ...string) (string, error) {
+	m.t.Helper()
+	resolved, err := filepath.EvalSymlinks(program)
+	if err != nil {
+		return "", err
+	}
+	top, err := filepath.EvalSymlinks(m.dir)
+	must(m.t, err)
+	if !within(resolved, top) {
+		return "", fmt.Errorf("%s leads to %s: %w", program, resolved, errOutside)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, resolved, args...)
+	cmd.Dir, cmd.Env = m.dir, m.env("")
+	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+var (
+	systemPath = regexp.MustCompile(`/+(?:bin|boot|etc|home|lib|lib32|lib64|media|mnt|opt|root|run|sbin|srv|usr|var)\b[^\s"';|&<>()]*`)
+	// Either would find the real commands again.
+	pathReset = regexp.MustCompile(`\bcommand\s+-p\b|\bPATH=|\bgetconf\b`)
+)
+
+// systemPathsLeft returns what in script could reach a real system folder or command: each path that
+// starts at the root and is not in dir, and each way to put the usual PATH back. Lines that are only
+// a comment do not count.
+func systemPathsLeft(script, dir string) []string {
+	var left []string
+	for _, line := range strings.Split(script, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		left = append(left, pathReset.FindAllString(line, -1)...)
+		for _, at := range systemPath.FindAllStringIndex(line, -1) {
+			path, before := line[at[0]:at[1]], line[:at[0]]
+			// linuxRelease stands in for the release file, which the script reads with cat.
+			if !startsPath(before) || path == "/etc/os-release" || within(path, dir) {
+				continue
+			}
+			left = append(left, path)
+		}
+	}
+	return left
+}
+
+// startsPath reports whether a slash after before starts a path, and does not continue one, as it
+// does in $prefix/bin and "$prefix"/bin.
+func startsPath(before string) bool {
+	opened := strings.TrimRight(before, `"'`)
+	if opened != before {
+		return opened == "" || strings.ContainsAny(opened[len(opened)-1:], " \t=([{,;:|&!`")
+	}
+	return before == "" || !regexp.MustCompile(`[\w.}/*$@\]~-]$`).MatchString(before)
 }
 
 // checkTemporaryHome stops a test that could reach a real home folder.
@@ -375,8 +472,15 @@ func (m *oldMachine) sudoScript(install string) string {
 	return `echo "$*" >> "` + m.sudoLog + `"` + "\n" + install
 }
 
+// unpack is what apt does to install the package. It leaves a record of its own, so that a test
+// knows the package was installed whatever happened to it since.
+func (m *oldMachine) unpack() string {
+	return `cp -a "` + m.packaged("") + `/." "` + m.system("") + `/" && : > "` + m.unpacked + `"`
+}
+
 // stepScript stands in for a command that can delete. It does the same, and counts each use on the
-// home folder as a step. At the step a test picks (stopAt), it does what the test asks instead.
+// home folder as a step, with the paths it was given. At the step a test picks (stopAt), it does what
+// the test asks.
 func (m *oldMachine) stepScript(command string) string {
 	return `real=` + realTool(m.t, command) + `
 steps='` + m.steps + `'
@@ -398,6 +502,7 @@ count=0
 [ ! -f "$steps/count" ] || read -r count < "$steps/count"
 count=$((count + 1))
 echo "$count" > "$steps/count"
+{ for arg in "$@"; do case "$arg" in /*) printf '%s\t' "$arg" ;; esac; done; echo; } >> "$steps/log"
 at=0 how=
 [ ! -f "$steps/at" ] || read -r at how < "$steps/at"
 [ "$count" = "$at" ] || exec "$real" "$@"
@@ -415,102 +520,171 @@ case "$how" in
     ;;
   interrupt) kill -INT 0; exit 130 ;;
   fail) echo "` + command + `: Input/output error" >&2; exit 1 ;;
-  meanwhile) sh "$steps/meanwhile"; exec "$real" "$@" ;;
+  before) PATH='` + m.tools + `' sh -e "$steps/meanwhile"; exec "$real" "$@" ;;
+  after) "$real" "$@" || exit; PATH='` + m.tools + `' exec sh -e "$steps/meanwhile" ;;
 esac
 exit 99`
 }
 
 // stopAt picks what happens at one step of the next run: "kill" and "interrupt" stop the script
-// there, "fail" makes that command fail, and "meanwhile" first runs the script m.steps/meanwhile.
+// there, and "fail" makes that command fail. "before" and "after" run the script m.steps/meanwhile
+// at that side of the step.
 func (m *oldMachine) stopAt(step int, how string) {
 	m.t.Helper()
-	must(m.t, os.RemoveAll(filepath.Join(m.steps, "count")))
+	for _, name := range []string{"count", "log"} {
+		must(m.t, os.RemoveAll(filepath.Join(m.steps, name)))
+	}
 	must(m.t, os.WriteFile(filepath.Join(m.steps, "at"), []byte(strconv.Itoa(step)+" "+how+"\n"), 0o600))
 }
 
-func (m *oldMachine) stepsTaken() int {
+// stepsTaken returns the paths each step since stopAt was given. Step 1 is the first.
+func (m *oldMachine) stepsTaken() [][]string {
 	m.t.Helper()
-	content, err := os.ReadFile(filepath.Join(m.steps, "count"))
+	log, err := os.ReadFile(filepath.Join(m.steps, "log"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return 0
+		return nil
 	}
 	must(m.t, err)
-	count, err := strconv.Atoi(strings.TrimSpace(string(content)))
-	must(m.t, err)
-	return count
+	var steps [][]string
+	for _, line := range strings.Split(strings.TrimSuffix(string(log), "\n"), "\n") {
+		steps = append(steps, strings.Split(strings.TrimSuffix(line, "\t"), "\t"))
+	}
+	return steps
 }
 
 func (m *oldMachine) snapshot() snapshot {
 	m.t.Helper()
 	all := snapshot{}
 	for _, top := range []string{m.home, m.disk(""), m.system("")} {
-		err := filepath.WalkDir(top, func(path string, entry fs.DirEntry, err error) error {
-			key := m.key(path)
-			if err != nil {
-				all[key] += " (closed)"
-				return nil
-			}
-			info, err := entry.Info()
-			if errors.Is(err, fs.ErrPermission) {
-				all[key] = entry.Type().String() + " (closed)"
-				return nil
-			} else if err != nil {
-				return err
-			}
-			all[key] = info.Mode().String()
-			switch {
-			case info.Mode()&fs.ModeSymlink != 0:
-				target, err := os.Readlink(path)
-				all[key] += " to " + target
-				return err
-			case info.Mode().IsRegular():
-				content, err := os.ReadFile(path)
-				if errors.Is(err, fs.ErrPermission) {
-					all[key] += " (closed)"
-					return nil
-				}
-				all[key] += fmt.Sprintf(" %x", sha256.Sum256(content))
-				return err
-			}
-			return nil
-		})
-		must(m.t, err)
+		maps.Copy(all, m.tree(top, top))
 	}
 	return all
 }
 
+// tree is the snapshot of what is in folder, with the paths it would have if folder were at place.
+func (m *oldMachine) tree(folder, place string) snapshot {
+	m.t.Helper()
+	all := snapshot{}
+	must(m.t, filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
+		relative, relErr := filepath.Rel(folder, path)
+		if relErr != nil {
+			return relErr
+		}
+		key := m.key(filepath.Join(place, relative))
+		if err != nil {
+			all[key] += " (closed)"
+			return nil
+		}
+		info, err := entry.Info()
+		if errors.Is(err, fs.ErrPermission) {
+			all[key] = entry.Type().String() + " (closed)"
+			return nil
+		} else if err != nil {
+			return err
+		}
+		all[key] = info.Mode().String()
+		switch {
+		case info.Mode()&fs.ModeSymlink != 0:
+			target, err := os.Readlink(path)
+			all[key] += " to " + target
+			return err
+		case info.Mode().IsRegular():
+			content, err := os.ReadFile(path)
+			if errors.Is(err, fs.ErrPermission) {
+				all[key] += " (closed)"
+				return nil
+			}
+			all[key] += fmt.Sprintf(" %x", sha256.Sum256(content))
+			return err
+		}
+		return nil
+	}))
+	return all
+}
+
+// programFolders are where the old script puts the program, and where it can leave one.
+func (m *oldMachine) programFolders() []string {
+	return []string{m.program(""), m.program("") + ".previous", m.program("") + ".new"}
+}
+
+// programFolder returns the one of programFolders that path is or is in.
+func (m *oldMachine) programFolder(path string) string {
+	for _, folder := range m.programFolders() {
+		if within(path, folder) {
+			return folder
+		}
+	}
+	return ""
+}
+
+// recognised reports whether folder is an old install: its program is the one the script put there.
+func (m *oldMachine) recognised(state snapshot, folder string) bool {
+	program := m.key(filepath.Join(folder, "rolecall"))
+	entry, ok := m.installed[program]
+	return ok && state[program] == entry
+}
+
 // afterRemoval is what before should become: without each file the old script installed and nobody
-// changed, and without the program folders that are then empty.
+// changed, and without the program folders that are then empty. A file is the script's only if it is
+// in a folder with a recognised program, or is the launcher, icon or command of one.
 func (m *oldMachine) afterRemoval(before snapshot) snapshot {
 	want := maps.Clone(before)
-	folders := []string{}
+	_, exists := before[m.key(m.program(""))]
+	if exists && !m.recognised(before, m.program("")) ||
+		!exists && !slices.ContainsFunc(m.programFolders(), func(folder string) bool { return m.recognised(before, folder) }) {
+		return want
+	}
+	var folders []string
 	for path, entry := range m.installed {
+		folder := m.programFolder(filepath.Join(m.dir, path))
+		if folder != "" && !m.recognised(before, folder) {
+			continue
+		}
 		if !strings.HasPrefix(entry, "d") {
 			if before[path] == entry {
 				delete(want, path)
 			}
-		} else if strings.HasPrefix(path, m.key(m.program(""))) {
+		} else if folder != "" {
 			folders = append(folders, path)
 		}
 	}
 	slices.Sort(folders)
 	for _, folder := range slices.Backward(folders) {
-		used := false
-		for path := range want {
-			used = used || path != folder && within(path, folder)
-		}
-		if !used && strings.HasPrefix(want[folder], "d") {
+		if strings.HasPrefix(want[folder], "d") && !holds(want, folder) {
 			delete(want, folder)
 		}
 	}
 	return want
 }
 
-// assertSame compares everything on the machine. The V1 package itself is not part of it.
+// holds reports whether state has something in folder.
+func holds(state snapshot, folder string) bool {
+	for path := range state {
+		if path != folder && within(path, folder) {
+			return true
+		}
+	}
+	return false
+}
+
+// withPackage adds the V1 package to want, as it is once installed: its files, folders and links.
+func (m *oldMachine) withPackage(want snapshot) snapshot {
+	m.t.Helper()
+	want = maps.Clone(want)
+	if exists(m.unpacked) {
+		maps.Copy(want, m.tree(m.packaged(""), m.system("")))
+	}
+	return want
+}
+
+// assertSame compares everything on the machine with want and the V1 package, if it was installed.
 func (m *oldMachine) assertSame(want snapshot, out string) {
 	m.t.Helper()
-	got := m.snapshot()
-	system := m.key(m.system(""))
+	m.compare(m.withPackage(want), m.snapshot(), out)
+}
+
+func (m *oldMachine) compare(want, got snapshot, out string) {
+	m.t.Helper()
 	var wrong []string
 	for path := range want {
 		if got[path] != want[path] {
@@ -518,13 +692,8 @@ func (m *oldMachine) assertSame(want snapshot, out string) {
 		}
 	}
 	for path := range got {
-		if _, ok := want[path]; !ok && !within(path, system) {
+		if _, ok := want[path]; !ok {
 			wrong = append(wrong, path+"\n    should be gone, or was added")
-		}
-	}
-	for path, entry := range m.packagedSnapshot() {
-		if _, installed := got[m.key(m.system("usr/bin/rolecall"))]; installed && got[path] != entry {
-			wrong = append(wrong, path+"\n    belongs to the V1 package and was changed")
 		}
 	}
 	if len(wrong) != 0 {
@@ -533,60 +702,55 @@ func (m *oldMachine) assertSame(want snapshot, out string) {
 	}
 }
 
-// packagedSnapshot is the V1 package's files, as they look once installed.
-func (m *oldMachine) packagedSnapshot() snapshot {
-	m.t.Helper()
-	files := snapshot{}
-	must(m.t, filepath.WalkDir(m.packaged(""), func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || !entry.Type().IsRegular() {
-			return err
-		}
-		content, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		info, err := entry.Info()
-		relative, _ := filepath.Rel(m.packaged(""), path)
-		files[m.key(m.system(relative))] = info.Mode().String() + fmt.Sprintf(" %x", sha256.Sum256(content))
-		return err
-	}))
-	return files
-}
-
-// assertRemoved checks that exactly the released files went, and that the Owner was told the truth:
-// "Removed: PATH" for each thing that is gone and "Kept: PATH" for each of kept. A program folder
-// that still holds something gets a line that starts with "Removed" and names the folder.
+// assertRemoved checks that exactly the script's files went, that the Owner was told so, that each of
+// kept is named as still there, and that V1 is now what starts by name.
 func (m *oldMachine) assertRemoved(before snapshot, out string, kept ...string) {
 	m.t.Helper()
-	want := m.afterRemoval(before)
-	m.assertSame(want, out)
+	m.assertSame(m.afterRemoval(before), out)
+	m.assertReported(before, out)
+	for _, path := range kept {
+		m.assertNamed(path, out)
+	}
+	if got, err := m.byName(); err != nil || got != "rolecall "+newVersion {
+		m.t.Errorf("rolecall by name gives %q, %v; want the V1 version\n%s", got, err, out)
+	}
+}
+
+// assertReported compares what the Owner is told was removed with what is gone since before. Both
+// ways must agree, also after a deletion that failed:
+//   - "Removed: PATH" is for one thing, with all that was in it, that is gone.
+//   - Any other line that starts with "Removed" and names a program folder says that the released
+//     files in it are gone, apart from those that another line names.
+func (m *oldMachine) assertReported(before snapshot, out string) {
+	m.t.Helper()
+	m.assertReportedFor(before, m.snapshot(), out)
+}
+
+func (m *oldMachine) assertReportedFor(before, got snapshot, out string) {
+	m.t.Helper()
+	m.assertHonest(before, out)
+	single := told(out, "Removed: ")
+	clears := func(folder string) bool {
+		return slices.ContainsFunc(told(out, "Removed "), func(line string) bool { return names(line, folder) })
+	}
 	for path := range before {
-		_, left := want[path]
-		_, parentLeft := want[filepath.Dir(path)]
-		if left || !parentLeft {
+		_, left := got[path]
+		_, parentWas := before[filepath.Dir(path)]
+		_, parentLeft := got[filepath.Dir(path)]
+		if left || parentWas && !parentLeft {
 			continue
 		}
 		full := filepath.Join(m.dir, path)
-		if folder := m.programFolder(full); folder != "" && folder != full {
-			if !slices.ContainsFunc(told(out, "Removed"), func(line string) bool { return strings.Contains(line, folder) }) {
-				m.t.Errorf("the Owner is not told that files in %s were removed\n%s", folder, out)
-			}
-		} else if !slices.Contains(told(out, "Removed: "), full) {
-			m.t.Errorf("the Owner is not told %q\n%s", "Removed: "+full, out)
+		folder := m.programFolder(full)
+		if !slices.Contains(single, full) && (folder == "" || folder == full || !clears(folder)) {
+			m.t.Errorf("%s is gone and the Owner is not told\n%s", full, out)
 		}
 	}
-	for _, path := range kept {
-		if !slices.ContainsFunc(told(out, "Kept: "), func(line string) bool {
-			// A whole folder of the Owner's may be named once.
-			folder, _, _ := strings.Cut(line, " (")
-			return strings.HasPrefix(line, path) || within(path, folder) && m.programFolder(folder) != folder
-		}) {
-			m.t.Errorf("the Owner is not told %q\n%s", "Kept: "+path, out)
+	for path, entry := range m.installed {
+		full := filepath.Join(m.dir, path)
+		if folder := m.programFolder(full); folder != "" && clears(folder) && got[path] == entry && !strings.HasPrefix(entry, "d") {
+			m.assertNamed(full, out)
 		}
-	}
-	m.assertHonest(before, out)
-	if got := m.byName(); got != "rolecall "+newVersion {
-		m.t.Errorf("rolecall by name gives %q, want the V1 version\n%s", got, out)
 	}
 }
 
@@ -603,19 +767,46 @@ func (m *oldMachine) assertHonest(before snapshot, out string) {
 	}
 }
 
-// assertNothingGoes checks that the home folder is as it was, that the Owner is told so, and that
-// the reason names because.
+// assertNamed checks that the Owner is told about path on a line that does not say "Removed". Naming
+// a folder below the program folder is enough for what is in it.
+func (m *oldMachine) assertNamed(path, out string) {
+	m.t.Helper()
+	top := m.programFolder(path)
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "Removed") {
+			continue
+		}
+		for named := path; named == path || top != "" && named != top && within(named, top); named = filepath.Dir(named) {
+			if names(line, named) {
+				return
+			}
+		}
+	}
+	m.t.Errorf("the Owner is not told about %s\n%s", path, out)
+}
+
+var nothingRemoved = regexp.MustCompile(`(?i)\bnothing (was|has been|is) (removed|changed|deleted)\b`)
+
+// assertNothingGoes checks that everything is as it was, and that the Owner is told so and why. The
+// reason names a full path, or matches a pattern.
 func (m *oldMachine) assertNothingGoes(before snapshot, out, because string) {
 	m.t.Helper()
 	m.assertSame(before, out)
+	m.assertToldNothingGoes(out)
+	if filepath.IsAbs(because) {
+		m.assertNamed(because, out)
+	} else if !regexp.MustCompile(because).MatchString(out) {
+		m.t.Errorf("the Owner is not told why: want %q\n%s", because, out)
+	}
+}
+
+func (m *oldMachine) assertToldNothingGoes(out string) {
+	m.t.Helper()
 	if lines := told(out, "Removed"); len(lines) != 0 {
 		m.t.Errorf("the Owner is told something was removed: %q", lines)
 	}
-	if !strings.Contains(out, "Nothing was removed") && !strings.Contains(out, "Nothing was changed") {
+	if !nothingRemoved.MatchString(out) {
 		m.t.Errorf("the Owner is not told that nothing was removed\n%s", out)
-	}
-	if !strings.Contains(out, because) {
-		m.t.Errorf("the Owner is not told why: want %q\n%s", because, out)
 	}
 }
 
@@ -623,63 +814,129 @@ func (m *oldMachine) assertNothingGoes(before snapshot, out, because string) {
 // old script installed, and everything else is as it was.
 func (m *oldMachine) assertOnlyReleasedGone(before snapshot, out string) {
 	m.t.Helper()
-	want := m.afterRemoval(before)
 	got := m.snapshot()
+	expected := m.withPackage(m.afterRemoval(before))
 	for path, entry := range before {
-		if _, left := got[path]; !left {
-			if _, keep := want[path]; !keep {
-				continue
-			}
-		}
-		if got[path] != entry {
-			m.t.Errorf("%s was %q and is %q\n%s", path, entry, got[path], out)
+		if _, left := got[path]; left {
+			expected[path] = entry
 		}
 	}
-	for path := range got {
-		if _, was := before[path]; !was && !within(path, m.key(m.system(""))) {
-			m.t.Errorf("%s was added\n%s", path, out)
-		}
-	}
+	m.compare(m.withPackage(expected), got, out)
+}
+
+// assertOnlyInstalledGone is assertOnlyReleasedGone for a machine that the Owner changed while the
+// script ran: want is what it would be if nothing had been removed.
+func (m *oldMachine) assertOnlyInstalledGone(want snapshot, out string) {
+	m.t.Helper()
+	got := m.snapshot()
+	want = m.withPackage(want)
+	maps.DeleteFunc(want, func(path, entry string) bool {
+		_, left := got[path]
+		return !left && m.installed[path] == entry
+	})
+	m.compare(want, got, out)
 }
 
 // assertWorkingRolecall checks each way an Owner or AI client starts Rolecall: by name, by the full
-// path of the old command, and from the launcher. What is still there must work.
+// path of the old command, and from the launcher. What is still there must work, and the old program
+// needs its Plugin for as long as either leads to it.
 func (m *oldMachine) assertWorkingRolecall(out string) {
 	m.t.Helper()
-	if got := m.byName(); !strings.HasPrefix(got, "rolecall v") {
-		m.t.Errorf("rolecall by name gives %q\n%s", got, out)
+	if got, err := m.byName(); err != nil || !strings.HasPrefix(got, "rolecall v") {
+		m.t.Errorf("rolecall by name gives %q, %v\n%s", got, err, out)
 	}
+	starts := false
 	if _, err := os.Lstat(m.command()); err == nil {
-		if got, err := exec.Command(m.command(), "--version").CombinedOutput(); err != nil {
-			m.t.Errorf("%s is still there and does not work: %v %s", m.command(), err, got)
+		starts = true
+		if got, err := m.runInside(m.command(), "--version"); err != nil {
+			m.t.Errorf("%s is still there and does not work: %v %s\n%s", m.command(), err, got, out)
 		}
 	}
 	if entry, err := os.ReadFile(m.launcher()); err == nil {
 		// It hides the launcher of the system package, which has the same name.
-		_, command, _ := strings.Cut(string(entry), "\nExec=")
-		command, _, _ = strings.Cut(command, "\n")
-		if got, err := exec.Command("sh", "-c", command).CombinedOutput(); err != nil {
-			m.t.Errorf("the old launcher is still there and does not work: %v %s", err, got)
+		starts = true
+		command, err := launcherCommand(string(entry))
+		must(m.t, err)
+		if got, err := m.runInside(command[0], command[1:]...); err != nil {
+			m.t.Errorf("the old launcher is still there and does not work: %v %s\n%s", err, got, out)
+		}
+	}
+	if !starts {
+		return
+	}
+	for path := range m.installed {
+		full := filepath.Join(m.dir, path)
+		if m.programFolder(full) == m.program("") && !exists(full) {
+			m.t.Errorf("%s is gone, and the old command or launcher is still there\n%s", full, out)
 		}
 	}
 }
 
-func (m *oldMachine) byName() string {
+// byName runs rolecall as an AI client does, and returns what it prints. It looks where the Owner's
+// PATH leads on the temporary machine, and never further.
+func (m *oldMachine) byName() (string, error) {
 	m.t.Helper()
-	cmd := exec.Command("sh", "-c", "rolecall --version")
-	cmd.Dir, cmd.Env = m.dir, []string{"PATH=" + m.path(false), "HOME=" + m.home}
-	out, _ := cmd.CombinedOutput()
-	return strings.TrimSpace(string(out))
-}
-
-// programFolder returns the program folder, or the leftover of one, that path is or is in.
-func (m *oldMachine) programFolder(path string) string {
-	for _, suffix := range []string{"", ".previous", ".new"} {
-		if folder := m.program("") + suffix; within(path, folder) {
-			return folder
+	for _, folder := range []string{filepath.Dir(m.command()), m.system("usr/bin")} {
+		program := filepath.Join(folder, "rolecall")
+		if info, err := os.Stat(program); err == nil && info.Mode().IsRegular() && info.Mode()&0o111 != 0 {
+			return m.runInside(program, "--version")
 		}
 	}
-	return ""
+	return "", errors.New("no rolecall on the PATH")
+}
+
+// launcherCommand reads the Exec line of a launcher: words, which may be in double quotes, where a
+// backslash keeps the next character. No shell sees it.
+func launcherCommand(entry string) ([]string, error) {
+	var line string
+	for _, text := range strings.Split(entry, "\n") {
+		if rest, ok := strings.CutPrefix(text, "Exec="); ok {
+			line = rest
+			break
+		}
+	}
+	var words []string
+	var word strings.Builder
+	quoted, started := false, false
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case c == '"':
+			quoted, started = !quoted, true
+		case c == '\\' && quoted && i+1 < len(line):
+			i++
+			word.WriteByte(line[i])
+		case c == ' ' && !quoted:
+			if started {
+				words = append(words, word.String())
+				word.Reset()
+			}
+			started = false
+		default:
+			started = true
+			word.WriteByte(c)
+		}
+	}
+	if started {
+		words = append(words, word.String())
+	}
+	if quoted || len(words) == 0 || !filepath.IsAbs(words[0]) {
+		return nil, fmt.Errorf("the launcher starts no program by its full path: %q", line)
+	}
+	return words, nil
+}
+
+// names reports whether line names path itself, and not only something that starts the same.
+func names(line, path string) bool {
+	for {
+		at := strings.Index(line, path)
+		if at < 0 {
+			return false
+		}
+		line = line[at+len(path):]
+		if line == "" || strings.ContainsAny(line[:1], " ,:;)\"'") || line[0] == '.' && (len(line) == 1 || line[1] == ' ') {
+			return true
+		}
+	}
 }
 
 // told returns what follows prefix on each line of out that starts with it.
