@@ -158,11 +158,13 @@ as they were:
 The disk also fills up during an install. dpkg puts the old version back. pacman does not, so the
 command must say that the update did not finish. The same command must then repair it, as well as a
 copy with a changed file, with or without the list to check it with. It must not replace a newer
-revision of the package.
+revision of the package, and nor must the quick installer from the
+[install guide](../handbook/setup/install.md).
 
 On Arch, the test cuts an install off. The command must stop at the unfinished record, and the commands
 in the [upgrade guide](../handbook/operations/upgrade-and-rollback.md#repair-an-unfinished-record-on-arch-linux)
-must clear it away. Last, a first install must work, and must not claim success when nothing was installed.
+must clear it away. Last, a first install must work. It must refuse another version than the release's, and must not claim
+success when nothing was installed.
 
 The update must then work, keep every file, and let the new version read every record. Running the
 command again, or for an older version, must change nothing.

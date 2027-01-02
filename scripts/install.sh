@@ -390,29 +390,39 @@ after_linux_package() {
   warn_legacy_linux_install
 }
 
-install_linux_deb() {
-  kind=deb
+# Install the system package of this kind, or update the one that is here.
+install_linux_package() {
+  # Each package manager spells a preview so that it is older than its finished version.
+  case "$kind" in
+    deb)
+      archive="rolecall_linux_${arch}.deb"
+      wanted=$(printf '%s' "${version#v}" | sed 's/-/~/')
+      ;;
+    arch)
+      archive="rolecall_linux_${arch}.pkg.tar.zst"
+      wanted=$(printf '%s' "${version#v}" | sed 's/-//')
+      ;;
+  esac
+  target=
+  read_installed
+  if [ "$health" != none ]; then
+    update_linux_package
+    return
+  fi
+  [ -z "${ROLECALL_UPDATE:-}" ] || fail "no Rolecall system package is installed here, so there is nothing to update"
+
   verify_linux_package
-  command -v apt-get >/dev/null 2>&1 || fail "apt-get is required to install this package"
   read_download
   echo "Installing the Rolecall system package. sudo may ask for your administrator password."
-  install_with_sudo apt-get install "$tmp/$archive"
+  case "$kind" in
+    deb) install_with_sudo apt-get install "$tmp/$archive" ;;
+    arch) install_with_sudo pacman -U --needed "$tmp/$archive" ;;
+  esac
   echo "Installed Rolecall. Run /usr/bin/rolecall to open it."
   after_linux_package
 }
 
-install_linux_arch() {
-  kind=arch
-  verify_linux_package
-  command -v pacman >/dev/null 2>&1 || fail "pacman is required to install this package"
-  read_download
-  echo "Installing the Rolecall system package. sudo may ask for your administrator password."
-  install_with_sudo pacman -U --needed "$tmp/$archive"
-  echo "Installed Rolecall. Run /usr/bin/rolecall to open it."
-  after_linux_package
-}
-
-# Set target, the full version of the verified package.
+# Set target, the full version of the verified package, which must be the release that was asked for.
 read_download() {
   case "$kind" in
     deb) target=$(dpkg-deb --show --showformat='${Package} ${Version}' "$tmp/$archive") || target= ;;
@@ -422,6 +432,12 @@ read_download() {
     "rolecall "?*) target="${target#rolecall }" ;;
     *) fail "the download is not a Rolecall package" ;;
   esac
+  # Only the package says which version the "latest" of a mirror is.
+  if [ "$version" = latest ]; then
+    wanted="${target%-*}"
+    version="v$wanted"
+  fi
+  [ "${target%-*}" = "$wanted" ] || fail "the download is not Rolecall ${version#v}"
 }
 
 # Run the package manager through sudo. Return only if that version is now installed and works:
@@ -526,7 +542,8 @@ package_is_whole() {
       ;;
   esac
   ! printf '%s\n' "$report" | grep -q -e '^dpkg' -e '^error:' -e " $program/" -e "$app_id" || return 1
-  [ -x "$program/rolecall-desktop" ] || return 1 # dpkg does not look at permissions
+  # dpkg does not look at permissions, and a list that was cut short can leave this program out.
+  [ -s "$program/rolecall-desktop" ] && [ -x "$program/rolecall-desktop" ] || return 1
   says=$(/usr/bin/rolecall --version 2>/dev/null) || return 1
   # A preview is 1.0.0-preview.1 to the program, 1.0.0~preview.1 to dpkg and 1.0.0preview.1 to pacman.
   [ "$(printf '%s' "$says" | tr -d '~-')" = "rolecall v$(printf '%s' "${have%-*}" | tr -d '~-')" ]
@@ -556,52 +573,40 @@ refuse_older() {
   esac
 }
 
+# Download the package for an update, once.
+download_update() {
+  [ -z "$target" ] || return 0
+  download "$base/checksums.txt" "$tmp/checksums.txt" || fail "could not download checksums.txt. Check your internet connection"
+  awk -v f="$archive" '$2 == f { found=1 } END { exit !found }' "$tmp/checksums.txt" ||
+    fail "Rolecall ${version#v} has no package for this computer"
+  verify_linux_package
+  read_download
+}
+
 # Update an installed system package, or install the same version again if it is damaged. It never
 # changes the kind of install or goes back to an older version, and stops at anything else.
 update_linux_package() {
-  case "$version" in
-    v[0-9]*.[0-9]*.[0-9]*) ;;
-    *) fail "ROLECALL_UPDATE needs the version in ROLECALL_VERSION, such as v1.2.0" ;;
-  esac
-  # The package scripts spell a preview so that it is older than its finished version.
-  case "$kind" in
-    deb)
-      archive="rolecall_linux_${arch}.deb"
-      wanted=$(printf '%s' "${version#v}" | sed 's/-/~/')
-      ;;
-    arch)
-      archive="rolecall_linux_${arch}.pkg.tar.zst"
-      wanted=$(printf '%s' "${version#v}" | sed 's/-//')
-      ;;
-  esac
-
-  read_installed
-  [ "$health" != none ] || fail "no Rolecall system package is installed here, so there is nothing to update"
   outcome="This command changed nothing."
   if [ "$kind" = arch ] && LC_ALL=C pacman -Dk 2>&1 | grep -qF "'rolecall-$have'"; then
     fail "pacman's record of Rolecall $have is unfinished, so an install was cut off. To repair it, see
 $upgrade_guide"
   fi
-  refuse_older "$wanted"
-  if [ "${have%-*}" = "$wanted" ]; then
-    if [ "$health" = good ]; then
-      echo "Rolecall ${version#v} is already installed. Nothing was changed."
-      return
-    fi
-    echo "Some files of Rolecall $have are missing or changed, so this command installs it again."
+  [ "$version" != latest ] || download_update
+  if [ "${have%-*}" = "$wanted" ] && [ "$health" = good ]; then
+    echo "Rolecall ${version#v} is already installed, so this command did not install it again."
+    after_linux_package
+    return
   fi
+  refuse_older "$wanted"
+  [ "${have%-*}" != "$wanted" ] ||
+    echo "Some files of Rolecall $have are missing or changed, so this command installs it again."
   recorded_before="$recorded"
   open=$(update_step running "$kind")
   [ -z "$open" ] || fail "Rolecall or an AI client that uses it is still open (process ${open% }).
 Close it, then run this command again."
   command -v sudo >/dev/null 2>&1 || fail "sudo is required to update a system package"
 
-  download "$base/checksums.txt" "$tmp/checksums.txt" || fail "could not download checksums.txt. Check your internet connection"
-  awk -v f="$archive" '$2 == f { found=1 } END { exit !found }' "$tmp/checksums.txt" ||
-    fail "Rolecall ${version#v} has no package for this computer"
-  verify_linux_package
-  read_download
-  [ "${target%-*}" = "$wanted" ] || fail "the download is not Rolecall ${version#v}"
+  download_update
   refuse_older "$target"
 
   echo "Updating Rolecall from $have to ${version#v}. sudo may ask for your administrator password."
@@ -670,7 +675,7 @@ main() {
   fi
 
   if [ -n "$kind" ]; then
-    update_linux_package
+    install_linux_package
     return
   fi
 
@@ -704,13 +709,14 @@ main() {
     esac
   fi
   [ -n "$arch" ] || fail "unsupported architecture $(uname -m)"
-  if [ "${archive##*.}" = deb ]; then
-    install_linux_deb
+  case "$archive" in
+    *.deb) kind=deb ;;
+    *.pkg.tar.zst) kind=arch ;;
+  esac
+  if [ -n "$kind" ]; then
+    install_linux_package
     return
   fi
-  case "$archive" in
-    *.pkg.tar.zst) install_linux_arch; return ;;
-  esac
 
   prefix="${ROLECALL_PREFIX:-$HOME/.local}"
   home_dir="$prefix/share/rolecall"

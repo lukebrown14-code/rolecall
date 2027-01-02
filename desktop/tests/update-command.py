@@ -97,7 +97,14 @@ class Deb:
     def damages(self):
         """Ways to break the installed copy that the package manager alone does not always notice."""
         yield "a changed file", lambda: main_file(self).write_text("fictional damage")
-        yield "a desktop program that cannot start", lambda: (self.program.parent / "rolecall-desktop").chmod(0o644)
+        desktop = self.program.parent / "rolecall-desktop"
+        yield "a desktop program that cannot start", lambda: desktop.chmod(0o644)
+
+        def cut_the_list():
+            sums = Path("/var/lib/dpkg/info/rolecall.md5sums")
+            sums.write_text("".join(line for line in sums.read_text().splitlines(True) if "/rolecall-desktop" not in line))
+            os.truncate(desktop, 0)
+        yield "an empty desktop program that the list leaves out", cut_the_list
 
         def forget():
             Path("/var/lib/dpkg/info/rolecall.md5sums").unlink()
@@ -642,14 +649,22 @@ def check(system, old, new, scratch, cleanup):
         damage()
         updated(f"the same command repairs {name}", "installs it again", answers=install)
 
-    # The same version can be packaged twice. The command must not go back to the first one.
+    # The same version can be packaged twice. Neither command may go back to the first one.
+    quick = command.replace(f" ROLECALL_UPDATE={system.name}", "")
     newer = system.newer_revision(new, scratch)
     system.install(newer)
+    revision = system.state()
+    status, output = owner.paste(quick)
+    assert status == 0 and "already installed" in output and system.state() == revision != system.working(new_version), output
     main_file(system).write_text("fictional damage")
-    status, output = owner.paste(command)
-    assert status != 0 and "is newer than" in output and "but some of its files are missing or changed" in output, output
-    system.install(new)
-    print("ok: a newer revision of the package stays", flush=True)
+    for again in (command, quick):
+        status, output = owner.paste(again)
+        assert status != 0 and "is newer than" in output and "but some of its files are missing or changed" in output, output
+    print("ok: a newer revision of the package stays, for the quick installer too", flush=True)
+    system.install(old)
+    status, output = owner.paste(quick, install)
+    assert status == 0 and "Updated Rolecall" in output and system.state() == system.working(new_version), output
+    print("ok: the quick installer updates an older package", flush=True)
 
     if system.name == "arch":
         system.stop_partway(new)
@@ -664,16 +679,20 @@ def check(system, old, new, scratch, cleanup):
         system.remove()
 
     # Install from nothing. The package manager can also end without installing.
-    first = command.replace(f" ROLECALL_UPDATE={system.name}", "")
+    github.release(tag, file, old)
+    status, output = owner.paste(quick)
+    assert status != 0 and f"the download is not Rolecall {new_version}" in output, output
+    assert "Installed Rolecall" not in output and not system.exists() and not system.program.exists(), output
+    print("ok: a first install refuses an older package under the new version", flush=True)
     for name, package, more in system.variants(new, scratch):
         github.release(tag, file, package)
-        status, output = owner.paste(first, [right, *more])
+        status, output = owner.paste(quick, [right, *more])
         assert status != 0 and stays in output and "No Rolecall system package is installed." in output, output
         assert "Installed Rolecall" not in output and not system.program.exists(), output
         system.remove()  # dpkg can keep settings
     github.release(tag, file, new)
     print("ok: a first install that installs nothing says so", flush=True)
-    status, output = owner.paste(first, install)
+    status, output = owner.paste(quick, install)
     assert status == 0 and "Installed Rolecall." in output and system.state() == system.working(new_version), output
     same(home, tree(owner.home), "the home folder")
     print("ok: a first install works", flush=True)

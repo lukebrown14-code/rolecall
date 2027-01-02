@@ -14,7 +14,7 @@ Run the installer on Linux or macOS.
 curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh
 ```
 
-Confirm the install with `rolecall --version` and `rolecall doctor`. Run the same command to update. APT installs the Ubuntu and Debian desktop packages; pacman installs the Arch package. Use `/usr/bin/rolecall --version` if an older copy appears first on your `PATH`. Never store a Workspace inside `Rolecall.app` or `~/.local/share/rolecall`; the installer aborts rather than overwriting user data there.
+Confirm the install with `rolecall --version` and `rolecall doctor`. Run the same command to update. For a Linux desktop package, close Rolecall and your AI clients first: the command makes the [same checks](../operations/upgrade-and-rollback.md#update-a-linux-package) as the app's update command, and never installs an older version. APT installs the Ubuntu and Debian desktop packages; pacman installs the Arch package. Use `/usr/bin/rolecall --version` if an older copy appears first on your `PATH`. Never store a Workspace inside `Rolecall.app` or `~/.local/share/rolecall`; the installer aborts rather than overwriting user data there.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -22,7 +22,7 @@ Confirm the install with `rolecall --version` and `rolecall doctor`. Run the sam
 | `ROLECALL_VERSION` | latest release; on macOS, the newest with a Mac download | Pin an exact release tag, such as `v0.11.2` |
 | `ROLECALL_PREFIX` | `~/.local` | Install prefix for archives. System packages ignore this setting. |
 | `ROLECALL_APP_DIR` | `/Applications` (or `~/Applications`) | Target folder for `Rolecall.app` on macOS desktop installs |
-| `ROLECALL_UPDATE` | unset | `deb` or `arch`: update that system package to `ROLECALL_VERSION`, or change nothing. The app's [update command](../operations/upgrade-and-rollback.md#update-a-linux-package) sets it. |
+| `ROLECALL_UPDATE` | unset | `deb` or `arch`: only update that system package, never make a first install. The app's [update command](../operations/upgrade-and-rollback.md#update-a-linux-package) sets it. |
 
 ## macOS
 

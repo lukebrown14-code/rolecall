@@ -168,7 +168,7 @@ flowchart TD
 Installing an older binary does not downgrade `rolecall.sqlite`. Leave your current Workspace folder intact—it holds your latest edits—and restore into a new folder:
 
 1. Quit Rolecall and stop any AI client running `rolecall mcp`.
-2. Pin and install the older release (`curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | ROLECALL_VERSION=v0.11.1 sh`) and check `rolecall --version`.
+2. Pin and install the older release (`curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | ROLECALL_VERSION=v0.11.1 sh`) and check `rolecall --version`. The installer does not replace a 1.x Linux package with an older one, so remove it first with `sudo apt remove rolecall` or `sudo pacman -R rolecall`.
 3. Restore data that release can read into a fresh folder:
    - **Back to a SQLite release:** run `rolecall restore ~/backups/before-upgrade ~/rolecall-rollback` with the release that created that backup.
    - **Back to `v0.7.4` or earlier:** copy `~/rolecall-before-v1` (or the Workspace's `.rolecall-original/` contents) into `~/rolecall-rollback`.

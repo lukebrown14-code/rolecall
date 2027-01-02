@@ -348,7 +348,7 @@ func TestInstallDebExplainsMissingCosignBeforeDownload(t *testing.T) {
 	e.linuxRelease("debian", "13")
 	e.publish("rolecall_linux_amd64.deb", []byte("fake package"))
 	// Restrict PATH so this also tests a missing cosign on developer machines that have it.
-	for _, name := range []string{"awk", "curl", "mktemp", "rm", "touch"} {
+	for _, name := range []string{"awk", "curl", "mktemp", "rm", "sed", "touch"} {
 		path, err := exec.LookPath(name)
 		if err != nil {
 			t.Fatal(err)

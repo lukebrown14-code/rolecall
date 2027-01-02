@@ -59,7 +59,7 @@ func (e *installEnv) systemPackages(kind updateKind, version string) (root strin
 		}
 	}
 	e.stub("unpack", `echo '`+kind.prints(version)+`' > "$HOME/installed"; echo `+version+` > "$HOME/program"
-		rm -f "$HOME/differs" "$HOME/no-list"; chmod +x "`+root+kind.program+`/rolecall-desktop"`)
+		rm -f "$HOME/differs" "$HOME/no-list"; echo '#!/bin/sh' > "`+root+kind.program+`/rolecall-desktop"; chmod +x "`+root+kind.program+`/rolecall-desktop"`)
 	e.stub("dpkg-query", `if [ "$1" != --control-show ]; then cat "$HOME/installed"
 		elif [ ! -f "$HOME/no-list" ]; then echo "0  opt/rolecall/resources/app/main.js"; fi`)
 	e.stub("dpkg", `case "$1" in --verify) cat "$HOME/differs" 2>/dev/null; exit 0 ;; esac
@@ -101,6 +101,7 @@ func newUpdateEnv(t *testing.T, kind updateKind, installed string) *updateEnv {
 	e.set("program", installed)
 	e.stub("cosign", `for arg; do case "$arg" in
 		*/release.yml@refs/tags/"$(cat "`+e.release+`/checksums.txt.sigstore.json")") exit 0 ;;
+		*'/release\.yml@refs/tags/v') exit 0 ;; # any release of a mirror
 	esac; done; exit 1`)
 	e.stub("dpkg-deb", `cat "$3"`)
 	e.stub("sudo", `if [ -f "$HOME/sudo.sh" ]; then . "$HOME/sudo.sh"; fi; echo "$1" >> "$HOME/sudo.log"; exec "$@"`)
@@ -224,6 +225,11 @@ func TestUpdateInstallsADamagedCopyAgain(t *testing.T) {
 			"file changed":            func(e *updateEnv) { e.set("differs", "x "+e.root+kind.program+"/icudtl.dat\n") },
 			"program of another copy": func(e *updateEnv) { e.set("program", "1.1.0") },
 			"no list of files":        func(e *updateEnv) { e.set("no-list", "") },
+			"desktop program is empty": func(e *updateEnv) {
+				if err := os.Truncate(e.root+kind.program+"/rolecall-desktop", 0); err != nil {
+					e.t.Fatal(err)
+				}
+			},
 			"desktop cannot start": func(e *updateEnv) {
 				if err := os.Chmod(e.root+kind.program+"/rolecall-desktop", 0o644); err != nil {
 					e.t.Fatal(err)
@@ -270,6 +276,41 @@ func TestUpdateKeepsANewerPackageRevision(t *testing.T) {
 	}
 }
 
+// The quick installer names no kind of install, and a mirror's "latest" names no version.
+func TestQuickInstallerUpdatesAnInstalledPackage(t *testing.T) {
+	for i, system := range [][2]string{{"ubuntu", "24.04"}, {"arch", "rolling"}} {
+		kind := updateKinds[i]
+		revision := []string{"installed 1.2.0-1", "rolecall 1.2.0-2"}[i]
+		for _, tc := range []struct {
+			name, record, program, want string
+			damaged, fails, updates     bool
+		}{
+			{name: "older", record: kind.prints("1.1.0"), program: "1.1.0", want: "Updated Rolecall to 1.2.0", updates: true},
+			{name: "same", record: kind.prints("1.2.0"), program: "1.2.0", want: "already installed"},
+			{name: "newer", record: kind.prints("1.10.0"), program: "1.10.0", want: "newer than 1.2.0", fails: true},
+			{name: "newer revision", record: revision, program: "1.2.0", want: "already installed"},
+			{name: "newer revision, damaged", record: revision, program: "1.2.0", want: "newer than 1.2.0", damaged: true, fails: true},
+		} {
+			for _, version := range []string{"v1.2.0", "latest"} {
+				t.Run(kind.name+"/"+tc.name+"/"+version, func(t *testing.T) {
+					e := newUpdateEnv(t, kind, "1.1.0")
+					e.linuxRelease(system[0], system[1])
+					e.set("installed", tc.record)
+					e.set("program", tc.program)
+					if tc.damaged {
+						e.set("differs", "x "+e.root+kind.program+"/icudtl.dat\n")
+					}
+					out, installs, err := e.update("ROLECALL_UPDATE=", "ROLECALL_VERSION="+version)
+					if (err != nil) != tc.fails || !strings.Contains(out, tc.want) ||
+						strings.HasPrefix(installs, kind.install) != tc.updates || (e.read("sudo.log") == "sh\n") != tc.updates {
+						t.Fatalf("want %q, got %q, %v\n%s", tc.want, installs, err, out)
+					}
+				})
+			}
+		}
+	}
+}
+
 func TestUpdateStopsAtAnUnfinishedPacmanRecord(t *testing.T) {
 	e := newUpdateEnv(t, updateKinds[1], "1.2.0")
 	e.set("unfinished", "error: 'rolecall-1.2.0-1': description file is missing\n")
@@ -298,14 +339,12 @@ func TestUpdateStopsBeforeSudo(t *testing.T) {
 			{name: "newer version", installed: "1.10.0", want: "newer than 1.2.0", fails: true},
 			{name: "not installed", installed: "1.1.0", want: "nothing to update", fails: true,
 				breaks: func(e *updateEnv) { e.set("installed", "") }},
-			{name: "no finished version", installed: "1.1.0", want: "needs the version", fails: true,
-				env: []string{"ROLECALL_VERSION="}},
 			{name: "versions cannot be compared", installed: "1.1.0", want: "could not compare", fails: true,
 				breaks: func(e *updateEnv) {
 					e.stub("vercmp", "exit 127")
 					e.stub("dpkg", `case "$1" in --verify) exit 0 ;; esac; exit 2`)
 				}},
-			{name: "comparison says nothing", installed: "1.2.0", want: "could not compare", fails: true,
+			{name: "comparison says nothing", installed: "1.1.0", want: "could not compare", fails: true,
 				breaks: func(e *updateEnv) {
 					e.stub("vercmp", "exit 0")
 					e.stub("dpkg", `case "$1" in --verify) exit 0 ;; esac; exit 127`)
@@ -433,6 +472,29 @@ func TestFirstInstallChecksWhatIsInstalled(t *testing.T) {
 				if (err == nil) != worked || strings.Contains(out, "Installed Rolecall.") != worked ||
 					strings.Contains(out, "The older launcher") != worked || !strings.Contains(out, tc.now) {
 					t.Fatalf("want worked=%v and %q, got %v\n%s", worked, tc.now, err, out)
+				}
+			})
+		}
+	}
+}
+
+func TestFirstInstallChecksTheReleaseBeforeSudo(t *testing.T) {
+	for i, system := range [][2]string{{"ubuntu", "24.04"}, {"arch", "rolling"}} {
+		for _, tc := range []struct{ version, download, want string }{
+			{"v1.2.0", "rolecall 1.1.0", "the download is not Rolecall 1.2.0"},
+			{"v1.2.0", "another 1.2.0", "the download is not a Rolecall package"},
+			{"latest", "another 1.2.0", "the download is not a Rolecall package"},
+			{"latest", "rolecall 1.2.0", ""},
+		} {
+			t.Run(updateKinds[i].name+"/"+tc.version+"/"+tc.download, func(t *testing.T) {
+				e := newUpdateEnv(t, updateKinds[i], "")
+				e.linuxRelease(system[0], system[1])
+				e.set("installed", "")
+				e.publish(e.kind.file, []byte(tc.download))
+				out, _, err := e.update("ROLECALL_UPDATE=", "ROLECALL_VERSION="+tc.version)
+				if worked := tc.want == ""; (err == nil) != worked || !strings.Contains(out, tc.want) ||
+					(e.read("sudo.log") != "") != worked || strings.Contains(out, "Installed Rolecall.") != worked {
+					t.Fatalf("want %q, got sudo %q, %v\n%s", tc.want, e.read("sudo.log"), err, out)
 				}
 			})
 		}
