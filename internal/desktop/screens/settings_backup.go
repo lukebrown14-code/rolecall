@@ -19,6 +19,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
+const restoreSourceID = "restore-source"
 const backupPickPath = "/settings/backup/pick"
 
 type backupPathField struct {
@@ -34,8 +35,8 @@ var backupPathFields = map[string]backupPathField{
 		Hint:      "Enter a full path to a new folder, for example /home/you/Backups/rolecall-backup.",
 		PickLabel: "Choose backup parent…", PickTitle: "Choose a parent folder for the backup", ChildPrefix: "rolecall-backup",
 	},
-	"restore-source": {
-		ID: "restore-source", Name: "source", Label: "Existing backup folder",
+	restoreSourceID: {
+		ID: restoreSourceID, Name: "source", Label: "Existing backup folder",
 		Hint:      "Use the full path to the folder created by Save backup.",
 		PickLabel: "Choose existing backup…", PickTitle: "Choose an existing Rolecall backup folder",
 	},
@@ -126,39 +127,37 @@ func (a *app) pickBackupFolder(t *template.Template) http.HandlerFunc {
 			return
 		}
 		initial := filepath.Dir(a.workspace.Root())
-		if typed := r.PostFormValue(field.Name); filepath.IsAbs(typed) {
-			folder := typed
+		if picked := a.pickedBackupPath(field.ID); picked != "" {
+			initial = picked
 			if field.ChildPrefix != "" {
-				folder = filepath.Dir(typed)
-			}
-			if info, err := os.Stat(folder); err == nil && info.IsDir() {
-				initial = folder
+				initial = filepath.Dir(initial)
 			}
 		}
 		path, chosen, err := a.server.pickFolder(w, r, field.PickTitle, initial)
 		if err != nil {
-			draw(w, t, "backup-pick-reply", backupPickReply{Message: "Could not open the folder picker. Enter the full path or try again."})
+			draw(w, t, "backup-pick-reply", backupPickReply{Message: "Could not open the folder picker. Try again."})
 			return
 		}
 		if !chosen || path == "" {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		if !filepath.IsAbs(path) {
-			draw(w, t, "backup-pick-reply", backupPickReply{Message: "Choose a folder with a full path or enter the path manually."})
+		if !filepath.IsAbs(path) || !allowedBackupPath(path, field.ID == restoreSourceID) {
+			draw(w, t, "backup-pick-reply", backupPickReply{Message: "Choose a local folder with a full path."})
 			return
 		}
 		field.Value, field.Picked = filepath.Clean(path), true
 		message := "Backup folder selected."
 		if field.ChildPrefix != "" {
 			stem := field.ChildPrefix + "-" + a.clock().Format(time.DateOnly)
-			field.Value, err = newBackupChild(path, stem, a.workspace.Root(), r.PostFormValue("source"))
+			field.Value, err = newBackupChild(path, stem, a.workspace.Root(), a.pickedBackupPath(restoreSourceID))
 			if err != nil {
 				draw(w, t, "backup-pick-reply", backupPickReply{Message: err.Error()})
 				return
 			}
-			message = "Suggested a new folder. You can edit its name before continuing."
+			message = "New folder selected."
 		}
+		a.backupPicks.Store(field.ID, field.Value)
 		draw(w, t, "backup-pick-reply", backupPickReply{Field: &field, Message: message})
 	}
 }
@@ -168,7 +167,7 @@ func (a *app) pickBackupFolder(t *template.Template) http.HandlerFunc {
 func newBackupChild(parent, stem string, protected ...string) (string, error) {
 	canonical, err := filepath.EvalSymlinks(parent)
 	if err != nil {
-		return "", errors.New("Could not open that parent folder. Choose another folder or enter the full path")
+		return "", errors.New("Could not open that parent folder. Choose another folder")
 	}
 	for _, folder := range protected {
 		if !filepath.IsAbs(folder) {
@@ -192,16 +191,58 @@ func newBackupChild(parent, stem string, protected ...string) (string, error) {
 	}
 }
 
+func (a *app) pickedBackupPath(id string) string {
+	picked, _ := a.backupPicks.Load(id)
+	path, _ := picked.(string)
+	return path
+}
+
+// Check before any filesystem call, including cleaning a picker result. Both
+// slash styles can introduce a Windows UNC or device name.
+func allowedBackupPath(path string, pickedSource bool) bool {
+	name := strings.ToLower(strings.ReplaceAll(path, `\`, "/"))
+	if pickedSource && (strings.HasPrefix(name, "//wsl.localhost/") || strings.HasPrefix(name, "//wsl$/")) {
+		return true
+	}
+	return !configfile.NetworkOrDevicePath(path)
+}
+
+func (a *app) backupPath(r *http.Request, id string) (string, error) {
+	path := r.PostFormValue(backupPathFields[id].Name)
+	if a.hasHost() && (path == "" || path != a.pickedBackupPath(id)) {
+		return "", errors.New("Choose the folder with the folder picker")
+	}
+	if !allowedBackupPath(path, a.hasHost() && id == restoreSourceID) {
+		return "", errors.New("Choose a local folder")
+	}
+	return path, nil
+}
+
 func (a *app) saveBackup(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		note, err := a.workspace.BackupReport(r.PostFormValue("destination"))
+		dest, err := a.backupPath(r, "backup-destination")
+		if err != nil {
+			backupResult(w, t, err, "", nil, "")
+			return
+		}
+		note, err := a.workspace.BackupReport(dest)
 		backupResult(w, t, err, saidOf("Backup saved.", note.Rest), note.Lists, "")
 	}
 }
 
 func (a *app) restoreBackup(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		report, err := store.RestoreBackupReport(r.PostFormValue("source"), r.PostFormValue("destination"), a.workspace.Root())
+		source, err := a.backupPath(r, restoreSourceID)
+		if err != nil {
+			backupResult(w, t, err, "", nil, "")
+			return
+		}
+		dest, err := a.backupPath(r, "restore-destination")
+		if err != nil {
+			backupResult(w, t, err, "", nil, "")
+			return
+		}
+		report, err := store.RestoreBackupReport(source, dest, a.workspace.Root())
 		backupResult(w, t, err, "Restored to a new folder. "+report.Rest(), report.Lists(),
 			"Your current Workspace is still open. Start Rolecall with --dir and the new path to switch.")
 	}

@@ -378,7 +378,7 @@ func TestBackupPickerOnlySuggestsPaths(t *testing.T) {
 	if got := pick("restore-source"); got != "" {
 		t.Fatal("cancelling the picker replaced the typed value")
 	}
-	says(t, pick("backup-destination"), "Enter the full path")
+	says(t, pick("backup-destination"), "Try again")
 	for _, path := range []string{existing + "-2", restored} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Errorf("destination created before explicit submit: %v", err)
@@ -402,6 +402,55 @@ func TestCopyToDefaultWorkspace(t *testing.T) {
 	says(t, desktop.post("/settings/backup/migrate", nil), "already exists")
 	if desktop.server.WorkspaceRoot() != root {
 		t.Fatal("changed open workspace")
+	}
+}
+
+func TestDesktopBackupRequiresMatchingPicks(t *testing.T) {
+	root, parent := restartWorkspace(t), t.TempDir()
+	backup := filepath.Join(parent, "rolecall-backup-2026-11-01")
+	dest := filepath.Join(parent, "rolecall-restored-2026-11-01")
+	host := &fakeHost{picks: []folderPick{{path: parent, ok: true}, {path: parent, ok: true}, {path: backup, ok: true}}}
+	now := func() time.Time { return time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC) }
+	m := signedInMover(t, startWithStore(t, openProduction(t, root), screens.WithHost(host), screens.WithClock(now)), root)
+	d := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	pick := func(field string) string {
+		return d.post("/settings/backup/pick?field="+field, url.Values{"destination": {filepath.Join(parent, "typed")}})
+	}
+	save := func(path string) string { return d.post("/settings/backup", url.Values{"destination": {path}}) }
+	restore := func(path string) string {
+		return d.post("/settings/restore", url.Values{"source": {backup}, "destination": {path}})
+	}
+	says(t, save(backup), "Choose")
+	says(t, pick("backup-destination"), backup, "readonly")
+	if host.pickCalls[0].initial == parent {
+		t.Fatal("picker used a typed folder")
+	}
+	says(t, save(backup+"-changed"), "Choose")
+	says(t, save(backup), "Backup saved")
+	says(t, pick("restore-destination"), dest)
+	says(t, save(dest), "Choose")
+	says(t, restore(dest), "Choose")
+	says(t, pick("restore-source"), backup)
+	says(t, restore(dest+"-changed"), "Choose")
+	says(t, restore(dest), "Restored")
+}
+
+func TestBrowserBackupRejectsNetworkPaths(t *testing.T) {
+	root := restartWorkspace(t)
+	m := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
+	d := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	for _, path := range []string{`\\server\share`, `//server/share`, `/\server/share`, `\\?\UNC\server\share`, `\\.\C:\backup`, `\??\C:\folder`, `\\wsl.localhost\Ubuntu\backup`} {
+		says(t, d.post("/settings/backup", url.Values{"destination": {path}}), "local folder")
+		says(t, d.post("/settings/restore", url.Values{"source": {path}, "destination": {root}}), "local folder")
+		says(t, d.post("/settings/restore", url.Values{"source": {root}, "destination": {path}}), "local folder")
+	}
+}
+
+func TestPickerRejectsNetworkFolderBeforeUse(t *testing.T) {
+	host := &fakeHost{picks: []folderPick{{path: "//server/share/backup", ok: true}, {path: "//server/share", ok: true}}}
+	s := settingsStart(t, screens.WithHost(host))
+	for _, field := range []string{"restore-source", "backup-destination"} {
+		says(t, s.post("/settings/backup/pick?field="+field, nil), "Choose a local folder")
 	}
 }
 

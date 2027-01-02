@@ -8,7 +8,23 @@ Launching `rolecall` creates `~/.rolecall/workspace` with private permissions (`
 
 - **Switch or create a Workspace:** Open **More › Settings › Folders and editor** and choose **Switch Workspace…**.
 - **Open another folder once:** Pass `--dir PATH` to `rolecall`, `rolecall mcp`, `rolecall doctor`, or `rolecall export`.
-- **Configure a windowed Editor:** Set a GUI Editor command with a wait flag—such as `code --wait`—under **More › Settings › Folders and editor**. Terminal editors such as `vi` cannot open from the desktop window; unset falls back to `$VISUAL`, `$EDITOR`, then `vi`.
+- **Configure a windowed Editor:** Set a GUI Editor command with a wait flag—such as `code --wait`—under **More › Settings › Folders and editor**. Terminal editors such as `vi` cannot open from the desktop window. If you leave the setting blank, Rolecall tries `$VISUAL`, `$EDITOR`, then `vi`. Choose a program on this computer.
+
+## Approve your Editor
+
+The first time you open a file after updating, Rolecall shows the whole Editor command and asks before it starts. Approve only a command you recognise. Rolecall remembers your approval and asks again whenever the command changes, including a change to `$VISUAL` or `$EDITOR`. **Cancel** keeps your settings and files as they are.
+
+A long command appears in parts. If you choose **Next** or **Approve** in the first second, Rolecall shows the same part again to prevent an accidental click.
+
+Keep the command within 600 characters as Rolecall shows it between the quotes. Plain letters, digits and single spaces count as one each. For example, Rolecall shows `é` as `\u00e9` (six characters) and `😀` as `\U0001f600` (ten). If two spaces occur together, Rolecall shows every space as `\x20` (four characters).
+
+In [Browser mode](browser-mode.md), in the older desktop window or after two cancelled questions in one run, approve it from a terminal with this command.
+
+```sh
+rolecall approve-editor
+```
+
+Type `yes` only if you recognise the command and chose it yourself, then open the file again. If not, press `Enter` and change the Editor in Settings. If the terminal shows a different command from the app, set the Editor in Settings so both use the same one.
 
 ## Machine config (`config.toml`)
 
@@ -39,6 +55,7 @@ rolecall mcp [--dir PATH]                             # run the stdio MCP server
 rolecall export --format csv --out applications.csv   # export Applications as csv or json (stdout without --out)
 rolecall export --ics --out rolecall.ics              # export open next steps and Lead/Draft close dates
 rolecall doctor [--fix] [--dir PATH]                  # check Workspace, privacy, Editor, Plugin, and tools
+rolecall approve-editor                               # review and approve the Editor command
 rolecall restore BACKUP NEW-DIR                       # verify and restore a backup to a new folder
 rolecall --version                                    # print the build version
 ```

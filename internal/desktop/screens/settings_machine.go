@@ -285,7 +285,7 @@ func configWarning(cfg configfile.Config, key string) string {
 // Folders and editor
 
 func (a *app) filesValue(read *settingsRead) string {
-	if editor := configfile.ResolveEditor(read.cfg.Editor); tracker.TerminalEditor(editor) || !a.editorOnPath(editor) {
+	if editor := configfile.ResolveEditor(read.cfg.Editor); configfile.CheckEditor(editor) != nil || tracker.TerminalEditor(editor) || !a.editorOnPath(editor) {
 		return "Editor needs changing"
 	}
 	return "Editor: " + configfile.ResolveEditor(read.cfg.Editor)
@@ -398,7 +398,9 @@ func (a *app) editorSetting(cfg configfile.Config) setting {
 		}
 		row.Why += " Now using " + editor + from + "."
 	}
-	switch {
+	switch err := configfile.CheckEditor(editor); {
+	case err != nil:
+		row.Warning = err.Error()
 	case row.Warning != "":
 	case tracker.TerminalEditor(editor):
 		row.Warning = editor + " runs in a terminal, so Rolecall can’t open files with it. Choose an editor with its own window, such as code --wait."

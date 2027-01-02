@@ -118,6 +118,7 @@ Each action is one method of [`screens.Host`](../../internal/desktop/screens/hos
 | Action | Request fields | Reply fields | Status |
 | --- | --- | --- | --- |
 | `reload` | `url`, a fresh sign-in link at the current loopback origin, optional `request_id` | none | Works |
+| `confirm_editor` | `command`, the full ASCII-quoted Editor command, optional `request_id` | `approved: true` only after native confirmation, absent on cancel | Works |
 | `pick_folder` | `title`, optional absolute `initial` path and `request_id` | Absolute `path`, absent if the Owner cancelled | Works |
 | `open_external` | `url`, an absolute HTTPS address without credentials | none | Works |
 | `reveal` | `paths`, one or more absolute paths | none | Works: Go selects files in Finder, Linux file managers and Explorer; paths are never sent to Electron |
@@ -136,8 +137,8 @@ follow the system setting.
   quotes and non-ASCII characters. Go stops waiting when the HTTP request or pipe ends. Electron
   ends a pending picker request when the window or its renderer goes away.
 - **Identify the request.** Electron sets `X-Rolecall-Request` on local POSTs. Go echoes its numeric
-  string as `request_id` on picker and reload actions. Only the matching POST is exempt from the
-  save guard while its picker is open. The guard counts the POST again before Go receives a path.
+  string as `request_id` on picker, Editor confirmation and reload actions. Only the matching POST is exempt from the
+  save guard while its dialog is open. The guard counts the POST again before Go receives a path or approval.
 - **Check links on both ends.** Only parsed HTTPS links with a hostname and no username or password
   go to the usual browser. Electron applies the same rule to new windows, top-level navigation and
   redirects from the page. A job ad can contain untrusted text.

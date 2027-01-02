@@ -873,6 +873,14 @@ async function nativeActionsRefuseBadMessagesAndFollowHTTPS() {
   });
 }
 
+async function aProxyFailureStopsBeforeSignIn() {
+  newWorkspace();
+  const run = start({ ROLECALL_TEST_PROXY_FAILURE: "1" });
+  await until(() => run.has("SIGN-IN") || run.has("DIALOG "), "No startup result");
+  assert.ok(!run.has("SIGN-IN") && !run.has("LOADED"), "Signed in before the session was ready");
+  await expectFailure(run, /stopped working/, /Open Rolecall again/);
+}
+
 async function recoveringTheWorkspaceReloadsTheWindow() {
   const workspace = newWorkspace();
   const config = path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml");
@@ -882,6 +890,31 @@ async function recoveringTheWorkspaceReloadsTheWindow() {
   writeFileSync(config, `workspace = ${JSON.stringify(workspace)}\n`);
   await run.do("recoveryRetry");
   await until(async () => (await run.do("heading")) === "Today", "Today did not load upon recovery");
+  await run.do("close");
+  await assertEnded(run);
+}
+
+async function closingWithTheEditorQuestionOpenEndsItsWait() {
+  newWorkspace();
+  writeFileSync(path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml"), "workspace = \n");
+  const run = await startWorking({ ROLECALL_TEST_PENDING_EDITOR: "1", ROLECALL_TEST_RECOVERY: "1", VISUAL: "true" });
+  await run.do("recoveryEdit");
+  await run.line("EDITOR-DIALOG");
+  assert.ok(!(await run.do("logoff")).held, "An Editor question counted as a save");
+  await run.do("close");
+  await assertEnded(run);
+}
+
+// Two native questions at once could put Approve under a click meant for the other one.
+async function aLinkQuestionWaitsForTheEditorQuestion() {
+  newWorkspace();
+  writeFileSync(path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml"), "workspace = \n");
+  const run = await startWorking({ ROLECALL_TEST_PENDING_EDITOR: "1", ROLECALL_TEST_RECOVERY: "1", VISUAL: "true" });
+  await run.do("recoveryEdit");
+  await run.line("EDITOR-DIALOG");
+  await run.do("askAboutLink");
+  await delay(500);
+  assert.equal(run.all("EDITOR-DIALOG").length, 1, "A link question opened over the Editor question");
   await run.do("close");
   await assertEnded(run);
 }
@@ -908,7 +941,10 @@ async function pickerDoesNotHideAnotherSaveFromClose() {
   await run.do("close");
   await until(async () => (await run.do("title")).startsWith("Saving"), "The close did not wait for the save");
   assert.match(await run.do("heading"), /Couldn’t read/, "The window closed with a save pending");
+  await run.do("close");
+  assert.deepEqual((await run.dialog()).buttons, ["Wait", "Close anyway"], "A picker blocked the close question");
   await run.do("releaseRecoverySave");
+  await run.line("DIALOG-CLOSED");
   await until(async () => !(await run.do("title")).startsWith("Saving"), "The title stayed on Saving");
   await run.do("close");
   await assertEnded(run);
@@ -931,6 +967,61 @@ async function theChosenFolderIsASaveAgain() {
   await assertEnded(run);
 }
 
+async function pendingCloseReview(order = "close-first") {
+  newWorkspace();
+  writeFileSync(path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml"), "workspace = \n");
+  const run = await startWorking({ ROLECALL_TEST_CLOSE_REVIEW: order, ROLECALL_TEST_RECOVERY: "1", VISUAL: "true" });
+  if (order === "editor-first") {
+    await run.do("recoveryEdit");
+    await run.line("EDITOR-DIALOG");
+    await delay(1100);
+  }
+  await run.do("holdRecoverySave");
+  await run.do("close");
+  await until(async () => (await run.do("title")).startsWith("Saving"), "Close did not wait for the save");
+  await run.do("close");
+  await run.line("CLOSE-REVIEW");
+  return run;
+}
+
+async function aCloseQuestionKeepsOtherDialogsOut() {
+  const run = await pendingCloseReview();
+  await run.do("askAboutLink");
+  const edit = await run.do("requestEditor");
+  const pick = await run.do("duplicateRecoveryChoose");
+  assert.deepEqual(["LINK-DIALOG", "EDITOR-DIALOG", "FOLDER-DIALOG"].filter(name => run.has(name)), []);
+  assert.match(edit, /Could not confirm the Editor command/);
+  assert.match(pick, /question open/);
+  await run.do("releaseRecoverySave");
+  await run.line("CLOSE-ABORTED");
+  await run.do("close");
+  await assertEnded(run);
+}
+
+async function anImmediateClickAfterCloseDoesNotApprove() {
+  const run = await pendingCloseReview();
+  await run.do("releaseRecoverySave");
+  await run.line("CLOSE-ABORTED");
+  const edit = await run.do("requestEditor");
+  assert.equal(run.all("EDITOR-DIALOG").length, 2, "An immediate Approve did not repeat the question");
+  assert.match(edit, /cancelled/);
+  await run.do("close");
+  await assertEnded(run);
+}
+
+// A close question covers an Editor question that has already been open for a second.
+// The save finishes just before the click, uncovering Approve.
+async function uncoveringTheEditorDoesNotApprove() {
+  const run = await pendingCloseReview("editor-first");
+  await run.do("releaseRecoverySave");
+  await run.line("CLOSE-ABORTED");
+  await until(async () => /Opening config\.toml|Opening the Editor was cancelled/.test(await run.do("text")), "No Editor answer");
+  assert.equal(run.all("EDITOR-DIALOG").length, 2, "The uncovered Editor question did not repeat");
+  assert.match(await run.do("text"), /Opening the Editor was cancelled/);
+  await run.do("close");
+  await assertEnded(run);
+}
+
 async function aFinishedLateWriteStillGetsReloadReview() {
   const workspace = newWorkspace();
   const config = path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml");
@@ -939,6 +1030,10 @@ async function aFinishedLateWriteStillGetsReloadReview() {
   writeFileSync(config, `workspace = ${JSON.stringify(workspace)}\n`);
   await run.do("retryWithLateWrite");
   await run.line("LATE-WRITE-REVIEW");
+  await run.do("askAboutLink");
+  await delay(500);
+  assert.ok(!run.has("LINK-DIALOG"), "A link opened over the reload question");
+  await run.do("confirmReload");
   await until(async () => (await run.do("heading")) === "Today", "Today did not load after reviewing a late save");
   await run.do("close");
   await assertEnded(run);
@@ -1312,9 +1407,10 @@ async function theRolecallCommandOpensTheApp() {
 async function main() {
   checkProfile(); // Immediately after the smoke test closed normally.
   const only = process.env.ROLECALL_TEST_ONLY; // for working on one case
-  for (const test of [nativeActionsRefuseBadMessagesAndFollowHTTPS, recoveringTheWorkspaceReloadsTheWindow,
-    closingWithThePickerOpenEndsItsWait, pickerDoesNotHideAnotherSaveFromClose,
-    theChosenFolderIsASaveAgain, aFinishedLateWriteStillGetsReloadReview, theRolecallCommandOpensTheApp,
+  for (const test of [aProxyFailureStopsBeforeSignIn, nativeActionsRefuseBadMessagesAndFollowHTTPS, recoveringTheWorkspaceReloadsTheWindow,
+    closingWithTheEditorQuestionOpenEndsItsWait, aLinkQuestionWaitsForTheEditorQuestion, closingWithThePickerOpenEndsItsWait, pickerDoesNotHideAnotherSaveFromClose,
+    theChosenFolderIsASaveAgain, aCloseQuestionKeepsOtherDialogsOut, anImmediateClickAfterCloseDoesNotApprove,
+    uncoveringTheEditorDoesNotApprove, aFinishedLateWriteStillGetsReloadReview, theRolecallCommandOpensTheApp,
     theFirstRunCreatesAWorkspace, aMissingWorkspaceIsReplaced, openingTwiceShowsTheFirstWindow,
     openingAgainWhileStartingSaysSo, closingTheStartingNoticeEndsRolecall,
     openingAgainAsksNothingOfASaveQuestion, openingAgainBehindAMessageStartsNothing,

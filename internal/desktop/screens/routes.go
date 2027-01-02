@@ -19,6 +19,8 @@ var staticFiles embed.FS
 
 // app is what every page needs.
 type app struct {
+	backupPicks sync.Map // field ID to last native selection for this Workspace session
+
 	reminders  reminderList
 	workspace  *store.Store
 	jobsPrefix string // filepath.Join(workspace.Root(), "jobs") + separator, for fast id()

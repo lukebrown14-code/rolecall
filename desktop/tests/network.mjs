@@ -14,12 +14,24 @@ const { origin, control } = JSON.parse(await readFile(process.argv[2], "utf8"));
 const types = log.constants.logEventTypes;
 const requests = [];
 const connections = [];
-for (const { type, params } of log.events) {
+const proxyAttempts = new Set();
+let refused = 0;
+for (const { type, params, source, phase } of log.events) {
   if (type === types.URL_REQUEST_START_JOB && params?.url) requests.push(URL.parse(params.url)?.origin);
-  if (type === types.TCP_CONNECT_ATTEMPT && params?.address) connections.push(params.address);
+  if (type === types.TCP_CONNECT_ATTEMPT && params?.address) {
+    // The WebRTC check must reach only the dead proxy and get a refusal.
+    if (params.address === "127.0.0.1:1") proxyAttempts.add(source.id);
+    else connections.push(params.address);
+  }
+  if (type === types.TCP_CONNECT && phase === log.constants.logEventPhase.PHASE_END && proxyAttempts.has(source.id)) {
+    assert.equal(params?.net_error, log.constants.netError.ERR_CONNECTION_REFUSED, "The proxy did not refuse the connection");
+    proxyAttempts.delete(source.id);
+    refused++;
+  }
   // Chromium checks IPv6 routing with UDP connect(), which sends no packet.
   assert.notEqual(type, types.UDP_BYTES_SENT, "Chromium sent a UDP datagram");
 }
+assert.ok(refused > 0 && !proxyAttempts.size, "Missing proxy refusal");
 assert.ok(requests.includes(origin) && connections.includes(new URL(origin).host), "Missing server traffic");
 assert.deepEqual(requests.filter((url) => url !== origin), [control], "Expected only the deliberate extra request");
 assert.deepEqual(connections.filter((address) => address !== new URL(origin).host), [new URL(control).host]);

@@ -46,6 +46,9 @@ dialog.showMessageBox = async (...args) => {
 };
 
 if (process.env.ROLECALL_TEST_NATIVE_DONE) {
+  let shown = "";
+  let editorPart = 0;
+  let retry;
   shell.openExternal = async (url) => {
     if (url.endsWith("/browser-failure")) throw new Error("browser unavailable");
     console.log("EXTERNAL " + url);
@@ -53,6 +56,27 @@ if (process.env.ROLECALL_TEST_NATIVE_DONE) {
   shell.showItemInFolder = (file) => console.log("REVEAL " + file);
   clipboard.writeText = (text) => console.log("COPIED " + text);
   dialog.showMessageBox = async (_window, options) => {
+    if (options.message.includes("Editor command")) {
+      const assert = require("node:assert/strict");
+      assert.equal(options.defaultId, 0);
+      assert.equal(options.cancelId, 0);
+      assert.equal(options.buttons[0], "Cancel");
+      const part = options.detail.replaceAll("\n", "");
+      if (part === '"code"') return { response: options.defaultId };
+      // Try Next and Approve immediately, then take time to read the same part.
+      if (!retry) {
+        retry = options;
+        return { response: 1 };
+      }
+      assert.deepEqual(options, retry);
+      retry = undefined;
+      await delay(1100);
+      shown += part;
+      // The 600 characters and both quotes span four dialogs.
+      assert.equal(options.buttons[1], ++editorPart === 4 ? "Approve" : "Next");
+      if (options.buttons[1] === "Approve") assert.equal(shown, '"code ' + "x".repeat(591) + ' END"');
+      return { response: 1 };
+    }
     if (options.buttons.includes("Copy address")) {
       console.log("LINK-MESSAGE " + (options.message.includes("https") ? "https" : "browser"));
       return { response: options.buttons.indexOf("Copy address") };
@@ -76,6 +100,13 @@ if (process.env.ROLECALL_TEST_NATIVE_DONE) {
   };
 }
 
+if (process.env.ROLECALL_TEST_PENDING_EDITOR) {
+  dialog.showMessageBox = () => {
+    console.log("EDITOR-DIALOG");
+    return new Promise(() => {});
+  };
+}
+
 if (process.env.ROLECALL_TEST_PENDING_PICK) {
   dialog.showOpenDialog = () => {
     console.log("FOLDER-DIALOG");
@@ -90,11 +121,40 @@ if (process.env.ROLECALL_TEST_CHOSEN_FOLDER) {
   });
 }
 
-if (process.env.ROLECALL_TEST_LATE_WRITE) {
-  dialog.showMessageBox = async (_window, { buttons }) => {
-    const response = buttons.indexOf("Reload Workspace");
-    if (response >= 0) console.log("LATE-WRITE-REVIEW");
-    return { response: Math.max(response, 0) };
+if (process.env.ROLECALL_TEST_LATE_WRITE || process.env.ROLECALL_TEST_CLOSE_REVIEW) {
+  dialog.showOpenDialog = async () => {
+    console.log("FOLDER-DIALOG");
+    return { canceled: true };
+  };
+  let first = true;
+  const closeAborted = Promise.withResolvers();
+  dialog.showMessageBox = async (_window, { buttons, signal }) => {
+    if (buttons.includes("Reload Workspace")) {
+      console.log("LATE-WRITE-REVIEW");
+      return new Promise(resolve => {
+        commands.confirmReload = () => resolve({ response: 1 });
+      });
+    }
+    if (buttons.includes("Close anyway")) {
+      console.log("CLOSE-REVIEW");
+      return new Promise(resolve => signal.addEventListener("abort", () => {
+        console.log("CLOSE-ABORTED");
+        resolve({ response: 0 });
+        closeAborted.resolve();
+      }, { once: true }));
+    }
+    if (buttons.includes("Approve")) {
+      console.log("EDITOR-DIALOG");
+      if (first && process.env.ROLECALL_TEST_CLOSE_REVIEW === "editor-first") {
+        await closeAborted.promise;
+        await delay(150);
+      }
+      const response = first ? 1 : 0;
+      first = false;
+      return { response };
+    }
+    console.log("LINK-DIALOG");
+    return { response: 0 };
   };
 }
 
@@ -330,6 +390,8 @@ const commands = {
   },
   recoveryRetry: (window) => window.webContents.executeJavaScript(
     'void document.querySelector(\'[hx-post$="/recovery/retry"]\').click()'),
+  requestEditor: (window) => window.webContents.executeJavaScript(
+    'fetch("files/edit?kind=config", { method: "POST", headers: JSON.parse(document.body.getAttribute("hx-headers")) }).then((res) => res.text())'),
   duplicateRecoveryChoose: (window) => window.webContents.executeJavaScript(
     'fetch("recovery/choose", { method: "POST", headers: JSON.parse(document.body.getAttribute("hx-headers")) }).then((res) => res.text())'),
   async holdRecoverySave(window) {
@@ -342,6 +404,8 @@ const commands = {
       void inPage(window, 'void fetch("held-save", { method: "POST" })');
     });
   },
+  recoveryEdit: (window) => window.webContents.executeJavaScript(
+    `void document.querySelector('[hx-post*="/files/edit?"]').click()`),
   recoveryChoose: (window) => window.webContents.executeJavaScript(
     'void document.querySelector(\'[hx-post$="/recovery/choose"]\').click()'),
   title: (window) => window.getTitle(),
@@ -577,6 +641,18 @@ app.on("browser-window-created", (_event, window) => {
     }
     if (process.env.ROLECALL_TEST_CLOSE_NOTICE) window.once("ready-to-show", () => window.close());
     return console.log(`NOTICE ${title}`);
+  }
+  if (process.env.ROLECALL_TEST_PROXY_FAILURE) {
+    const { session } = window.webContents;
+    session.setProxy = async () => {
+      await delay(100);
+      throw new Error("Proxy unavailable");
+    };
+    const fetch = session.fetch.bind(session);
+    session.fetch = (...args) => {
+      console.log("SIGN-IN");
+      return fetch(...args);
+    };
   }
   if (worked) return;
   worked = true;

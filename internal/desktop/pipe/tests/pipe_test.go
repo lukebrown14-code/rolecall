@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/desktop/pipe"
 )
 
@@ -215,7 +216,7 @@ func TestClosingThePageOrPipeEndsThePicker(t *testing.T) {
 
 func TestMalformedPickerReplyFailsThePipe(t *testing.T) {
 	for _, fields := range []string{`"path":null`, `"path":23`, `"path":"relative/path"`,
-		`"path":"\u0000"`, `"error":null`, `"unexpected":"value"`} {
+		`"path":"\u0000"`, `"error":null`, `"unexpected":"value"`, `"approved":true`} {
 		t.Run(fields, func(t *testing.T) {
 			p := connect(t)
 			picking := p.pick(t.Context(), "Choose Workspace", "")
@@ -255,5 +256,37 @@ func TestSetAppearanceSendsTheChosenMode(t *testing.T) {
 		if err := p.pipe.SetAppearance(mode); err == nil {
 			t.Errorf("SetAppearance(%q) succeeded, want refusal", mode)
 		}
+	}
+}
+
+func TestEditorRequiresExplicitNativeYes(t *testing.T) {
+	// The longest allowed command must arrive whole, including both quotes.
+	command := "code " + strings.Repeat("x", 591) + " END"
+	if err := config.CheckEditor(command); err != nil {
+		t.Fatal(err)
+	}
+	for _, answer := range []string{"", `,"approved":true`} {
+		p := connect(t)
+		done := make(chan bool, 1)
+		go func() {
+			approved, err := p.pipe.ConfirmEditor(context.Background(), config.EditorPrompt(command), "42")
+			done <- approved && err == nil
+		}()
+		p.hears(`{"type":"request","id":1,"action":"confirm_editor","request_id":"42","command":"\"` + command + `\""}`)
+		p.says(`{"type":"reply","id":1` + answer + `}`)
+		if <-done != (answer != "") {
+			t.Fatal("incorrect approval", answer)
+		}
+	}
+}
+
+func TestEditorRejectsMalformedApproval(t *testing.T) {
+	p := connect(t)
+	done := make(chan error, 1)
+	go func() { _, err := p.pipe.ConfirmEditor(t.Context(), "code", ""); done <- err }()
+	p.hears(`{"type":"request","id":1,"action":"confirm_editor","command":"code"}`)
+	p.says(`{"type":"reply","id":1,"approved":"yes"}`)
+	if result(t, done) == nil || p.pipe.Err() == nil {
+		t.Fatal("accepted malformed approval")
 	}
 }

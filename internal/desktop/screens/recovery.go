@@ -365,8 +365,8 @@ func (rc *recoveryController) editConfig(w http.ResponseWriter, r *http.Request)
 	}
 	cfg, _ := rc.helper.machineConfig()
 	line, _ := strconv.Atoi(r.URL.Query().Get(fieldLine))
-	rc.helper.startEditor(say, cfg.Editor, file, func() (tracker.Command, error) {
-		return tracker.EditFile(cfg.Editor, file, line), nil
+	rc.helper.startEditor(w, r, say, cfg.Editor, file, func(editor string) (tracker.Command, error) {
+		return tracker.EditFile(editor, file, line), nil
 	})
 }
 

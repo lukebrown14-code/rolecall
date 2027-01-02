@@ -230,7 +230,7 @@ function guardSaves(window, origin) {
 
   async function ask() {
     const { signal } = answered;
-    const { response } = await dialog.showMessageBox(window, {
+    const { response } = await askAboutSave(window, {
       type: "question",
       title: "Rolecall",
       message: "Rolecall is still saving your change.",
@@ -341,6 +341,22 @@ async function openExternal(raw) {
   }
 }
 
+// A page can ask only one question at a time. A close must still be able
+// to ask, even during a reload review, so count both until they settle.
+let questionOpen = false;
+let saveQuestions = 0;
+let lastSaveQuestionClosed = 0;
+
+async function askAboutSave(window, options) {
+  saveQuestions++;
+  try {
+    return await dialog.showMessageBox(window, options);
+  } finally {
+    saveQuestions--;
+    lastSaveQuestionClosed = performance.now();
+  }
+}
+
 const maxPageLinkLength = 8000;
 const maxHostLength = 253; // the longest name DNS allows
 
@@ -381,7 +397,7 @@ async function showPageLink(window, raw, confirm, refuse, signal) {
   }
 
   const result = tooLong ? { error: "This link is too long to open." } : await openExternal(raw);
-  if (!result.error || signal.aborted || window.isDestroyed()) return;
+  if (!result.error || saveQuestions || signal.aborted || window.isDestroyed()) return;
   if (confirm && (!url || tooLong)) refuse();
   const { response } = await dialog.showMessageBox(window, {
     type: "info",
@@ -436,7 +452,6 @@ function openWindow(origin, hold, sessionEnded, linkSignal) {
   // Only input delivered by Electron can authorize an external navigation.
   let inputExpires = 0;
   let refusals = 0;
-  let linkPending = false;
   const recordInput = () => {
     inputExpires = performance.now() + 1000;
     refusals = 0;
@@ -452,17 +467,17 @@ function openWindow(origin, hold, sessionEnded, linkSignal) {
   });
   contents.on("did-navigate", () => { inputExpires = 0; });
   const openFromPage = async (url) => {
-    if (linkPending || linkSignal.aborted) return;
+    if (questionOpen || saveQuestions || linkSignal.aborted) return;
     const confirm = performance.now() >= inputExpires;
     inputExpires = 0;
     if (confirm && refusals >= 2) return;
-    linkPending = true;
+    questionOpen = true;
     try {
       await showPageLink(window, url, confirm, () => { refusals++; }, linkSignal);
     } catch {
       // The window may close while the message is opening.
     } finally {
-      linkPending = false;
+      questionOpen = false;
     }
   };
 
@@ -527,11 +542,11 @@ function startDesktop() {
   let stopping = false;
   let failure; // settles when the Owner closes the message about what went wrong
   let signIn;
+  let networkReady;
   let window;
   let saves;
   let queuedReload;
   let cancelPick;
-  let pickerOpen = false;
   let notice; // says that Rolecall is starting or closing, while it has no window
   let reopen; // the arguments to open again with, asked for while this one was closing
   let childErrors = "";
@@ -657,6 +672,7 @@ function startDesktop() {
   };
 
   async function redeemSignIn(url) {
+    await networkReady;
     // A failed Chromium navigation can log its full URL. Use the window's
     // in-memory session to sign in, then navigate to the address without the token.
     const response = await window.webContents.session.fetch(url.href, {
@@ -678,7 +694,7 @@ function startDesktop() {
 
   async function confirmReload(reload) {
     try {
-      const { response } = await dialog.showMessageBox(window, {
+      const { response } = await askAboutSave(window, {
         type: "question",
         title: "Rolecall",
         message: "Your Workspace has changed.",
@@ -750,21 +766,53 @@ function startDesktop() {
     if (!textValue(message.title) || (Object.hasOwn(message, "initial") && !folderPath(message.initial))) {
       return { error: "Invalid folder picker options." };
     }
-    if (pickerOpen) return { error: "Rolecall already has a folder picker open." };
-    pickerOpen = true;
+    return ownerDialog(message, () => pickFolder(window, message));
+  }
+
+  async function ownerDialog(message, open) {
+    if (saveQuestions) return { error: "Rolecall already has a question open." };
+    if (questionOpen) return { error: "Rolecall already has a folder picker open." };
+    questionOpen = true;
     const id = Number(message.request_id);
     saves.setPicking(id, true);
-    const dialogResult = pickFolder(window, message).finally(() => { pickerOpen = false; });
+    const dialogResult = open().finally(() => { questionOpen = false; });
     const lostWindow = new Promise((resolve) => {
-      cancelPick = () => resolve({ error: "The Rolecall window closed while choosing a folder." });
+      cancelPick = () => resolve({ error: "The Rolecall window closed during the dialog." });
     });
     try {
       const result = await Promise.race([dialogResult, lostWindow]);
-      if (result.path) saves.setPicking(id, false);
+      if (result.path || result.approved) saves.setPicking(id, false);
       return result;
     } finally {
       cancelPick = undefined;
     }
+  }
+
+  // Keep every character visible even on systems that clip long native messages.
+  // Go sends quoted, printable ASCII. Only the last part offers approval.
+  async function confirmEditor(command) {
+    if (!textValue(command) || /[^ -~]/.test(command)) return { error: "Cannot review this Editor command." };
+    const parts = command.match(/.{1,160}/g);
+    for (const [i, part] of parts.entries()) {
+      const last = i === parts.length - 1;
+      const options = {
+        type: "warning", title: "Rolecall", defaultId: 0, cancelId: 0,
+        message: `Editor command (${i + 1} of ${parts.length}, escaped)\n` +
+          (last ? "Allow Rolecall to run this command until it changes?" : "Review the entire command before approving."),
+        detail: part.match(/.{1,32}/g).join("\n"),
+        buttons: ["Cancel", last ? "Approve" : "Next"],
+      };
+      // A save question can cover this one. Give the Owner a full second
+      // after it becomes visible again. Cancel always works.
+      for (;;) {
+        if (saveQuestions) return {};
+        const opened = performance.now();
+        const { response } = await dialog.showMessageBox(window, options);
+        if (response !== 1 || window.isDestroyed() || saveQuestions) return {};
+        if (performance.now() - Math.max(opened, lastSaveQuestionClosed) >= 1000) break;
+      }
+    }
+    return { approved: true };
   }
 
   async function nativeAction(message) {
@@ -776,6 +824,11 @@ function startDesktop() {
         (typeof message.request_id !== "string" || !/^[1-9][0-9]*$/.test(message.request_id) ||
          !Number.isSafeInteger(Number(message.request_id)))) return { error: "Invalid browser request ID." };
     switch (message.action) {
+      case "confirm_editor":
+        if (fields(message, [...request, "command"], ["request_id"])) {
+          return ownerDialog(message, () => confirmEditor(message.command));
+        }
+        break;
       case "pick_folder":
         if (fields(message, [...request, "title"], ["initial", "request_id"])) return chooseFolder(message);
         break;
@@ -833,6 +886,13 @@ function startDesktop() {
         expected = "request";
         const linkMessages = new AbortController();
         window = openWindow(signIn.origin, hold, finish, linkMessages.signal);
+        // WebRTC TCP does not go through webRequest. Only Go's exact address
+        // may connect directly, even on loopback. Keep UDP disabled as well.
+        networkReady = window.webContents.session.setProxy({
+          mode: "fixed_servers",
+          proxyRules: "http://127.0.0.1:1",
+          proxyBypassRules: `<-loopback>;${signIn.host}`,
+        });
         saves = guardSaves(window, signIn.origin);
         Object.assign(window, saves, {
           giveUp() {
