@@ -70,7 +70,7 @@ Xvfb and AppArmor user namespace restrictions enabled. Supply two packages of
 that VM's architecture in ascending version order. The test checks both installed
 binaries' fuses, data preservation and the installed app's renderer isolation.
 
-On a clean Debian or Ubuntu container, add `--package-only` before the two paths.
+In a clean Debian or Ubuntu container, run `apt-get update` first. Add `--package-only` before the two paths.
 This checks the installed files and compares the fictional Workspace, backup, settings
 and old home-folder install after installation, upgrade, removal and purge.
 

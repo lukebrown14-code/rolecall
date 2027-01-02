@@ -39,6 +39,10 @@ app_id="dev.rolecall.Rolecall"
 fail() { echo "rolecall install: $*" >&2; exit 1; }
 
 download() {
+  # A Linux mirror may already have supplied the manifest for package selection.
+  if [ "$2" = "$tmp/checksums.txt" ] && [ -f "$2" ]; then
+    return 0
+  fi
   if command -v curl >/dev/null 2>&1; then
     curl -fsSL -o "$2" "$1"
   elif command -v wget >/dev/null 2>&1; then
@@ -438,7 +442,7 @@ main() {
 
   echo "Downloading $archive ($version)..."
   download "$base/$archive" "$tmp/$archive" || fail "could not download $base/$archive"
-  [ -f "$tmp/checksums.txt" ] || download "$base/checksums.txt" "$tmp/checksums.txt" || fail "could not download checksums.txt"
+  download "$base/checksums.txt" "$tmp/checksums.txt" || fail "could not download checksums.txt"
 
   verify_signature || true
 
