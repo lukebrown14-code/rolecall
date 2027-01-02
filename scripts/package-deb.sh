@@ -49,17 +49,18 @@ node "$scratch/npm/tests/fuses.mjs" "$install/rolecall-desktop"
 
 mkdir -p "$app"
 cp desktop/main.js desktop/menu.js "$app/"
-node -e 'const fs = require("node:fs"); const [src, dest, version] = process.argv.slice(1);
+node -e 'const fs = require("node:fs"); const [src, dest, version, desktopName] = process.argv.slice(1);
 const { name, main } = JSON.parse(fs.readFileSync(src));
-fs.writeFileSync(dest, JSON.stringify({ name, main, version }) + "\n");' \
-    desktop/package.json "$app/package.json" "$version"
+fs.writeFileSync(dest, JSON.stringify({ name, main, version, desktopName }) + "\n");' \
+    desktop/package.json "$app/package.json" "$version" dev.rolecall.Rolecall.desktop
 CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -tags nogui \
     -ldflags "-s -w -X main.version=v$version" -o "$install/rolecall" ./cmd/rolecall
 scripts/stage-plugin.sh "$install"
 cp LICENSE "$docs/copyright"
 mv "$install/LICENSE" "$install/LICENSES.chromium.html" "$docs/"
 ln -s /opt/rolecall/rolecall "$root/usr/bin/rolecall"
-sed 's|^Exec=.*|Exec=/opt/rolecall/rolecall-desktop|' "$assets/dev.rolecall.Rolecall.desktop" \
+sed -e 's|^Exec=.*|Exec=/opt/rolecall/rolecall-desktop|' \
+    -e 's|^StartupWMClass=.*|StartupWMClass=rolecall-desktop|' "$assets/dev.rolecall.Rolecall.desktop" \
     > "$root/usr/share/applications/dev.rolecall.Rolecall.desktop"
 cp "$assets/dev.rolecall.Rolecall.svg" "$root/usr/share/icons/hicolor/scalable/apps/"
 install -m 644 "$assets/deb/rolecall" "$root/etc/apparmor.d/rolecall"

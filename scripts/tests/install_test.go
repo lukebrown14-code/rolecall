@@ -1,13 +1,16 @@
 package scripts_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
@@ -63,7 +66,21 @@ func (e *installEnv) publish(name string, content []byte) {
 
 func (e *installEnv) run(extra ...string) (string, error) {
 	e.t.Helper()
+	return e.runWithInput("", extra...)
+}
+
+func (e *installEnv) runWithInput(input string, extra ...string) (string, error) {
+	e.t.Helper()
 	cmd := exec.Command("sh", "../install.sh")
+	if input != "" && runtime.GOOS == "linux" {
+		cmd = exec.Command("setsid", "--wait", "sh", "../install.sh")
+	}
+	return e.runCommand(cmd, input, extra...)
+}
+
+func (e *installEnv) runCommand(cmd *exec.Cmd, input string, extra ...string) (string, error) {
+	e.t.Helper()
+	cmd.Stdin = strings.NewReader(input)
 	cmd.Env = append(os.Environ(),
 		"PATH="+e.stubs+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"HOME="+e.home,
@@ -734,5 +751,108 @@ func TestInstallLinuxV1RefusesUnsignedOrDamagedDeb(t *testing.T) {
 				t.Fatalf("want refusal before sudo with %q, got %v\n%s", want, err, out)
 			}
 		})
+	}
+}
+
+func TestInstallUnversionedLinuxMirror(t *testing.T) {
+	for _, tc := range []struct {
+		name, distro string
+		deb, wantDeb bool
+	}{
+		{"old Fedora mirror", "fedora", false, false},
+		{"Debian package preferred", "debian", true, true},
+		{"V1 mirror on Fedora", "fedora", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newInstallEnv(t, "Linux", "x86_64")
+			e.linuxRelease(tc.distro, "13")
+			e.tarball("rolecall_linux_amd64.tar.gz")
+			if tc.deb {
+				e.publish("rolecall_linux_amd64.deb", []byte("fake package"))
+				e.publish("checksums.txt.sigstore.json", []byte("{}"))
+			}
+			e.stub("cosign", "exit 0")
+			e.stub("apt-get", "exit 99")
+			e.stub("sudo", `test "${3##*/}" = rolecall_linux_amd64.deb && touch "$HOME/apt-called"`)
+			out, err := e.run("ROLECALL_VERSION=")
+			if tc.deb && !tc.wantDeb {
+				if err == nil || !strings.Contains(out, "desktop window has no package") {
+					t.Fatalf("want V1 refusal, got %v\n%s", err, out)
+				}
+			} else if err != nil {
+				t.Fatalf("install failed: %v\n%s", err, out)
+			}
+			if exists(filepath.Join(e.home, "apt-called")) != tc.wantDeb ||
+				exists(filepath.Join(e.home, ".local", "bin", "rolecall")) != !tc.deb {
+				t.Fatalf("wrong package selection\n%s", out)
+			}
+		})
+	}
+}
+
+func TestInstallDebWarnsAboutLegacyEntriesAndPassesStdin(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.linuxRelease("ubuntu", "24.04")
+	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo desktop", desktopFiles)
+	if out, err := e.run(); err != nil {
+		t.Fatalf("install 0.x: %v\n%s", err, out)
+	}
+	oldBin := filepath.Join(e.home, ".local", "bin", "rolecall")
+	oldLauncher := filepath.Join(e.home, ".local", "share", "applications", "dev.rolecall.Rolecall.desktop")
+	beforeLink, err := os.Readlink(oldBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeLauncher, err := os.ReadFile(oldLauncher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.publish("rolecall_linux_amd64.deb", []byte("fake package"))
+	e.publish("checksums.txt.sigstore.json", []byte("{}"))
+	e.stub("cosign", "exit 0")
+	e.stub("apt-get", "exit 99")
+	e.stub("sudo", `if [ -t 0 ]; then exit 0; fi
+		read -r answer && test "$answer" = "yes" && touch "$HOME/apt-read-stdin"`)
+	out, err := e.runWithInput("yes\n", "ROLECALL_VERSION=v1.0.0", "XDG_DATA_HOME=")
+	if err != nil {
+		t.Fatalf("install V1: %v\n%s", err, out)
+	}
+	if runtime.GOOS == "linux" && !exists(filepath.Join(e.home, "apt-read-stdin")) {
+		t.Fatal("apt did not receive the fallback stdin")
+	}
+	for _, path := range []string{oldLauncher, oldBin, "/usr/bin/rolecall", "/usr/share/applications/dev.rolecall.Rolecall.desktop"} {
+		if !strings.Contains(out, path) {
+			t.Errorf("missing warning path %s\n%s", path, out)
+		}
+	}
+	afterLauncher, err := os.ReadFile(oldLauncher)
+	if err != nil || string(afterLauncher) != string(beforeLauncher) {
+		t.Fatalf("legacy launcher changed: %v", err)
+	}
+	if afterLink, err := os.Readlink(oldBin); err != nil || afterLink != beforeLink {
+		t.Fatalf("legacy symlink changed: %v", err)
+	}
+}
+
+func TestInstallDebReadsAptPromptFromTerminal(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires util-linux script")
+	}
+	if _, err := exec.LookPath("script"); err != nil {
+		t.Skip("requires util-linux script")
+	}
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.linuxRelease("ubuntu", "24.04")
+	e.publish("rolecall_linux_amd64.deb", []byte("fake package"))
+	e.publish("checksums.txt.sigstore.json", []byte("{}"))
+	e.stub("cosign", "exit 0")
+	e.stub("apt-get", "exit 99")
+	e.stub("sudo", `test -t 0 && touch "$HOME/apt-has-terminal"`)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "script", "-qec", "cat ../install.sh | sh", "/dev/null")
+	out, err := e.runCommand(cmd, "", "ROLECALL_VERSION=v1.0.0")
+	if err != nil || !exists(filepath.Join(e.home, "apt-has-terminal")) {
+		t.Fatalf("apt must receive the controlling terminal through a piped install: %v\n%s", err, out)
 	}
 }
