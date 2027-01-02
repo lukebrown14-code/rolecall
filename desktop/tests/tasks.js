@@ -665,8 +665,7 @@ async function switchingTheWorkspaceAsksFirst() {
   const questions = [];
   dialog.showOpenDialog = async () => {
     picks++;
-    // Something is typed after all, before the page goes.
-    await contents.insertText("z");
+    await type(editor, "z"); // something is typed after all, before the page goes
     return { canceled: false, filePaths: [other] };
   };
   dialog.showMessageBox = async (_window, options) => {
@@ -680,8 +679,7 @@ async function switchingTheWorkspaceAsksFirst() {
     assert.equal(picks, 0, "The folder picker opened before the answer");
     await click(switchButton);
     await asks("The second time, nothing was asked");
-    await inPage(`void (window.old = true, document.getElementById("leave").addEventListener("close",
-      () => setTimeout(() => document.querySelector("${editor}").focus())))`);
+    await inPage("void (window.old = true)");
     await click('#leave [value="leave"]');
     await until(() => questions.length, "What was typed since was dropped without asking");
     assert.match(questions[0].detail, /typed on this page has not been saved/);
@@ -718,7 +716,12 @@ async function aDraftStaysWithItsApplication() {
   // The next Application was asked for before anything was typed in this one, and comes after.
   const row = await inPage('document.querySelector("#rows .queue-row:not([aria-current])").id');
   const next = await hold(`*app=${encodeURIComponent(row.replace("row-", ""))}*`);
-  await click(`[id="${row}"]`);
+  await ready(`(() => {
+    const row = document.getElementById("${row}");
+    if (!row?.["htmx-internal-data"]?.boosted) return false; // a live refresh has just drawn it
+    row.click();
+    return true;
+  })()`, "The next Application could not be chosen");
   await next.sent();
   const here = await company();
   await type(newEvent("title"), "Typed too late");
@@ -766,8 +769,11 @@ async function aChoicePressedEarlyIsTheOneSaved() {
   assert.equal(await inPage("window.posts"), 0, "A press that cannot be repeated was sent as another");
   await open("settings?page=job-search");
   assert.ok(await inPage(pressed("High")), "A press that cannot be repeated saved another choice");
-  await early("");
-  await ready(pressed("Low"), "Low was not saved");
+  await until(async () => {
+    await early("");
+    await delay(1000);
+    return await inPage(pressed("Low")); // else a live refresh took the button away, so press again
+  }, "Low was not saved");
   await open("settings?page=job-search");
   assert.ok(await inPage(pressed("Low")), "Another choice was saved");
 }

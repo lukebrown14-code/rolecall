@@ -123,7 +123,7 @@
     var homeless = kept.filter(function (form) {
       var drawn = answer.getElementById(form.id);
       if (!drawn || appOf(drawn) !== appOf(form)) {
-        return hasDraft(form);
+        return hasDraft(form) && !choiceBeingSaved(form);
       }
       (form.hasAttribute("data-carry-fields") ? all(drawn, "[id]") : [drawn]).forEach(function (part) {
         part.setAttribute("hx-preserve", "true");
@@ -376,6 +376,11 @@
     return !sending(form);
   }
 
+  // A choice being saved, with no text, holds nothing up. A refusal names its Application.
+  function choiceBeingSaved(form) {
+    return sending(form) && !form.querySelector("textarea, input:not([type=hidden])");
+  }
+
   // The answer to a save draws its form again, so nothing in it can change until then. Its
   // text fields are read-only, which leaves the focus where it is. The rest have no such state.
   function lock(form) {
@@ -427,7 +432,7 @@
     var forms = atStake(control);
     var sent = forms.filter(sending);
     forms = forms.filter(notSending);
-    var typed = sent.find(function (form) { return form.querySelector("textarea, input:not([type=hidden])"); });
+    var typed = sent.find(function (form) { return !choiceBeingSaved(form); });
     if (forms.length) {
       ask(forms, press.bind(null, control));
     } else if (typed && control.hasAttribute("hx-get")) {
