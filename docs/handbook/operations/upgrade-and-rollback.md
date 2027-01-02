@@ -20,30 +20,39 @@ it into a terminal.
 The command needs [Cosign](https://docs.sigstore.dev/cosign/system_config/installation/). Before it
 asks for your administrator password, it checks that:
 
-- Rolecall is installed as that kind of package, and is older than the new version
-- Rolecall and every AI client that uses it are closed
+- Rolecall is installed as that kind of package, and is not newer than the version shown
+- Rolecall and every AI client of yours that uses it are closed
 - the download matches the release's checksum, and this project's release workflow signed that version
 
-If a check fails, or you cancel, the old version stays. The command says why. Two causes need a step
-from you:
+With your password, it checks once more that the installed package has not changed, and that nobody
+else on this computer has Rolecall or an AI client open. It then starts apt or pacman. Do not start
+another install of Rolecall, or open it, in the moment between: nothing can check then. Afterwards
+the command reports success only if every file is right and Rolecall runs and gives the new version.
+
+If a check fails, or you cancel, the old version stays. The command says why, and what is installed
+now. Two causes need a step from you:
 
 - **Another program is installing software.** Wait for it to finish, then run the command again.
 - **A system package is missing or too old.** Update your whole system, with `sudo pacman -Syu` on
   Arch Linux, then run the command again. Arch Linux does not support updating only some packages.
 
-If the install stops partway, for example in a power cut, Rolecall may not open. Your Workspace is not
-part of the package, so it is safe.
+If the install stops partway, for example in a power cut or on a full disk, Rolecall may not open.
+Your Workspace is not part of the package, so it is safe. Free some disk space if it is full, then
+**run the same command again**. It sees what is damaged and installs the package again. First do what
+the package manager asks for, if anything:
 
-- **Ubuntu and Debian:** run the command again. If apt asks for `sudo dpkg --configure -a` first, do that.
-- **Arch Linux:** pacman cannot finish an update that was cut off. Check that no other package manager is
-  running, remove what is left of the program, then [install Rolecall again](../setup/install.md):
+- **Ubuntu and Debian:** apt may ask for `sudo dpkg --configure -a`.
+- **Arch Linux:** after a power cut, pacman may say that it cannot lock its database. Check that no other
+  package manager is running, then remove the lock: `sudo rm /var/lib/pacman/db.lck`. pacman may
+  also ask to remove the record of the unfinished install. Answer yes, and yes to the install after it.
 
-  ```sh
-  sudo rm -f /var/lib/pacman/db.lck
-  sudo rm -rf /var/lib/pacman/local/rolecall-* /usr/lib/rolecall /usr/bin/rolecall \
-    /usr/share/licenses/rolecall /usr/share/applications/dev.rolecall.Rolecall.desktop \
-    /usr/share/icons/hicolor/scalable/apps/dev.rolecall.Rolecall.svg
-  ```
+On Arch Linux, if that record was removed and the install after it stopped too, the command says that no
+package is installed. Download the package and [check it](../setup/install.md#verify-a-download).
+Then install it over the files that were left, which no package owns:
+
+```sh
+sudo pacman -U --overwrite '*rolecall*' ./rolecall_linux_amd64.pkg.tar.zst
+```
 
 If Rolecall cannot tell how it was installed, **Update** gives a command that opens the release page
 instead.

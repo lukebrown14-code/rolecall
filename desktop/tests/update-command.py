@@ -7,6 +7,10 @@ serves NEW as a release from this machine, so nothing is published or downloaded
 and install.sh run as they ship: they reach the stand-in for GitHub through the usual proxy and
 certificate settings, which only this test's own account has. Cosign is a stand-in too, because
 only GitHub can sign a release. The password prompt, apt and pacman are real.
+
+A container needs the capabilities SYS_ADMIN, to mount a small disk, and SYS_PTRACE, so that root
+sees every account's programs. The test removes only what it made. It does not start if Rolecall
+or its account is already there.
 """
 import contextlib
 import fcntl
@@ -63,16 +67,26 @@ class Deb:
         return run("dpkg-deb", "-f", package, "Version").strip().replace("~", "-")
 
     def install(self, package):
-        run("apt-get", "install", "-y", package)
+        run("apt-get", "install", "-y", "--allow-downgrades", package)
+
+    def exists(self):
+        return subprocess.run(["dpkg-query", "-W", "rolecall"], capture_output=True).returncode == 0
 
     def state(self):
         return run("dpkg-query", "-W", "-f=${Status} ${Version}", "rolecall") + run("dpkg", "--audit")
 
+    def recorded(self, version):
+        return version.replace("-", "~")
+
     def working(self, version):
-        return f"install ok installed {version.replace('-', '~')}"
+        return f"install ok installed {self.recorded(version)}"
 
     def remove(self):
-        subprocess.run(["dpkg", "--purge", "rolecall"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if self.exists():
+            run("dpkg", "--purge", "rolecall")
+
+    def fill_the_disk(self, _):
+        """dpkg undoes an install that does not fit."""
 
     @contextlib.contextmanager
     def locked(self):
@@ -105,7 +119,8 @@ class Arch:
     name, file, program = "arch", "pkg.tar.zst", Path("/usr/lib/rolecall/rolecall")
 
     def version(self, package):
-        return run("pacman", "-Qp", package).split()[1].rsplit("-", 1)[0]
+        version = run("pacman", "-Qp", package).split()[1].rsplit("-", 1)[0]
+        return re.sub(r"^([0-9.]+)([a-z])", r"\1-\2", version)
 
     def install(self, package):
         run("pacman", "-U", "--noconfirm", package)
@@ -113,11 +128,36 @@ class Arch:
     def state(self):
         return run("pacman", "-Q", "rolecall").strip() + run("pacman", "-Qkq", "rolecall")
 
+    def exists(self):
+        return subprocess.run(["pacman", "-Q", "rolecall"], capture_output=True).returncode == 0
+
+    def recorded(self, version):
+        return version.replace("-", "", 1) + "-1"
+
     def working(self, version):
-        return f"rolecall {version}-1"
+        return f"rolecall {self.recorded(version)}"
 
     def remove(self):
-        subprocess.run(["pacman", "-R", "--noconfirm", "rolecall"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if self.exists():
+            run("pacman", "-R", "--noconfirm", "rolecall")
+
+    def fill_the_disk(self, cleanup):
+        """pacman looks for space first, but another program can use it up after that."""
+        settings = Path("/etc/pacman.conf")
+        before = settings.read_text()
+        cleanup.callback(settings.write_text, before)
+        settings.write_text(re.sub(r"(?m)^CheckSpace", "#CheckSpace", before))
+
+    def stop_partway(self, package):
+        """Leave what a power cut leaves: some files, and a record that pacman cannot read."""
+        install = subprocess.Popen(["pacman", "-U", "--noconfirm", package], stdout=subprocess.DEVNULL)
+        records = Path("/var/lib/pacman/local")
+        while not any(not (record.parent / "desc").exists() for record in records.glob("rolecall-*/mtree")):
+            assert install.poll() is None, "pacman finished before it could be stopped"
+        time.sleep(0.05)
+        install.kill()
+        install.wait()
+        Path("/var/lib/pacman/db.lck").unlink()
 
     @contextlib.contextmanager
     def locked(self):
@@ -143,7 +183,8 @@ class GitHub:
     """Answers for GitHub's addresses through a proxy on this machine."""
 
     def __init__(self, scratch):
-        self.online, self.files, self.cut = True, {}, None
+        # meanwhile is what happens on this machine while the signature downloads.
+        self.online, self.files, self.cut, self.meanwhile = True, {}, None, None
         key, self.certificate = scratch / "key.pem", scratch / "certificate.pem"
         hosts = ("api.github.com", "github.com", "raw.githubusercontent.com")
         run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=Rolecall test",
@@ -177,6 +218,8 @@ class GitHub:
 
             def do_GET(self):
                 address = "https://" + self.host + self.path
+                if github.meanwhile and address.endswith(".sigstore.json"):
+                    github.meanwhile()
                 body = github.files.get(address)
                 self.send_response(404 if body is None else 200)
                 body = b"" if body is None else body if isinstance(body, bytes) else body.read_bytes()
@@ -207,22 +250,30 @@ class GitHub:
         return base
 
 
+def add_workspace(home, account):
+    """Give account a home folder with fictional records."""
+    workspace = home / ".rolecall/workspace"
+    workspace.parent.mkdir(parents=True)
+    shutil.copytree(SOURCE / "fixtures/old-releases/v0.12-full", workspace, symlinks=True)
+    (home / ".config/rolecall").mkdir(parents=True)
+    (home / ".config/rolecall/config.toml").write_text(f'workspace = "{workspace}"\ntheme = "dark"\n')
+    run("chown", "-R", f"{account}:", home)
+    return workspace
+
+
 class Owner:
     """A new account with fictional records, whose sudo asks for a password."""
 
-    def __init__(self, scratch, github):
+    def __init__(self, scratch, github, cleanup):
         run("useradd", "--create-home", "--shell", "/bin/bash", OWNER)
+        cleanup.callback(subprocess.run, ["userdel", "--remove", OWNER], stderr=subprocess.DEVNULL)
         run("chpasswd", input=f"{OWNER}:{PASSWORD}\n")
+        cleanup.callback(SUDOERS.unlink, missing_ok=True)
         SUDOERS.write_text(f"{OWNER} ALL=(ALL:ALL) ALL\n")
         SUDOERS.chmod(0o440)
         self.account = pwd.getpwnam(OWNER)
         self.home = Path(self.account.pw_dir)
-        self.workspace = self.home / ".rolecall/workspace"
-        self.workspace.parent.mkdir()
-        shutil.copytree(SOURCE / "fixtures/old-releases/v0.12-full", self.workspace, symlinks=True)
-        (self.home / ".config/rolecall").mkdir(parents=True)
-        (self.home / ".config/rolecall/config.toml").write_text(f'workspace = "{self.workspace}"\ntheme = "dark"\n')
-        run("chown", "-R", f"{OWNER}:", self.home)
+        self.workspace = add_workspace(self.home, OWNER)
 
         stand_ins, no_curl = scratch / "bin", scratch / "no-curl"
         stand_ins.mkdir()
@@ -281,14 +332,14 @@ class Owner:
                 seen = len(output)
                 time.sleep(0.3)  # sudo discards what was typed before it turned echo off
                 os.write(terminal, answers.pop(0)[1])
-            elif not answers and PROMPT.search(output[seen:]):
+            elif not answers and (PROMPT.search(output[seen:]) or PROCEED.search(output[seen:])):
                 os.write(terminal, CTRL_C)
                 unexpected = True
         status = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
         os.close(terminal)
         text = output.decode(errors="replace").replace("\r\n", "\n")
         assert not answers, f"never asked {answers}:\n{text}"
-        assert not unexpected, f"asked for the password:\n{text}"
+        assert not unexpected, f"asked for more than expected:\n{text}"
         assert PASSWORD not in text, "the terminal showed the password"
         return status, text
 
@@ -355,14 +406,59 @@ def same(before, after, what):
     raise AssertionError(f"{what} changed: {changed}")
 
 
-def check(system, old, new, scratch):
+@contextlib.contextmanager
+def ai_client(account, *command, **options):
+    """An AI client's Rolecall server, which runs until the client closes it."""
+    with account(*command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, **options) as client:
+        try:
+            deadline = time.monotonic() + 30
+            while b"rolecall\0mcp" not in Path(f"/proc/{client.pid}/cmdline").read_bytes():
+                assert time.monotonic() < deadline, "the AI client's server did not start"
+                time.sleep(0.05)
+            yield client
+            assert client.poll() is None, "the update closed the AI client"
+        finally:
+            client.stdin.close()
+
+
+@contextlib.contextmanager
+def nearly_full_disk(folder):
+    """Put folder on a small disk, and yield what makes room on it."""
+    def mount(size, *options):
+        run("mount", "-t", "tmpfs", "-o", ",".join([f"size={size}m", "mode=755", *options]), "tmpfs", folder)
+
+    used = int(run("du", "-sm", folder).split()[0])
+    with tempfile.TemporaryDirectory() as kept:
+        run("cp", "-a", f"{folder}/.", kept)
+        mount(used + 20)
+        try:
+            run("cp", "-a", f"{kept}/.", folder)
+            # An open file keeps its space after the package manager deletes it.
+            files = [path.open("rb") for path in folder.rglob("*") if path.is_file()]
+
+            def make_room():
+                for file in files:
+                    file.close()
+                mount(used * 3, "remount")
+
+            try:
+                yield make_room
+            finally:
+                for file in files:
+                    file.close()
+        finally:
+            run("umount", "--lazy", folder)  # the kernel can take a moment to let go of a closed program
+
+
+def check(system, old, new, scratch, cleanup):
     github = GitHub(scratch)
-    owner = Owner(scratch, github)
+    owner = Owner(scratch, github, cleanup)
     machine = {"x86_64": "amd64", "aarch64": "arm64"}[os.uname().machine]
     file = f"rolecall_linux_{machine}.{system.file}"
     old_version, new_version = system.version(old), system.version(new)
     tag = f"v{new_version}"
     base = github.release(tag, file, new)
+    cleanup.callback(system.remove)
     system.install(old)
 
     command = update_card(owner, tag)
@@ -378,11 +474,12 @@ def check(system, old, new, scratch):
     home, program = tree(owner.home), tree(system.program.parent)
     right, wrong = (PROMPT, PASSWORD.encode() + b"\n"), (PROMPT, b"not the password\n")
 
-    def refused(name, *wants, answers=(), command=command, env=()):
+    def refused(name, *wants, answers=(), command=command, env=(), script_arrived=True):
         output = ""
         try:
             status, output = owner.paste(command, answers, env)
-            assert status != 0, "the command reported success"
+            # The status of "curl | sh" is that of sh, which has nothing to run without the script.
+            assert status != 0 or not script_arrived, "the command reported success"
             for want in wants:
                 assert want in output, f"missing {want!r}"
             assert system.state() == system.working(old_version), system.state()
@@ -398,13 +495,28 @@ def check(system, old, new, scratch):
         if shutil.which("faillock"):  # Arch stops an account after three wrong passwords
             run("faillock", "--user", OWNER, "--reset")
 
-    still = f"Nothing was changed. Rolecall {system.working(old_version).split()[-1]} is still installed."
+    def updated(name, *wants, answers):
+        status, output = owner.paste(command, answers)
+        assert status == 0 and f"Updated Rolecall to {new_version}" in output, output
+        for want in wants:
+            assert want in output, f"missing {want!r}:\n{output}"
+        assert system.state() == system.working(new_version), system.state()
+        assert run("/usr/bin/rolecall", "--version").strip() == f"rolecall v{new_version}"
+        same(home, tree(owner.home), "the home folder")
+        assert owner.export() == exported
+        print(f"ok: {name}", flush=True)
+
+    def put_old_back():
+        system.install(old)
+        same(program, tree(system.program.parent), "the installed program")
+
+    still = f"This command changed nothing. Rolecall {system.recorded(old_version)} is installed."
     github.online = False
-    refused("no internet", "curl: (", command=f"set -o pipefail; {command}")
+    refused("no internet", "curl: (", script_arrived=False)
     github.online = False
-    refused("no internet, with wget", command=f"set -o pipefail; {with_wget}", env=owner.without_curl)
+    refused("no internet, with wget", "failed", command=with_wget, env=owner.without_curl, script_arrived=False)
     github.cut = "/install.sh"
-    refused("script stops downloading partway", "curl: (", command=f"set -o pipefail; {command}")
+    refused("script stops downloading partway", "curl: (", script_arrived=False)
     github.cut = f"/{file}"
     refused("package stops downloading partway", "could not download", still)
     github.files[base + "checksums.txt"] = f"{'0' * 64}  {file}\n".encode()
@@ -422,31 +534,51 @@ def check(system, old, new, scratch):
     for name, package, more in system.variants(new, scratch):
         github.release(tag, file, package)
         refused(name, "cancelled or could not be installed", still, answers=[right, *more])
-    with owner.start("/usr/bin/rolecall", "mcp", stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as client:
-        try:
-            deadline = time.monotonic() + 30
-            while b"rolecall\0mcp" not in Path(f"/proc/{client.pid}/cmdline").read_bytes():
-                assert time.monotonic() < deadline, "the AI client's server did not start"
-                time.sleep(0.05)
-            refused("an AI client is open", f"still open (process {client.pid})", still)
-            assert client.poll() is None, "the update closed the AI client"
-        finally:
-            client.stdin.close()
+    with ai_client(owner.start, "/usr/bin/rolecall", "mcp") as client:
+        refused("an AI client is open", f"still open (process {client.pid})", still)
+    other = scratch / "other-home"
+    add_workspace(other, "nobody")
+    with ai_client(subprocess.Popen, ["/usr/bin/rolecall", "mcp"], user="nobody", cwd=other,
+                   env={"HOME": str(other), "PATH": "/usr/bin"}) as client:
+        refused("another person's AI client is open", f"maybe for another person (process {client.pid})", still, answers=[right])
 
-    answers = [right] + ([(PROCEED, b"y\n")] if system.name == "arch" else [])
-    status, output = owner.paste(command, answers)
-    assert status == 0 and f"Updated Rolecall to {new_version}" in output, output
+    # Another program updates Rolecall between this command's first look and the password.
+    github.meanwhile = lambda: system.install(new)
+    status, output = owner.paste(command, [right])
+    github.meanwhile = None
+    assert status != 0 and "changed while this command was running" in output, output
+    assert f"This command changed nothing. Rolecall {system.recorded(new_version)} is installed." in output, output
     assert system.state() == system.working(new_version), system.state()
-    assert run("/usr/bin/rolecall", "--version").strip() == f"rolecall v{new_version}"
-    same(home, tree(owner.home), "the home folder")
-    assert owner.export() == exported
-    print(f"ok: updated {old_version} to {new_version}", flush=True)
+    put_old_back()
+    print("ok: installed by another program meanwhile", flush=True)
+
+    install = [right] + ([(PROCEED, b"y\n")] if system.name == "arch" else [])
+    with nearly_full_disk(system.program.parent) as make_room:
+        system.fill_the_disk(cleanup)
+        if system.name == "arch":
+            status, output = owner.paste(command, install)
+            assert status != 0 and "the update did not finish" in output and "Updated Rolecall" not in output, output
+            print("ok: the disk fills up, and the update says that it did not finish", flush=True)
+        else:
+            refused("the disk fills up", "disk has free", still, answers=install)
+        make_room()
+        updated("the same command works after making room", answers=install)
+    put_old_back()
+
+    updated(f"updated {old_version} to {new_version}", answers=install)
+    if system.name == "arch":
+        system.stop_partway(new)
+        remove = re.compile(rb"remove these packages\? \[Y/n\] (\x1b\[\?25h)?$")
+        updated("the same command finishes an install that lost power", "installs it again",
+                answers=[right, (remove, b"y\n"), (PROCEED, b"y\n")])
+    (system.program.parent / "resources/app/main.js").write_text("fictional damage")
+    updated("the same command repairs a damaged copy", "installs it again", answers=install)
 
     # Nothing to do, and no way back to an older version.
     for again, env, want in (
         (command, (), "already installed"),
         (with_wget, owner.without_curl, "already installed"),
-        (command.replace(f"ROLECALL_VERSION='{tag}'", "ROLECALL_VERSION='v0.99.0'"), (), "which is newer than 0.99.0"),
+        (command.replace(f"ROLECALL_VERSION='{tag}'", "ROLECALL_VERSION='v0.99.0'"), (), "is newer than 0.99.0"),
     ):
         _, output = owner.paste(again, env=env)
         assert want in output, output
@@ -469,17 +601,13 @@ def main():
         sys.exit(__doc__)
     old, new = (Path(name).resolve(strict=True) for name in sys.argv[1:])
     system = Deb() if old.suffix == ".deb" else Arch()
-    if system.program.exists() or SUDOERS.exists():
+    accounts = [account.pw_name for account in pwd.getpwall()]
+    if system.exists() or system.program.exists() or SUDOERS.exists() or OWNER in accounts or Path("/home", OWNER).exists():
         sys.exit("Rolecall or this test's account is already on this machine. Use a clean one.")
-    scratch = Path(tempfile.mkdtemp(prefix="rolecall-update-"))
-    scratch.chmod(0o755)
-    try:
-        check(system, old, new, scratch)
-    finally:
-        system.remove()
-        SUDOERS.unlink(missing_ok=True)
-        subprocess.run(["userdel", "--remove", OWNER], stderr=subprocess.DEVNULL)
-        shutil.rmtree(scratch)
+    with contextlib.ExitStack() as cleanup:
+        scratch = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix="rolecall-update-")))
+        scratch.chmod(0o755)
+        check(system, old, new, scratch, cleanup)
 
 
 if __name__ == "__main__":

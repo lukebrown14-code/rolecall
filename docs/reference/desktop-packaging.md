@@ -68,6 +68,9 @@ ROLECALL_SOURCE_DIR="$(git rev-parse --show-toplevel)" makepkg -si
 Without `ROLECALL_SOURCE_DIR`, `makepkg` downloads the tag named by `pkgver`. That only works
 after the tag is published.
 
+Write a preview's `pkgver` as `1.0.0preview.1`. pacman then sorts it below 1.0.0, which
+`1.0.0_preview.1` is not. The app and the tag call it `1.0.0-preview.1`.
+
 Pacman installs Electron's runtime libraries, including GTK 3 and `libcups`.
 Rolecall uses `xdg-utils` to open documents and links. It does not require a print server.
 
@@ -92,8 +95,8 @@ gh workflow run go.yml --ref v1 -f arch_packages=true
 
 For a pull request, replace `v1` with its branch name. The two Arch jobs run only
 when requested. They use native GitHub runners and separate Arch filesystems to
-build 0.99.0, a 1.0.0 preview and 1.0.0. They test the upgrade to the preview, run the
-[update command](#update-command-test) from 0.99.0 to 1.0.0 and upload the preview.
+build two 1.0.0 previews and 1.0.0. They test the upgrade between the previews, run the
+[update command](#update-command-test) from a preview to 1.0.0 and upload the newer preview.
 Download `tester-rolecall-arch-amd64` for x86_64 or `tester-rolecall-arch-arm64`
 for aarch64. Use fictional data or a copy of your Workspace. In the extracted
 folder, run `sha256sum -c checksums.txt`. These previews are for testing only.
@@ -133,20 +136,28 @@ the installed app:
 
 `desktop/tests/update-command.py OLD NEW` runs the command that an installed copy shows under
 **Update**. Run it as root on a disposable Debian, Ubuntu or Arch machine with curl, OpenSSL,
-Python, sudo and wget. `NEW` must be a finished version, such as 1.0.0.
+Python, sudo and wget. `NEW` must be a finished version, such as 1.0.0. In Docker, add
+`--cap-add SYS_ADMIN --cap-add SYS_PTRACE --security-opt apparmor=unconfined`: the test mounts a
+small disk, and root must see every account's programs. Never add them outside a disposable container.
 
 The test installs `OLD`, opens it in Browser mode and copies the command from the card. It then
 pastes the command into a terminal as a new account, whose sudo asks for a password. A proxy on the
 same machine answers for GitHub, so nothing is published. apt, pacman, sudo, curl and
 `install.sh` are the real ones. Cosign is a stand-in, because only the release workflow can sign.
 
-Each failure must leave the package, the program's files and the whole home folder as they were:
+Each failure must show an error, and leave the package, the program's files and the whole home folder
+as they were:
 
 - no internet, or the script or package cut off partway
 - a wrong checksum, another release's signature, or an older package under the new version
 - a wrong password, or a cancelled install
 - apt or pacman in use, a missing dependency, or a package that fails while installing
-- an AI client still open
+- an AI client still open, for this account or another one
+- another program installing Rolecall after the command's first check
+
+The disk also fills up during an install. dpkg puts the old version back. pacman does not, so the
+command must say that the update did not finish. The same command must then repair it, as well as an
+Arch install that lost power and a copy with a changed file.
 
 The update must then work, keep every file, and let the new version read every record. Running the
 command again, or for an older version, must change nothing.

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Build an old package, a preview for testers and a finished version in a fresh native Arch
-# filesystem. Test installing the preview, and the update command from the old to the finished one.
+# Build two previews and the finished version in a fresh native Arch filesystem. Test upgrading
+# between the previews, and the update command from a preview to the finished version.
 set -eu
 
 fail() { echo "test-arch-packages: $*" >&2; exit 1; }
@@ -28,9 +28,8 @@ useradd --user-group --create-home "$build_user"
 chown "$build_user:$build_user" "$build_root"
 
 pkgbuild_source=packaging/arch/PKGBUILD
-# Rolecall cannot compare pacman's spelling of a preview, so the update test starts from 0.99.0.
-old_version=0.99.0
-new_version="1.0.0_preview.${PREVIEW_NUMBER}.1"
+old_version="1.0.0preview.${PREVIEW_NUMBER}.0"
+new_version="1.0.0preview.${PREVIEW_NUMBER}.1"
 release_version=1.0.0
 old_build="$build_root/old"
 new_build="$build_root/new"
@@ -58,7 +57,8 @@ build_package() {
 old_package=$(build_package "$old_build" "$old_version")
 new_package=$(build_package "$new_build" "$new_version")
 release_package=$(build_package "$release_build" "$release_version")
-test "$(vercmp "$old_version-1" "$new_version-1")" -lt 0 || fail "test versions are not ascending"
+test "$(vercmp "$old_version-1" "$new_version-1")" -lt 0 || fail "preview versions are not ascending"
+test "$(vercmp "$new_version-1" "$release_version-1")" -lt 0 || fail "a preview is not older than its finished version"
 
 desktop/tests/installed-arch.sh "$old_package" "$new_package"
 python3 desktop/tests/update-command.py "$old_package" "$release_package"
