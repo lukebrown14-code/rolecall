@@ -2,6 +2,8 @@ package screens_test
 
 import (
 	"context"
+	"runtime"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -47,7 +49,9 @@ func TestOnlyOneEditorQuestionIsOpen(t *testing.T) {
 	}
 }
 
-// The first check reads the start of the command as typed. The shell removes quotes inside it.
+// The first check reads the start of the command as typed. A Linux or macOS shell then removes
+// the quotes inside it, which leaves a network path. Windows keeps them in the program's name,
+// so the path stays local.
 func TestEditorRejectsNetworkPathBuiltByQuotes(t *testing.T) {
 	var lookups []string
 	ext := screens.External{Lookup: func(name string) bool { lookups = append(lookups, name); return true }}
@@ -56,6 +60,12 @@ func TestEditorRejectsNetworkPathBuiltByQuotes(t *testing.T) {
 	for _, command := range []string{`/""/server/share/edit`, `/''/server/share/edit --wait`} {
 		t.Setenv("VISUAL", command)
 		s.post("/files/edit?kind=config", nil)
+	}
+	if runtime.GOOS == "windows" {
+		if want := []string{`/""/server/share/edit`, `/''/server/share/edit`}; !slices.Equal(lookups, want) {
+			t.Fatalf("looked up %q, want the names as typed %q", lookups, want)
+		}
+		return
 	}
 	if len(lookups) != 0 || len(h.asked) != 0 {
 		t.Fatalf("looked up %q and asked about %q", lookups, h.asked)
