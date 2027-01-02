@@ -8,7 +8,7 @@ mkdir "$root"
 fetch() { curl --fail --location --retry 3 --output "$2" "$1"; }
 case $(uname -m) in
     x86_64)
-        fetch https://geo.mirror.pkgbuild.com/iso/2027.01.01/archlinux-bootstrap-x86_64.tar.zst "$dir/image"
+        fetch https://archive.archlinux.org/iso/2027.01.01/archlinux-bootstrap-x86_64.tar.zst "$dir/image"
         echo "6f1a49a4032e737ef5b48e7b111a12046d5599f8069844b8caf4cbf573985297  $dir/image" | sha256sum -c -
         sudo tar --numeric-owner --strip-components=1 -xf "$dir/image" -C "$root"
         mirror='https://geo.mirror.pkgbuild.com/$repo/os/$arch'
@@ -39,18 +39,26 @@ sudo mkdir "$root/work"
 git archive HEAD | sudo tar -x -C "$root/work"
 
 # Ubuntu restricts user namespaces. Allow only this installed browser, as on the Debian job.
-sed "s|/opt/rolecall/rolecall-desktop|$root/usr/lib/rolecall/rolecall-desktop|" \
+sed "s|/opt/rolecall/rolecall-desktop|/usr/lib/rolecall/rolecall-desktop|" \
     packaging/linux/deb/rolecall > "$dir/profile"
 sudo apparmor_parser -a "$dir/profile"
 trap 'sudo apparmor_parser -R "$dir/profile"' EXIT
 # Private mounts go away when the last process in this namespace exits.
-sudo unshare --mount --propagation private bash -euo pipefail -s -- "$root" "$keyring" "$GITHUB_RUN_NUMBER" <<'HOST'
+sudo unshare --mount --propagation private --pid --fork --kill-child bash -euo pipefail -s -- "$root" "$keyring" "$GITHUB_RUN_NUMBER" <<'HOST'
 root=$1
+# Pacman needs a mount for / and Chromium needs a real namespace root.
+mount --bind "$root" "$root"
 mount --rbind /dev "$root/dev"
 mount -t proc proc "$root/proc"
 mount --rbind /sys "$root/sys"
 mount -t tmpfs tmpfs "$root/run"
-chroot "$root" /usr/bin/env -i PATH=/usr/local/bin:/usr/bin HOME=/root LANG=C.UTF-8 \
+cd "$root"
+mkdir .old-root
+pivot_root . .old-root
+cd /
+umount -l /.old-root
+rmdir /.old-root
+exec /usr/bin/env -i PATH=/usr/local/bin:/usr/bin HOME=/root LANG=C.UTF-8 \
     PREVIEW_NUMBER="$3" bash -euo pipefail -s -- "$2" <<'ARCH'
 pacman-key --init
 pacman-key --populate "$1"

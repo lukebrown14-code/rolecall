@@ -1,9 +1,9 @@
 #!/bin/sh
-# Build and test two Arch preview packages in a fresh native Arch chroot.
+# Build and test two Arch preview packages in a fresh native Arch filesystem.
 set -eu
 
 fail() { echo "test-arch-packages: $*" >&2; exit 1; }
-[ "$(id -u)" = 0 ] || fail "run as root inside the disposable Arch chroot"
+[ "$(id -u)" = 0 ] || fail "run as root inside the disposable Arch filesystem"
 [ "$(pwd -P)" = /work ] || fail "run from /work with the source checkout mounted there"
 case "${PREVIEW_NUMBER:-}" in
     '' | *[!0-9]*) fail "PREVIEW_NUMBER must be an integer" ;;
@@ -42,7 +42,7 @@ build_package() {
         cd "$directory"
         runuser -u "$build_user" -- env \
             HOME="/home/$build_user" \
-            ROLECALL_SOURCE_DIR=/work \
+            ROLECALL_SOURCE_DIR=/work PKGEXT=.pkg.tar.zst \
             makepkg --force --noconfirm >&2
     )
     package="$directory/rolecall-$2-1-$(uname -m).pkg.tar.zst"
