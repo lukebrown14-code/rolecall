@@ -921,6 +921,29 @@ async function thePageOpensNothingOverTheEditorQuestion() {
   await assertEnded(run);
 }
 
+// The question goes with the page that asked it. Until it has gone, no other can open, and an
+// answer to it starts nothing.
+async function reloadingThePageClosesTheEditorQuestion() {
+  newWorkspace();
+  writeFileSync(path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml"), "workspace = \n");
+  const run = await startWorking({ ROLECALL_TEST_PENDING_EDITOR: "1", ROLECALL_TEST_RECOVERY: "1", VISUAL: "true" });
+  await run.do("recoveryEdit");
+  await run.line("EDITOR-DIALOG");
+  await delay(1100);
+  await run.do("reload");
+  await run.line("EDITOR-ABORTED");
+  await until(async () => /Couldn’t read/.test(await run.do("heading")), "The page did not load again");
+  assert.match(await run.do("requestEditor"), /already open/);
+  await run.do("approveEditorQuestion");
+  await until(async () => {
+    await run.do("recoveryEdit");
+    await delay(200);
+    return run.all("EDITOR-DIALOG").length === 2;
+  }, "No Editor question could open after the first had closed");
+  await run.do("close");
+  await assertEnded(run);
+}
+
 // The page's print window stops its script, as the loop here does. The Editor question has been
 // open for over a second by then, and the click comes just after the page is free again.
 async function uncoveringTheEditorFromThePageDoesNotApprove() {
@@ -931,6 +954,7 @@ async function uncoveringTheEditorFromThePageDoesNotApprove() {
   await run.line("EDITOR-DIALOG");
   await run.do("stallPage");
   await until(async () => /Opening config\.toml|Opening the Editor was cancelled/.test(await run.do("text")), "No Editor answer");
+  assert.ok(run.has("EDITOR-BUSY"), "The repeated question did not say why");
   assert.equal(run.all("EDITOR-DIALOG").length, 2, "The uncovered Editor question did not repeat");
   assert.match(await run.do("text"), /Opening the Editor was cancelled/);
   await run.do("close");
@@ -1427,6 +1451,7 @@ async function main() {
   const only = process.env.ROLECALL_TEST_ONLY; // for working on one case
   for (const test of [aProxyFailureStopsBeforeSignIn, nativeActionsRefuseBadMessagesAndFollowHTTPS, recoveringTheWorkspaceReloadsTheWindow,
     closingWithTheEditorQuestionOpenEndsItsWait, thePageOpensNothingOverTheEditorQuestion,
+    reloadingThePageClosesTheEditorQuestion,
     uncoveringTheEditorFromThePageDoesNotApprove, closingWithThePickerOpenEndsItsWait, pickerDoesNotHideAnotherSaveFromClose,
     theChosenFolderIsASaveAgain, aCloseQuestionKeepsOtherDialogsOut, anImmediateClickAfterCloseDoesNotApprove,
     uncoveringTheEditorDoesNotApprove, aFinishedLateWriteStillGetsReloadReview, theRolecallCommandOpensTheApp,

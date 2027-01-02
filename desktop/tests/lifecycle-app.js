@@ -101,9 +101,13 @@ if (process.env.ROLECALL_TEST_NATIVE_DONE) {
 }
 
 if (process.env.ROLECALL_TEST_PENDING_EDITOR) {
-  dialog.showMessageBox = () => {
+  // It stays until a test closes it, also once it is asked to go.
+  dialog.showMessageBox = (_window, { signal }) => {
     console.log("EDITOR-DIALOG");
-    return new Promise(() => {});
+    signal?.addEventListener("abort", () => console.log("EDITOR-ABORTED"), { once: true });
+    return new Promise((resolve) => {
+      commands.approveEditorQuestion = () => resolve({ response: 1 });
+    });
   };
 }
 
@@ -129,7 +133,7 @@ if (process.env.ROLECALL_TEST_LATE_WRITE || process.env.ROLECALL_TEST_CLOSE_REVI
   let first = true;
   const closeAborted = Promise.withResolvers();
   const pageFree = Promise.withResolvers();
-  dialog.showMessageBox = async (_window, { buttons, signal }) => {
+  dialog.showMessageBox = async (_window, { buttons, message, signal }) => {
     if (buttons.includes("Reload Workspace")) {
       console.log("LATE-WRITE-REVIEW");
       return new Promise(resolve => {
@@ -146,6 +150,7 @@ if (process.env.ROLECALL_TEST_LATE_WRITE || process.env.ROLECALL_TEST_CLOSE_REVI
     }
     if (buttons.includes("Approve")) {
       console.log("EDITOR-DIALOG");
+      if (/computer was busy/.test(message)) console.log("EDITOR-BUSY");
       if (first && process.env.ROLECALL_TEST_CLOSE_REVIEW === "editor-first") {
         await closeAborted.promise;
         await delay(150);

@@ -581,6 +581,7 @@ function startDesktop() {
   let saves;
   let queuedReload;
   let cancelPick;
+  let editorQuestion; // the open one: its request's ID, and close, which takes it off the screen
   let notice; // says that Rolecall is starting or closing, while it has no window
   let reopen; // the arguments to open again with, asked for while this one was closing
   let childErrors = "";
@@ -824,7 +825,7 @@ function startDesktop() {
 
   // Keep every character visible even on systems that clip long native messages.
   // Go sends quoted, printable ASCII. Only the last part offers approval.
-  async function confirmEditor(command, uncovered) {
+  async function confirmEditor(command, uncovered, signal) {
     if (!textValue(command) || /[^ -~]/.test(command)) return { error: "Cannot review this Editor command." };
     const parts = command.match(/.{1,160}/g);
     for (const [i, part] of parts.entries()) {
@@ -835,15 +836,21 @@ function startDesktop() {
           (last ? "Allow Rolecall to run this command until it changes?" : "Review the entire command before approving."),
         detail: part.match(/.{1,32}/g).join("\n"),
         buttons: ["Cancel", last ? "Approve" : "Next"],
+        signal,
       };
+      const question = options.message;
       // A save question or the page can cover this one. Give the Owner a full second
-      // after it becomes visible again. Cancel always works.
+      // after it becomes visible again. Cancel always works. A busy computer can look like a
+      // covered question, so say why the answer did not count. The same question stays open.
       for (;;) {
-        if (saveQuestions) return {};
+        if (saveQuestions || signal.aborted) return {};
         const opened = performance.now();
         const { response } = await dialog.showMessageBox(window, options);
-        if (response !== 1 || window.isDestroyed() || saveQuestions) return {};
-        if (performance.now() - Math.max(opened, lastSaveQuestionClosed, uncovered()) >= 1000) break;
+        if (response !== 1 || window.isDestroyed() || saveQuestions || signal.aborted) return {};
+        const pageBack = uncovered();
+        if (performance.now() - Math.max(opened, lastSaveQuestionClosed, pageBack) >= 1000) break;
+        options.message = pageBack > opened
+          ? `The computer was busy, so that answer did not count. Please try again.\n\n${question}` : question;
       }
     }
     return { approved: true };
@@ -860,8 +867,12 @@ function startDesktop() {
     switch (message.action) {
       case "confirm_editor":
         if (fields(message, [...request, "command"], ["request_id"])) {
-          return ownerDialog(message, () => withPageBehind(window.webContents,
-            (uncovered) => confirmEditor(message.command, uncovered)));
+          return ownerDialog(message, () => {
+            const closing = new AbortController();
+            editorQuestion = { id: message.id, close: () => closing.abort() };
+            return withPageBehind(window.webContents,
+              (uncovered) => confirmEditor(message.command, uncovered, closing.signal));
+          });
         }
         break;
       case "pick_folder":
@@ -894,7 +905,8 @@ function startDesktop() {
     }
     const earlyAppearance = expected === "ready" && message?.type === "request" &&
       message.action === "set_appearance";
-    if (Buffer.byteLength(line) >= 1 << 20 || (message?.type !== expected && !earlyAppearance)) {
+    const cancel = expected === "request" && message?.type === "cancel";
+    if (Buffer.byteLength(line) >= 1 << 20 || (message?.type !== expected && !earlyAppearance && !cancel)) {
       stopped();
       return;
     }
@@ -974,6 +986,12 @@ function startDesktop() {
           (result) => send({ type: "reply", id: message.id, ...result }),
           () => send({ type: "reply", id: message.id, error: "The desktop action failed." }),
         );
+        break;
+      // The page that asked has gone. Its request is answered once the question has closed. If it
+      // has been answered already, there is nothing to close.
+      case "cancel":
+        if (!fields(message, ["type", "id"])) stopped();
+        else if (editorQuestion?.id === message.id) editorQuestion.close();
         break;
     }
   });
