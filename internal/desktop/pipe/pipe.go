@@ -26,6 +26,7 @@ const (
 	typeStart   = "start"
 	typeReady   = "ready"
 	typeRequest = "request"
+	typeCancel  = "cancel"
 	typeReply   = "reply"
 
 	actionReload        = "reload"
@@ -277,34 +278,60 @@ func (p *Pipe) send(ctx context.Context, m outgoing) error {
 // request asks the parent for an action and waits for its reply, until ctx ends or the pipe
 // closes.
 func (p *Pipe) request(ctx context.Context, m outgoing) (reply, error) {
-	if err := ctx.Err(); err != nil {
+	a, err := p.ask(ctx, m)
+	if err != nil {
 		return reply{}, err
 	}
-	result := make(chan reply, 1)
+	defer a.forget()
+	return a.wait(ctx)
+}
+
+// An asked action has been sent to the parent, which has not replied yet.
+type asked struct {
+	pipe   *Pipe
+	id     uint64
+	action string
+	result chan reply
+}
+
+// ask sends the request. Unless it fails, the caller must forget the action in the end.
+func (p *Pipe) ask(ctx context.Context, m outgoing) (*asked, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	a := &asked{pipe: p, action: m.Action, result: make(chan reply, 1)}
 	p.mu.Lock()
 	p.lastID++
-	id := p.lastID
-	p.waiting[id] = pending{action: m.Action, result: result}
+	a.id = p.lastID
+	p.waiting[a.id] = pending{action: a.action, result: a.result}
 	p.mu.Unlock()
-	defer func() {
-		p.mu.Lock()
-		delete(p.waiting, id)
-		p.mu.Unlock()
-	}()
-	m.Type, m.ID = typeRequest, id
+	m.Type, m.ID = typeRequest, a.id
 	if err := p.send(ctx, m); err != nil {
-		return reply{}, fmt.Errorf("%s: %w", m.Action, err)
+		a.forget()
+		return nil, fmt.Errorf("%s: %w", a.action, err)
 	}
+	return a, nil
+}
+
+// forget makes the pipe ignore a reply that comes later.
+func (a *asked) forget() {
+	a.pipe.mu.Lock()
+	defer a.pipe.mu.Unlock()
+	delete(a.pipe.waiting, a.id)
+}
+
+// wait returns the reply, or an error once ctx ends or the pipe closes.
+func (a *asked) wait(ctx context.Context) (reply, error) {
 	select {
-	case r := <-result:
+	case r := <-a.result:
 		if r.err != "" {
-			return reply{}, fmt.Errorf("%s: %s", m.Action, r.err)
+			return reply{}, fmt.Errorf("%s: %s", a.action, r.err)
 		}
 		return r, nil
-	case <-p.done:
-		return reply{}, fmt.Errorf("%s: %w", m.Action, p.closedError())
+	case <-a.pipe.done:
+		return reply{}, fmt.Errorf("%s: %w", a.action, a.pipe.closedError())
 	case <-ctx.Done():
-		return reply{}, fmt.Errorf("%s: %w", m.Action, ctx.Err())
+		return reply{}, fmt.Errorf("%s: %w", a.action, ctx.Err())
 	}
 }
 
@@ -332,10 +359,28 @@ func (p *Pipe) ReloadForRequest(requestID string) error {
 	return p.shortRequest(outgoing{Action: actionReload, URL: windowURL(), RequestID: requestID})
 }
 
-// ConfirmEditor waits for the Owner. A reply without explicit approval cancels.
+// ConfirmEditor waits for the Owner. A reply without explicit approval cancels. When ctx ends, it
+// asks the parent to close the question and returns once the parent replies that it has, so the
+// caller knows that nothing is left on the screen. An approval that comes then is ignored. That
+// second wait ends at once if the pipe closes, and after replyTimeout if the parent never answers.
 func (p *Pipe) ConfirmEditor(ctx context.Context, command, requestID string) (bool, error) {
-	r, err := p.request(ctx, outgoing{Action: actionConfirmEditor, Command: command, RequestID: requestID})
-	return r.approved, err
+	question, err := p.ask(ctx, outgoing{Action: actionConfirmEditor, Command: command, RequestID: requestID})
+	if err != nil {
+		return false, err
+	}
+	defer question.forget()
+	r, err := question.wait(ctx)
+	if ctx.Err() == nil {
+		return r.approved, err
+	}
+	if err != nil {
+		closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.replyTimeout)
+		defer cancel()
+		if p.send(closing, outgoing{Type: typeCancel, ID: question.id}) == nil {
+			_, _ = question.wait(closing)
+		}
+	}
+	return false, fmt.Errorf("%s: %w", actionConfirmEditor, ctx.Err())
 }
 
 // PickFolder waits for the Owner, or until the page or pipe closes.

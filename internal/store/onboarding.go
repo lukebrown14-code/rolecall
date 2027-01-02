@@ -309,7 +309,7 @@ func markAnswered(tx *sql.Tx, topic string) error {
 
 // Use the same optional tools as Document builds. Unreadable sources remain
 // available for manual transcription without accepting partial converter output, so the
-// only error is that a rehearsal starts no program.
+// only errors are that a rehearsal starts no program, and that none may start yet.
 func (s *Store) extractResume(ext string, original []byte) (string, error) {
 	const extractionTimeout = 5 * time.Second
 	job := process.Job{Name: "pandoc", Args: []string{"--sandbox", "-f", ext[1:], "-t", "plain", "--wrap=none"}, Stdin: string(original)}
@@ -321,7 +321,7 @@ func (s *Store) extractResume(ext string, original []byte) (string, error) {
 	defer cancel()
 	var out resumeOutput
 	switch err := s.runProgram(ctx, job, &out); {
-	case WouldWrite(err):
+	case WouldWrite(err), errors.Is(err, process.ErrHeld):
 		return "", err
 	case err != nil:
 		return "", nil

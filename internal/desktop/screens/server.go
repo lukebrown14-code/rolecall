@@ -45,9 +45,12 @@ const stoppingMessage = "Rolecall is closing, so nothing was changed. Open Rolec
 // Server is one run of the Desktop app. Its port, path, token and session last for that run,
 // even when the active Workspace is bound or switched live (recovery, Settings).
 type Server struct {
-	// Keep refusals through recovery, reloads and Workspace switches.
+	// editorQuestion allows one Editor question at a time and guards editorRefusals, which
+	// lasts through recovery, reloads and Workspace switches.
 	editorQuestion sync.Mutex
 	editorRefusals int
+	// heldReminders names, by claim file, each reminder that waits for a question to close.
+	heldReminders sync.Map
 
 	listener net.Listener
 	gate     *gate

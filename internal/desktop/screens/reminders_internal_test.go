@@ -27,7 +27,7 @@ func TestReminderSchedulingFollowsSettingsChoices(t *testing.T) {
 		t.Fatalf("Settings refused the new timing: %v", err)
 	}
 	check := reminderCheck{
-		app: &app{workspace: &store.Store{}, machine: &Machine{Path: filepath.Join(t.TempDir(), "config.toml")}},
+		app: &app{server: &Server{}, workspace: &store.Store{}, machine: &Machine{Path: filepath.Join(t.TempDir(), "config.toml")}},
 		now: time.Date(2026, 12, 22, 9, 30, 0, 0, time.UTC),
 	}
 	check.alert(store.Application{Folder: "jobs/SWE/fern"}, 1, "Interview", "2026-12-22T10:00", timing)

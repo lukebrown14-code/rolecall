@@ -206,7 +206,9 @@ This computer, stored in `config.toml` except for backups:
   `text_size` (`100` or `120`); `compact_rows` (Comfortable / Compact).
 - **Reminders:** `follow_up_days` (1–90, default 14) and the four alerts.
 - **Folders and editor:** Workspace path, Switch Workspace, Editor (warning when missing from
-  `PATH` or when a terminal Editor is configured, since windowed Editors are required),
+  `PATH` or when a terminal Editor is configured, since windowed Editors are required;
+  the Owner approves each new Editor command once, in a native message or with
+  `rolecall approve-editor`, before it first starts),
   Downloads folder (when supported by the host) and Reload files.
 - **Backup and export:** back up, restore a copy, and the portable export.
 

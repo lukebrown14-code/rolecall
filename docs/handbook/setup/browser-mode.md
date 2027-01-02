@@ -17,5 +17,6 @@ You know it worked when the terminal prints an `http://127.0.0.1:<port>/...` sig
 ## Manage the session
 
 - **Issue a fresh sign-in link:** Each link signs in once. If you close your browser or clear cookies, press `Enter` in the terminal running `rolecall --browser` to print a new single-use link.
-- **Native-only actions:** Folder pickers and **Reveal** buttons that rely on the native desktop shell hide automatically in browser mode; type folder paths directly on **More › Settings › Backup and export** instead.
+- **Native-only actions:** Folder pickers and **Reveal** buttons that rely on the native desktop shell hide automatically in browser mode; type folder paths directly on **More › Settings › Backup and export** instead. Use a folder on this computer: network paths are refused.
+- **Open files in your Editor:** Run `rolecall approve-editor` in a terminal once, and again whenever the Editor command changes ([Approve your Editor](configuration.md#approve-your-editor)).
 - **Stop the server:** Press `Ctrl+C` in the terminal. Quitting closes the loopback server, stops reminder checks, and invalidates all session tokens in memory.

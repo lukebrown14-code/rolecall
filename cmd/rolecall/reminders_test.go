@@ -14,6 +14,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
+	"github.com/lukebrown14-code/rolecall/internal/process"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
@@ -56,6 +57,15 @@ func TestNativeReminder(t *testing.T) {
 			}
 			if err := send(); err == nil {
 				t.Fatal("failed system command accepted")
+			}
+			release, err := process.Hold(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			// Only this error keeps the reminder for later.
+			if err := send(); !errors.Is(err, process.ErrHeld) {
+				t.Fatalf("behind a question: %v, want ErrHeld", err)
 			}
 		})
 	}
