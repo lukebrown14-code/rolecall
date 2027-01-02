@@ -163,7 +163,7 @@ func TestShowcaseDrawsEveryPart(t *testing.T) {
 			`<div class="report-row">`, `<div class="state">`, `jobs/SWE/cedar-lake/meta.yml · line 4`,
 			`<button type="button" class="button-primary" hx-get="/leads/add" hx-target="#dialog-body"`,
 			`<details class="setup-summary">`, `<summary>Set up Rolecall for document tools and AI</summary>`, `/settings?page=connect-ai-client">Connect your AI client</a>`,
-			`<button type="button" class="button-outline" hx-post="/rescan" hx-swap="none">Rescan</button>`,
+			`<button type="button" class="button-outline" data-leaves hx-post="/rescan" hx-swap="none">Rescan</button>`,
 			`Undo last change<small>Fern &amp; Fig · Follow-up recorded</small>`,
 		},
 		"dialog": {

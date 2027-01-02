@@ -308,7 +308,7 @@ async function keepsAfterAsking(leave, kept, what) {
   await click('#leave [value="stay"]');
   await delay(200);
   assert.ok(!await asked(), "Keep editing did not close the question");
-  assert.ok(await inPage("document.activeElement !== document.body"), "Keep editing lost the focus");
+  assert.ok(await inPage("document.activeElement !== document.body"), `Keep editing after ${what} lost the focus`);
   assert.equal(contents.getURL(), before);
   for (const [selector, text] of Object.entries(kept)) {
     assert.equal(await valueOf(selector), text, `Keep editing after ${what} lost the text`);
@@ -431,6 +431,73 @@ async function aTabWaitsForAnEventBeingSaved() {
   }
 }
 
+// F4
+async function profileTextIsNotDroppedWithoutAsking() {
+  const summary = '.desk-nav a[href$="section=Summary"]';
+  const onSummary = 'location.search.includes("Summary")';
+  const answer = ".profile-step textarea";
+  await open("profile?view=onboarding");
+  await click(summary);
+  await ready(onSummary, "Summary did not open with nothing typed");
+  await open("profile?view=onboarding");
+  await type(answer, "Half an answer");
+  await keepsAfterAsking(summary, { [answer]: "Half an answer" }, "Another part of the Profile");
+  await keepsAfterAsking('[hx-post$="/rescan"]', { [answer]: "Half an answer" }, "Refresh");
+
+  // The two forms of the page, in both orders.
+  const chosen = `document.querySelector('.profile-step [type="file"]').files.length`;
+  await inPage(`void (() => {
+    const files = new DataTransfer();
+    files.items.add(new File(["Fictional facts."], "fictional.md", { type: "text/markdown" }));
+    document.querySelector('.profile-step [type="file"]').files = files.files;
+  })()`);
+  await keepsAfterAsking('[hx-post*="/onboarding/import"] button', { [answer]: "Half an answer" }, "Importing a resume");
+  await click('.profile-step button[value="answer"]');
+  await ready(`document.querySelector(${JSON.stringify(answer)}).value === ""`, "The answer was not saved");
+  assert.equal(await inPage(chosen), 1, "Saving an answer dropped the chosen file");
+  await click('[hx-post*="/onboarding/import"] button');
+  await ready('document.querySelector(".profile-step h3").textContent.includes("fictional.md")', "The file was not imported after an answer");
+  await delay(1000); // the live refresh that follows a save redraws the links, and their focus with them
+  await type(answer, "Corrected. ");
+  await keepsAfterAsking(summary, { [answer]: await valueOf(answer) }, "Leaving the extracted facts");
+
+  for (const view of ["evidence", "private"]) {
+    await click(summary);
+    await asks(`${view} lost the text before it`);
+    await click('#leave [value="leave"]');
+    await ready(onSummary, "Discard did not open Summary");
+    await open(`profile?view=${view}`);
+    const add = ".profile-history details:first-of-type > form";
+    await click(".profile-history summary");
+    await type(`${add} [name="text"]`, "A fictional fact");
+    await type(`${add} [name="source"]`, "A fictional source");
+    await click(`${add} button`);
+    await ready('!!document.querySelector(".profile-history article")', "The fact was not saved");
+    await delay(200);
+    const edit = ".profile-history article details:not(.version-source) > form";
+    await click(".profile-history article details:not(.version-source) > summary");
+    await type(`${edit} [name="reason"]`, "Half a reason");
+    await click(".profile-history summary");
+    await type(`${add} [name="text"]`, "Another fictional fact");
+    await type(`${add} [name="source"]`, "Another source");
+    await click(`${add} button`);
+    await ready('document.querySelectorAll(".profile-history article").length > 1', "The second fact was not saved");
+    await delay(200);
+    const kept = await inPage(`[...document.querySelectorAll('${edit} [name="reason"]')].map((field) => [field.value, field.checkVisibility()]).filter(([value]) => value)`);
+    assert.deepEqual(kept, [["Half a reason", true]], `Saving one ${view} form dropped another's text`);
+  }
+  await click(summary);
+  await asks("The evidence form was dropped without asking");
+  await click('#leave [value="leave"]');
+  await ready(onSummary, "Discard did not open Summary");
+
+  // Reload files reads the page again too.
+  await open("settings?page=folders-and-editor");
+  await type("#config-editor-value", "x");
+  await keepsAfterAsking('[hx-post$="/rescan"] button', { "#config-editor-value": await valueOf("#config-editor-value") }, "Reload files");
+  await click("[data-cancel]");
+}
+
 async function test(window) {
   contents = window.webContents;
   await ready('document.querySelector("h1")?.textContent.trim() === "Today"', "Today did not load");
@@ -440,7 +507,7 @@ async function test(window) {
     aSavedBackupIsNotAnUnsavedEdit,
     aFormSentBeforeItIsReadyIsSentOnce, aDoubleClickChangesOneApplication,
     aFetchedAdFillsOnlyWhatIsStillEmpty, interviewTextIsNotDroppedWithoutAsking,
-    aTabWaitsForAnEventBeingSaved]) {
+    aTabWaitsForAnEventBeingSaved, profileTextIsNotDroppedWithoutAsking]) {
     if (only && !task.name.match(only)) continue;
     try {
       await task();

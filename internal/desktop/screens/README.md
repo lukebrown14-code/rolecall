@@ -125,6 +125,8 @@ What `shell.js` does for these forms:
 | `data-settled` | Waits until the box has no other unsaved text. `rename`: only when the name changes |
 | `data-once` | A `details` that folds away once its form is saved or cancelled |
 | `data-abandon` | A link that may leave unsaved text behind |
+| `data-leaves` | A button that redraws the page without the other forms' text, so it asks first as a link does |
+| `data-carry-fields` | A form drawn afresh by each answer. Only its changed fields are carried across, by their `id` |
 | `data-field` | On a refusal: the one field at fault |
 
 A form that stays on the page once it has worked, such as Save backup, answers with

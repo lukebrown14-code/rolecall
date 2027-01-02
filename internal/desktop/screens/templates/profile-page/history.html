@@ -17,7 +17,7 @@
 {{else if eq .View "evidence"}}<p>These facts are available for Documents. Keep private advice and preferences separate.</p>{{end}}
 {{if and (ne .View "document") (ne .View "answers")}}
 <details><summary>Add {{if eq .View "private"}}private context{{else}}evidence{{end}}</summary>
-<form hx-post="{{path "/profile/history"}}">
+<form id="f-fact-new" hx-post="{{path "/profile/history"}}">
 <input type="hidden" name="kind" value="{{.View}}">
 {{template "profile-fields" ""}}
 <button class="button-outline" name="action" value="add">Save</button>
@@ -29,7 +29,7 @@
 {{template "profile-version" .Current}}
 {{if and (ne $.View "document") (ne $.View "answers") (not .Current.Removed)}}
 <details><summary>Edit or remove</summary>
-<form hx-post="{{path "/profile/history"}}">
+<form id="f-fact-{{.Current.Record}}" hx-post="{{path "/profile/history"}}">
 <input type="hidden" name="kind" value="{{$.View}}">
 <input type="hidden" name="was" value="{{.Current.ID}}">
 {{template "profile-fields" .Current}}

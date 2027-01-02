@@ -100,6 +100,6 @@
 {{define "row-action"}}
 {{- $class := "button-outline"}}{{if .Quiet}}{{$class = "link"}}{{end}}
 {{- if .Link}}<a class="{{$class}}{{if not .Quiet}} button{{end}}" id="{{.ID}}" href="{{.Href}}">{{.Label}}</a>
-{{- else if .Post}}<form hx-post="{{.Href}}" hx-swap="none"{{with .Indicator}} hx-indicator="#{{.}}"{{end}}>{{if .Field}}<input type="hidden" name="{{.Field}}" value="{{.Value}}">{{end}}<button type="submit" class="{{$class}}" id="{{.ID}}"{{with .AccessibleName}} aria-label="{{.}}"{{end}}>{{.Label}}</button></form>{{with .Progress}}<span class="settings-progress" id="{{$.Indicator}}" role="status">{{.}}</span>{{end}}
+{{- else if .Post}}<form hx-post="{{.Href}}" hx-swap="none"{{with .Indicator}} hx-indicator="#{{.}}"{{end}}>{{if .Field}}<input type="hidden" name="{{.Field}}" value="{{.Value}}">{{end}}<button type="submit" class="{{$class}}" id="{{.ID}}"{{with .AccessibleName}} aria-label="{{.}}"{{end}}{{if .Leaves}} data-leaves{{end}}>{{.Label}}</button></form>{{with .Progress}}<span class="settings-progress" id="{{$.Indicator}}" role="status">{{.}}</span>{{end}}
 {{- else}}<button type="button" class="{{$class}}" id="{{.ID}}"{{with .AccessibleName}} aria-label="{{.}}"{{end}} hx-get="{{.Href}}" hx-target="#dialog-body" hx-swap="innerHTML">{{.Label}}</button>{{end}}
 {{end}}

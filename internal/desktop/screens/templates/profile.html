@@ -10,7 +10,7 @@
 {{- /* profile-desk (*profilePage): the directory and the part open. A live refresh re-reads
    both, and a POST replaces both out of band (OOB). */}}
 {{define "profile-desk"}}
-<div id="profile-desk" class="desk"{{if .OOB}} hx-swap-oob="true"{{end}}{{if .KeepsDrafts}} data-keep-drafts{{end}} data-rolecall-profile hx-get="" hx-trigger="rolecall:refresh" hx-target="this" hx-select="#profile-desk" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap">
+<div id="profile-desk" class="desk"{{if .OOB}} hx-swap-oob="true"{{end}} data-keep-drafts data-rolecall-profile hx-get="" hx-trigger="rolecall:refresh" hx-target="this" hx-select="#profile-desk" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap">
 {{- if .Nav.Groups}}{{template "desk-nav" .Nav}}{{end}}
 {{- if .Entries}}{{template "profile-entries" .}}
 {{- else}}

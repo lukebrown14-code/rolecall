@@ -171,6 +171,7 @@ type rowAction struct {
 	AccessibleName string
 	Post, Link     bool
 	Quiet          bool // a text link rather than a button
+	Leaves         bool // a POST that loads the page again, so unsaved text is asked about first
 	Field, Value   string
 	Indicator      string
 	Progress       string

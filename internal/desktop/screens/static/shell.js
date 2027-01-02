@@ -20,6 +20,8 @@
                             only when it changes the name
      details[data-once]     a form that folds away once it is saved or cancelled
      a[data-abandon]        a link that means to leave unsaved text behind
+     button[data-leaves]    a button that redraws the page without the other forms' text
+     form[data-carry-fields] only its chosen fields are carried across a redraw, by their id
      [data-setting]         a row; focus lost to a redraw goes back to it */
 (function () {
   "use strict";
@@ -116,7 +118,9 @@
       if (!drawn) {
         return hasDraft(form);
       }
-      drawn.setAttribute("hx-preserve", "true");
+      (form.hasAttribute("data-carry-fields") ? all(drawn, "[id]") : [drawn]).forEach(function (part) {
+        part.setAttribute("hx-preserve", "true");
+      });
       if (form.closest("details[open]")) {
         unfold(drawn);
       }
@@ -308,6 +312,9 @@
   // The forms a click would take off the page with their text in them: those in what htmx
   // would swap, or every one when the page itself goes.
   function atStake(control) {
+    if (control.hasAttribute("data-leaves")) {
+      return drafts().filter(function (form) { return form !== control.form; });
+    }
     var boosted = control.closest("[hx-boost]");
     if (!control.hasAttribute("hx-get") && !(boosted && boosted.getAttribute("hx-boost") === "true")) {
       return drafts();
@@ -326,6 +333,8 @@
       if (question.returnValue === "leave") {
         forms.forEach(drop);
         go();
+      } else if (document.activeElement === document.body) { // what was pressed has been redrawn
+        fieldsOf(forms[0])[0].focus();
       }
     };
     question.showModal();
@@ -360,7 +369,7 @@
 
   // A tab, a row or a link away from unsaved text asks first.
   document.addEventListener("click", function (event) {
-    var control = event.target.closest("a[href], button[hx-get]");
+    var control = event.target.closest("a[href], button[hx-get], button[data-leaves]");
     if (!control || event.button || event.ctrlKey || event.metaKey || event.shiftKey || control.target ||
         control.matches('[download], [data-abandon], [data-clear-filters], [href^="#"]')) {
       return;

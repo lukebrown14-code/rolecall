@@ -150,10 +150,6 @@ type profilePage struct {
 // Status is the id of the page's own status line.
 func (p *profilePage) Status() string { return "status-" + p.ID }
 
-// KeepsDrafts reports whether every form on the page carries its text across a redraw. The
-// setup and evidence views hold back a live refresh while one is being filled in instead.
-func (p *profilePage) KeepsDrafts() bool { return p.View == "" }
-
 // profileText is a part read as Markdown.
 type profileText struct {
 	HTML        template.HTML
