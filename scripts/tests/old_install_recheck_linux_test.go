@@ -794,3 +794,24 @@ func TestOldInstallNoguiReplacesAnOldKindOfCommandLink(t *testing.T) {
 		})
 	}
 }
+
+// Ctrl+C, a closed terminal or a stop, between the two renames.
+func TestOldInstallNoguiStoppedBySignalPutsTheOldOneBack(t *testing.T) {
+	t.Parallel()
+	for _, signal := range []string{"HUP", "INT", "TERM"} {
+		t.Run(signal, func(t *testing.T) {
+			t.Parallel()
+			m := newOldMachine(t)
+			m.installOld("v0.11.2", smallRelease...)
+			// The script's own process is the parent of this mv. Nothing asks mv to end well.
+			m.stub("mv", `case "$2" in */share/rolecall) [ -e '`+m.steps+`/once' ] || { : > '`+m.steps+`/once'; kill -`+signal+` "$PPID"; exit 1; } ;; esac
+exec `+realTool(t, "mv")+` "$@"`)
+			before := m.snapshot()
+			out, err := m.upgradeNogui(newVersion)
+			if err == nil {
+				t.Errorf("want the install to stop\n%s", out)
+			}
+			m.assertSame(before, out)
+		})
+	}
+}

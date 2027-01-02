@@ -92,6 +92,7 @@ var archCases = map[string]func(*testing.T){
 	"0xKeepsALauncherTheOwnerChanged":             TestOldInstall0xKeepsALauncherTheOwnerChanged,
 	"NoguiReplacesAnOldKindOfCommandLink":         TestOldInstallNoguiReplacesAnOldKindOfCommandLink,
 	"StaysWhileAHardLinkRuns":                     TestOldInstallStaysWhileAHardLinkRuns,
+	"NoguiStoppedBySignalPutsTheOldOneBack":       TestOldInstallNoguiStoppedBySignalPutsTheOldOneBack,
 	"NoguiStoppedPartwayFinishesNextTime":         TestOldInstallNoguiStoppedPartwayFinishesNextTime,
 	"NoguiKeepsAFileSavedInALeftover":             TestOldInstallNoguiKeepsAFileSavedInALeftover,
 	"NoguiKeepsAFileChangedAsItDeletes":           TestOldInstallNoguiKeepsAFileChangedAsItDeletes,

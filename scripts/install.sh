@@ -915,6 +915,7 @@ main() {
   checked=
   # A signal exits through the EXIT trap, so cleanup runs once and the script stops.
   trap cleanup EXIT
+  trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
 
