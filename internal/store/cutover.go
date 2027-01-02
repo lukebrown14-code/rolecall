@@ -63,6 +63,9 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress), writing fu
 		}
 		return nil, fmt.Errorf("this folder holds %[1]s, so Rolecall takes it for a backup and does not open it. "+
 			"If it is a backup, restore this backup to a new Workspace before opening it. "+
+			"Open another Workspace, or choose Create new Workspace. "+
+			"There, use Settings → Backup and export → Restore a copy. "+
+			"Then open the restored folder with Settings → Folders and editor → Switch Workspace. "+
 			"If %[1]s is a file of your own, rename it and open the folder again", backupSeal)
 	}
 	if err := refuseProgramFolder(root); err != nil {

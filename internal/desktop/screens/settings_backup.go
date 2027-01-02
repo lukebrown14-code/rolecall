@@ -242,9 +242,13 @@ func (a *app) restoreBackup(t *template.Template) http.HandlerFunc {
 			backupResult(w, t, err, "", nil, "")
 			return
 		}
+		next := "Start Rolecall with --dir and the new path to switch."
+		if a.hasHost() {
+			next = "To open the new folder, use Settings → Folders and editor → Switch Workspace."
+		}
 		report, err := store.RestoreBackupReport(source, dest, a.workspace.Root())
 		backupResult(w, t, err, "Restored to a new folder. "+report.Rest(), report.Lists(),
-			"Your current Workspace is still open. Start Rolecall with --dir and the new path to switch.")
+			"Your current Workspace is still open. "+next)
 	}
 }
 
