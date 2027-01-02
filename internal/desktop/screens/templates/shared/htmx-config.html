@@ -1,2 +1,4 @@
-{{- /* The htmx settings every page carries, so the Recovery screen cannot drift from the app. */}}
-{{define "htmx-config"}}<meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"attributesToSettle":["class","width","height"]}'>{{end}}
+{{- /* The htmx settings every page carries and the script that holds back a form sent before htmx
+   is ready, so the Recovery screen cannot drift from the app. */}}
+{{define "htmx-config"}}<meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"attributesToSettle":["class","width","height"]}'>
+<script src="{{path "/static/submit-guard.js"}}"></script>{{end}}

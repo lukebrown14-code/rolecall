@@ -24,6 +24,7 @@ is a picture to match, not code to copy.
 | `static/app.css` | Tokens, then every shared style |
 | `static/shell.js` | The only shell script: More, panes, dialog, drafts, fields that save in place, errors |
 | `static/live-refresh.js` | Live refresh |
+| `static/submit-guard.js` | Holds back a form sent before htmx is ready, then sends it once |
 
 The top-level templates compose named components. Register each screen’s template
 patterns in `routes.go` or `listTemplates` in `lists.go`. Parse the frame before

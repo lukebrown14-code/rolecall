@@ -49,6 +49,11 @@ const valueOf = (selector) => inPage(`document.querySelector(${JSON.stringify(se
 const asked = () => inPage('document.getElementById("leave").open');
 const asks = (message) => ready('document.getElementById("leave").open', message);
 
+const type = async (selector, text) => {
+  await click(selector);
+  await contents.insertText(text);
+};
+
 const scrolled = (selector) => inPage(`document.querySelector(${JSON.stringify(selector)}).scrollTop`);
 
 // Another program changes an Application, and the page hears of it.
@@ -144,13 +149,51 @@ async function aSavedBackupIsNotAnUnsavedEdit() {
   }
 }
 
+// Opens the Add dialog with these fields typed, and waits until it can be sent.
+async function addDialog(page, fields) {
+  await open(page);
+  await click(".queue-add button");
+  await ready('!!document.querySelector(".add-form")', "The Add dialog did not open");
+  for (const [id, text] of Object.entries(fields)) await type(`#add-${id}`, text);
+}
+
+// F7
+async function aFormSentBeforeItIsReadyIsSentOnce() {
+  for (const times of [1, 2]) {
+    await open("leads");
+    await inPage(`void (() => {
+      window.sends = [];
+      document.addEventListener("htmx:beforeSend", (event) => window.sends.push(event.detail.pathInfo.requestPath));
+      // The form is on the page. htmx takes it over 20 ms later.
+      new MutationObserver((_, watcher) => {
+        watcher.disconnect();
+        const form = document.querySelector(".add-form");
+        form.elements.url.value = "https://example.test/jobs/gap-${times}";
+        form.elements.title.value = "Gap ${times}";
+        form.elements.company.value = "Example Gap ${times}";
+        for (let i = 0; i < ${times}; i++) form.requestSubmit(form.querySelector(".button-primary"));
+      }).observe(document.getElementById("dialog-body"), { childList: true });
+    })()`);
+    const visited = [];
+    const visit = (event) => visited.push(event.url);
+    contents.on("did-start-navigation", visit);
+    await click(".queue-add button");
+    await delay(1000);
+    contents.off("did-start-navigation", visit);
+    assert.ok(!visited.some((url) => /company=/.test(url)), "Typed text reached the address bar");
+    await ready('document.getElementById("feedback").textContent.includes("Added Lead")', "The Lead was not added");
+    assert.equal(await inPage('window.sends.filter((path) => path.endsWith("/leads/add")).length'), 2, "The form was not read once and sent once");
+  }
+}
+
 async function test(window) {
   contents = window.webContents;
   await ready('document.querySelector("h1")?.textContent.trim() === "Today"', "Today did not load");
   const only = process.env.ROLECALL_TEST_ONLY; // for working on one case
   for (const task of [
     theListStaysWhereItWasOnALiveRefresh, aReadingTabOpensNearItsTop,
-    aSavedBackupIsNotAnUnsavedEdit]) {
+    aSavedBackupIsNotAnUnsavedEdit,
+    aFormSentBeforeItIsReadyIsSentOnce]) {
     if (only && !task.name.match(only)) continue;
     try {
       await task();
