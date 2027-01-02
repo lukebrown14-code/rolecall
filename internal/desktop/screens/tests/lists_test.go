@@ -83,12 +83,13 @@ func ids(root string, apps []store.Application) []string {
 	return out
 }
 
-var rowID = regexp.MustCompile(`id="row-([^"]*)" href=`)
+// A row of a queue is a link, and a row of a list of work a table row.
+var rowID = regexp.MustCompile(`id="row-([^"]*)"(?: href=| data-row| class="done)`)
 
 // listed is the rows a list screen shows, then those in its expired group.
 func listed(t *testing.T, page string) (rows, expired []string) {
 	t.Helper()
-	list := between(t, page, `<div id="row-list"`, `<div id="queue-foot"`)
+	list := between(t, page, `<div id="row-list"`, `id="queue-foot"`)
 	list, rest, _ := strings.Cut(list, `<details id="expired"`)
 	find := func(part string) (out []string) {
 		for _, m := range rowID.FindAllStringSubmatch(part, -1) {
@@ -126,21 +127,7 @@ func footCount(n int) string {
 	return "<span>" + strconv.Itoa(n) + " applications</span>"
 }
 
-type listedView struct {
-	value string
-	view  tracker.View
-}
-
-var listScreens = []struct {
-	path   string
-	screen tracker.Screen
-	views  []listedView
-}{
-	{"/leads", tracker.Leads, []listedView{{"", tracker.ViewLeads}, {"dismissed", tracker.ViewDismissed}, {"filtered", tracker.ViewFiltered}}},
-	{"/drafts", tracker.Drafts, []listedView{{"", tracker.ViewDrafts}, {"deadlines", tracker.ViewDeadlines}}},
-	{"/pipeline", tracker.Pipeline, []listedView{{"", tracker.ViewCombined}, {"applied", tracker.ViewApplied}, {"interviewing", tracker.ViewInterviewing},
-		{"offer", tracker.ViewOffer}, {"closed", tracker.ViewClosed}, {"follow-ups", tracker.ViewFollowUps}}},
-}
+var leadViews = map[string]tracker.Place{"": tracker.PlaceLeads, "dismissed": tracker.PlaceDismissed, "filtered": tracker.PlaceFiltered}
 
 func TestEveryViewListsAndCountsWhatTheRulesDo(t *testing.T) {
 	t.Parallel()
@@ -154,32 +141,30 @@ func TestEveryViewListsAndCountsWhatTheRulesDo(t *testing.T) {
 		filters = append(filters, struct{ track, text string }{track: "t:" + name})
 	}
 	shown := 0
-	for _, screen := range listScreens {
-		for _, v := range screen.views {
-			for _, f := range filters {
-				for sortName, sort := range sorts {
-					params := url.Values{"view": {v.value}, "q": {f.text}, "sort": {sortName}}
-					q := tracker.Query{Env: env, Screen: screen.screen, View: v.view, Search: f.text, Sort: sort}
-					if name, ok := strings.CutPrefix(f.track, "t:"); ok {
-						q.Track = tracker.OnTrack(name)
-						params.Set("track", f.track)
-					}
-					page := s.get(screen.path+"?"+params.Encode(), "")
-					want := x.Rows(q)
-					got, _ := listed(t, page)
-					if !slices.Equal(got, ids(root, want)) {
-						t.Errorf("%s?%s lists %v, want %v", screen.path, params.Encode(), got, ids(root, want))
-					}
-					shown += len(got)
-					if foot := footCount(readable(want)); !strings.Contains(page, foot) {
-						t.Errorf("%s?%s: the foot does not say %s", screen.path, params.Encode(), foot)
-					}
-					counts := viewCounts(t, page)
-					for _, other := range screen.views {
-						q.View = other.view
-						if count := readable(x.Rows(q)); counts[other.value] != count {
-							t.Errorf("%s?%s counts %d in %q, want %d", screen.path, params.Encode(), counts[other.value], other.view, count)
-						}
+	for view, place := range leadViews {
+		for _, f := range filters {
+			for sortName, sort := range sorts {
+				params := url.Values{"view": {view}, "q": {f.text}, "sort": {sortName}}
+				q := tracker.Query{Env: env, Place: place, Search: f.text, Sort: sort}
+				if name, ok := strings.CutPrefix(f.track, "t:"); ok {
+					q.Track = tracker.OnTrack(name)
+					params.Set("track", f.track)
+				}
+				page := s.get("/leads?"+params.Encode(), "")
+				want := x.Rows(q)
+				got, _ := listed(t, page)
+				if !slices.Equal(got, ids(root, want)) {
+					t.Errorf("/leads?%s lists %v, want %v", params.Encode(), got, ids(root, want))
+				}
+				shown += len(got)
+				if foot := footCount(readable(want)); !strings.Contains(page, foot) {
+					t.Errorf("/leads?%s: the foot does not say %s", params.Encode(), foot)
+				}
+				counts := viewCounts(t, page)
+				for other, place := range leadViews {
+					q.Place = place
+					if count := readable(x.Rows(q)); counts[other] != count {
+						t.Errorf("/leads?%s counts %d in %q, want %d", params.Encode(), counts[other], other, count)
 					}
 				}
 			}
@@ -197,20 +182,20 @@ func TestSearchAllListsEveryGroupAndGoesBack(t *testing.T) {
 	apps, env, _ := facts(t, root)
 	x := tracker.NewIndex(apps)
 	for _, needle := range []string{"", "fictional"} {
-		for _, group := range append([]tracker.Group{tracker.GroupAll}, tracker.Groups()...) {
-			want := x.SearchAll(tracker.Query{Env: env, Search: needle}, group)
+		for _, group := range append([]tracker.Place{tracker.PlaceAll}, tracker.Places()...) {
+			want := x.Rows(tracker.Query{Env: env, Place: group, Search: needle, People: true})
 			got, _ := listed(t, s.get("/search?"+url.Values{"view": {strings.ToLower(string(group))}, "q": {needle}}.Encode(), ""))
 			if !slices.Equal(got, ids(root, want)) {
 				t.Errorf("%q in %q lists %v, want %v", needle, group, got, ids(root, want))
 			}
 		}
 	}
-	s.get("/drafts?view=deadlines", "")
-	page := s.get("/search?from=drafts", "")
-	want := `href="` + s.base + `/drafts?view=deadlines"`
+	s.get("/waiting?silent=due", "")
+	page := s.get("/search?from=waiting", "")
+	want := `href="` + s.base + `/waiting?silent=due"`
 	back := between(t, page, `<a class="link queue-back"`, `</a>`)
-	if !strings.Contains(back, want) || !strings.Contains(back, "Back to Drafts") {
-		t.Errorf("back = %q, want Drafts as it was left", back)
+	if !strings.Contains(back, want) || !strings.Contains(back, "Back to Waiting to hear") {
+		t.Errorf("back = %q, want Waiting to hear as it was left", back)
 	}
 	for _, from := range []string{"", "nowhere", "//example.test"} {
 		page := s.get("/search?from="+url.QueryEscape(from), "")
@@ -376,4 +361,17 @@ func TestEveryStatsLinkOpensItsApplication(t *testing.T) {
 			t.Errorf("%s does not show %s", target, id)
 		}
 	}
+}
+
+// TestLeadsOmitOnlyRedundantAnnualPay pins that a yearly estimate shows only when it adds something.
+func TestLeadsOmitOnlyRedundantAnnualPay(t *testing.T) {
+	t.Parallel()
+	m := moveStart(t,
+		moveRecord{slug: "local", company: "Aster", status: "Lead", lines: []string{"pay_min: 110000", "pay_unit: year", "currency: AUD"}},
+		moveRecord{slug: "contract", company: "Azalea", status: "Lead", lines: []string{"pay_min: 900", "pay_unit: day", "currency: AUD"}},
+		moveRecord{slug: "overseas", company: "Fern", status: "Lead", lines: []string{"pay_min: 100000", "pay_unit: year", "currency: USD"}},
+	)
+	rows := between(t, m.get("/leads"), `id="row-list"`, `id="queue-foot"`)
+	says(t, rows, "$110,000/year AUD", "$900/day AUD · ~A$207k/yr", "$100,000/year USD · ~A$155k/yr")
+	silent(t, rows, "~A$110k/yr")
 }

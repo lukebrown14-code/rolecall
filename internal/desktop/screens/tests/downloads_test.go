@@ -201,7 +201,7 @@ status_log:
 	env := startDownloads(t, root, "downloads = "+strconv.Quote(dlDir)+"\n", h)
 
 	// Record pane renders POST buttons (not <a download>) when a host is present.
-	recordPage := pane(t, env.get("/pipeline?app=SWE%2Ffern", ""))
+	recordPage := pane(t, env.get("/applications?app=SWE%2Ffern", ""))
 	if strings.Contains(recordPage, " download ") || strings.Contains(recordPage, " download>") {
 		t.Errorf("native host record still renders browser download links:\n%s", recordPage)
 	}
@@ -533,7 +533,7 @@ status_log:
 
 	// With a host: shown on a record with built PDFs, hidden on a record with no built PDFs.
 	native := startDownloads(t, root, "downloads = "+strconv.Quote(dlDir)+"\n", &fakeHost{})
-	withPDFs := pane(t, native.get("/drafts?app=SWE%2Fwith-pdfs", ""))
+	withPDFs := pane(t, native.get("/preparing?app=SWE%2Fwith-pdfs", ""))
 	if !strings.Contains(withPDFs, "Download every PDF") {
 		t.Errorf("native record with PDFs missing Download every PDF:\n%s", withPDFs)
 	}
@@ -547,7 +547,7 @@ status_log:
 		t.Errorf("Files and inputs dialog with PDFs missing Download every PDF:\n%s", withAll)
 	}
 
-	noPDFs := pane(t, native.get("/drafts?app=SWE%2Fno-pdfs", ""))
+	noPDFs := pane(t, native.get("/preparing?app=SWE%2Fno-pdfs", ""))
 	if strings.Contains(noPDFs, "Download all PDFs") || strings.Contains(noPDFs, "/files/download-all") {
 		t.Errorf("record with no built PDFs showed Download all PDFs:\n%s", noPDFs)
 	}
@@ -558,7 +558,7 @@ status_log:
 
 	// Without a host (browser mode): hidden even when built PDFs exist, and POST routes return 404.
 	browser := startDownloads(t, root, "downloads = "+strconv.Quote(dlDir)+"\n", nil)
-	browserPane := pane(t, browser.get("/drafts?app=SWE%2Fwith-pdfs", ""))
+	browserPane := pane(t, browser.get("/preparing?app=SWE%2Fwith-pdfs", ""))
 	if strings.Contains(browserPane, "Download all PDFs") || strings.Contains(browserPane, "/files/download-all") {
 		t.Errorf("browser mode record showed Download all PDFs:\n%s", browserPane)
 	}
@@ -584,7 +584,7 @@ func TestDownloadAllPDFsNoClashesAndReveal(t *testing.T) {
 	h := &fakeHost{}
 	env := startDownloads(t, root, "downloads = "+strconv.Quote(dlDir)+"\n", h)
 
-	recordPage := pane(t, env.get("/drafts?app=SWE%2Ffern", ""))
+	recordPage := pane(t, env.get("/preparing?app=SWE%2Ffern", ""))
 	dlAllURL := address(t, recordPage, "hx-post", "/files/download-all")
 
 	res, out := env.postStatus(dlAllURL, nil)

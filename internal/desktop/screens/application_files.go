@@ -35,7 +35,7 @@ const (
 	kindSent     = "sent"
 )
 
-var documentLabels = map[string]string{store.AttachedResume: "Resume", store.AttachedCoverLetter: "Cover letter"}
+var documentLabels = map[string]string{store.AttachedResume: wordResume, store.AttachedCoverLetter: "Cover letter"}
 
 var documentFiles = map[string]string{store.AttachedResume: fileResume, store.AttachedCoverLetter: fileLetter}
 
@@ -198,7 +198,7 @@ const (
 func (a *app) written(s *slotView, r store.Application, id string) {
 	name := documentFiles[s.Document]
 	text, problem := a.readingText(r.Folder, name)
-	s.State, s.Tone = "Not written", toneNone
+	s.State, s.Tone = wordUnwritten, toneNone
 	if problem != "" || strings.TrimSpace(string(text)) != "" {
 		s.Page = &fileLink{Name: name, Read: a.dialogHref("/files/read", id, fieldName, name), Open: a.openHref(id, editKindPage, name, "", 0)}
 		s.Word = a.dialogHref(wordExportPath, id, fieldName, name)

@@ -29,24 +29,26 @@ Both contain private data. Keep them in a private location.
 
 ## Screens
 
-The column down the left has **Add a Lead** and Search all, then Today, Leads, Drafts, Submitted
-and Pipeline, then Stats, Profile, Settings and Help. Undo is at its foot.
+The column down the left has **Add a Lead** and Search all, then Today, Leads, Preparing,
+Waiting to hear, Interviews & offers and All applications, then Stats, Profile, Settings and Help. Undo is at its foot.
 
 | Screen | Shows and does |
 | --- | --- |
 | Today | interviews, next steps and closing dates by day, ads that closed unsent, follow-ups due, offers to answer, files ready to send, Leads to decide and what was done today |
 | Leads | Leads, with views for Dismissed and Filtered |
-| Drafts | Drafts, with a Deadlines view |
-| Pipeline | Applications across Tracks, with shared filters and Table or Board views |
+| Preparing | Shortlisted and Draft Applications, what each still needs and when it closes |
+| Waiting to hear | Applied Applications, how long each has been quiet and the follow-ups due |
+| Interviews & offers | Interviewing, Offer and Accepted Applications, with what is booked next |
+| All applications | every Application across Tracks, whatever its Status, with a Closed tab |
 | Search all | every Application, found by company, title or person |
 | Stats | the funnel, Response rate, applied per week, By Track, Closure and Insights |
 | Profile | the Contact, each Profile section and the CVs; each section can be edited, each job, project and course has its own box, and a built CV downloads here |
 | Settings | Job search, Job boards, Listing limits, Tracks and Documents, then this computer’s Appearance, Reminders, Folders and editor, and Backup and export |
 | Help | the words and marks the app draws |
 
-On a list screen the queue is on the left and the chosen Application on the right: filter by
-company or title, change the view, Track or sort, and use **Select** to act on several rows at
-once. **Add** saves a Lead (Title and Company required; Fetch the ad fills in the rest from a
+A list fills the window and each Application opens as a page of its own. Filter a list by name,
+person or note, change the Track, choose a column heading to sort, and tick rows to act on several
+at once. Lists show 20 rows a page. **Add** saves a Lead (Title and Company required; Fetch the ad fills in the rest from a
 URL, and it warns before saving a likely duplicate). **Edit** changes the details, a next step
 (a date and what it is) and a Person. **Move** changes the Status; **Dismiss** sets Dismissed;
 **Undo** reverses the last change. Files open in the Owner's Editor and PDFs download. The app has
@@ -66,9 +68,8 @@ Source's applicant cap, a blocker in the ad) is Dismissed with its reason and li
 Leads › **Filtered**; restore it with Move and no rule removes it again. A Lead with a posting
 date shows its age, and warns as it nears the age limit.
 
-**Deadlines** (Drafts › Deadlines) lists every Lead and Draft with a closing date, or a Lead
-nearing the posting age limit, soonest first, then the passed ones, then those whose date was
-unclear in the ad. A Lead or Draft shows its pay as an annual AUD estimate (flagged when a figure
+**Closing dates:** Preparing starts with the nearest closing date, and Today shows what closes
+soon. A Lead or Draft shows its pay as an annual AUD estimate (flagged when a figure
 looks mislabelled, such as $900 an hour), its contract term against the visa cap in Settings ›
 Job search, whether it needs sponsorship, and "ad summary only" when `jd.md` is not the full ad. An
 agency ad reads "AGL via Chandler Macleod". **Insights**, at the end of Stats, counts the gaps

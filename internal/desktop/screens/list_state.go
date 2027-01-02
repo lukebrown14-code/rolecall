@@ -1,8 +1,10 @@
 package screens
 
 import (
+	"cmp"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -13,14 +15,24 @@ import (
 
 // listState is what a list screen's address holds.
 type listState struct {
-	layout                  string // Pipeline presentation
-	columns                 []pipelineField
-	fields                  tracker.PipelineFields
 	view, track, sort, text string
 	app                     string // an Application id: its page, not the list
 	brief                   string // the briefing for one of its dates
 	from                    string // Today, or on Search all the screen to go back to
+
+	// What only the lists of work have: the page, from 1, and "" for no answer to a question.
+	page    int
+	grouped bool
+	columns []string          // the extra ones
+	asks    map[string]string // by tracker's Ask constants
 }
+
+// The address parameters of the lists of work.
+const (
+	paramPage   = "page" // and a page of Settings
+	paramGroup  = "group"
+	paramColumn = "column"
+)
 
 // readState reads an address, keeping only what the screen offers.
 func (s *listSpec) readState(q url.Values) listState {
@@ -33,12 +45,9 @@ func (s *listSpec) readState(q url.Values) listState {
 	if t := q.Get(paramTrack); strings.HasPrefix(t, trackPrefix) {
 		st.track = t
 	}
-	if s == pipelineList {
-		st.layout = pipelineLayout(q.Get(paramLayout))
-		st.columns = pipelineFields(q[paramColumn])
-		st.fields = tracker.PipelineFields{Fit: q.Get("fit"), Interest: q.Get("interest"), Salary: q.Get(paramSalary), Arrangement: q.Get("arrangement"), Deadline: q.Get("deadline"), Source: q.Get(paramSource)}
-	}
-	if i := slices.IndexFunc(s.sorts(v), func(c sortChoice) bool { return c.value == q.Get(paramSort) }); i >= 0 {
+	if v.register != nil {
+		v.register.readState(&st, q)
+	} else if i := slices.IndexFunc(s.sorts(v), func(c sortChoice) bool { return c.value == q.Get(paramSort) }); i >= 0 {
 		st.sort = s.sorts(v)[i].value
 	}
 	switch from := q.Get(paramFrom); {
@@ -60,15 +69,17 @@ func (st listState) query() string {
 			q.Set(k, v)
 		}
 	}
-	set("fit", st.fields.Fit)
-	set("interest", st.fields.Interest)
-	set(paramSalary, st.fields.Salary)
-	set("arrangement", st.fields.Arrangement)
-	set("deadline", st.fields.Deadline)
-	set(paramSource, st.fields.Source)
-	set(paramLayout, st.layout)
-	for _, field := range st.columns {
-		q.Add(paramColumn, field.Key)
+	for ask, want := range st.asks {
+		set(ask, want)
+	}
+	for _, column := range st.columns {
+		q.Add(paramColumn, column)
+	}
+	if st.grouped {
+		q.Set(paramGroup, "1")
+	}
+	if st.page > 1 {
+		q.Set(paramPage, strconv.Itoa(st.page))
 	}
 	set(paramView, st.view)
 	set(paramTrack, st.track)
@@ -91,19 +102,13 @@ func (a *app) address(s screen, st listState) string {
 // home is where an Application is listed now: its screen and view in words, and the address
 // that opens it there, chosen and with no filter that could hide it.
 func (a *app) home(r store.Application) link {
-	where, view := tracker.Location(r)
+	place := tracker.PlaceOf(r)
 	for _, spec := range listSpecs {
-		if spec.list != where || spec.list == "" {
-			continue
-		}
 		for _, v := range spec.views {
-			if v.view != view {
+			if v.place != place || spec == searchList {
 				continue
 			}
-			label := spec.screen.Name
-			if v.label != label {
-				label += " › " + v.label
-			}
+			label := cmp.Or(v.label, spec.screen.Name)
 			return link{Label: label, Href: a.address(spec.screen, listState{view: v.value, app: a.id(r.Folder)})}
 		}
 	}
@@ -117,7 +122,7 @@ func (a *app) fromTodayTo(r store.Application) string {
 
 // screenKeyed is the screen Search all can go back to by that name, or nil.
 func screenKeyed(key string) *screen {
-	for _, s := range []screen{todayScreen, leadsScreen, draftsScreen, submittedScreen, pipelineScreen, statsScreen, profileScreen, settingsScreen} {
+	for _, s := range []screen{todayScreen, leadsScreen, preparingScreen, waitingScreen, talkingScreen, allScreen, statsScreen, profileScreen, settingsScreen} {
 		if strings.TrimPrefix(s.Path, "/") == key {
 			return &s
 		}

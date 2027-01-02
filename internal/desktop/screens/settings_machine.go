@@ -198,7 +198,7 @@ func (a *app) liveFollowUpDays() int {
 
 // followUpPeriod keeps every view on the same follow-up period.
 func (a *app) followUpPeriod() int {
-	// config.toml is read afresh, so a change in Settings reaches Today, Pipeline and Stats
+	// config.toml is read afresh, so a change in Settings reaches Today, the lists and Stats
 	// at once; the value read at startup is the fallback when there is no machine.
 	if days := a.liveFollowUpDays(); days > 0 {
 		return days

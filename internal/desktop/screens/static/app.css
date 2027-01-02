@@ -2011,19 +2011,19 @@ input:is([type="radio"], [type="checkbox"]) {
 
 /* Leave room between controls and records on desktop without crowding short panes. */
 @media (min-width: 64.26rem) and (min-height: 42rem) {
-  .split:not([data-screen="pipeline"]) .queue-title-block {
+  .split .queue-title-block {
     margin-bottom: 1.25rem;
   }
 
-  .split:not([data-screen="pipeline"]) .queue-head {
+  .split .queue-head {
     padding-block: 1.25rem 1.3125rem;
   }
 }
 
 /* A short, narrow window gives the height to the content. */
 @media (max-height: 31rem) and (max-width: 64.25rem) {
-  .split:not([data-screen="pipeline"]) .queue-title-block:not(:has(.queue-back)),
-  .split:not([data-screen="pipeline"]) .queue-title-block :is(h1, small) {
+  .split .queue-title-block:not(:has(.queue-back)),
+  .split .queue-title-block :is(h1, small) {
     display: none;
   }
 
@@ -2173,12 +2173,12 @@ input:is([type="radio"], [type="checkbox"]) {
   font-size: 1rem;
 }
 
-.split:not([data-screen="pipeline"]) .search-field {
+.split .search-field {
   height: 2.5625rem;
   font-size: .9375rem;
 }
 
-.split:not([data-screen="pipeline"]) .queue-selects select {
+.split .queue-selects select {
   font-size: .9375rem;
   font-weight: 400;
 }
@@ -2355,11 +2355,11 @@ input:is([type="radio"], [type="checkbox"]) {
     padding: 0;
   }
 
-  .split:not([data-screen="pipeline"]) .queue {
+  .split .queue {
     padding-inline: 1.1rem;
   }
 
-  .split:not([data-screen="pipeline"]) .queue :is(.queue-head, .queue-foot) {
+  .split .queue :is(.queue-head, .queue-foot) {
     padding-inline: .9375rem;
   }
 }
@@ -2378,36 +2378,6 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .queue-list .queue-tag:is([data-status="Withdrawn"], [data-status="Rejected"], [data-status="Lead"])::before {
   background: var(--neutral);
-}
-
-.queue-closed > summary::after {
-  content: "";
-  flex: 1;
-  height: var(--hair);
-  background: var(--line);
-}
-
-.queue-closed > summary::before {
-  content: "";
-  border-block: .28rem solid transparent;
-  border-left: .4rem solid currentColor;
-}
-
-.queue-closed[open] > summary::before {
-  transform: rotate(90deg);
-}
-
-.queue-closed > summary {
-  display: flex;
-  align-items: center;
-  gap: .65rem;
-}
-
-.queue-closed > summary {
-  padding: .8rem .9rem;
-  color: var(--gray);
-  font-weight: 600;
-  font-size: var(--small);
 }
 
 /* Update controls share the shell's surfaces and sit above the work area. */

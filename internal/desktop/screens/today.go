@@ -104,8 +104,13 @@ type todayPage struct {
 	Ready        []todayRow
 	Leads        []todayRow
 	LeadsSummary []phrase
-	AddDetails   string // where to add a name and email, when a resume would have none
-	Empty        *emptyState
+	// Open says what a search that ended left open. CloseSearch and Round open their dialogs.
+	Open               string
+	OpenCount          int
+	CloseSearch, Round string
+	Accepted           bool
+	AddDetails         string // where to add a name and email, when a resume would have none
+	Empty              *emptyState
 }
 
 // Dated reports that the agenda holds anything.
@@ -206,11 +211,7 @@ func (a *app) todayTemplates() *template.Template {
 
 // today reads what Today is drawn from. Events that cannot be read are left out.
 func (a *app) today(apps []store.Application, env tracker.Env) tracker.Today {
-	var events map[string][]store.ApplicationEvent
-	if a.workspace.Imported() {
-		events, _ = a.workspace.AllApplicationEvents()
-	}
-	return tracker.TodayFor(apps, events, env)
+	return tracker.TodayFor(apps, a.workEvents(), env)
 }
 
 // todayPage builds the page. fresh reads the Workspace again; answering is set when the page
@@ -321,7 +322,7 @@ func (d todayDrawing) agenda(page *todayPage, today tracker.Today) {
 	}
 	small := func(i tracker.Dated) todayRow { return d.row(i, false) }
 	group(partLate, "Late", "", late, small)
-	group(partTomorrow, "Tomorrow", withDay(tomorrow, now), next, small)
+	group(partTomorrow, wordTomorrow, withDay(tomorrow, now), next, small)
 	for _, item := range week {
 		label := item.Day.Format("Monday 2")
 		if n := len(page.Week); n == 0 || page.Week[n-1].Label != label {
@@ -338,7 +339,7 @@ func (d todayDrawing) agenda(page *todayPage, today tracker.Today) {
 	page.WeekNote = "to " + withDay(horizon, now)
 	if later > 0 {
 		page.Later = &link{Label: counted(later, "more date", "more dates") + " after " + withDay(horizon, now),
-			Href: d.app.address(pipelineScreen, listState{sort: "soonest"})}
+			Href: d.app.path(allScreen.Path)}
 	}
 	d.missed(page, today.Missed)
 }
@@ -514,7 +515,7 @@ func (d todayDrawing) actions(i tracker.Dated, row todayRow, main bool) []todayA
 		switch {
 		case i.App.Status == store.StatusLead:
 			return []todayAction{d.move(i.App, store.StatusShortlisted, "Shortlist", "Shortlist "+row.Company, open.ID, main), d.dismiss(i.App, row.ID)}
-		case tracker.Stage(i.App) == string(tracker.ViewReady):
+		case tracker.Stage(i.App) == tracker.StageReady:
 			return []todayAction{{ID: open.ID, Label: "Record as applied", Name: "Record " + row.Company + " as applied", Primary: main,
 				Get: d.app.addressOf(movePath, fieldApp, row.app, fieldTo, store.StatusApplied, fieldOpened, modeOnly)},
 				{ID: "open-" + row.ID, Label: openLabel, Name: open.Name, Href: row.Href, Quiet: true}}
@@ -572,15 +573,35 @@ func (d todayDrawing) beside(page *todayPage, today tracker.Today) {
 		page.Offers = append(page.Offers, row)
 	}
 
+	page.Accepted, page.OpenCount = today.Ending.Accepted(), len(today.Sent)+len(today.Unsent)
+	if page.OpenCount > 0 {
+		page.CloseSearch = a.path(closeSearchPath)
+		var left []string
+		if n := len(today.Sent); n > 0 {
+			left = append(left, counted(n, "application", "applications")+" you sent")
+		}
+		if n := len(today.Unsent); n > 0 {
+			said := counted(n, "application", "applications")
+			if len(left) > 0 {
+				said = lowerFirst(counted(n, "other", "others"))
+			}
+			left = append(left, said+" you never sent")
+		}
+		page.Open = strings.Join(left, ", and ") + ". Rolecall has stopped asking about them."
+	}
+
 	follow := make([]todayRow, 0, len(today.FollowUps))
 	for _, f := range today.FollowUps {
 		follow = append(follow, d.followUp(f))
 	}
 	follow = d.hold(partFollowUp, follow)
 	page.FollowUpsDue = len(today.FollowUps)
+	if page.FollowUpsDue > maxNamed {
+		page.Round = a.path(roundPath)
+	}
 	page.FollowUps = follow[:min(len(follow), todayFollowUps)]
 	if len(follow) > todayFollowUps {
-		page.AllFollowUps = a.address(pipelineScreen, listState{view: "follow-ups"})
+		page.AllFollowUps = a.address(waitingScreen, listState{asks: map[string]string{tracker.AskSilent: tracker.AnswerDue}})
 	}
 
 	for _, x := range today.Ready[:min(len(today.Ready), todayFollowUps)] {
@@ -686,8 +707,8 @@ func (d todayDrawing) hold(part string, rows []todayRow) []todayRow {
 func (d todayDrawing) finished(a store.Application) string {
 	now := d.env.Now
 	again := ""
-	if on, ok := schedule.FollowUpDueOn(a, now, d.env.FollowUpDays); ok && d.env.FollowUpDays > 0 {
-		again = " Follow up from " + withDay(on, now) + "."
+	if f, ok := tracker.FollowUpFor(a, d.app.eventsOf(a), d.env); ok {
+		again = " Follow up from " + withDay(f.Due, now) + "."
 	}
 	if followed, ok := store.LocalDay(a.FollowedUp, now.Location()); ok && followed.Equal(store.Today(now)) && schedule.FollowUpStatus(a.Status) {
 		return "Followed up." + strings.Replace(again, "Follow up from", "Next due", 1)
@@ -703,7 +724,7 @@ func (d todayDrawing) finished(a store.Application) string {
 	case store.StatusShortlisted:
 		return "Shortlisted."
 	case store.StatusDraft:
-		return "Moved to " + draftsScreen.Name + "."
+		return "Moved to " + preparingScreen.Name + "."
 	case store.StatusInterviewing:
 		return "They want to talk."
 	case store.StatusOffer:

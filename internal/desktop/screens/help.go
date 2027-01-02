@@ -37,9 +37,11 @@ type helpMeter struct {
 // helpWhere describes one thing the Owner can do in each line.
 var helpWhere = []helpTerm{
 	{"Search", "Filter searches this list. Search all includes people."},
-	{submittedScreen.Name, "Choose Applied for Applications awaiting a response. Open Closed for Rejected and Withdrawn."},
-	{"Pipeline", "Switch between Table and Board to compare Applications. Choose Include inactive to see closed, dismissed and filtered records."},
-	{"Bulk actions", "Use Select to move visible records together."},
+	{preparingScreen.Name, "What you have chosen and not sent: when it closes, and which files are missing."},
+	{waitingScreen.Name, "What you have sent and how long it has been silent. Follow up from the row, or go through all that are due."},
+	{talkingScreen.Name, "Who is talking to you, and what comes next."},
+	{allScreen.Name, "Everything you have saved. Sort by any column, add more, or open Closed for what ended."},
+	{"Several at once", "Tick rows, then choose below the list. Hold Shift to tick all the rows between two."},
 	{"Schedule", "Open a date for that day’s schedule."},
 	{"Narrow windows", "Use the list link above an open record to return to the list."},
 	{"Settings", "Open Settings. Each page name shows what it is set to now. Buttons and switches save at once; typed text shows Save when you edit it."},
@@ -53,10 +55,10 @@ var helpWhere = []helpTerm{
 // the vocabulary a newcomer reads the screens by.
 var helpWords = []helpTerm{
 	{"Application", "a role saved with its own job folder, whatever its Status"},
-	{"Status", "where an Application is: Lead, Shortlisted, Draft, Applied, Interviewing, Offer, Accepted, Rejected, Withdrawn, Dismissed"},
+	{wordStatus, "where an Application is: Lead, Shortlisted, Draft, Applied, Interviewing, Offer, Accepted, Rejected, Withdrawn, Dismissed"},
 	{"Lead", "worth a look, not committed to"},
 	{"Draft", "committed to, not yet sent"},
-	{submittedScreen.Name, "sent Applications at their current Status"},
+	{waitingScreen.Name, "sent, with no answer yet"},
 	{"Closed", "Rejected or Withdrawn"},
 	{wordTrack, "a kind of role, such as SWE"},
 	{labelReady, "its Documents built to send"},

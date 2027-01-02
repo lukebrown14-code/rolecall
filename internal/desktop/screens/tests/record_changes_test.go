@@ -33,14 +33,15 @@ func filled(values url.Values, set ...string) url.Values {
 func TestPutBackAStatusRecordedByMistake(t *testing.T) {
 	t.Parallel()
 	m := moveStart(t, moveRecord{slug: "acme", company: "Acme", status: "Applied"}, moveRecord{slug: "new", company: "Globex", status: "Lead"})
-	const at = "/pipeline?app=SWE%2Facme"
+	const at = "/applications?app=SWE%2Facme"
 	says(t, m.get("/move?app=SWE%2Facme"), "Recorded Applied by mistake?", "Put it back to Lead")
 	silent(t, m.get("/move?app=SWE%2Fnew"), "by mistake?")
 
 	page := m.postFrom(at, "/move/correct", m.shown("acme"))
 	says(t, page, "Now Lead", "Applied was recorded by mistake")
 	m.wantHistory("acme", "Lead", "Applied", "Lead")
-	silent(t, m.get("/submitted"), `id="row-SWE/acme"`)
+	silent(t, m.get("/waiting"), `id="row-SWE/acme"`)
+	says(t, m.get("/leads"), `id="row-SWE/acme"`)
 	m.undo(page)
 	says(t, m.get(at), "Now Applied")
 }
@@ -51,30 +52,30 @@ func TestAMoveSavesWhatWasSaidBesideIt(t *testing.T) {
 	m := moveStart(t,
 		moveRecord{slug: "talk", company: "Acme", status: "Applied"},
 		moveRecord{slug: "offer", company: "Globex", status: "Interviewing"})
-	dialog, target, values := m.formBehind("/pipeline?app=SWE%2Ftalk", "talk-record")
+	dialog, target, values := m.formBehind("/applications?app=SWE%2Ftalk", "talk-record")
 	says(t, dialog, "Move to Interviewing")
-	refused := m.postFrom("/pipeline?app=SWE%2Ftalk", target, filled(values, "to", "Interviewing", "place", "Level 3"))
+	refused := m.postFrom("/applications?app=SWE%2Ftalk", target, filled(values, "to", "Interviewing", "place", "Level 3"))
 	says(t, refused, "Say which day.", `value="Level 3"`)
 	m.wantHistory("talk", "Lead", "Applied")
-	page := m.postFrom("/pipeline?app=SWE%2Ftalk", target, filled(values, "day", "2026-12-03", "time", "10:30", "title", "Call with Sam"))
+	page := m.postFrom("/applications?app=SWE%2Ftalk", target, filled(values, "day", "2026-12-03", "time", "10:30", "title", "Call with Sam"))
 	says(t, page, "Call with Sam", "Level 3")
 	says(t, m.meta("talk"), `next_step: {at: 2026-12-03T10:30, what: "Call with Sam"}`)
 	m.undo(page)
 	m.wantHistory("talk", "Lead", "Applied", "Interviewing", "Applied")
 	silent(t, m.meta("talk"), "next_step")
-	silent(t, recordSection(m.get("/pipeline?app=SWE%2Ftalk"), "dates"), "Call with Sam")
+	silent(t, recordSection(m.get("/applications?app=SWE%2Ftalk"), "dates"), "Call with Sam")
 
 	offer := m.move("offer", "Offer", "offer_pay", "152,000", "reply_day", "2026-12-04")
 	says(t, offer, "Moved to Offer")
-	record := m.get("/pipeline?app=SWE%2Foffer")
+	record := m.get("/applications?app=SWE%2Foffer")
 	says(t, record, "$152,000", "4 Dec")
 	m.undo(offer)
 	silent(t, m.meta("offer"), "offer_pay", "next_step")
 
 	closed := m.move("offer", "Withdrawn", "note", "The commute was too long.")
-	says(t, recordSection(m.get("/pipeline?app=SWE%2Foffer"), "notes"), "The commute was too long.")
+	says(t, recordSection(m.get("/applications?app=SWE%2Foffer"), "notes"), "The commute was too long.")
 	m.undo(closed)
-	silent(t, recordSection(m.get("/pipeline?app=SWE%2Foffer"), "notes"), "The commute was too long.")
+	silent(t, recordSection(m.get("/applications?app=SWE%2Foffer"), "notes"), "The commute was too long.")
 }
 
 // recordSection is a part of a record that may not be drawn.
@@ -90,7 +91,7 @@ func TestSmallChangesOnARecord(t *testing.T) {
 	m := moveStart(t,
 		moveRecord{slug: "fern", company: "Fern", status: "Applied"},
 		moveRecord{slug: "offer", company: "Globex", status: "Offer"})
-	const fern = "/pipeline?app=SWE%2Ffern"
+	const fern = "/applications?app=SWE%2Ffern"
 
 	page := m.postFrom(fern, "/record/fit?app=SWE%2Ffern", url.Values{"fit": {"Strong"}})
 	says(t, page, "Fit set to High.")
@@ -118,7 +119,7 @@ func TestSmallChangesOnARecord(t *testing.T) {
 	says(t, m.meta("fern"), `next_step: {at: 2026-12-09, what: "Follow up"}`)
 	says(t, m.postFrom(fern, target, filled(values, "day", "2026-12-10")), "The date changed since you opened this.")
 
-	const offer = "/pipeline?app=SWE%2Foffer"
+	const offer = "/applications?app=SWE%2Foffer"
 	_, target, values = m.formBehind(offer, "do-record")
 	says(t, m.postFrom(offer, target, filled(values, "day", "2026-12-11")), "Globex needs your reply by", "reply due")
 	says(t, m.meta("offer"), `next_step: {at: 2026-12-11, what: "Reply to the offer"}`)

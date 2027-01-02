@@ -77,6 +77,40 @@ type FollowUp struct {
 	Since, Due time.Time
 }
 
+// IsDue reports that the day has come.
+func (f FollowUp) IsDue(now time.Time) bool { return !f.Due.After(store.Today(now)) }
+
+// FollowUpFor is when to follow up on an Application, or false for one that takes none or has
+// something booked. The count runs from the last time either side did something: a Status
+// change, a follow-up, or an event the Owner has written up.
+func FollowUpFor(a store.Application, events []store.ApplicationEvent, env Env) (FollowUp, bool) {
+	if env.FollowUpDays <= 0 || a.Malformed != nil {
+		return FollowUp{}, false
+	}
+	if _, ok := schedule.FollowUpDueOn(a, env.Now, env.FollowUpDays); !ok {
+		return FollowUp{}, false
+	}
+	if slices.ContainsFunc(booked(a, events, env.Now), func(d Dated) bool { return !d.Passed(env.Now) }) {
+		return FollowUp{}, false
+	}
+	since, ok := LastContact(a, events, env.Now)
+	return FollowUp{App: a, Since: since, Due: since.AddDate(0, 0, env.FollowUpDays)}, ok
+}
+
+// LastContact is the last day either side did something.
+func LastContact(a store.Application, events []store.ApplicationEvent, now time.Time) (time.Time, bool) {
+	since, ok := schedule.FollowUpFrom(a, now.Location())
+	for _, e := range events {
+		if strings.TrimSpace(e.Outcome) == "" || e.TakenBack() {
+			continue
+		}
+		if on, read := store.LocalDay(e.At, now.Location()); read && !on.After(store.Today(now)) && (!ok || on.After(since)) {
+			since, ok = on, true
+		}
+	}
+	return since, ok
+}
+
 // Today is everything Today is drawn from.
 type Today struct {
 	Dated     []Dated             // booked work and closing dates, soonest first, recent late work included
@@ -85,6 +119,10 @@ type Today struct {
 	Offers    []store.Application // offers with no answer date, or one that is not today
 	Ready     []store.Application // Drafts with every file, whose close date is not today or past
 	Leads     []store.Application // undecided and still open
+
+	// Ending is the job the Owner accepted. What it left open asks for nothing but to be closed.
+	Ending       Ending
+	Sent, Unsent []store.Application
 }
 
 // Due is how many of the dated things are for today or late: the spine's count.
@@ -95,11 +133,21 @@ func (t Today) Due(now time.Time) int {
 
 // TodayFor works out Today as of env.Now. events holds each Application's events by its folder.
 func TodayFor(apps []store.Application, events map[string][]store.ApplicationEvent, env Env) Today {
-	var t Today
+	t := Today{Ending: EndingFor(apps, env.Now)}
+	t.Sent, t.Unsent = t.Ending.Left(apps)
 	today := store.Today(env.Now)
 	oldest := today.AddDate(0, 0, -lateFor)
 	for _, a := range apps {
 		if a.Malformed != nil || !schedule.OpenStatus(a.Status) {
+			continue
+		}
+		if t.Ending.Over(a) {
+			// An interview still booked stays: they expect the Owner.
+			for _, d := range booked(a, events[a.Folder], env.Now) {
+				if d.Kind == DatedInterview && !d.Passed(env.Now) {
+					t.Dated = append(t.Dated, d)
+				}
+			}
 			continue
 		}
 		missed, closesToday := false, false
@@ -116,10 +164,7 @@ func TodayFor(apps []store.Application, events map[string][]store.ApplicationEve
 				t.Dated = append(t.Dated, d)
 			}
 		}
-		if env.FollowUpDays > 0 && schedule.FollowUpDue(a, env.Now, env.FollowUpDays) {
-			f := FollowUp{App: a}
-			f.Due, _ = schedule.FollowUpDueOn(a, env.Now, env.FollowUpDays)
-			f.Since, _ = schedule.FollowUpFrom(a, env.Now.Location())
+		if f, ok := FollowUpFor(a, events[a.Folder], env); ok && f.IsDue(env.Now) {
 			t.FollowUps = append(t.FollowUps, f)
 		}
 		switch {
@@ -130,7 +175,7 @@ func TodayFor(apps []store.Application, events map[string][]store.ApplicationEve
 		case missed:
 		case a.Status == store.StatusLead:
 			t.Leads = append(t.Leads, a)
-		case Stage(a) == string(ViewReady) && !closesToday:
+		case Stage(a) == StageReady && !closesToday:
 			t.Ready = append(t.Ready, a)
 		}
 	}

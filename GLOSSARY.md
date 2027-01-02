@@ -43,7 +43,7 @@ _Avoid_: changelog, list of pull requests
 
 ### Screens
 
-The Desktop app's screens, as the spine down the left names them: Search all, then Today, Leads, Drafts, Submitted and Pipeline, then Stats, Profile, Settings and Help.
+The Desktop app's screens, as the spine down the left names them: Search all, then Today, Leads, Preparing, Waiting to hear, Interviews & offers and All applications, then Stats, Profile, Settings and Help.
 
 **Today**:
 The screen of what needs attention now: what is booked or closes, by day, with Follow-ups due, offers to answer and Leads to decide beside it. Its count is what is due today or late; Follow-ups are counted apart.
@@ -51,15 +51,23 @@ The screen of what needs attention now: what is booked or closes, by day, with F
 **Leads**:
 The screen of Leads, with views for Dismissed and Filtered Applications.
 
-**Drafts**:
-The screen of Drafts, with a Deadlines view.
+**Preparing**:
+The screen of Applications the Owner chose to make and has not sent: Shortlisted and Draft. Ready reflects current Documents on an unsent Application and is not a Status.
+_Avoid_: Drafts (for the screen)
 
-**Submitted**:
-The screen for sent Applications by current Status. Applied, Interviewing, Offer and Accepted appear first. Rejected and Withdrawn sit in Closed, folded by default. Applied is the narrower view for Applications awaiting a response. Submitted adds no Status.
+**Waiting to hear**:
+The screen of Applied Applications, with the follow-ups due marked. An interview gone quiet appears here too.
+_Avoid_: Submitted (for the screen)
 
-**Pipeline**:
-One table across Tracks. Active Applications appear by default. Include inactive adds Closed, Dismissed and Filtered records. The stages are Lead, Shortlisted, Preparing, Ready, Applied, Interview, Offer, Accepted and Closed. Preparing and Interview display the recorded Draft and Interviewing statuses. Ready reflects current Documents on an unsent Application and never replaces a sent Status.
-_Avoid_: Applied (for the screen)
+**Interviews & offers**:
+The screen of Interviewing, Offer and Accepted Applications.
+
+**All applications**:
+One table of every Application across Tracks, whatever its Status, with a Closed tab. It can be grouped by Status.
+_Avoid_: Pipeline, board
+
+**Close the search**:
+What the Owner can do after accepting a job: withdraw the other sent Applications and dismiss the unsent ones, as one change with one Undo.
 
 **Search all**:
 The screen that searches every Application, and the people on them, across all the other screens.
@@ -70,7 +78,7 @@ The report on every Application, the Owner's fact set, and the Owner's preferenc
 ### Status groups
 
 **Closed**:
-Rejected plus Withdrawn: a sent Application that ended. The Pipeline screen's Closed view and Stats count the same two Statuses. Dismissed is never Closed.
+Rejected plus Withdrawn: a sent Application that ended. The Closed tab of All applications and Stats count the same two Statuses. Dismissed is never Closed.
 _Avoid_: ended, over (for these)
 
 **Active**:

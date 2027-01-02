@@ -124,6 +124,14 @@
 <ul class="follow">{{range .Offers}}{{template "today-beside-row" .}}{{end}}</ul>
 </section>
 {{- end}}
+{{- if .Open}}
+<section aria-labelledby="open-heading">
+<h2 id="open-heading">Still open <span class="count">{{.OpenCount}}</span></h2>
+<p>{{.Open}}</p>
+<button type="button" class="button button-outline" id="close-search" hx-get="{{.CloseSearch}}" hx-target="#dialog-body" hx-swap="innerHTML">Close the search</button>
+</section>
+{{- end}}
+{{- if or .FollowUps (not .Accepted)}}
 <section id="follow-ups" tabindex="-1" aria-labelledby="follow-ups-heading">
 <h2 id="follow-ups-heading">Follow-ups due{{with .FollowUpsDue}} <span class="count">{{.}}</span>{{end}}</h2>
 {{- if .FollowUps}}
@@ -131,12 +139,16 @@
 {{- with .AllFollowUps}}
 <p class="see-all"><a href="{{.}}">See all {{$.FollowUpsDue}}</a></p>
 {{- end}}
+{{- with .Round}}
+<button type="button" class="button quiet" id="round" hx-get="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">Go through them one by one</button>
+{{- end}}
 {{- else if .FollowUpDays}}
 <p class="muted">None. One falls due {{.FollowUpDays}} days after you apply.</p>
 {{- else}}
 <p class="muted">Follow-up reminders are off in Settings.</p>
 {{- end}}
 </section>
+{{- end}}
 {{- if .Ready}}
 <section aria-labelledby="ready-heading">
 <h2 id="ready-heading">Ready to send</h2>

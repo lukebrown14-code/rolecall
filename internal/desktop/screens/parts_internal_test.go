@@ -22,12 +22,13 @@ import (
 const showcaseEnv = "ROLECALL_SHOWCASE"
 
 type showcaseQueue struct {
-	Record  *string // never set: this is the list, not a record
-	Head    headView
-	URL     string
-	Search  searchField
-	Selects []selectBox
-	Rows    []queueRow
+	// Never set: this is a queue, not a record or a list of work.
+	Record, Register *string
+	Head             headView
+	URL              string
+	Search           searchField
+	Selects          []selectBox
+	Rows             []queueRow
 }
 
 type showcaseDesk struct {

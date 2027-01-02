@@ -759,7 +759,7 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 	checkedAssets := make(map[string]bool)
 	for _, s := range screenRoutes {
 		status, page := get(s.path)
-		heading := "<h1>" + s.name + "</h1>"
+		heading := ">" + s.name + "</h1>"
 		if s.path == "/today" {
 			heading = `<header class="day-title">` // its heading is the date
 		}
@@ -782,7 +782,7 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 			}
 		}
 		// A job ad's link is followed only when the Owner clicks it; nothing loads it.
-		ad := regexp.MustCompile(`<a class="link" href="https?://[^"]*" target="_blank" rel="noopener noreferrer">Job ad</a>`)
+		ad := regexp.MustCompile(`<a (?:id="[^"]*" )?class="[^"]*" href="https?://[^"]*" target="_blank" rel="noopener noreferrer"`)
 		if strings.Contains(ad.ReplaceAllString(page, ""), "//") {
 			t.Errorf("%s: the page names an address on another host", s.name)
 		}

@@ -62,7 +62,7 @@ func files(t *testing.T, dir string) []string {
 // attachAt is where the draft's Document takes a file, read from the page as it is now.
 func attachAt(t *testing.T, s signed, document string) string {
 	t.Helper()
-	for _, a := range addresses(s.get("/drafts?app=SWE%2Ffern", ""), "hx-post", "/files/attach") {
+	for _, a := range addresses(s.get("/preparing?app=SWE%2Ffern", ""), "hx-post", "/files/attach") {
 		if strings.Contains(a, "document="+document) {
 			return a
 		}
@@ -87,7 +87,7 @@ func TestAttachReplaceRemoveAndUndo(t *testing.T) {
 		return strings.Join(names, ","), string(b)
 	}
 	s := startLists(t, root)
-	const at = "/drafts?app=SWE%2Ffern"
+	const at = "/preparing?app=SWE%2Ffern"
 	says(t, pane(t, s.get(at, "")), "Still needs a resume and a cover letter.", "Not written", `aria-label="Attach a Resume file"`, "Your AI client writes these.")
 
 	first := attachAt(t, s, "resume")
@@ -122,7 +122,7 @@ func TestAttachReplaceRemoveAndUndo(t *testing.T) {
 		t.Fatalf("not removed: %q", name)
 	}
 	undo := address(t, removed, "hx-post", "/undo")
-	if page := s.get("/drafts", ""); !strings.Contains(page, html.EscapeString("Fern Systems · Resume removed")) {
+	if page := s.get("/preparing", ""); !strings.Contains(page, html.EscapeString("Fern Systems · Resume removed")) {
 		t.Error("the Undo is not kept in the spine")
 	}
 	s.form(undo, nil)
@@ -215,7 +215,7 @@ status_log:
 	if err := os.Symlink(outside, filepath.Join(folder, "out", "Linked Resume.pdf")); err != nil {
 		t.Fatal(err)
 	}
-	record := pane(t, s.get("/pipeline?app=SWE%2Ffern", ""))
+	record := pane(t, s.get("/applications?app=SWE%2Ffern", ""))
 	says(t, record, "What you sent", "Kept as sent, read-only since 3 Oct.", "Sam résumé.txt", `aria-label="Read the Resume you sent"`,
 		"These can still change. The copy you sent cannot.")
 
@@ -300,7 +300,7 @@ func TestEachDocumentSaysItsState(t *testing.T) {
 	root := workspaceWith(t,
 		record{"SWE/fern", draftMeta, map[string]string{"resume.md": "# Sam\n", "attached/cover-letter/Letter.pdf": "x"}})
 	s := startLists(t, root)
-	slots := between(t, pane(t, s.get("/drafts?app=SWE%2Ffern", "")), `<ul class="slots">`, `<p class="hint">`)
+	slots := between(t, pane(t, s.get("/preparing?app=SWE%2Ffern", "")), `<ul class="slots">`, `<p class="hint">`)
 	resume, letter, _ := strings.Cut(slots, `data-slot="cover-letter"`)
 	says(t, resume, "Written, no PDF", `id="read-resume"`, "Attach your own instead", "Download as Word")
 	silent(t, resume, "Your file")

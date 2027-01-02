@@ -26,7 +26,7 @@ func TestDesktopHandoffShowsInterventionAndCommittedWork(t *testing.T) {
 	target, values := handoffForm(t, s)
 	s.form(target, values)
 	waitForHandoff(t, s, "Harness needs an answer")
-	page := s.get("/pipeline", "")
+	page := s.get("/applications", "")
 	status := between(t, page, `<div id="handoff-status"`, `</div>`)
 	if !strings.Contains(status, "Harness needs an answer") {
 		t.Fatal("intervention was not shown away from the selected Application")
@@ -54,13 +54,13 @@ func TestDesktopHandoffUnavailableKeepsManualPath(t *testing.T) {
 	for _, adapter := range []string{"", filepath.Join(t.TempDir(), "missing-adapter")} {
 		t.Setenv("ROLECALL_HANDOFF_ADAPTER", adapter)
 		s := startLists(t, workspaceWith(t, record{"SWE/fern", draftMeta, nil}))
-		page := s.get("/drafts?app=SWE%2Ffern", "")
+		page := s.get("/preparing?app=SWE%2Ffern", "")
 		href := address(t, pane(t, page), "hx-get", "/handoff?")
 		_, handoff := s.fetch(href)
 		if !strings.Contains(handoff, "Harness unavailable") || strings.Contains(handoff, "Start handoff") {
 			t.Fatal("unavailable Harness offered a launch instead of manual instructions")
 		}
-		back := address(t, handoff, "href", "/drafts?app=SWE%2Ffern")
+		back := address(t, handoff, "href", "/preparing?app=SWE%2Ffern")
 		if _, record := s.fetch(back); !strings.Contains(pane(t, record), "Fern Systems") {
 			t.Fatal("manual path did not return to the Application")
 		}
@@ -74,7 +74,7 @@ func TestDesktopHandoffUnavailableKeepsManualPath(t *testing.T) {
 func TestApplicationOffersCopyPromptsForHandoffTasks(t *testing.T) {
 	t.Setenv("ROLECALL_HANDOFF_ADAPTER", "")
 	s := startLists(t, workspaceWith(t, record{"SWE/fern", draftMeta, nil}))
-	fullPage := s.get("/drafts?app=SWE%2Ffern", "")
+	fullPage := s.get("/preparing?app=SWE%2Ffern", "")
 	page := pane(t, fullPage)
 	for _, prompt := range []string{
 		`Use the Rolecall skill to assess my Fit for Application "SWE/fern".`,
@@ -104,7 +104,7 @@ func TestApplicationOffersCopyPromptsForHandoffTasks(t *testing.T) {
 
 func TestApplicationCopyPromptsKeepConfiguredHandoffAvailable(t *testing.T) {
 	s, _ := startHandoff(t, "complete")
-	page := pane(t, s.get("/drafts?app=SWE%2Ffern", ""))
+	page := pane(t, s.get("/preparing?app=SWE%2Ffern", ""))
 	if got := strings.Count(page, ` prompt copied."`); got != 4 {
 		t.Fatalf("got %d copy prompts with an adapter configured, want four", got)
 	}
@@ -120,7 +120,7 @@ func TestDesktopHandoffInterruptedLeavesCommittedResultAndNeverRetries(t *testin
 	writeFile(t, filepath.Join(root, "owner-answered"), "yes")
 	s.form(target, values)
 	waitForHandoff(t, s, "Handoff interrupted")
-	page := s.get("/drafts?app=SWE%2Ffern", "")
+	page := s.get("/preparing?app=SWE%2Ffern", "")
 	if !strings.Contains(pane(t, page), "Updated through MCP") {
 		t.Fatal("interruption hid a committed result")
 	}
@@ -149,7 +149,7 @@ func startHandoff(t *testing.T, mode string) (signed, string) {
 
 func handoffForm(t *testing.T, s signed) (string, url.Values) {
 	t.Helper()
-	page := s.get("/drafts?app=SWE%2Ffern", "")
+	page := s.get("/preparing?app=SWE%2Ffern", "")
 	_, handoff := s.fetch(address(t, pane(t, page), "hx-get", "/handoff?"))
 	match := regexp.MustCompile(`name="version" value="([^"]+)"`).FindStringSubmatch(handoff)
 	if match == nil {

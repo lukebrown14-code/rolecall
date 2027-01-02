@@ -37,6 +37,7 @@ type app struct {
 	snapshot snapshot
 	lists    listMemory
 	visit    todayVisit
+	held     heldRows
 	// setup and lookup are what the first-run summary checks (internal/doctor): the
 	// Workspace's Plugin, Harness and Editor settings, and how a command is resolved.
 	setup  doctor.Setup
@@ -103,18 +104,8 @@ func (a *app) addressOf(path string, more ...string) string {
 	return a.path(path) + "?" + q.Encode()
 }
 
-// applicationHref is a saved Application as the pages name it, on the screen that lists
-// its Status: the README's /<screen>?app=<id>.
-func (a *app) applicationHref(x store.Application) string {
-	screen := pipelineScreen.Path
-	switch x.Status {
-	case store.StatusLead:
-		screen = leadsScreen.Path
-	case store.StatusDraft:
-		screen = draftsScreen.Path
-	}
-	return a.path(screen) + "?app=" + url.QueryEscape(a.id(x.Folder))
-}
+// applicationHref is a saved Application as the pages name it, on the list that holds it.
+func (a *app) applicationHref(x store.Application) string { return a.home(x).Href }
 
 // screen is one entry in the spine. Path is what path takes, not a whole address.
 type screen struct {
@@ -128,9 +119,10 @@ type screen struct {
 var (
 	todayScreen     = screen{Name: "Today", Path: "/today"}
 	leadsScreen     = screen{Name: "Leads", Path: "/leads"}
-	draftsScreen    = screen{Name: "Drafts", Path: "/drafts"}
-	submittedScreen = screen{Name: "Submitted", Path: "/submitted"}
-	pipelineScreen  = screen{Name: "Pipeline", Path: "/pipeline"}
+	preparingScreen = screen{Name: string(tracker.PlacePreparing), Path: "/preparing"}
+	waitingScreen   = screen{Name: string(tracker.PlaceWaiting), Path: "/waiting"}
+	talkingScreen   = screen{Name: string(tracker.PlaceTalking), Path: "/interviews"}
+	allScreen       = screen{Name: "All applications", Path: "/applications"}
 	searchScreen    = screen{Name: "Search all", Path: "/search"}
 	statsScreen     = screen{Name: "Stats", Path: "/stats"}
 	profileScreen   = screen{Name: "Profile", Path: "/profile", Rescan: "Refresh"}
@@ -138,7 +130,7 @@ var (
 	helpScreen      = screen{Name: "Help", Path: "/help"}
 
 	// The spine's two groups. Search all stands above them, beside Add a Lead.
-	workScreens   = []screen{todayScreen, leadsScreen, draftsScreen, submittedScreen, pipelineScreen}
+	workScreens   = []screen{todayScreen, leadsScreen, preparingScreen, waitingScreen, talkingScreen, allScreen}
 	secondScreens = []screen{statsScreen, profileScreen, settingsScreen, helpScreen}
 )
 
@@ -195,7 +187,7 @@ func (a *app) routes() http.Handler {
 	a.reminderRoutes(r)
 	a.handoffRoutes(r)
 	a.todayRoutes(r)
-	a.listRoutes(r, settingsT) // Leads, Drafts, Submitted, Pipeline and Search all
+	a.listRoutes(r, settingsT) // Leads, the lists of work and Search all
 	stats := a.parse("templates/stats.html", "templates/stats/*.html")
 	r.get(statsScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.statsPage(w, q, stats) })
 

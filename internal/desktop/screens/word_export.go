@@ -24,7 +24,7 @@ const (
 
 var wordMarkdown = newMarkdown(0)
 
-var wordLabels = map[string]string{fileResume: "Resume", fileLetter: "Cover Letter"}
+var wordLabels = map[string]string{fileResume: wordResume, fileLetter: "Cover Letter"}
 
 func (a *app) wordDownload(w http.ResponseWriter, q *http.Request, downloads *template.Template) {
 	query := q.URL.Query()

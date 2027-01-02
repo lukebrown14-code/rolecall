@@ -976,19 +976,9 @@ func (a *app) viewing(r *http.Request) *viewed {
 	v := &viewed{spec: listSpecs[i], state: listSpecs[i].readState(u.Query())}
 	env, ws := a.env()
 	if v.state.app == "" {
-		v.rows = rowIDs(a.buildList(v.spec, v.state, apps, env, ws))
+		v.rows = a.buildList(v.spec, v.state, apps, env, ws).ids
 	}
 	return v
-}
-
-func rowIDs(data listPageData) (ids []string) {
-	for _, row := range data.Rows {
-		ids = append(ids, row.App)
-	}
-	for _, row := range data.Closed {
-		ids = append(ids, row.App)
-	}
-	return ids
 }
 
 // moveAnswer is a POST's reply: the list as it is now, out of band, and the message.
@@ -1002,6 +992,11 @@ type moveAnswer struct {
 // Application stays open when a change takes it out of its list. The reply's own target is left
 // empty, which closes the dialog.
 func (a *app) answerChange(w http.ResponseWriter, t *template.Template, before *viewed, fb feedback) {
+	draw(w, t, "move-answer", a.redrawn(before, fb))
+}
+
+// redrawn is the page the Owner was on as it is after a change, and the message.
+func (a *app) redrawn(before *viewed, fb feedback) moveAnswer {
 	a.dropSnapshot(fb.moved)
 	// The watcher tells every page of a write. Telling them here too would have this page
 	// ask for its old address while this reply is still on its way.
@@ -1009,26 +1004,43 @@ func (a *app) answerChange(w http.ResponseWriter, t *template.Template, before *
 		a.hub.broadcast(fullRefresh)
 	}
 	answer := moveAnswer{Feedback: fb}
-	if before != nil && before.today {
-		if id := cmp.Or(fb.changed, fb.moved); id != "" && fb.Undo != nil {
-			a.visit.finish(id, finishedRow{seq: fb.Undo.seq, moved: fb.moved != "", said: fb.said})
+	if before == nil {
+		return answer
+	}
+	done := finishedRow{moved: fb.moved != "", said: fb.said}
+	about := cmp.Or(fb.changed, fb.moved)
+	kept := about != "" && fb.Undo != nil // its row says what happened, with its own Undo
+	if kept {
+		done.seq = fb.Undo.seq
+	}
+	if before.today {
+		if kept {
+			a.visit.finish(about, done)
 		}
 		if today, err := a.todayPage(false, true); err == nil {
 			answer.Today = &page{Screen: todayScreen, Data: today, OOB: true}
-			answer.Feedback.Quiet = fb.Undo != nil // the row says it, with its own Undo
+			answer.Feedback.Quiet = fb.Undo != nil
 		}
-	} else if before != nil {
-		apps, err := a.applications(false)
-		if err == nil {
-			env, ws := a.env()
-			data := a.buildList(before.spec, before.state, apps, env, ws)
-			answer.Page = &page{Screen: before.spec.screen, Data: data, OOB: true}
-			if id := fb.moved; id != "" && slices.Contains(before.rows, id) {
-				answer.Feedback.Where = a.listedElsewhere(id, rowIDs(data))
-			}
-		}
+		return answer
 	}
-	draw(w, t, "move-answer", answer)
+	if kept = kept && before.spec == waitingList && slices.Contains(before.rows, about); kept {
+		a.held.finish(about, done, before.rows)
+	}
+	apps, err := a.applications(false)
+	if err != nil {
+		return answer
+	}
+	env, ws := a.env()
+	data := a.buildList(before.spec, before.state, apps, env, ws)
+	a.held.seen()
+	answer.Page = &page{Screen: before.spec.screen, Data: data, OOB: true}
+	switch {
+	case kept:
+		answer.Feedback.Quiet = true
+	case fb.moved != "" && slices.Contains(before.rows, fb.moved):
+		answer.Feedback.Where = a.listedElsewhere(fb.moved, data.ids)
+	}
+	return answer
 }
 
 // listedElsewhere is where the Application id is listed now, when rows, the list the Owner

@@ -21,7 +21,7 @@ func TestListAnswersOnlyThePartsARequestSwaps(t *testing.T) {
 	}{
 		{"a list", "/leads", "", "", []string{page, queue, beside}, []string{record}},
 		{"a record", "/leads?app=SWE%2Ffern", "", "", []string{page, record}, []string{queue, beside}},
-		{"a refreshed list", "/pipeline", "rows", "rows", []string{queue, beside, `id="queue-foot"`, `id="pipeline-columns"`}, []string{page, record}},
+		{"a refreshed list", "/applications", "rows", "rows", []string{queue, beside, `id="queue-foot"`, `id="columns"`, `#list-head"`, `#list-count"`}, []string{page, record}},
 		{"a refreshed record", "/leads?app=SWE%2Ffern", "record-body", "record-body", []string{record}, []string{page, queue, beside}},
 		{"a filter", "/leads?q=fern", "row-list", "list-form", []string{queue, beside}, []string{page, record}},
 		{"a record that has gone", "/leads?app=SWE%2Fgone", "record-body", "record-body", []string{record}, []string{page, queue}},

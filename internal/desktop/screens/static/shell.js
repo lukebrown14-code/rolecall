@@ -15,6 +15,10 @@
      details[data-once]     a form that folds away once it is saved or cancelled
      a[data-abandon]        a link that means to leave unsaved text behind
      details.menu           a small menu: Escape, a click elsewhere or a choice closes it
+     [data-copy]            copies that text, and says [data-copied]; in a dialog, in its
+                            [data-dialog-echo]
+     form[data-round]       a dialog that goes on to the next thing: a click or a held key meant
+                            for the last one is dropped
      [data-setting]         a row; focus lost to a redraw goes back to it */
 (function () {
   "use strict";
@@ -426,6 +430,61 @@
     box.textContent = message;
     byId("feedback").replaceChildren(box);
   }
+
+  // Nothing behind a dialog is read out, so a dialog says it itself.
+  function tellCopied(message) {
+    var echo = byId("dialog").open && document.querySelector("#dialog [data-dialog-echo]");
+    if (echo) {
+      echo.textContent = message;
+    } else {
+      tell(message);
+    }
+  }
+
+  function copyText(button) {
+    var fallback = button.nextElementSibling;
+    fallback = fallback && fallback.hasAttribute("data-copy-fallback") ? fallback : null;
+    document.querySelectorAll("[data-copy-fallback]").forEach(function (text) {
+      text.hidden = true;
+    });
+    var text = button.getAttribute("data-copy");
+    navigator.clipboard.writeText(text).then(function () {
+      tellCopied(button.getAttribute("data-copied"));
+    }, function () {
+      if (fallback) {
+        fallback.hidden = false;
+        tellCopied("Not copied. Select the prompt shown below the button.");
+      } else {
+        tellCopied("Not copied. It is " + text);
+      }
+    });
+  }
+
+  document.addEventListener("click", function (event) {
+    var copy = event.target.closest("[data-copy]");
+    if (copy) {
+      copyText(copy);
+    }
+  });
+
+  // The second half of a double click never answers for the next company.
+  var roundDrawn = 0;
+  document.addEventListener("htmx:afterSwap", function (event) {
+    if (event.detail.target.querySelector("form[data-round]")) {
+      roundDrawn = performance.now();
+    }
+  });
+  document.addEventListener("click", function (event) {
+    if (event.target.closest("form[data-round] button") && performance.now() - roundDrawn < 350) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+  document.addEventListener("keydown", function (event) {
+    if (event.repeat && event.key === "Enter" && event.target.closest("form[data-round]")) {
+      event.preventDefault();
+    }
+  });
 
   var NOT_ANSWERING = "Rolecall is not answering. Check that the Rolecall app is still running.";
 

@@ -82,7 +82,7 @@ func TestOpenInEditorComposesTheEditorsCommand(t *testing.T) {
 		"attached/resume/-odd name.md": "# x\n",
 	}})
 	s, e := externalStart(t, root, "code --wait", "code")
-	page := s.get("/drafts?app="+url.QueryEscape(odd), "")
+	page := s.get("/preparing?app="+url.QueryEscape(odd), "")
 
 	// A graphical editor: rolecall's own shell action, with the file as one literal
 	// argument, never spliced into the script text.
@@ -243,7 +243,7 @@ func TestAdLinkIsWebOnlyAndOpensInANewTab(t *testing.T) {
 		record{"SWE/script", strings.Replace(draftMeta, "https://example.test/fern", "javascript:alert(1)", 1), nil},
 	)
 	s := startLists(t, root)
-	page := s.get("/drafts?app=SWE%2Ffern", "")
+	page := s.get("/preparing?app=SWE%2Ffern", "")
 
 	ad := recordPart(t, page, "ad")
 	if !strings.Contains(ad, `href="https://example.test/fern"`) || !strings.Contains(ad, `rel="noopener noreferrer"`) || !strings.Contains(ad, `target="_blank"`) {
@@ -254,7 +254,7 @@ func TestAdLinkIsWebOnlyAndOpensInANewTab(t *testing.T) {
 	}
 
 	// javascript: is not opened, and draws no Open ad or Copy link.
-	script := s.get("/drafts?app=SWE%2Fscript", "")
+	script := s.get("/preparing?app=SWE%2Fscript", "")
 	if strings.Contains(script, "href=\"javascript:") {
 		t.Errorf("a javascript: url became a link: %s", script)
 	}

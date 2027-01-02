@@ -33,18 +33,14 @@ func TestListsKeepTheirFiltersBetweenScreens(t *testing.T) {
 	t.Parallel()
 	s := startLists(t, testenv.ImportedFixture(t, fixture))
 	s.get("/leads?q=fern&sort=company", "")
-	s.get("/pipeline?view=closed", "")
-	s.get("/submitted?view=rejected", "")
+	s.get("/applications?view=closed&page=1&sort=role", "")
+	s.get("/waiting?silent=due", "")
 	s.get("/today?q=fern", "")
-	spine := html.UnescapeString(between(t, s.get("/drafts", ""), `<header class="spine">`, `</header>`))
-	for _, want := range []string{"q=fern", "sort=company", "view=closed"} {
+	spine := html.UnescapeString(between(t, s.get("/preparing", ""), `<header class="spine">`, `</header>`))
+	for _, want := range []string{"q=fern", "sort=company", "view=closed", "sort=role", "silent=due"} {
 		if !strings.Contains(spine, want) {
 			t.Errorf("the spine lost %s", want)
 		}
-	}
-	submitted := address(t, spine, "href", "/submitted")
-	if got := parse(t, submitted).Query().Get("view"); got != "rejected" {
-		t.Errorf("the Submitted link has view %q, want rejected", got)
 	}
 	if !strings.Contains(spine, `href="`+s.base+`/today"`) {
 		t.Error("the Today link keeps a filter")

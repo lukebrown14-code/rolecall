@@ -217,8 +217,8 @@ func TestADateAndTheNextStepMoveTogether(t *testing.T) {
 	// Taken off, it is an event added by mistake, and both come back.
 	page = m.change("edit-1", "remove", "1")
 	want("", "2026-12-03T10:30 Phone screen Added by mistake")
-	silent(t, pane(t, m.get("/pipeline?app=SWE%2Ffern")), `id="move-1"`)
-	says(t, pane(t, m.get("/pipeline?app=SWE%2Ffern")), "Phone screen. Added by mistake")
+	silent(t, pane(t, m.get("/applications?app=SWE%2Ffern")), `id="move-1"`)
+	says(t, pane(t, m.get("/applications?app=SWE%2Ffern")), "Phone screen. Added by mistake")
 	says(t, m.undo(page), "Undone")
 	want("2026-12-03T10:30", "2026-12-03T10:30 Phone screen")
 }
@@ -226,7 +226,7 @@ func TestADateAndTheNextStepMoveTogether(t *testing.T) {
 func TestRecordHowItWent(t *testing.T) {
 	t.Parallel()
 	m := moveStart(t, moveRecord{slug: "fern", company: "Fern", status: "Interviewing", lines: []string{`next_step: {at: 2026-11-19T10:30, what: "Phone screen"}`}})
-	record := m.get("/pipeline?app=SWE%2Ffern")
+	record := m.get("/applications?app=SWE%2Ffern")
 	says(t, record, "The interview has passed. How did it go?")
 	says(t, m.change("do-record", "outcome", " "), "A few words are enough.")
 	says(t, m.change("do-record", "outcome", "Good", "next_step", "Send samples"), "Say by when")
@@ -234,10 +234,10 @@ func TestRecordHowItWent(t *testing.T) {
 	page := m.change("do-record", "outcome", "They liked the demo.", "next_step", "Send samples", "by", "2026-11-25")
 	says(t, page, "Recorded how phone screen went.", "They liked the demo.")
 	says(t, m.meta("fern"), `next_step: {at: 2026-11-25, what: "Send samples"}`)
-	says(t, pane(t, m.get("/pipeline?app=SWE%2Ffern")), "Send samples.")
+	says(t, pane(t, m.get("/applications?app=SWE%2Ffern")), "Send samples.")
 	says(t, m.undo(page), "Undone")
 	says(t, m.meta("fern"), `what: "Phone screen"`)
-	says(t, m.get("/pipeline?app=SWE%2Ffern"), "The interview has passed. How did it go?")
+	says(t, m.get("/applications?app=SWE%2Ffern"), "The interview has passed. How did it go?")
 }
 
 // A date at a time already taken says so before it is saved, and is not refused.

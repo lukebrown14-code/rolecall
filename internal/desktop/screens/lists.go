@@ -12,22 +12,19 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
-// The list screens: Leads, Drafts, Submitted, Pipeline and Search all. All that one shows is
-// in its address: view, track, sort and q. With app, the address is that Application's own page
-// (record.go), and the rest says which list it was opened from. The domain rules in
-// internal/tracker determine membership and order.
+// The list screens: Leads, the lists of work (register.go) and Search all. All that one shows is
+// in its address. With app, the address is that Application's own page (record.go), and the rest
+// says which list it was opened from. The domain rules in internal/tracker determine membership
+// and order.
 
 // The address parameters.
 const (
-	paramView   = "view"
-	paramTrack  = "track"
-	paramSource = "source"
-	paramSalary = "salary"
-	paramSort   = "sort"
-	paramText   = "q"
-	paramApp    = "app"
-	viewReady   = "ready"
-	paramFrom   = "from"
+	paramView  = "view"
+	paramTrack = "track"
+	paramSort  = "sort"
+	paramText  = "q"
+	paramApp   = "app"
+	paramFrom  = "from"
 	// fromToday marks a record opened from Today, which Back then goes to.
 	fromToday = "today"
 
@@ -35,17 +32,14 @@ const (
 	trackPrefix = "t:"
 	// maxSearch is the most of a search that is read, in bytes.
 	maxSearch = 200
-
-	// followUpDue is what a Follow-up that is due is called.
-	followUpDue = string(tracker.ViewFollowUps)
 )
 
-// viewChoice is one view of a screen's View select. Value is what the address says, "" for
-// the screen's first; the rest is what it asks internal/tracker for.
+// viewChoice is one view of a screen: an option of its View select, or a tab. Value is what the
+// address says, "" for the screen's first. register is set for a list of work.
 type viewChoice struct {
 	value, label string
-	view         tracker.View
-	group        tracker.Group // Search all
+	place        tracker.Place
+	register     *register
 }
 
 // sortChoice is one order of the Sort select.
@@ -58,78 +52,48 @@ type sortChoice struct {
 type listSpec struct {
 	screen screen
 	key    string // names it in Search all's from
-	list   tracker.Screen
 	views  []viewChoice
 }
 
+const keyPreparing = "preparing"
+
 var (
-	leadsList = &listSpec{screen: leadsScreen, key: "leads", list: tracker.Leads, views: []viewChoice{
-		{label: leadsScreen.Name, view: tracker.ViewLeads},
-		{value: "dismissed", label: "Dismissed", view: tracker.ViewDismissed},
-		{value: "filtered", label: labelFiltered, view: tracker.ViewFiltered},
+	leadsList = &listSpec{screen: leadsScreen, key: "leads", views: []viewChoice{
+		{label: leadsScreen.Name, place: tracker.PlaceLeads},
+		{value: "dismissed", label: "Dismissed", place: tracker.PlaceDismissed},
+		{value: "filtered", label: labelFiltered, place: tracker.PlaceFiltered},
 	}}
-	draftsList = &listSpec{screen: draftsScreen, key: "drafts", list: tracker.Drafts, views: []viewChoice{
-		{label: draftsScreen.Name, view: tracker.ViewDrafts},
-		{value: "deadlines", label: "Deadlines", view: tracker.ViewDeadlines},
-	}}
-	submittedList = &listSpec{screen: submittedScreen, key: "submitted", views: []viewChoice{
-		{label: "All statuses"},
-		{value: "applied", label: store.StatusApplied},
-		{value: "interviewing", label: store.StatusInterviewing},
-		{value: toneOffer, label: store.StatusOffer},
-		{value: "accepted", label: store.StatusAccepted},
-		{value: "rejected", label: store.StatusRejected},
-		{value: "withdrawn", label: store.StatusWithdrawn},
-	}}
-	pipelineList = &listSpec{screen: pipelineScreen, key: "pipeline", list: tracker.Pipeline, views: []viewChoice{
-		{label: "Active", view: tracker.ViewCombined},
-		{value: "inactive", label: "Include inactive", view: tracker.ViewIncludingInactive},
-		{value: "lead", label: "Lead", view: tracker.ViewLead},
-		{value: "shortlisted", label: "Shortlisted", view: tracker.ViewShortlisted},
-		{value: "preparing", label: "Preparing", view: tracker.ViewPreparing},
-		{value: viewReady, label: labelReady, view: tracker.ViewReady},
-		{value: "applied", label: "Applied", view: tracker.ViewApplied},
-		{value: "interviewing", label: labelInterview, view: tracker.ViewInterviewing},
-		{value: toneOffer, label: "Offer", view: tracker.ViewOffer},
-		{value: "accepted", label: "Accepted", view: tracker.ViewAccepted},
-		{value: toneClosed, label: labelClosed, view: tracker.ViewClosed},
-		{value: "follow-ups", label: followUpDue, view: tracker.ViewFollowUps},
+	preparingList = &listSpec{screen: preparingScreen, key: keyPreparing, views: []viewChoice{{place: tracker.PlacePreparing, register: &preparingRows}}}
+	waitingList   = &listSpec{screen: waitingScreen, key: "waiting", views: []viewChoice{{place: tracker.PlaceWaiting, register: &waitingRows}}}
+	talkingList   = &listSpec{screen: talkingScreen, key: "interviews", views: []viewChoice{{place: tracker.PlaceTalking, register: &talkingRows}}}
+	allList       = &listSpec{screen: allScreen, key: "applications", views: []viewChoice{
+		{label: "Everything", place: tracker.PlaceAll, register: &allRows},
+		{value: toneClosed, label: labelClosed, place: tracker.PlaceClosed, register: &closedRows},
 	}}
 	searchList = &listSpec{screen: searchScreen, key: "search", views: searchViews()}
 
-	listSpecs = []*listSpec{leadsList, draftsList, submittedList, pipelineList, searchList}
+	listSpecs = []*listSpec{leadsList, preparingList, waitingList, talkingList, allList, searchList}
 )
 
-// supportsBulk reports that a screen takes the bulk selection: the work lists whose rows
-// are one kind of work, not Search all.
-func (s *listSpec) supportsBulk() bool {
-	return s == leadsList || s == draftsList || s == submittedList || s == pipelineList
-}
-
-// searchViews is every Status, then each of internal/tracker's groups.
+// searchViews is every Application, then each of internal/tracker's places.
 func searchViews() []viewChoice {
 	out := []viewChoice{{label: "All applications"}}
-	for _, g := range tracker.Groups() {
-		out = append(out, viewChoice{value: strings.ToLower(string(g)), label: string(g), group: g})
+	for _, p := range tracker.Places() {
+		out = append(out, viewChoice{value: strings.ToLower(string(p)), label: string(p), place: p})
 	}
 	return out
 }
 
 // sorts is the Sort select of one view. The first is the view's own order.
 func (s *listSpec) sorts(v viewChoice) []sortChoice {
-	rest := []sortChoice{
+	out := []sortChoice{
+		{"", "Saved order", tracker.SortDeadline},
+		{"soonest", "Soonest", tracker.SortSoonest},
 		{"company", "Company", tracker.SortCompany},
 		{"fit", "Best fit", tracker.SortFit},
 		{"coverage", "File coverage", tracker.SortCoverage},
 	}
-	if s == submittedList {
-		return []sortChoice{{"", nextStepName, tracker.SortSoonest}, {"saved", "Saved order", tracker.SortDeadline}, {"company", "Company", tracker.SortCompany}}
-	}
-	out := append([]sortChoice{{"", "Saved order", tracker.SortDeadline}, {"soonest", "Soonest", tracker.SortSoonest}}, rest...)
-	if s == pipelineList {
-		out[1].label = nextStepName
-	}
-	if s == leadsList && v.view == tracker.ViewLeads {
+	if s == leadsList && v.place == tracker.PlaceLeads {
 		out = append(out, sortChoice{"newest", "Newest added", tracker.SortNewest})
 	}
 	return out
@@ -165,6 +129,7 @@ func (a *app) listRoutes(r router, settingsT *template.Template) {
 	r.post("/undo", a.undo(t, settingsT))
 	a.editRoutes(r, t)
 	a.bulkRoutes(r, t)
+	a.registerRoutes(r, t)
 	for _, spec := range listSpecs {
 		r.get(spec.screen.Path, func(w http.ResponseWriter, q *http.Request) { a.listPage(w, q, t, spec) })
 	}
@@ -172,11 +137,7 @@ func (a *app) listRoutes(r router, settingsT *template.Template) {
 
 // headView is the queue's head: the title, if the screen has one, the filter and selects.
 type headView struct {
-	Filters           []selectBox
-	Layout            *selectBox
-	ColumnOptions     []pipelineField
 	Path, Title, Sub  string
-	SubmittedSummary  string
 	Back              *link
 	Search            searchField
 	View, Track, Sort selectBox
@@ -200,11 +161,12 @@ type listPageData struct {
 	Record *recordPage
 	Head   headView
 	Rows   []queueRow
-	Board  []pipelineColumn
-	Table  *pipelineTable
-	Closed []queueRow
-	Empty  *emptyState
-	Foot   footView
+	// Register is a list of work, drawn in place of Head, Rows and Foot.
+	Register *registerPage
+	Empty    *emptyState
+	Foot     footView
+
+	ids []string // every Application listed, in order
 }
 
 // PageTitle names the page in the window's title. A list goes by its screen.
@@ -250,8 +212,8 @@ func (a *app) listPage(w http.ResponseWriter, r *http.Request, t *template.Templ
 	}
 	env, ws := a.env()
 	state := spec.readState(r.URL.Query())
-	if spec == pipelineList {
-		state.layout = rememberPipelineLayout(w, r, state.layout)
+	if spec == waitingList && state.app == "" {
+		a.held.arrive(r.Header.Get("HX-Request") == "", state.sort)
 	}
 	data := a.buildList(spec, state, apps, env, ws)
 	if part := fragment(r, data); part != "" {
@@ -267,82 +229,58 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	if onTrack && trackName != "" && !slices.Contains(tracks, trackName) {
 		state.track, onTrack = "", false // a Track that has gone filters nothing
 	}
-	v := spec.view(state.view)
-	sorts := spec.sorts(v)
-	chosenSort := sorts[max(slices.IndexFunc(sorts, func(c sortChoice) bool { return c.value == state.sort }), 0)]
-	q := tracker.Query{Env: env, Search: state.text, Sort: chosenSort.sort}
-	if onTrack {
-		q.Track = tracker.OnTrack(trackName)
-	}
-	all := apps
-	if spec == pipelineList && state.fields != (tracker.PipelineFields{}) {
-		apps = nil
-		for _, r := range all {
-			if state.fields.Matches(r, ws.payFX) {
-				apps = append(apps, r)
-			}
-		}
-	}
-	x := tracker.NewIndex(apps)
-	found := spec.find(x, apps, q, v)
-
 	if spec != searchList {
 		a.remember(spec, state)
 	}
+	v := spec.view(state.view)
+	if v.register != nil {
+		return a.buildRegister(spec, v, state, apps, tracks, env, ws)
+	}
+	sorts := spec.sorts(v)
+	chosenSort := sorts[max(slices.IndexFunc(sorts, func(c sortChoice) bool { return c.value == state.sort }), 0)]
+	q := tracker.Query{Env: env, Search: state.text, Sort: chosenSort.sort, Place: v.place, People: spec == searchList}
+	if onTrack {
+		q.Track = tracker.OnTrack(trackName)
+	}
+	x := tracker.NewIndex(apps)
+	found := x.Rows(q)
 	data := listPageData{URL: a.address(spec.screen, state)}
+	for _, r := range found {
+		data.ids = append(data.ids, a.id(r.Folder))
+	}
 	if state.app != "" {
-		ids := make([]string, 0, len(found.rows)+len(found.closed))
-		for _, e := range slices.Concat(found.rows, found.closed) {
-			ids = append(ids, a.id(e.app.Folder))
-		}
-		data.Record = a.recordPage(spec, state, all, ids, env, ws)
+		data.Record = a.recordPage(spec, state, apps, data.ids, env, ws)
 		return data
 	}
-
-	data.Head = a.head(spec, state, v, sorts, tracks, found.counts)
-	if spec == pipelineList {
-		data.Head.Filters = pipelineFilters(all, state.fields)
-	}
-	if spec == submittedList {
-		data.Head.SubmittedSummary = strconv.Itoa(found.sent) + " sent · " +
-			strconv.Itoa(found.sent-found.sentClosed) + " active · " +
-			strconv.Itoa(found.sentClosed) + " closed"
-	}
-	rows := func(entries []entry) []queueRow {
-		if len(entries) == 0 {
-			return nil
+	counts := make([]int, 0, len(spec.views))
+	if spec != searchList { // with a count, the longest of Search all's is cut off
+		for _, c := range spec.views {
+			at := q
+			at.Place = c.place
+			counts = append(counts, x.Count(at))
 		}
-		out := make([]queueRow, 0, len(entries))
-		for _, e := range entries {
-			row := a.row(e, spec, v, env, ws)
-			picked := state
-			picked.app = a.id(e.app.Folder)
-			row.App, row.Href, row.Pick = picked.app, a.address(spec.screen, picked), spec.supportsBulk()
-			out = append(out, row)
-		}
-		return out
 	}
-	data.Rows, data.Closed = rows(found.rows), rows(found.closed)
-	if state.layout == layoutBoard {
-		data.Board = a.pipelineBoard(data.Rows)
+	data.Head = a.head(spec, state, v, sorts, tracks, counts)
+	for i, r := range found {
+		row := a.row(r, spec, env, ws)
+		picked := state
+		picked.app = data.ids[i]
+		row.App, row.Href, row.Pick = picked.app, a.address(spec.screen, picked), spec == leadsList
+		data.Rows = append(data.Rows, row)
 	}
-	if spec == pipelineList {
-		data.Table = &pipelineTable{Rows: data.Rows, Fields: state.columns}
-	}
-	data.Foot = a.foot(spec, state, v, found)
-	if len(found.rows)+len(found.closed) == 0 {
-		data.Empty = a.emptyList(spec, state, v, x, all, q)
+	data.Foot = a.foot(spec, state, found)
+	if len(found) == 0 {
+		data.Empty = a.emptyList(spec, state, v, x, apps, q)
 	}
 	return data
 }
 
-// remember keeps the list as the Owner has it, for when they come back. The layout is the
-// browser's to keep: an old tab that refreshed last must not change it.
+// remember keeps the list as the Owner has it, for when they come back.
 func (a *app) remember(spec *listSpec, state listState) {
 	if state.from == fromToday {
 		return // the address holds no list they chose
 	}
-	state.layout, state.app, state.brief = "", "", ""
+	state.app, state.brief = "", ""
 	a.lists.set(spec.screen.Path, state.query())
 }
 
@@ -390,7 +328,7 @@ func (a *app) head(spec *listSpec, state listState, v viewChoice, sorts []sortCh
 		Search: searchField{Label: "Filter", Name: "Filter " + spec.screen.Name + " by company or title", Value: state.text, Placeholder: "Company or title"},
 		View:   selectBox{ID: paramView, Name: paramView, Label: "View", Bare: true, Selected: v.value},
 		Track: selectBox{ID: paramTrack, Name: paramTrack, Label: wordTrack, Bare: true, Selected: state.track,
-			Options: []choice{{Label: "All Tracks"}}},
+			Options: []choice{{Label: wordAllTracks}}},
 		Sort: selectBox{ID: "sort", Name: paramSort, Label: "Sort", Bare: true, Selected: state.sort},
 	}
 	for i, c := range spec.views {
@@ -409,15 +347,7 @@ func (a *app) head(spec *listSpec, state listState, v viewChoice, sorts []sortCh
 	for _, c := range sorts {
 		h.Sort.Options = append(h.Sort.Options, choice{Value: c.value, Label: c.label})
 	}
-	switch spec {
-	case submittedList:
-		h.View.Label = "Submitted status"
-		h.Search = searchField{Label: "Filter", Name: "Filter Submitted by company, title or person", Value: state.text, Placeholder: "Company, title or person"}
-	case pipelineList:
-		h.ColumnOptions = pipelineOptional
-		h.Layout = &selectBox{ID: paramLayout, Name: paramLayout, Label: "Layout", Bare: true, Selected: orTable(state.layout),
-			Options: []choice{{Value: layoutTable, Label: "Table"}, {Value: layoutBoard, Label: "Board"}}}
-	case searchList:
+	if spec == searchList {
 		h.Search = searchField{Label: "Search", Name: "Search all applications by company, title or person", Value: state.text, Placeholder: "Company, title or person"}
 		back := screenKeyed(state.from)
 		if back == nil {
@@ -438,82 +368,23 @@ func plural(n int, one, many string) string {
 }
 
 func (state listState) filtered() bool {
-	return state.view != "" || state.track != "" || state.text != "" || state.sort != "" || state.fields != (tracker.PipelineFields{})
+	return state.view != "" || state.track != "" || state.text != "" || state.sort != ""
 }
 
-func (state listState) cleared() listState {
-	return listState{layout: state.layout, columns: state.columns, from: state.from}
-}
-
-func (a *app) foot(spec *listSpec, state listState, v viewChoice, found listing) footView {
-	f := footView{Bulk: spec.supportsBulk() && len(found.rows)+len(found.closed) > 0}
+func (a *app) foot(spec *listSpec, state listState, found []store.Application) footView {
+	f := footView{Bulk: spec == leadsList && len(found) > 0}
 	if state.filtered() {
-		f.Clear = a.address(spec.screen, state.cleared())
+		f.Clear = a.address(spec.screen, listState{from: state.from})
 	}
-	listed, unreadable, complete := 0, 0, 0
-	for _, e := range found.rows {
-		if e.app.Malformed != nil {
+	unreadable := 0
+	for _, r := range found {
+		if r.Malformed != nil {
 			unreadable++
-			continue
-		}
-		listed++
-		if c := tracker.CoverageOf(e.app); c.Have == c.Need() {
-			complete++
 		}
 	}
-	if spec == submittedList {
-		f.Count = plural(listed+len(found.closed), "application", "applications")
-		if v.value != "" {
-			f.Count = strconv.Itoa(listed) + " of " + plural(found.sent, "application", "applications")
-		}
-		return f
-	}
-	f.Count = plural(listed, "application", "applications")
+	f.Count = plural(len(found)-unreadable, "application", "applications")
 	if unreadable > 0 {
 		f.Notes = append(f.Notes, plural(unreadable, "can’t be read", "can’t be read"))
 	}
-	if spec == draftsList {
-		f.Notes = append(f.Notes, plural(complete, "complete set", "complete sets"))
-	}
 	return f
-}
-
-func pipelineFilters(apps []store.Application, f tracker.PipelineFields) []selectBox {
-	var arrangements, deadlines, sources []string
-	for _, r := range apps {
-		arrangements = append(arrangements, r.WorkArrangement)
-		deadlines = append(deadlines, r.Closes)
-		sources = append(sources, r.Source)
-	}
-	var boxes []selectBox
-	add := func(label, selected string, values []string) {
-		name := strings.ToLower(label)
-		box := selectBox{ID: "pipeline-" + name, Name: name, Label: label, Bare: true, Selected: selected, Options: []choice{{Label: label}}}
-		if selected != "" && !slices.Contains(values, selected) {
-			values = append(values, selected)
-		}
-		for _, v := range slices.Compact(values) {
-			if v != "" {
-				text := label + " · " + v
-				if label == labelSalary {
-					if _, err := strconv.Atoi(v); err == nil {
-						text = "A$" + v + "+ / year"
-					}
-				}
-				box.Options = append(box.Options, choice{Value: v, Label: text})
-			}
-		}
-		boxes = append(boxes, box)
-	}
-	ratings := []string{"High", "Medium", "Low", "Unassessed"}
-	add("Fit", f.Fit, ratings)
-	add("Interest", f.Interest, ratings)
-	add(labelSalary, f.Salary, []string{"Known", "Unknown", "75000", "100000", "125000", "150000", "175000", "200000"})
-	slices.Sort(arrangements)
-	slices.Sort(deadlines)
-	slices.Sort(sources)
-	add("Arrangement", f.Arrangement, arrangements)
-	add("Deadline", f.Deadline, deadlines)
-	add("Source", f.Source, sources)
-	return boxes
 }

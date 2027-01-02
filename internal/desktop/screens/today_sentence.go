@@ -108,6 +108,16 @@ func (d todayDrawing) sentence(today tracker.Today) []phrase {
 		out = append(out, words(" Next is "), company(*next), words(when+"."))
 	}
 	said := 1
+	if n := len(today.Sent); n > 0 {
+		won := d.app.id(today.Ending.Won.Folder)
+		to := d.app.home(today.Ending.Won).Href
+		verb := " are still open. "
+		if n == 1 {
+			verb = " is still open. "
+		}
+		out = append(out, words("You accepted "), phrase{Text: name(won, today.Ending.Won), Href: to}, words(". "),
+			phrase{Text: counted(n, "other application", "other applications"), Href: to}, words(verb))
+	}
 	switch {
 	case booked && !ahead:
 		out = append(out, words("Nothing else is booked today."))

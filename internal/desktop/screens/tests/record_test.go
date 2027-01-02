@@ -61,7 +61,7 @@ func workspaceWith(t *testing.T, records ...record) string {
 // already starts with this run's path.
 func (s signed) post(target, contentType string, content io.Reader) (*http.Response, string) {
 	s.t.Helper()
-	token := pageToken.FindStringSubmatch(s.get("/drafts", ""))
+	token := pageToken.FindStringSubmatch(s.get("/preparing", ""))
 	if token == nil {
 		s.t.Fatal("the page holds no token")
 	}
@@ -115,7 +115,7 @@ func address(t *testing.T, page, attribute, containing string) string {
 // formOn is form, sent from the page at on, as a button on it is.
 func (s signed) formOn(on, target string, values url.Values) string {
 	s.t.Helper()
-	token := pageToken.FindStringSubmatch(s.get("/drafts", ""))
+	token := pageToken.FindStringSubmatch(s.get("/preparing", ""))
 	if token == nil {
 		s.t.Fatal("the page holds no token")
 	}
@@ -156,11 +156,11 @@ func TestARecordIsOnePage(t *testing.T) {
 		record{"SWE/fern", draftMeta, map[string]string{"fit.md": "# Fit\n\nGood. Strong on Go.\n", "gaps.md": "No Rust yet.\n", "resume.md": "# Sam\n", "cover-letter.md": "  \n", "jd.md": "# Platform Engineer\n\nRun the platform.\n", "notes.md": "Ask about on-call.\n"}},
 		record{"SWE/orbit", strings.Replace(draftMeta, "Fern Systems", "Orbit Labs", 1), map[string]string{"gaps.md": "\n"}},
 	))
-	page := pane(t, s.get("/drafts?app=SWE%2Ffern", ""))
+	page := pane(t, s.get("/preparing?app=SWE%2Ffern", ""))
 	says(t, page, "<h1>Fern Systems</h1>", `<p class="role">Platform Engineer</p>`, "Strong on Go.", "No Rust yet.", "Run the platform.", "Ask about on-call.", ">Resume, working copy</button>")
 	// The page has its own heading for a file, so the file's title is not repeated.
 	silent(t, page, "<h2>Fit</h2>", "<h2>Platform Engineer</h2>", ">Cover letter, working copy</button>", "aria-pressed")
-	bare := pane(t, s.get("/drafts?app=SWE%2Forbit", ""))
+	bare := pane(t, s.get("/preparing?app=SWE%2Forbit", ""))
 	says(t, bare, "Ask your AI client", "Ads get taken down.")
 	silent(t, bare, "Gaps your Profile does not cover", "The text as saved")
 }
@@ -172,16 +172,16 @@ func TestPreviousAndNextFollowTheList(t *testing.T) {
 		record{"SWE/a", "closes: 2026-11-20\n" + bulkMeta("Draft", "Acme"), nil},
 		record{"SWE/b", "closes: 2026-11-21\n" + bulkMeta("Draft", "Birch"), nil},
 		record{"SWE/c", "closes: 2026-11-22\n" + bulkMeta("Draft", "Acorn"), nil}))
-	middle := pane(t, s.get("/drafts?app=SWE%2Fb", ""))
+	middle := pane(t, s.get("/preparing?app=SWE%2Fb", ""))
 	says(t, middle, "2 of 3", `aria-label="Previous: Acme"`, `aria-label="Next: Acorn"`)
 	_, last := s.fetch(address(t, middle, "href", "app=SWE%2Fc"))
 	says(t, last, "3 of 3", `<span class="button quiet off" aria-hidden="true">Next`)
-	filtered := pane(t, s.get("/drafts?q=ac&app=SWE%2Fa", ""))
+	filtered := pane(t, s.get("/preparing?q=ac&app=SWE%2Fa", ""))
 	says(t, filtered, "1 of 2", `aria-label="Next: Acorn"`)
 	if next := address(t, filtered, "href", "app=SWE%2Fc"); !strings.Contains(next, "q=ac") {
 		t.Errorf("Next drops the filter: %s", next)
 	}
-	if back := address(t, filtered, "href", "/drafts"); strings.Contains(back, "app=") || !strings.Contains(back, "q=ac") {
+	if back := address(t, filtered, "href", "/preparing"); strings.Contains(back, "app=") || !strings.Contains(back, "q=ac") {
 		t.Errorf("the way back is %s, want the list as it was left", back)
 	}
 }
@@ -225,7 +225,7 @@ func TestWorkspaceMarkdownCannotActOrFetch(t *testing.T) {
 	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{"jd.md": hostileMarkdown}})
 	s := startLists(t, root)
-	for _, target := range []string{"/drafts?app=SWE%2Ffern", "/leads?app=SWE%2Ffern"} {
+	for _, target := range []string{"/preparing?app=SWE%2Ffern", "/leads?app=SWE%2Ffern"} {
 		record := pane(t, s.get(target, ""))
 		prose := regexp.MustCompile(`(?s)<div class="prose" hx-disable>.*`).FindString(record)
 		if prose == "" {
@@ -238,7 +238,7 @@ func TestWorkspaceMarkdownCannotActOrFetch(t *testing.T) {
 			}
 		}
 	}
-	jd := pane(t, s.get("/drafts?app=SWE%2Ffern", ""))
+	jd := pane(t, s.get("/preparing?app=SWE%2Ffern", ""))
 	for _, want := range []string{
 		"&lt;script&gt;alert", "&lt;img src=", "&lt;div hx-post=", // raw HTML is text
 		"click", "relative", "reference", "logo", // the words of a dropped link or image stay
@@ -265,7 +265,7 @@ func TestLinkedDocumentsAreNotRead(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, target := range []string{"/drafts", "/drafts?app=SWE%2Ffern"} {
+	for _, target := range []string{"/preparing", "/preparing?app=SWE%2Ffern"} {
 		if page := s.get(target, ""); strings.Contains(page, "TOP SECRET") {
 			t.Errorf("%s: a linked file is read", target)
 		}
@@ -305,7 +305,7 @@ status_log:
   - {status: Interviewing, at: 2026-10-28T01:00:00Z}
 `, nil})
 	s := startLists(t, root)
-	record := pane(t, s.get("/pipeline?app=SWE%2Ffern", ""))
+	record := pane(t, s.get("/applications?app=SWE%2Ffern", ""))
 	facts := between(t, record, `<dl class="facts">`, `</dl>`)
 	says(t, facts, "Interviewing", "<dt>Where</dt>", "Melbourne, hybrid, contract, 6 months", "$900/day AUD")
 	says(t, record, "<h1>Fern Systems</h1>", "Through Wattle Talent, found on SEEK.")
@@ -337,7 +337,7 @@ func TestAddNoteKeepsWhatWasThere(t *testing.T) {
 		return string(b)
 	}
 	s := startLists(t, root)
-	const at = "/drafts?app=SWE%2Ffern"
+	const at = "/preparing?app=SWE%2Ffern"
 	form := recordPart(t, s.get(at, ""), "notes")
 	action, was := address(t, form, "hx-post", "/record/note?"), between(t, form, `name="was" value="`, `"`)
 
@@ -372,7 +372,7 @@ func TestEditAllNotes(t *testing.T) {
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{"notes.md": "Old thought.\n"}})
 	notes := filepath.Join(root, "jobs", "SWE", "fern", "notes.md")
 	s := startLists(t, root)
-	const at = "/drafts?app=SWE%2Ffern"
+	const at = "/preparing?app=SWE%2Ffern"
 	_, dialog := s.fetch(address(t, s.get(at, ""), "hx-get", "/record/notes"))
 	says(t, dialog, "Old thought.")
 	action, sent := address(t, dialog, "hx-post", "/record/notes"), hiddenValues(dialog)
@@ -394,7 +394,7 @@ func TestEditAllNotes(t *testing.T) {
 
 func TestRecordOpensFromEveryList(t *testing.T) {
 	s := startLists(t, testenv.ImportedFixture(t, fixture))
-	for _, path := range []string{"/leads", "/drafts", "/pipeline", "/search"} {
+	for _, path := range []string{"/leads", "/preparing", "/applications", "/search"} {
 		row := address(t, s.get(path, ""), "href", "app=")
 		_, page := s.fetch(row)
 		says(t, pane(t, page), `id="record-body"`, `id="record-back"`, `<dl class="facts">`)
@@ -414,9 +414,9 @@ status_log:
   - {status: Draft, at: 2026-01-01}
 `
 	draft := startLists(t, workspaceWith(t, record{"SWE/back", back, nil}))
-	silent(t, pane(t, draft.get("/drafts?app=SWE%2Fback", "")), "What you sent")
+	silent(t, pane(t, draft.get("/preparing?app=SWE%2Fback", "")), "What you sent")
 	sent := startLists(t, workspaceWith(t, record{"SWE/sent", strings.Replace(back, "status: Draft", "status: Applied", 1), nil}))
-	says(t, pane(t, sent.get("/pipeline?app=SWE%2Fsent", "")), "What you sent", "No files were recorded for this one.")
+	says(t, pane(t, sent.get("/applications?app=SWE%2Fsent", "")), "What you sent", "No files were recorded for this one.")
 }
 
 // A date that has passed asks how it went, and one of a closed record is not happening.
@@ -444,10 +444,10 @@ close_reason: salary
 `, nil},
 	)
 	s := startLists(t, root)
-	past := s.get("/pipeline?app=SWE%2Fpast", "")
+	past := s.get("/applications?app=SWE%2Fpast", "")
 	says(t, pane(t, past), "The interview has passed. How did it go?")
 	says(t, recordPart(t, past, "dates"), "1 Oct", "10:30", "Phone screen", "Nothing recorded yet.")
-	closed := s.get("/pipeline?view=closed&app=SWE%2Fclosed", "")
+	closed := s.get("/applications?view=closed&app=SWE%2Fclosed", "")
 	says(t, pane(t, closed), "They said no over salary, 151 days after you applied.", `<ol class="run ended">`)
 	silent(t, pane(t, closed), "Reschedule", "Add a date")
 }
@@ -468,7 +468,7 @@ status_log:
 `, nil})
 	r := startIn(t, root, screens.WithClock(func() time.Time { return time.Date(2026, time.October, 5, 9, 0, 0, 0, east) }))
 	s := signed{r, r.signIn()}
-	history := between(t, pane(t, s.get("/pipeline?app=SWE%2Ffern", "")), `<ol class="log">`, `</ol>`)
+	history := between(t, pane(t, s.get("/applications?app=SWE%2Ffern", "")), `<ol class="log">`, `</ol>`)
 	last := -1
 	// Two days of different years never read alike (D3).
 	for _, want := range []string{"2 Oct</span><span>Interviewing", "1 Oct</span><span>Followed up", "10 Sep</span><span>Applied", "1 Sep 2025</span><span>Saved as a Lead"} {
@@ -502,7 +502,7 @@ func TestNotesDistinguishEmptyFromUnreadable(t *testing.T) {
 	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
 	s := startLists(t, root)
-	const route = "/drafts?app=SWE%2Ffern"
+	const route = "/preparing?app=SWE%2Ffern"
 	silent(t, recordPart(t, s.get(route, ""), "notes"), "notes.md", "Edit all")
 	notes := filepath.Join(root, "jobs", "SWE", "fern", "notes.md")
 	writeFile(t, notes, "Ask about on-call.\n")
@@ -535,7 +535,7 @@ func TestPasteTheAd(t *testing.T) {
 	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
 	s := startLists(t, root)
-	const at = "/drafts?app=SWE%2Ffern"
+	const at = "/preparing?app=SWE%2Ffern"
 	action := address(t, recordPart(t, s.get(at, ""), "ad"), "hx-post", "/record/ad")
 	saved := s.formOn(at, action, url.Values{"ad": {"Run the platform."}})
 	says(t, saved, "Run the platform.")

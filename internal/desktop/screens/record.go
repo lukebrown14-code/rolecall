@@ -82,6 +82,7 @@ type recordPage struct {
 	Began string
 
 	Blocks []string
+	Open   *recordOpen
 	Dates  recordDates
 	Notes  recordNotes
 	Why    recordFit
@@ -111,7 +112,11 @@ type recordDrawing struct {
 	// removed are events added by mistake, which only the full history shows.
 	removed []store.ApplicationEvent
 	dated   []tracker.Dated
-	frozen  bool // in the archive, or not imported: nothing but Status and Edit can change
+	// left is what accepting this job left open, and over reports that another job ended the
+	// search this one was part of.
+	left   leftOpen
+	over   bool
+	frozen bool // in the archive, or not imported: nothing but Status and Edit can change
 }
 
 // recordPage draws the Application an address names, or says why it cannot. ids is the list it
@@ -146,6 +151,10 @@ func (a *app) recordPage(spec *listSpec, state listState, apps []store.Applicati
 		return e.TakenBack()
 	})
 	d.dated = tracker.DatedFor(r, d.events, env)
+	ending := tracker.EndingFor(apps, env.Now)
+	if d.over = ending.Over(r); ending.Accepted() && ending.Won.Folder == r.Folder {
+		d.left.Sent, d.left.Unsent = ending.Left(apps)
+	}
 	p.Company, p.Title = d.who, r.Title
 	if state.brief != "" {
 		p.Brief = d.briefing(state.brief)
@@ -158,6 +167,7 @@ func (a *app) recordPage(spec *listSpec, state listState, apps []store.Applicati
 	d.facts(p)
 	p.Stops, p.Ended, p.Began = d.run()
 	d.body(p)
+	d.stillOpen(p)
 	p.Side = d.side()
 	return p
 }
@@ -219,7 +229,7 @@ func relative(date string, now time.Time) string {
 	case days == 0:
 		return wordToday
 	case days == 1:
-		return "Tomorrow"
+		return wordTomorrow
 	case days == -1:
 		return "Yesterday"
 	case days > 0:
@@ -262,8 +272,11 @@ func (d recordDrawing) first(want func(tracker.Dated) bool) *tracker.Dated {
 
 // followUp is the day a follow-up falls due, and whether that has come.
 func (d recordDrawing) followUp() (on time.Time, due, ok bool) {
-	on, ok = schedule.FollowUpDueOn(d.r, d.env.Now, d.env.FollowUpDays)
-	return on, ok && schedule.FollowUpDue(d.r, d.env.Now, d.env.FollowUpDays), ok
+	if d.over {
+		return time.Time{}, false, false
+	}
+	f, ok := tracker.FollowUpFor(d.r, d.events, d.env)
+	return f.Due, ok && f.IsDue(d.env.Now), ok
 }
 
 // chasedToday reports that the Owner followed up today.
@@ -281,6 +294,7 @@ func refused(reason string) bool {
 const (
 	noReply         = "no-response"
 	closeRoleClosed = "role-closed"
+	closeSalary     = "salary"
 )
 
 // moment is the one date that matters on the record.
@@ -362,7 +376,7 @@ func (d recordDrawing) moment() recordMoment {
 		}
 		return on(next.Day, datedWord(*next))
 	}
-	if since, ok := schedule.FollowUpFrom(r, now.Location()); ok && schedule.FollowUpStatus(r.Status) {
+	if since, ok := tracker.LastContact(r, d.events, now); ok && schedule.FollowUpStatus(r.Status) {
 		if days := schedule.DaysBetween(since, today); days > 0 {
 			return recordMoment{Top: plural(days, "day", "days"), Sub: "silent"}
 		}
@@ -400,7 +414,13 @@ func (d recordDrawing) line() string {
 	case store.ClosedStatus(r.Status):
 		return d.endedLine()
 	case r.Status == store.StatusAccepted:
-		return "You accepted this."
+		switch n := len(d.left.Sent); {
+		case n > 0:
+			return "You accepted this. " + counted(n, "other application is", "other applications are") + " still open."
+		case len(d.left.Unsent) > 0:
+			return "You accepted this. Nothing else you sent is open."
+		}
+		return "You accepted this. Nothing else is open."
 	case r.Status == store.StatusOffer:
 		return d.offerLine()
 	case r.Unsent():
@@ -457,7 +477,7 @@ func (d recordDrawing) rehearsal(next tracker.Dated) string {
 func (d recordDrawing) endedLine() string {
 	r := d.r
 	known := map[string]string{noReply: " with no response", "after-screen": " after the first screen", "after-interview": " after an interview",
-		closeRoleClosed: " when the role closed", paramSalary: " over salary", store.CloseReasonTookOffer: " after taking another offer"}
+		closeRoleClosed: " when the role closed", closeSalary: " over salary", store.CloseReasonTookOffer: " after taking another offer"}
 	out := "Ended"
 	switch {
 	case r.Status == store.StatusWithdrawn:
@@ -504,7 +524,7 @@ func (d recordDrawing) unsentLine() string {
 		}
 		return "The ad is older than your age limit. Apply soon, or dismiss it."
 	}
-	ready := tracker.Stage(r) == string(tracker.ViewReady)
+	ready := tracker.Stage(r) == tracker.StageReady
 	if r.Status != store.StatusLead {
 		if ready {
 			return readyWords(r)
@@ -614,6 +634,29 @@ func (d recordDrawing) twin(p *recordPage, apps []store.Application) {
 	if i >= 0 {
 		p.Twin, p.TwinStatus = &link{Label: d.who, Href: d.app.home(apps[i]).Href}, apps[i].Status
 	}
+}
+
+// stillOpen lists who may still expect the Owner, on the job they accepted.
+func (d recordDrawing) stillOpen(p *recordPage) {
+	sent := d.left.Sent
+	if len(sent) == 0 {
+		return
+	}
+	events := d.app.workEvents()
+	p.Open = &recordOpen{Count: len(sent)}
+	for _, x := range sent[:min(len(sent), stillOpenShown)] {
+		p.Open.Rows = append(p.Open.Rows, d.app.openRow(x, events[x.Folder], d.env, true))
+	}
+	if more := len(sent) - len(p.Open.Rows); more > 0 {
+		p.Open.More = &link{Label: counted(more, "more is", "more are") + " in " + waitingScreen.Name, Href: d.app.path(waitingScreen.Path)}
+	}
+}
+
+// recordOpen is the Still open part of a job the Owner accepted.
+type recordOpen struct {
+	Count int
+	Rows  []openRow
+	More  *link
 }
 
 func (d recordDrawing) facts(p *recordPage) {

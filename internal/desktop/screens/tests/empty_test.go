@@ -110,23 +110,19 @@ func TestEachEmptyViewSaysWhy(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "jobs", "SWE", "sent", "meta.yml"), meta("Sent Example", "Applied"))
 	s := emptyRun(t, root, new(int32))
-	for _, tc := range []struct{ target, heading string }{
-		{"/leads", "No Leads"},
-		{"/leads?view=dismissed", "No dismissed Leads"},
-		{"/leads?view=filtered", "No Leads a Search rule dismissed"},
-		{"/drafts", "No Drafts yet"},
-		{"/drafts?view=deadlines", "No Leads or Drafts with a close date yet"},
-		{"/pipeline?view=offer", "No Offers yet"},
-		{"/pipeline?view=interviewing", "No Interviewing Applications yet"},
-		{"/pipeline?view=closed", "No closed Applications yet"},
+	for _, tc := range []struct{ target, heading, next string }{
+		{"/leads", "No Leads", "Choose another view."},
+		{"/leads?view=dismissed", "No dismissed Leads", "Choose another view."},
+		{"/leads?view=filtered", "No Leads a Search rule dismissed", "Choose another view."},
+		{"/preparing", "Nothing in preparation", "Go to Leads</a>"},
+		{"/interviews", "No interviews or offers yet", "Go to Waiting to hear</a>"},
+		{"/applications?view=closed", "Nothing closed", "All applications</a>"},
 	} {
-		page := s.page(tc.target)
-		for _, want := range []string{tc.heading, "Choose another view.", `hx-get="` + s.base + `/leads/add"`} {
-			if !strings.Contains(page, want) {
-				t.Errorf("%s lacks %q", tc.target, want)
-			}
-		}
+		says(t, s.page(tc.target), tc.heading, tc.next, `hx-get="`+s.base+`/leads/add"`)
 	}
+	other := t.TempDir()
+	write(t, filepath.Join(other, "jobs", "SWE", "lead", "meta.yml"), meta("Lead Example", "Lead"))
+	says(t, emptyRun(t, other, new(int32)).page("/waiting"), "Nothing waiting", "Go to Preparing</a>")
 }
 
 // A filter or search with no match is the design's wording, with Clear filters.

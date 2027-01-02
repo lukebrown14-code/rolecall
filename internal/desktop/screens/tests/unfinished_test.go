@@ -99,7 +99,7 @@ func startFailing(t *testing.T, disk failingFS, files map[string]string) (signed
 func TestANoteThatIsThereIsNotCalledUnsaved(t *testing.T) {
 	t.Parallel()
 	s, folder := startFailing(t, failingFS{failed: &atomic.Bool{}, placed: "notes.md"}, map[string]string{"notes.md": "Old thought.\n"})
-	const at = "/drafts?app=SWE%2Ffern"
+	const at = "/preparing?app=SWE%2Ffern"
 	dialog := recordPart(t, s.get(at, ""), "notes")
 	saved := s.form(address(t, dialog, "hx-post", "/record/note?"),
 		url.Values{"was": {between(t, dialog, `name="was" value="`, `"`)}, "note": {"Ask about on-call."}})
@@ -120,7 +120,7 @@ func TestAnUnconfirmedRemovalIsToldWithItsUndo(t *testing.T) {
 	disk := failingFS{failed: &atomic.Bool{}, deleted: "Old.md"}
 	s, folder := startFailing(t, disk, nil)
 	s.upload(attachAt(t, s, "resume"), "Old.md", []byte("old"))
-	_, dialog := s.fetch(address(t, s.get("/drafts?app=SWE%2Ffern", ""), "hx-get", "/files/remove"))
+	_, dialog := s.fetch(address(t, s.get("/preparing?app=SWE%2Ffern", ""), "hx-get", "/files/remove"))
 	removed := s.form(address(t, dialog, "hx-post", "/files/remove"), nil)
 	if strings.Contains(removed, "Not removed") || !strings.Contains(removed, "removed") || !strings.Contains(removed, "power cut") {
 		t.Errorf("the answer: %s", removed)

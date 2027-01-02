@@ -12,7 +12,7 @@ const { app } = require("electron");
 const page = `leads?app=${encodeURIComponent("SWE/kestrel-freight-backend-engineer-go-2026-11-14")}`;
 const changed = /Interest changed/i;
 const invalid = /Invalid Interest form/;
-const applied = `submitted?app=${encodeURIComponent("SWE/mallee-robotics-software-engineer-fleet-tools-2026-11-03")}`;
+const applied = `applications?app=${encodeURIComponent("SWE/mallee-robotics-software-engineer-fleet-tools-2026-11-03")}`;
 const notRecorded = /Follow-up not recorded/;
 const notAnswering = /Rolecall is not answering/;
 // Its own Workspace: smoke.js leaves Rolecall set to another one.
@@ -186,7 +186,7 @@ async function test(window) {
   await said(/Interest set to High\./, "A save that worked is not shown");
 
   // A Dismiss is shown on the record, and the list is without it.
-  await load(`pipeline?layout=board&app=${encodeURIComponent(draft)}`, "#dismiss-record");
+  await load(`preparing?app=${encodeURIComponent(draft)}`, "#dismiss-record");
   await holdBack(post("/move/dismiss"));
   await inPage('void document.getElementById("dismiss-record").click()');
   await until("!!window.send", "The Dismiss was not made");
@@ -195,7 +195,7 @@ async function test(window) {
   await until('/Dismissed/.test(document.getElementById("change-status").textContent)', "The record does not show the Dismiss");
   await inPage(`void ${backLink}.click()`);
   await until('!!document.getElementById("row-list")', "Back did not open the list");
-  assert.ok(await inPage(`!document.getElementById(${JSON.stringify(`row-${draft}`)})`), "The dismissed card stayed on the board");
+  assert.ok(await inPage(`!document.getElementById(${JSON.stringify(`row-${draft}`)})`), "The dismissed row stayed on the list");
   console.log("A refused save stays on screen.");
   window.close();
 }

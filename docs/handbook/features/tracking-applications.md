@@ -8,9 +8,10 @@ Rolecall organises every saved role from first discovery to final outcome across
 | --- | --- |
 | **Today** | What is booked or closes today, tomorrow and this week, what you missed, and the follow-ups, offers and Leads waiting on you |
 | **Leads** | Unsent Leads, plus **Dismissed** and rule-removed **Filtered** views |
-| **Drafts** | Applications in preparation, plus a **Deadlines** view ordered by closing date |
-| **Submitted** | Sent Applications by Status (`Applied`, `Interviewing`, `Offer`, `Accepted`), with `Closed` (`Rejected`, `Withdrawn`) folded |
-| **Pipeline** | Cross-Track table or board across every stage from `Lead` and `Shortlisted` to `Closed`, with **Include inactive** |
+| **Preparing** | `Shortlisted` and `Draft` Applications, what each still needs and when it closes |
+| **Waiting to hear** | `Applied` Applications, how long each has been quiet and which follow-ups are due |
+| **Interviews & offers** | `Interviewing`, `Offer` and `Accepted`, with what is booked next |
+| **All applications** | Every Application across Tracks in one table, with a **Closed** tab (`Rejected`, `Withdrawn`) |
 | **Search all** | Search across every Application by company, title, or Person |
 | **Profile** | Your Contact table, structured Experience/Projects/Education entries, writing rules, and CVs |
 | **Stats** | Historical funnel vs current counts, response rate, 12-week volume, per-Track breakdown, close reasons, and Profile gaps |
@@ -32,6 +33,8 @@ flowchart TD
 ```
 
 - **Add, edit, and move:** Choose **Add a Lead** (Title and Company required), or paste a job URL and select **Fetch the ad**. Each Application has a page with its dates, notes, Fit, ad, files and People. Its Status opens **Change Status**, which bulk selection also offers, and **Undo** reverses your last change.
+- **Long lists:** Each list shows 20 rows a page. Choose a column heading to sort. **Filters**, on All applications, narrows by Fit, Interest, pay and more. Ticks carry from page to page, so you can close or follow up on several at once.
+- **After you accept a job:** Rolecall stops asking about the rest. **Close the search** withdraws the other sent Applications and dismisses the unsent ones. One **Undo** puts them back.
 - **Interviews:** An interview's page has a **Briefing**: when, where, who, your notes, questions to rehearse and what you sent. Afterwards, choose **Record how it went**.
 - **Mistakes:** In **Change Status**, choose **Put it back** when a Status was recorded by mistake. The history keeps both, and counts leave the mistake out.
 - **Live refresh:** Open views refresh automatically over Server-Sent Events whenever `rolecall mcp` or your Editor updates Workspace files.

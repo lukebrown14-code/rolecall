@@ -1,12 +1,11 @@
 /* What a record needs a script for: dropping a file on its place, refusing one that is too
-   large before it is sent, copying, the timeline, rehearsing and keeping typed text through a
+   large before it is sent, the timeline, rehearsing and keeping typed text through a
    redraw.
 
    Markup it answers to (templates/record/):
      [data-slot]           a Document's place: a file dropped here is picked in its input
      [data-pick]           opens the file picker of the input it names
      form[data-max-bytes]  an upload, with the largest file it takes
-     [data-copy]           copies that text, and says [data-copied]
      [data-print]          prints the page
      [data-hide-answers], [data-show-answer], [data-rehearsed]  the briefing's questions */
 (function () {
@@ -104,25 +103,6 @@
     }
   });
 
-  function copyText(button) {
-    var fallback = button.nextElementSibling;
-    fallback = fallback && fallback.hasAttribute("data-copy-fallback") ? fallback : null;
-    document.querySelectorAll("[data-copy-fallback]").forEach(function (text) {
-      text.hidden = true;
-    });
-    var text = button.getAttribute("data-copy");
-    navigator.clipboard.writeText(text).then(function () {
-      say(button.getAttribute("data-copied"));
-    }, function () {
-      if (fallback) {
-        fallback.hidden = false;
-        say("Not copied. Select the prompt shown below the button.");
-      } else {
-        say("Not copied. It is " + text);
-      }
-    });
-  }
-
   // What was rehearsed is for this visit only. It is kept here, by question, so that a redraw
   // of the briefing does not lose it.
   var hideAnswers = false;
@@ -158,12 +138,9 @@
 
   document.addEventListener("click", function (event) {
     var pick = event.target.closest("[data-pick]");
-    var copy = event.target.closest("[data-copy]");
     var answer = event.target.closest("[data-show-answer]");
     if (pick) {
       byId(pick.getAttribute("data-pick")).click();
-    } else if (copy) {
-      copyText(copy);
     } else if (event.target.closest("[data-print]")) {
       window.print();
     } else if (answer) {

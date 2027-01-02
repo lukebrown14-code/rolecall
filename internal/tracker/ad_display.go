@@ -45,6 +45,36 @@ func StatedPay(f store.AdFacts) string {
 	return stated
 }
 
+// BriefPay is the pay in few enough words for a column: "$160k to $180k" a year, or
+// "$1,000 to $1,150 a day".
+func BriefPay(f store.AdFacts) string {
+	if f.PayMin == nil {
+		return ""
+	}
+	sign := "$"
+	if f.Currency != "" && f.Currency != "AUD" {
+		sign = f.Currency + " "
+	}
+	yearly := f.PayUnit == store.PayYear || f.PayUnit == ""
+	amount := func(v float64) string {
+		if yearly && v >= thousand {
+			return sign + strconv.Itoa(store.RoundThousands(v)) + "k"
+		}
+		return sign + fieldMoney(v)
+	}
+	out := amount(*f.PayMin)
+	if f.PayMax != nil && amount(*f.PayMax) != out {
+		out += " to " + amount(*f.PayMax)
+	}
+	if yearly {
+		return out
+	}
+	if f.PayUnit == store.PayHour {
+		return out + " an hour"
+	}
+	return out + " a " + f.PayUnit
+}
+
 // PayText is the ad's pay as stated, then the yearly AUD estimate:
 // "$900–1,100/day AUD · ~A$207k–253k/yr", and a warning when the unit looks wrong. fx is
 // workspace.json pay_fx.

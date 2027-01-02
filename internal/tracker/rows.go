@@ -35,10 +35,9 @@ const (
 	SortCoverage             // most Documents to send first
 )
 
-// Query names one list: a view of a screen, and the Owner's filters and sort.
+// Query names one list: a place, and the Owner's filters and sort.
 type Query struct {
-	Screen Screen
-	View   View
+	Place  Place
 	Track  TrackFilter
 	Search string
 	Sort   Sort
@@ -59,136 +58,75 @@ type Index struct {
 // NewIndex indexes apps.
 func NewIndex(apps []store.Application) *Index { return &Index{apps: apps} }
 
-// Rows is q's list in display order. All lists its Parts one after another; Leads and
-// Drafts put passed deadlines last. A Sort that re-orders applies to the whole list.
+// Rows is q's list in display order. PlaceAll lists the places one after another, each in its
+// own order; a Sort that re-orders applies to the whole list.
 func (x *Index) Rows(q Query) []store.Application {
-	out := x.viewOrder(q)
+	places := []Place{q.Place}
+	if q.Place == PlaceAll {
+		places = Places()
+	}
+	match := x.matcher(q)
+	var out []store.Application
+	for _, p := range places {
+		var here []store.Application
+		for i := range x.apps {
+			if PlaceOf(x.apps[i]) == p && match(i) {
+				here = append(here, x.apps[i])
+			}
+		}
+		SortRows(here, p, q.Sort, q.Env)
+		out = append(out, here...)
+	}
 	Reorder(out, func(a store.Application) store.Application { return a }, q.Sort, q.Env)
 	return out
 }
 
-// viewOrder is Rows in the view's own order, SortNewest included.
-func (x *Index) viewOrder(q Query) []store.Application {
-	if !offered(q.Screen, q.View) {
-		return nil
-	}
-	if parts := Parts(q.View); parts != nil {
-		var out []store.Application
-		for _, v := range parts {
-			q.View = v
-			out = append(out, x.viewOrder(q)...)
-		}
-		return out
-	}
-	out := x.list(q)
-	if q.View == ViewDeadlines {
-		return orderDeadlines(out, q.Env)
-	}
-	SortRows(out, q.View, q.Sort, q.Env)
-	return out
-}
-
-// offered reports that the screen can list the view: one of Views, or Pipeline's
-// Follow-ups due.
-func offered(s Screen, v View) bool {
-	return slices.Contains(Views(s), v) || (s == Pipeline && v == ViewFollowUps)
-}
-
-// ReadableCount is the number shown beside a view. Only the selected
-// view needs rows for display, so counting never copies or orders them.
-func (x *Index) ReadableCount(q Query) int {
-	if !offered(q.Screen, q.View) {
-		return 0
-	}
+// Count is how many Applications the filters find in a place, less those that cannot be read.
+func (x *Index) Count(q Query) int {
 	n := 0
-	if parts := Parts(q.View); parts != nil {
-		for _, v := range parts {
-			q.View = v
-			n += x.ReadableCount(q)
-		}
-		return n
-	}
-	match := x.viewMatcher(q)
+	match := x.matcher(q)
 	for i := range x.apps {
-		if x.apps[i].Malformed == nil && match(i) {
+		if x.apps[i].Malformed == nil && PlaceOf(x.apps[i]) == q.Place && match(i) {
 			n++
 		}
 	}
 	return n
 }
 
-// list is the Applications of a view that is not made of Parts, in the order scanned.
-func (x *Index) list(q Query) []store.Application {
-	var out []store.Application
-	match := x.viewMatcher(q)
-	for i := range x.apps {
-		if match(i) {
-			out = append(out, x.apps[i])
-		}
-	}
-	return out
-}
-
-func (x *Index) viewMatcher(q Query) func(int) bool {
-	match := x.matcher(q)
-	return func(i int) bool { return match(i) && listed(x.apps[i], q.Screen, q.View, q.Env) }
-}
-
-func listed(a store.Application, s Screen, v View, env Env) bool {
-	switch v {
-	case ViewCombined:
-		return schedule.OpenStatus(a.Status)
-	case ViewIncludingInactive:
-		return true
-	case ViewLead, ViewShortlisted, ViewPreparing, ViewReady:
-		return Stage(a) == string(v)
-	case ViewDeadlines:
-		_, ok := DeadlineGroupOf(a, env.Rules, env.Now)
-		return ok
-	case ViewFollowUps:
-		return a.Malformed == nil && env.FollowUpDays > 0 && schedule.FollowUpDue(a, env.Now, env.FollowUpDays)
-	}
-	screen, view := Location(a)
-	return screen == s && view == v
-}
-
-// SortRows orders one view's rows as the list does. Leads and Drafts go by deadline (the
-// close date, or the day a Lead's ad passes max_posting_age_days, whichever is sooner),
-// soonest first and no deadline last, then by Fit, best first, then by posting date,
-// newest first; those whose deadline has passed follow the rest. Among Leads with the same
-// deadline, or none, those in the preferred place come before Fit is compared. SortNewest orders Leads
-// by when they were added instead. Applied, Interviewing, Offer and Closed go by Applied
-// date, newest first, except that Applied and Interviewing put Follow-ups due first,
-// most overdue first. Dismissed and Filtered go by their last change, newest first.
-func SortRows(rows []store.Application, v View, s Sort, env Env) {
+// SortRows orders one place's rows. Leads and Preparing go by deadline (the close date, or the
+// day a Lead's ad passes max_posting_age_days, whichever is sooner), soonest first and no
+// deadline last, then by Fit, best first, then by posting date, newest first; those whose
+// deadline has passed follow the rest. Among Leads with the same deadline, or none, those in
+// the preferred place come before Fit is compared. SortNewest orders Leads by when they were
+// added instead. Those sent go by Applied date, newest first, with Follow-ups due before the
+// rest, most overdue first. Those that ended go by their last change, newest first.
+func SortRows(rows []store.Application, p Place, s Sort, env Env) {
 	switch {
-	case v == ViewLeads && s == SortNewest:
+	case p == PlaceLeads && s == SortNewest:
 		sortByDate(rows, added)
-		return
-	case BeforeApplied(v):
-		preferred := "" // Drafts keep their order
-		if v == ViewLeads {
+	case p.Unsent():
+		preferred := "" // Preparing keeps its order
+		if p == PlaceLeads {
 			preferred = env.PreferredPlace
 		}
 		sortByDeadline(rows, env.Rules, preferred)
 		expiredLast(rows, env)
-		return
-	case v == ViewDismissed || v == ViewFiltered:
-		sortByDate(rows, func(a store.Application) string { return EntryAt(schedule.LastChange(a)) })
-		return
-	}
-	sortByDate(rows, func(a store.Application) string { return EntryAt(schedule.AppliedDate(a)) })
-	if (v != ViewApplied && v != ViewInterviewing && v != ViewFollowUps) || env.FollowUpDays <= 0 {
-		return
-	}
-	overdue := func(a store.Application) int {
-		past, due := schedule.FollowUpDaysPast(a, env.Now, env.FollowUpDays)
-		if !due {
-			return -1
+	case p == PlaceWaiting || p == PlaceTalking:
+		sortByDate(rows, func(a store.Application) string { return EntryAt(schedule.AppliedDate(a)) })
+		if env.FollowUpDays <= 0 {
+			return
 		}
-		return past
+		overdue := func(a store.Application) int {
+			past, due := schedule.FollowUpDaysPast(a, env.Now, env.FollowUpDays)
+			if !due {
+				return -1
+			}
+			return past
+		}
+		sortStableBy(rows, overdue, func(a, b int) bool { return a > b })
+	default:
+		sortByDate(rows, func(a store.Application) string { return EntryAt(schedule.LastChange(a)) })
 	}
-	sortStableBy(rows, overdue, func(a, b int) bool { return a > b })
 }
 
 // expiredLast moves the rows whose deadline has passed after the rest, keeping each
@@ -290,7 +228,7 @@ func sortByDeadline(rows []store.Application, rules store.SearchRules, preferred
 	})
 }
 
-// DeadlineGroup is a section of the Deadlines view.
+// DeadlineGroup is what kind of deadline a Lead or Draft has.
 type DeadlineGroup int
 
 const (
@@ -299,12 +237,11 @@ const (
 	DeadlineUnclear                      // the ad left the close date unclear
 )
 
-// DeadlineGroupOf is the Deadlines section a Lead or Draft belongs in, and whether it
-// belongs in Deadlines at all. A Lead nearing max_posting_age_days is in it as soon as
-// its row warns "expires in N days"; one already past the age limit with no close date
-// is not, as it has no date left to meet.
+// DeadlineGroupOf is the kind of deadline a Lead or Draft has, and whether it has one at all. A
+// Lead nearing max_posting_age_days has one as soon as its row warns "expires in N days"; one
+// already past the age limit with no close date has none, as it has no date left to meet.
 func DeadlineGroupOf(a store.Application, rules store.SearchRules, now time.Time) (DeadlineGroup, bool) {
-	if _, v := Location(a); a.Malformed != nil || !BeforeApplied(v) {
+	if a.Malformed != nil || !PlaceOf(a).Unsent() {
 		return 0, false
 	}
 	hasCloses := schedule.HasCloses(a)
@@ -319,26 +256,10 @@ func DeadlineGroupOf(a store.Application, rules store.SearchRules, now time.Time
 	return 0, false
 }
 
-// orderDeadlines is the Deadlines view's order: live, past, then unclear, each soonest first.
-func orderDeadlines(rows []store.Application, env Env) []store.Application {
-	var groups [DeadlineUnclear + 1][]store.Application
-	for _, a := range rows {
-		g, _ := DeadlineGroupOf(a, env.Rules, env.Now)
-		groups[g] = append(groups[g], a)
-	}
-	out := rows[:0]
-	for _, g := range groups {
-		sortByDeadline(g, env.Rules, "")
-		out = append(out, g...)
-	}
-	return out
-}
-
 // Expired is a Lead or Draft whose deadline has passed: its close date, or a Lead's ad
 // past max_posting_age_days.
 func Expired(a store.Application, rules store.SearchRules, now time.Time) bool {
-	_, v := Location(a)
-	return BeforeApplied(v) && schedule.Passed(a, rules, now)
+	return PlaceOf(a).Unsent() && schedule.Passed(a, rules, now)
 }
 
 // ShortDate is "3 Sep", with the year when it is not this year's.

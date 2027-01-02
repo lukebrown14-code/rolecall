@@ -15,12 +15,18 @@ import (
 
 const (
 	labelReady      = "Ready"
-	labelClosed     = "Closed"
-	labelFiltered   = "Filtered"
-	labelInterview  = "Interview"
+	labelClosed     = string(tracker.PlaceClosed)
+	labelFiltered   = string(tracker.PlaceFiltered)
+	labelInterview  = tracker.StageInterview
 	labelAssessment = "Assessment"
 	labelChase      = "Follow up"
 	wordToday       = "Today"
+	wordTomorrow    = "Tomorrow"
+	wordStatus      = "Status"
+	wordPay         = "Pay"
+	wordResume      = "Resume"
+	wordUnwritten   = "Not written"
+	wordAllTracks   = "All Tracks"
 )
 
 // The words on a queue row. Which dates matter, and when, are internal/tracker's and
@@ -29,117 +35,31 @@ const (
 // none is what a row's date column shows when there is nothing to say.
 const none = "–"
 
-// row words one entry of a list, by the view its Application is in: Search all and Today
-// hold several kinds.
-func (a *app) row(e entry, spec *listSpec, v viewChoice, env tracker.Env, ws workspaceFacts) queueRow {
-	r := e.app
+// row words one Application on Leads or Search all.
+func (a *app) row(r store.Application, spec *listSpec, env tracker.Env, ws workspaceFacts) queueRow {
 	if r.Malformed != nil {
 		file, line := a.unreadableAt(r)
 		title := file
 		if line > 0 {
 			title += " · line " + strconv.Itoa(line)
 		}
-		return queueRow{Company: a.id(r.Folder), Title: title, Tag: unreadableStage}
+		return queueRow{Company: a.id(r.Folder), Title: title, Tag: "Can’t read"}
 	}
 	row := queueRow{Company: r.CompanyLabel(), Title: r.Title, Tag: r.Status}
-	if spec == pipelineList {
-		fields := tracker.FieldsForPipeline(r)
-		row.Tag = tracker.Stage(r)
-		row.Track = tracker.TrackLabel(r.Track)
-		row.Fit = r.Fit
-		if fields.Interest != "Unassessed" {
-			row.Interest = fields.Interest
-		}
-		row.Salary = queuePay(r.AdFacts, ws)
-		row.Arrangement, row.Deadline, row.Source = fields.Arrangement, day(fields.Deadline, env.Now), fields.Source
-		row.Task, row.When = pipelineTask(r, row.Tag, env)
+	place := tracker.PlaceOf(r)
+	if spec != searchList {
+		row.Tag = fit(r.Fit)
+		row.Note, row.Detail = a.leadNote(r, place, env, ws), closing(r, env)
 		return row
 	}
-	screen, view := tracker.Location(r)
-	switch spec {
-	case submittedList:
-		if store.ClosedStatus(r.Status) {
-			row.Note = tracker.CloseReasonLabel(r.CloseReason)
-			row.Detail = day(tracker.EntryAt(schedule.LastChange(r)), env.Now)
-		} else {
-			row.Note = people(r)
-			row.Detail = pipelineDetail(r, env)
-			if row.Detail == none {
-				row.Detail = day(tracker.EntryAt(schedule.AppliedDate(r)), env.Now)
-			}
-		}
-	case searchList:
-		row.Note = people(r)
-		if tracker.BeforeApplied(view) {
-			row.Detail = closing(r, env)
-		} else if screen == tracker.Pipeline {
-			row.Detail = pipelineDetail(r, env)
-		}
-	case draftsList:
-		c := tracker.CoverageOf(r)
-		row.Meter = &meter{Done: c.Have, Total: c.Need(), Label: strconv.Itoa(c.Have) + " of " + plural(c.Need(), "file", "files") + " available"}
-		row.Note, row.Detail = missingDocuments(c), closing(r, env)
-		if r.Documents == store.DocsReady {
-			row.Note = labelReady
-		}
-		if v.view == tracker.ViewDeadlines {
-			row.Note = r.Status + " · " + row.Note
-			if d, ok := schedule.Deadline(r, env.Rules); ok {
-				row.Detail = day(d.Format(time.DateOnly), env.Now)
-				if tracker.Expired(r, env.Rules, env.Now) {
-					row.Detail = "expired " + row.Detail
-				}
-			}
-		}
-	default:
-		row.Tag = fit(r.Fit)
-		row.Note, row.Detail = a.leadNote(r, view, env, ws), closing(r, env)
+	row.Note = people(r)
+	switch {
+	case place.Unsent():
+		row.Detail = closing(r, env)
+	case store.SentStatus(r.Status):
+		row.Detail = sentDetail(r, env)
 	}
 	return row
-}
-
-func pipelineTask(r store.Application, stage string, env tracker.Env) (action, when string) {
-	if schedule.FollowUpDue(r, env.Now, env.FollowUpDays) {
-		action = labelChase
-		if len(r.Contacts) != 0 && r.Contacts[0].Name != "" {
-			action += " with " + r.Contacts[0].Name
-		}
-		return action, "Due now"
-	}
-	if step := upcomingStep(r, env); step != nil {
-		action = step.What
-		if action == "" {
-			action = stepName(r.Status)
-		}
-		return action, join([]string{day(step.Day(), env.Now), step.Time()})
-	}
-	switch stage {
-	case store.StatusLead, store.StatusShortlisted:
-		action = "Review opportunity"
-	case string(tracker.ViewPreparing):
-		action = missingDocuments(tracker.CoverageOf(r))
-	case labelReady:
-		action = "Record submission"
-	case labelInterview:
-		action = "Prepare for interview"
-	case store.StatusOffer:
-		action = "Review offer"
-	case labelClosed:
-		return join([]string{r.Status, tracker.CloseReasonLabel(r.CloseReason)}), day(tracker.EntryAt(schedule.LastChange(r)), env.Now)
-	}
-	if r.Unsent() && schedule.OpenStatus(r.Status) {
-		switch {
-		case r.Closes != "" && schedule.ClosesPassed(r, env.Now):
-			when = "Closed " + day(r.Closes, env.Now)
-		case r.Closes != "":
-			when = "Closes " + day(r.Closes, env.Now)
-		case r.ClosesUnclear:
-			when = "Deadline unclear"
-		default:
-			when = "No deadline"
-		}
-	}
-	return action, when
 }
 
 // fit is a Fit as a row shows it.
@@ -184,12 +104,12 @@ func queuePay(f store.AdFacts, ws workspaceFacts) string {
 
 // leadNote is a Lead row's second line: what the ad says of the terms and pay, its age,
 // and for a Dismissed one when or why it went.
-func (a *app) leadNote(r store.Application, view tracker.View, env tracker.Env, ws workspaceFacts) string {
+func (a *app) leadNote(r store.Application, place tracker.Place, env tracker.Env, ws workspaceFacts) string {
 	var parts []string
-	switch view {
-	case tracker.ViewFiltered:
+	switch place {
+	case tracker.PlaceFiltered:
 		parts = append(parts, "Filtered", tracker.FilterReasonLabel(r.FilterReason))
-	case tracker.ViewDismissed:
+	case tracker.PlaceDismissed:
 		if at := tracker.EntryAt(schedule.LastChange(r)); at != "" {
 			parts = append(parts, "Dismissed "+day(at, env.Now))
 		}
@@ -198,7 +118,7 @@ func (a *app) leadNote(r store.Application, view tracker.View, env tracker.Env, 
 	if pay := queuePay(r.AdFacts, ws); pay != "" {
 		parts = append(parts, pay)
 	}
-	if view == tracker.ViewLeads {
+	if place == tracker.PlaceLeads {
 		if age := tracker.PostedAge(r, env.Now); age != "" {
 			parts = append(parts, "posted "+age+" ago")
 		}
@@ -223,14 +143,6 @@ func missingNames(c tracker.Coverage) string {
 	return strings.Join(missing, " and ")
 }
 
-func missingDocuments(c tracker.Coverage) string {
-	missing := missingNames(c)
-	if missing == "" {
-		return "All files available"
-	}
-	return "Attach " + missing
-}
-
 var documentNames = map[string]string{store.AttachedResume: "resume", store.AttachedCoverLetter: "cover letter"}
 
 // people is the names of the Application's contacts, or their addresses without one.
@@ -246,11 +158,11 @@ func people(a store.Application) string {
 	return join(names)
 }
 
-// pipelineDetail is a sent row's date column: that a follow-up is due, else the next step
+// sentDetail is a sent row's date column: that a follow-up is due, else the next step
 // still to come.
-func pipelineDetail(a store.Application, env tracker.Env) string {
+func sentDetail(a store.Application, env tracker.Env) string {
 	if schedule.FollowUpDue(a, env.Now, env.FollowUpDays) {
-		return followUpDue
+		return tracker.WhatFollow
 	}
 	if step := upcomingStep(a, env); step != nil {
 		return join([]string{day(step.Day(), env.Now), step.Time(), step.What})

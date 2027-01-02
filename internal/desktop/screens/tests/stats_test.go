@@ -274,11 +274,11 @@ func statsCheckNow(t *testing.T, page, base, root string, apps []store.Applicati
 		if len(links) != phrases {
 			t.Errorf("the statement has %d links, want %d", len(links), phrases)
 		}
-		if len(due.FollowUps) > 0 && !strings.Contains(statement, "on Pipeline") {
-			t.Error("the follow-up count does not name Pipeline")
+		if len(due.FollowUps) > 0 && !strings.Contains(statement, "on Waiting to hear") {
+			t.Error("the follow-up count does not name Waiting to hear")
 		}
-		if len(due.Closing) > 0 && !strings.Contains(statement, "on Drafts") {
-			t.Error("the closing count does not name Drafts")
+		if len(due.Closing) > 0 && !strings.Contains(statement, "on Preparing") {
+			t.Error("the closing count does not name Preparing")
 		}
 	}
 
@@ -288,13 +288,8 @@ func statsCheckNow(t *testing.T, page, base, root string, apps []store.Applicati
 	}
 	for i, m := range rows {
 		x := items[i]
-		screen := pipelineScreenPath
-		switch x.Status {
-		case store.StatusLead:
-			screen = "/leads"
-		case store.StatusDraft:
-			screen = "/drafts"
-		}
+		screen := map[string]string{store.StatusLead: "/leads", store.StatusShortlisted: "/preparing", store.StatusDraft: "/preparing", store.StatusApplied: "/waiting",
+			store.StatusInterviewing: "/interviews", store.StatusOffer: "/interviews", store.StatusAccepted: "/interviews"}[x.Status]
 		rel, err := filepath.Rel(filepath.Join(root, "jobs"), x.Folder)
 		if err != nil {
 			t.Fatal(err)
@@ -311,9 +306,6 @@ func statsCheckNow(t *testing.T, page, base, root string, apps []store.Applicati
 		}
 	}
 }
-
-// pipelineScreenPath is the Pipeline screen's address, which a sent Application is on.
-const pipelineScreenPath = "/pipeline"
 
 // Closure: Closed (Rejected and Withdrawn), Dismissed, and where closed Applications ended.
 func statsCheckClosure(t *testing.T, page string, want reporting.StatsReport) {

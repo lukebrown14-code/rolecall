@@ -125,7 +125,7 @@ func (a *app) trackRemoveAction(name string, inUse bool) rowAction {
 
 // trackBreakdown is how a Track's count adds up, so the number matches the lists and the
 // rename dialog: ": 9 active, 2 closed, 2 dismissed, 1 unreadable". Closed is Rejected
-// or Withdrawn, as the Pipeline screen's Closed view holds them; an unreadable meta.yml is
+// or Withdrawn, as the Closed tab holds them; an unreadable meta.yml is
 // counted by its raw Track. Applications the lists do not hold (archived) stay in active,
 // as the use count has them. "" while nothing is known of the Track.
 func trackBreakdown(track string, use int, apps []store.Application) string {

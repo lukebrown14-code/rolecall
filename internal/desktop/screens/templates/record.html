@@ -19,6 +19,7 @@
 {{template "record-run" .}}
 <div class="record-columns">
 <div class="record-main">
+{{- with .Open}}{{template "record-open" .}}{{end}}
 {{- range .Blocks}}
 {{- if eq . "dates"}}{{template "record-dates" $.Data.Record.Dates}}
 {{- else if eq . "notes"}}{{template "record-notes" $.Data.Record.Notes}}

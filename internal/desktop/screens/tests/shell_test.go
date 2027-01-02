@@ -15,9 +15,10 @@ import (
 var screenRoutes = []struct{ name, path string }{
 	{"Today", "/today"},
 	{"Leads", "/leads"},
-	{"Drafts", "/drafts"},
-	{"Submitted", "/submitted"},
-	{"Pipeline", "/pipeline"},
+	{"Preparing", "/preparing"},
+	{"Waiting to hear", "/waiting"},
+	{"Interviews &amp; offers", "/interviews"},
+	{"All applications", "/applications"},
 	{"Search all", "/search"},
 	{"Stats", "/stats"},
 	{"Profile", "/profile"},
@@ -55,7 +56,7 @@ func TestSpineOrder(t *testing.T) {
 	for _, m := range regexp.MustCompile(`href="`+r.base+`(/[^"]*)"`).FindAllStringSubmatch(spine, -1) {
 		got = append(got, m[1])
 	}
-	want := []string{"/today", "/search", "/today", "/leads", "/drafts", "/submitted", "/pipeline", "/stats", "/profile", "/settings", "/help"}
+	want := []string{"/today", "/search", "/today", "/leads", "/preparing", "/waiting", "/interviews", "/applications", "/stats", "/profile", "/settings", "/help"}
 	if !slices.Equal(got, want) {
 		t.Errorf("the spine links %v, want %v", got, want)
 	}
@@ -89,19 +90,14 @@ func TestRescanIsOnProfile(t *testing.T) {
 }
 
 // The shipped pages hold no showcase and no sample record, only what a screen puts there.
-// The screens still to be built say so; the built ones have their own tests.
-func TestShellPagesAreHonestPlaceholders(t *testing.T) {
+func TestEveryScreenHasTheShellAndNoShowcase(t *testing.T) {
 	t.Parallel()
 	r := start(t)
-	built := []string{"Today", "Leads", "Drafts", "Submitted", "Pipeline", "Search all", "Profile"}
 	for _, s := range screenRoutes {
 		if s.name == "Stats" || s.name == "Settings" {
 			continue
 		}
 		page := r.page(s.path)
-		if !slices.Contains(built, s.name) && !strings.Contains(page, "This screen is not built yet.") {
-			t.Errorf("%s: no placeholder", s.name)
-		}
 		for _, part := range []string{`id="feedback" class="feedback" role="status"></div>`, `<dialog id="dialog"`, `<div id="dialog-body" class="dialog-body"></div>`} {
 			if !strings.Contains(page, part) {
 				t.Errorf("%s: the shell lacks %q", s.name, part)

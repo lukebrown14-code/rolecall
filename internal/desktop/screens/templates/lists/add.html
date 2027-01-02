@@ -66,7 +66,7 @@
    out of band, so the dialog's swap target is left empty and the dialog closes. From a
    screen other than Leads the feedback links to the new Lead. */}}
 {{define "add-answer"}}
-{{- with .Selection}}{{template "list-swap" .}}{{end}}
+{{- with .Selection}}{{template "list-parts" .}}{{end}}
 {{- if .Open}}
 <div hx-swap-oob="innerHTML:#feedback"><div class="feedback-box" data-saved-lead><span>{{.Feedback.Message}}</span><a class="link" href="{{.Open.Href}}">{{.Open.Label}}</a><button type="button" data-dismiss-lead>Dismiss</button></div></div>
 {{- else}}

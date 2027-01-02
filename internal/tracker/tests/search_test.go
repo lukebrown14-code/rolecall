@@ -23,37 +23,23 @@ func folders(apps []store.Application) []string {
 
 func TestSearchAllFindsEveryStatusAndItsPeople(t *testing.T) {
 	t.Parallel()
-	apps := sample()
-	x := tracker.NewIndex(apps)
-	all := x.SearchAll(tracker.Query{Env: env}, tracker.GroupAll)
-	if len(all) != len(apps) {
-		t.Errorf("Search all lists %d of %d", len(all), len(apps))
-	}
-	n := 0
-	for _, g := range tracker.Groups() {
-		n += len(x.SearchAll(tracker.Query{Env: env}, g))
-	}
-	if n != len(apps) {
-		t.Errorf("the groups hold %d of %d: each Application is in just one", n, len(apps))
-	}
-
-	apps = []store.Application{
+	apps := []store.Application{
 		role("one", store.StatusRejected, "2026-06-01", contact("Sam Rivera", "sam@example.test")),
 		role("two", store.StatusLead, "2026-06-01"),
 	}
-	x = tracker.NewIndex(apps)
+	x := tracker.NewIndex(apps)
 	for _, needle := range []string{"rivera", "SAM@EXAMPLE"} {
-		if got := folders(x.SearchAll(tracker.Query{Env: env, Search: needle}, tracker.GroupAll)); !slices.Equal(got, []string{"one"}) {
+		if got := folders(x.Rows(tracker.Query{Env: env, Search: needle, People: true})); !slices.Equal(got, []string{"one"}) {
 			t.Errorf("search %q = %v, want the Application of that person", needle, got)
 		}
-		// Only Search all reads people: a screen's filter is company and title.
-		if got := x.Rows(tracker.Query{Env: env, Screen: tracker.Pipeline, View: tracker.ViewAll, Search: needle}); len(got) != 0 {
-			t.Errorf("Pipeline's filter %q matched a person", needle)
+		// Only Search all reads people: the filter on Leads is company and title.
+		if got := x.Rows(tracker.Query{Env: env, Search: needle}); len(got) != 0 {
+			t.Errorf("a filter for %q matched a person", needle)
 		}
 	}
 }
 
-func TestSortsKeepUnreadableLastAndTheViewsOrderBetweenEquals(t *testing.T) {
+func TestSortsKeepUnreadableLastAndThePlacesOrderBetweenEquals(t *testing.T) {
 	t.Parallel()
 	broken := role("broken", store.StatusLead, "2026-06-01", func(a *store.Application) {
 		a.Company, a.Malformed = "", &store.ParseError{}
@@ -71,7 +57,7 @@ func TestSortsKeepUnreadableLastAndTheViewsOrderBetweenEquals(t *testing.T) {
 		}),
 	}
 	rows := func(s tracker.Sort) []string {
-		return folders(tracker.NewIndex(apps).Rows(tracker.Query{Env: env, Screen: tracker.Leads, View: tracker.ViewLeads, Sort: s}))
+		return folders(tracker.NewIndex(apps).Rows(tracker.Query{Env: env, Place: tracker.PlaceLeads, Sort: s}))
 	}
 	for name, c := range map[string]struct {
 		sort tracker.Sort
@@ -85,21 +71,5 @@ func TestSortsKeepUnreadableLastAndTheViewsOrderBetweenEquals(t *testing.T) {
 		if got := rows(c.sort); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
-	}
-}
-
-func TestPipelineFollowUpsView(t *testing.T) {
-	t.Parallel()
-	x := tracker.NewIndex(sample())
-	q := tracker.Query{Env: env, Screen: tracker.Pipeline, View: tracker.ViewFollowUps}
-	got := folders(x.Rows(q))
-	if want := []string{"applied-due"}; !slices.Equal(got, want) {
-		t.Errorf("follow-ups = %v, want %v", got, want)
-	}
-	if x.ReadableCount(q) != len(got) {
-		t.Errorf("ReadableCount = %d, want %d", x.ReadableCount(q), len(got))
-	}
-	if slices.Contains(tracker.Views(tracker.Pipeline), tracker.ViewFollowUps) {
-		t.Error("ViewFollowUps joined Views(Pipeline)")
 	}
 }

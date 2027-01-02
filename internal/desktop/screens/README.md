@@ -13,10 +13,10 @@ prototype in `design/approved/daybook/`. The prototype is a picture to match, no
 | Path | What it holds |
 |---|---|
 | `templates/layout.html` | Page shell and content slot |
-| `templates/split.html` | Frame: a list, or the one Application its address names (Leads, Drafts, Submitted, Pipeline and Search all) |
+| `templates/split.html` | Frame: a list, or the one Application its address names (Leads, the lists of work and Search all) |
 | `templates/desk.html` | Frame: full width with a directory (Settings, Profile, Help) |
 | `templates/parts.html`, `templates/shared/`, `parts.go` | Navigation, controls, icons, queue rows, dialogs, feedback, states and their data |
-| `templates/lists/` | Add and bulk dialogs, filters, Pipeline table and board |
+| `templates/lists/` | Add and bulk dialogs, filters, the lists of work (`register.html`), going through follow-ups and closing the search (`round.html`) |
 | `templates/today/` | Today, drawn for the page, a live refresh and the answer to a change |
 | `templates/record.html`, `templates/record/` | An Application's page: head, timeline, main column, side column, small dialogs and the briefing |
 | `templates/application/` | Edit, Change Status and file dialogs |
@@ -39,7 +39,9 @@ stable when moving markup.
 | Feature | Go files | Templates |
 |---|---|---|
 | List routes and page assembly | `lists.go` | `list.html` and `lists/` |
-| List filters and selection | `list_state.go`, `list_rows.go`, `list_labels.go` | `lists/filters.html` |
+| List filters and selection | `list_state.go`, `list_labels.go` | `lists/filters.html` |
+| Preparing, Waiting to hear, Interviews & offers, All applications | `register.go` (page), `register_cells.go` (cells), `register_line.go` (the sentence), `register_routes.go` (bulk actions, old addresses), `held.go` (rows that stay, ticked) | `lists/register.html` |
+| Follow-ups one at a time, and Close the search | `round.go` | `lists/round.html` |
 | An Application's page | `record.go` (assembly), `record_run.go` (timeline), `record_actions.go` (buttons), `record_side.go` (columns), `record_brief.go` (briefing) | `record.html` and `record/` |
 | Its small dialogs | `record_form.go` (one form, one way to save), `record_dialogs.go`, `record_events.go` (dates) | `record/form.html` |
 | Edit, Change Status, files | `application_edit.go`, `application_move.go`, `application_files.go`, `application_detail.go` (reading files) | `application/` |
@@ -68,7 +70,7 @@ list; without it, the list. A list screen defines:
 |---|---|
 | `queue-head` | `.queue-title-block` (h1, small), then a `form role="search"` with `search` and `.queue-selects` |
 | `queue-rows` | `<ul class="queue-list">` of `queue-row`, or `state` |
-| `queue-foot` | Count, Clear filters when active, Select on bulk lists and scroll controls when Pipeline overflows |
+| `queue-foot` | Count, Clear filters when active, and Select on bulk lists |
 
 - A row is a plain link. The rest of its address says which list it came from, so Back, Previous and
   Next follow that list, its filters and its order (`listMemory.order`).
@@ -77,7 +79,13 @@ list; without it, the list. A list screen defines:
 - A small dialog is a `recordForm`. Register its two handlers in `recordRoutes` and save through
   `recordSave`, which redraws the page and records the Undo.
 - Nothing recorded is deleted. A date taken off a record gets the outcome `store.EventTakenBack`.
-- Pipeline uses one keyboard scroll region for both layouts.
+
+**Lists of work** (`register`). Preparing, Waiting to hear, Interviews & offers and All applications
+are one table with different columns, 20 rows a page. `internal/tracker/register.go` holds their rules.
+
+- A new list is one more `register` in `register.go`. A new column needs a cell in `register_cells.go`.
+- Ticks live in the page and carry from one page to the next. The server checks each one is still listed.
+- The old addresses `/drafts`, `/submitted` and `/pipeline` redirect.
 
 **Today** (`today.html`, `templates/today/body.html`). One column of dated work and one beside
 it, with no selected record. A change made here redraws `#today` whole. Its row stays in

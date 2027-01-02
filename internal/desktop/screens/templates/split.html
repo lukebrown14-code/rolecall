@@ -1,5 +1,6 @@
-{{- /* A list screen's page: the list, or the one Application its address names (record.html). A
-   screen that uses it defines "queue-head", "queue-rows" and "queue-foot".
+{{- /* A list screen's page: the one Application its address names (record.html), a list of work
+   (lists/register.html), or the queue of Leads and Search all. A screen that uses the queue
+   defines "queue-head", "queue-rows" and "queue-foot".
 
    A row is a plain link to that Application's own page. Live refresh re-reads the current
    address (hx-get="") and swaps inside what scrolls, so the page keeps its place. The foot holds
@@ -7,11 +8,13 @@
 {{define "content"}}
 {{- if .Data.Record}}
 <article id="record" class="scroll" tabindex="-1">{{template "record-body" .}}</article>
+{{- else if .Data.Register}}
+{{template "register" .}}
 {{- else}}
 <div class="split" data-screen="{{slice .Screen.Path 1}}">
 <section class="queue" aria-label="Applications">
 <div class="queue-head">{{template "queue-head" .}}</div>
-<div id="rows" class="queue-rows"{{if eq .Screen.Name "Pipeline"}} role="region" aria-label="Pipeline applications" tabindex="0"{{end}} hx-get="" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-select="#row-list" hx-select-oob="#queue-foot" hx-swap="innerHTML">
+<div id="rows" class="queue-rows" hx-get="" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-select="#row-list" hx-select-oob="#queue-foot" hx-swap="innerHTML">
 {{template "row-list" .}}
 </div>
 <div id="queue-results" class="visually-hidden" role="status"></div>
@@ -20,18 +23,15 @@
 </div>
 {{- end}}
 {{end}}
-{{- /* list-parts answers the filters and a live refresh: the rows, and what changes with them. */}}
+{{- /* list-parts answers the filters and a live refresh: the rows, and what changes with them.
+   OOB has them all out of band, when a POST changes what the list holds. */}}
 {{define "list-parts"}}
 {{- template "row-list" .}}
-<div id="queue-foot" class="queue-foot">{{template "queue-foot" .}}</div>
-{{template "submitted-summary" .Data.Head}}
-{{template "queue-selects" .}}
+{{template "list-foot" .}}
+{{if .Data.Register}}{{template "register-parts" .}}{{else}}{{template "queue-selects" .}}{{end}}
 {{end}}
-{{- /* list-swap is the same out of band, when a POST changes what the list holds. */}}
-{{define "list-swap"}}
-{{- template "row-list" .}}
-<div id="queue-foot" class="queue-foot" hx-swap-oob="true">{{template "queue-foot" .}}</div>
-{{template "submitted-summary" .Data.Head}}
-{{template "queue-selects" .}}
-{{end}}
-{{define "row-list"}}<div id="row-list" data-url="{{.Data.URL}}"{{if .OOB}} hx-swap-oob="true"{{end}}>{{template "queue-rows" .}}</div>{{end}}
+{{define "row-list"}}<div id="row-list" data-url="{{.Data.URL}}"{{if .OOB}} hx-swap-oob="true"{{end}}>{{if .Data.Register}}{{template "register-rows" .}}{{else}}{{template "queue-rows" .}}{{end}}</div>{{end}}
+{{define "list-foot"}}
+{{- if .Data.Register}}<div id="queue-foot" class="list-foot"{{if .OOB}} hx-swap-oob="true"{{end}}>{{template "register-foot" .Data.Register}}</div>
+{{- else}}<div id="queue-foot" class="queue-foot"{{if .OOB}} hx-swap-oob="true"{{end}}>{{template "queue-foot" .}}</div>{{end}}
+{{- end}}

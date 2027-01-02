@@ -155,7 +155,7 @@ func TestRecoveryPopulatedWorkspace(t *testing.T) {
 		s := openProduction(t, workspace)
 		desktop := signedInMover(t, startWithStore(t, s), workspace)
 		says(t, desktop.get("/profile?view=document"), "Designed bridges", "Built bridges")
-		says(t, desktop.get("/pipeline?app=SWE%2Ffern"), "Revised round")
+		says(t, desktop.get("/applications?app=SWE%2Ffern"), "Revised round")
 		says(t, desktop.get("/record/event?app=SWE%2Ffern&event="+strconv.FormatInt(event.ID, 10)), "Initial round", "Revised round")
 		client := restartClient(t, openProduction(t, workspace))
 		history := eventOutput[struct {

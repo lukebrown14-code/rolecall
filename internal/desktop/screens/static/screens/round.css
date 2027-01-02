@@ -1,0 +1,127 @@
+/* Going through follow-ups, and closing a search: the dialogs of Waiting to hear, Today and the
+   record (lists/round.html), and the companies the record and Today say are still open. */
+
+.about {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  column-gap: var(--gutter);
+  margin-bottom: var(--s-3);
+  padding: var(--s-2) 0;
+  border-block: 1px solid var(--rule);
+  background:
+    linear-gradient(var(--margin-rule) 0 0) 7rem 0 / 1px 100% no-repeat,
+    linear-gradient(var(--margin-rule) 0 0) calc(7rem + 4px) 0 / 1px 100% no-repeat;
+}
+
+.about strong {
+  display: block;
+  font: var(--type-heading);
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: var(--track-heading);
+  overflow-wrap: anywhere;
+}
+
+.about strong a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.about strong a:hover {
+  text-decoration: underline;
+}
+
+.about span {
+  display: block;
+  color: var(--ink-2);
+  font: var(--type-meta);
+}
+
+.round > p {
+  margin-bottom: var(--s-1);
+}
+
+.round-facts {
+  display: grid;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-5);
+}
+
+.round-facts dt {
+  color: var(--ink-3);
+  font: var(--type-meta);
+}
+
+.round-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.round-facts .text-btn {
+  margin: 0;
+}
+
+.round-facts .serif {
+  font: var(--type-reading-s);
+}
+
+.round-do {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-bottom: var(--s-3);
+}
+
+.round-end {
+  font: var(--type-title);
+  letter-spacing: var(--track-title);
+}
+
+.round-why {
+  margin-top: var(--s-4);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--rule);
+}
+
+.open-list {
+  margin: var(--s-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.open-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-1) var(--s-4);
+  padding: var(--s-2) 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.open-list li > div:first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.open-list li > div:first-child a {
+  color: var(--ink);
+  font: var(--type-name);
+  text-decoration: none;
+}
+
+.open-list li > div:first-child a:hover {
+  color: var(--act);
+  text-decoration: underline;
+}
+
+.open-list .meta {
+  display: block;
+  color: var(--ink-3);
+  font: var(--type-meta);
+}
+
+.open-do {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+}

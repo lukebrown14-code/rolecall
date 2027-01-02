@@ -358,6 +358,10 @@ func stopped(err, warning error) error {
 func (s *Session) SetCloseReason(apps []store.Application, reason string) (written []string, warning error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.setCloseReason(apps, reason)
+}
+
+func (s *Session) setCloseReason(apps []store.Application, reason string) (written []string, warning error) {
 	for _, a := range apps {
 		err := s.exclusively(func(tx *store.Store) error {
 			now, err := tx.Rescan(a.Folder)
@@ -392,6 +396,17 @@ func (s *Session) SetCloseReason(apps []store.Application, reason string) (writt
 func (s *Session) RecordFollowUp(a store.Application) (recorded bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	entry, err := s.recordFollowUp(a)
+	if entry == nil {
+		return false, err
+	}
+	s.undo = append(s.undo, *entry)
+	return true, err
+}
+
+// recordFollowUp is RecordFollowUp with the undo left to the caller: nil when nothing was
+// written. The lock is held.
+func (s *Session) recordFollowUp(a store.Application) (entry *undoEntry, err error) {
 	err = s.exclusively(func(tx *store.Store) error {
 		now, err := s.current(a)
 		if err != nil {
@@ -407,9 +422,8 @@ func (s *Session) RecordFollowUp(a store.Application) (recorded bool, err error)
 		if err := tx.SetFollowedUp(now.Folder, today); err != nil {
 			return err
 		}
-		s.undo = append(s.undo, undoEntry{folder: now.Folder, followUp: true, recorded: today, followedUp: now.FollowedUp})
-		recorded = true
+		entry = &undoEntry{folder: now.Folder, followUp: true, recorded: today, followedUp: now.FollowedUp}
 		return nil
 	})
-	return recorded, err
+	return entry, err
 }

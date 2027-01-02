@@ -159,7 +159,7 @@ func TestAddDialogRendersInternalAppsFields(t *testing.T) {
 func TestAddOpensFromEveryPage(t *testing.T) {
 	t.Parallel()
 	r, cookie, _ := addServer(t, addWS)
-	for _, screen := range []string{"/today", "/leads", "/submitted", "/pipeline", "/search", "/profile", "/settings", "/stats", "/help"} {
+	for _, screen := range []string{"/today", "/leads", "/applications", "/applications", "/search", "/profile", "/settings", "/stats", "/help"} {
 		page := body(t, r.send(http.MethodGet, screen, func(q *http.Request) { q.AddCookie(cookie) }))
 		if !strings.Contains(between(t, page, "<header", "</header>"), `class="spine-add" hx-get="`+r.base+`/leads/add" hx-target="#dialog-body"`) {
 			t.Errorf("%s has no Add a Lead in the spine", screen)
@@ -713,7 +713,7 @@ func TestAddFromAnyScreenLinksToTheNewLead(t *testing.T) {
 		from     string
 		wantLink bool
 	}{
-		{"/today", true}, {"/drafts", true}, {"/pipeline?view=applied", true}, {"/search?q=x", true}, {"/stats", true}, {"", true},
+		{"/today", true}, {"/preparing", true}, {"/applications?view=applied", true}, {"/search?q=x", true}, {"/stats", true}, {"", true},
 		{"/leads", true}, {"/leads?track=SWE", true},
 	}
 	for _, tc := range cases {
@@ -752,7 +752,7 @@ func TestAddFromAnotherScreenLinkOpensTheLeadOnLeads(t *testing.T) {
 	nonce, _ := addDialog(t, r, cookie)
 	form := validAdd()
 	form.Set("nonce", nonce)
-	form.Set("from", "/drafts")
+	form.Set("from", "/preparing")
 	page := body(t, addPost(r, cookie, token, "/leads/add", form))
 	m := regexp.MustCompile(`href="([^"]*/leads\?app=[^"]*)"`).FindStringSubmatch(page)
 	if m == nil {

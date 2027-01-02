@@ -72,7 +72,7 @@ func (d recordDrawing) headActions() (actions, menu []todayAction) {
 		date.Quiet = false
 		actions = append(actions, solid(dismiss), date)
 	case r.Unsent():
-		if tracker.Stage(r) == string(tracker.ViewReady) {
+		if tracker.Stage(r) == tracker.StageReady {
 			applied.Primary = true
 		}
 		actions = append(actions, applied)
@@ -106,6 +106,8 @@ func (d recordDrawing) headActions() (actions, menu []todayAction) {
 		if reply != nil && !d.frozen {
 			menu = append(menu, d.dialog("redate-record", "Change the reply date…", "Change the reply date for "+who, recordWhenPath, paramFor, forReply))
 		}
+	case r.Status == store.StatusAccepted && len(d.left.Sent)+len(d.left.Unsent) > 0:
+		actions = append(actions, todayAction{ID: idFirst, Label: wordCloseSearch, Name: wordCloseSearch, Get: d.app.path(closeSearchPath), Primary: true})
 	}
 	if r.Status == store.StatusApplied || r.Status == store.StatusInterviewing || r.Status == store.StatusOffer {
 		menu = append(menu, moveTo("no-record", "They said no…", who+" said no", store.StatusRejected))

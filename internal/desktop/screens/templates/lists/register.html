@@ -1,0 +1,199 @@
+{{- /* The lists of work (registerPage, register.go): Preparing, Waiting to hear, Interviews &
+   offers, and All applications with its Closed tab.
+
+   The toolbar is drawn once, so what is typed in it stays. Everything else is a part that each
+   answer replaces: #row-list is the table, and the rest come out of band. register.js ticks rows
+   and carries the ticks from page to page. */ -}}
+
+{{define "register"}}
+<section class="list-page" data-register aria-labelledby="list-title">
+<header id="list-head" class="list-head">{{template "register-head" .}}</header>
+{{- with .Data.Register}}
+<form id="list-form" class="toolbar" role="search" method="get" action="{{.Path}}" hx-get="{{.Path}}" {{template "register-swap"}} hx-sync="this:replace" hx-trigger="input changed delay:150ms from:#q, search from:#q, change from:#selects, submit">
+{{- template "search" .Search}}
+{{- with .View}}<input type="hidden" name="view" value="{{.}}">{{end}}
+<span id="list-hold" hidden>{{template "register-hold" .}}</span>
+{{template "register-selects" .}}
+<p id="list-count" class="count-line" role="status">{{.Count}}</p>
+</form>
+{{- end}}
+<div id="rows" class="table-wrap" hx-get="" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-select="#row-list" hx-select-oob="#queue-foot" hx-swap="innerHTML">
+{{template "row-list" .}}
+</div>
+<div id="queue-foot" class="list-foot">{{template "register-foot" .Data.Register}}</div>
+</section>
+{{- end}}
+
+{{- /* How a part of the page asks for the list another way. */}}
+{{define "register-swap"}}hx-target="#row-list" hx-select="#row-list" hx-select-oob="#queue-foot" hx-swap="outerHTML"{{end}}
+
+{{- /* What an answer brings besides the rows, out of band. */}}
+{{define "register-parts"}}
+<div hx-swap-oob="innerHTML:#list-head">{{template "register-head" .}}</div>
+{{- with .Data.Register}}
+<span hx-swap-oob="innerHTML:#list-hold">{{template "register-hold" .}}</span>
+{{template "register-selects" .}}
+<p hx-swap-oob="innerHTML:#list-count">{{.Count}}</p>
+{{- end}}
+{{- end}}
+
+{{define "register-head"}}
+{{- with .Data.Register}}
+<div class="list-title">
+<h1 id="list-title">{{.Title}}</h1>
+{{- if .Tabs}}
+<nav class="views" aria-label="Show">
+{{- range .Tabs}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}} <span class="count">{{.Count}}</span></a>{{end -}}
+</nav>
+{{- end}}
+{{- with .Round}}{{template "today-action" .}}{{end}}
+</div>
+{{- with .Sentence}}<p class="list-line">{{template "phrases" .}}</p>{{end}}
+{{- with .Unread}}
+<p class="notice">{{template "icon-info"}}<span>{{.Label}} <a id="unread" href="{{.Href}}">See why</a></span></p>
+{{- end}}
+{{- end}}
+{{- end}}
+
+{{define "register-hold"}}{{with .Sort}}<input type="hidden" name="sort" value="{{.}}">{{end}}{{end}}
+
+{{define "register-selects"}}
+<div id="selects" class="toolbar-selects" hx-swap-oob="innerHTML">
+{{- range .Selects}}{{template "select" .}}{{end}}
+{{- if .Wide}}
+<label class="toggle-chip"><input type="checkbox" id="group" name="group" value="1"{{if .Grouped}} checked{{end}}><span>Group by Status</span></label>
+<details class="menu" id="asks">
+<summary id="asks-open" class="button quiet">Filters{{with .Asked}} ({{.}}){{end}}{{template "icon-chevron"}}</summary>
+<fieldset>
+<legend class="visually-hidden">More filters</legend>
+{{- range .Filters}}<label for="{{.ID}}"><span>{{.Label}}</span><select id="{{.ID}}" name="{{.Name}}">
+{{- $chosen := .Selected}}{{range .Options}}<option value="{{.Value}}"{{if eq .Value $chosen}} selected{{end}}>{{.Label}}</option>{{end -}}
+</select></label>{{end}}
+{{- if .Asked}}<button type="button" class="button quiet" id="asks-clear" data-clear-asks>Clear these</button>{{end}}
+</fieldset>
+</details>
+<details class="menu" id="columns">
+<summary id="columns-open" class="button quiet">Columns{{template "icon-chevron"}}</summary>
+<fieldset>
+<legend class="visually-hidden">Extra columns</legend>
+{{- range .Columns}}<label class="pick"><input type="checkbox" id="column-{{.Key}}" name="column" value="{{.Key}}"{{if .On}} checked{{end}}>{{.Label}}</label>{{end}}
+</fieldset>
+</details>
+{{- end}}
+</div>
+{{- end}}
+
+{{- /* The rows, which the "row-list" part holds. */}}
+{{define "register-rows"}}
+{{- with .Data.Empty}}{{template "state" .}}{{end}}
+{{- with .Data.Register}}
+{{- if .None}}<span data-none hidden></span>{{end}}
+{{- with .Table}}
+<table class="grid {{.Class}}" data-extra="{{.Extra}}" data-every="{{$.Data.Register.Every}}">
+<caption class="visually-hidden">{{.Caption}}</caption>
+<thead><tr>
+{{- if .Ticks}}<th class="c-check"><input type="checkbox" id="tick-page" data-tick-page aria-label="{{if .Paged}}Tick the {{.OnPage}} on this page{{else}}Tick all {{.OnPage}}{{end}}"></th>{{else}}<td class="c-check"></td>{{end}}
+{{- range .Heads}}
+{{- if not .Label}}<th class="{{.Class}}"><span class="visually-hidden">Action</span></th>
+{{- else if .Href}}<th scope="col" class="{{.Class}}" aria-sort="{{.Dir}}"><a id="sort-{{.Key}}" href="{{.Href}}" hx-get="{{.Href}}" {{template "register-swap"}}>{{.Label}}{{if ne .Dir "none"}}{{template "icon-chevron"}}{{end}}</a></th>
+{{- else}}<th scope="col" class="{{.Class}}">{{.Label}}</th>{{end}}
+{{- end -}}
+</tr></thead>
+<tbody>
+{{- $table := .}}
+{{- range .Parts}}
+{{- if .Title}}
+<tr class="part-row"><th scope="rowgroup" colspan="3">{{.Title}} <span class="count">{{.Count}}</span></th>{{template "blanks" $table.Rest}}</tr>
+{{- end}}
+{{- range .Rows}}{{if .Done}}{{template "register-done" .}}{{else}}{{template "register-row" .}}{{end}}{{end}}
+{{- end}}
+</tbody>
+</table>
+{{- end}}
+{{- end}}
+{{- end}}
+
+{{define "blanks"}}{{range .}}<td class="blank {{.}}"></td>{{end}}{{end}}
+
+{{- /* Finished on this visit: a tick where the date was, and what happened, with Undo. */}}
+{{define "register-done"}}
+<tr id="{{.ID}}" class="done{{if .Fresh}} fresh{{end}}"><td class="c-check"></td><td class="when c-when">{{template "icon-tick"}}</td><th scope="row" class="c-role"><a class="row-title" id="name-{{.ID}}" href="{{.Href}}"{{if and .Fresh (not .Undo)}} autofocus{{end}}>{{.Company}}</a><span class="sub-line">{{template "today-done" .}}</span></th>{{template "blanks" .Rest}}</tr>
+{{- end}}
+
+{{define "register-row"}}
+<tr id="{{.ID}}" data-row><td class="c-check">{{if .Ticks}}<input type="checkbox" id="pick-{{.App}}" data-tick value="{{.App}}" aria-label="Tick {{.Company}}">{{end}}</td>
+{{- $row := .}}
+{{- range .Cells}}
+{{- if eq .Kind "role"}}
+<th scope="row" class="c-role"><a class="row-title" id="name-{{$row.ID}}" href="{{$row.Href}}"{{if $row.Fresh}} autofocus{{end}}>{{$row.Company}}</a><span class="sub-line">{{$row.Title}}</span>
+{{- with $row.Same}}<span class="sub-line same">Same role as another, at {{.}}</span>{{end}}
+{{- with $row.Folded}}<span class="folded sub-line">{{range .}}<span class="{{.Class}}{{with .Stage}} {{.}}{{end}}">{{.Top}}</span>{{end}}</span>{{end}}
+{{- with $row.Hit}}<span class="hit">{{range .}}{{if .Hit}}<mark>{{.Text}}</mark>{{else}}{{.Text}}{{end}}{{end}}</span>{{end}}</th>
+{{- else}}
+<td class="{{.Class}}{{if .Late}} late{{end}}{{if .Muted}} muted{{end}}">{{template "register-cell" .}}</td>
+{{- end}}
+{{- end}}
+</tr>
+{{- end}}
+
+{{define "register-cell"}}
+{{- if eq .Kind "when"}}{{with .Top}}<strong{{if $.Stroke}} class="stroke"{{end}}>{{.}}</strong>{{end}}{{with .Sub}}<span>{{.}}</span>{{end}}
+{{- else if eq .Kind "status"}}<span class="st {{.Stage}}">{{.Top}}</span>
+{{- else if eq .Kind "file"}}<span class="file {{.Mark}}">{{if eq .Mark "ok"}}{{template "icon-tick"}}{{end}}{{.Top}}</span>
+{{- else if eq .Kind "interest"}}
+{{- with .Interest}}
+{{- if .Action}}
+<form hx-post="{{.Action}}" hx-trigger="change" hx-swap="none"><input type="hidden" name="was" value="{{.Was}}"><select id="interest-{{$.App}}" name="owner_interest" aria-label="Interest in {{$.Company}}" data-instant><option value="">Not set</option>
+{{- $owner := .Owner}}{{range .Options}}<option value="{{.}}"{{if eq . $owner}} selected{{end}}>{{.}}</option>{{end -}}
+</select></form>
+{{- else}}{{with .Was}}{{.}}{{else}}<span class="muted">Not set</span>{{end}}{{end}}
+{{- if and .Predicted (not .Was)}}<span class="sub-line">{{.Predicted}} suggested</span>{{end}}
+{{- end}}
+{{- else if eq .Kind "hush"}}
+{{- with .Hush}}
+<span class="hush" aria-hidden="true"><svg viewBox="0 0 1000 14" preserveAspectRatio="none"><path d="M0 7H{{.Solid}}"/>{{if gt .End .Due}}<path class="over" d="M{{.Due}} 7H{{.End}}"/>{{end}}<path class="due" d="M{{.Due}} 0V14"/></svg></span>
+{{- end}}
+<span class="sub-line">{{.Top}}</span>
+{{- else if eq .Kind "serif"}}<span class="excerpt">{{.Top}}</span>
+{{- else if eq .Kind "do"}}
+{{- if or .Actions .Menu}}
+<span class="cell-actions">{{range .Actions}}{{template "today-action" .}}{{end}}
+{{- if .Menu}}
+<details class="menu right">
+<summary id="menu-{{.App}}" class="button" aria-label="More for {{.Company}}" title="More">{{template "icon-more"}}</summary>
+<div class="menu-list">{{range .Menu}}{{template "today-action" .}}{{end}}</div>
+</details>
+{{- end}}</span>
+{{- end}}
+{{- else}}<span class="lines">{{if .Strong}}<strong>{{.Top}}</strong>{{else}}{{.Top}}{{end}}</span>{{with .Sub}}<span class="sub-line">{{.}}</span>{{end}}
+{{- end}}
+{{- end}}
+
+{{- /* The ticked rows' actions, which register.js shows and counts, and the pages. */}}
+{{define "register-foot"}}
+{{- with .Bulk}}
+<div class="foot-do" data-tick-bar role="group" aria-label="Ticked" hidden>
+<strong><span data-ticked>0</span> ticked</strong>
+{{- if .Waiting}}
+<button type="button" class="button button-outline" id="bulk-follow" data-picks hx-post="{{path "/bulk/followed-up"}}" hx-swap="none">Followed up&nbsp;<span data-ticked>0</span></button>
+<button type="button" class="button button-outline" id="bulk-quiet" data-picks hx-post="{{path "/bulk/no-reply"}}" hx-swap="none">No reply. Close&nbsp;<span data-ticked>0</span></button>
+{{- end}}
+<button type="button" class="button button-outline" id="bulk-move" data-picks hx-get="{{path "/bulk/move"}}" hx-target="#dialog-body" hx-swap="innerHTML">Change Status…</button>
+<button type="button" class="button quiet" id="tick-every" data-tick-every hidden>Tick all&nbsp;<span data-every-count></span></button>
+<button type="button" class="button quiet" id="tick-clear" data-tick-clear>Clear</button>
+</div>
+{{- if .TickDue}}
+<div class="foot-do" data-tick-offer><button type="button" class="button button-outline" id="tick-due" data-tick-every>Tick all&nbsp;<span data-every-count></span></button></div>
+{{- end}}
+{{- end}}
+{{- with .Pages}}
+<nav class="pages" aria-label="Pages">
+<span class="page-count">{{.From}} to {{.To}} of {{.Of}}</span>
+{{- if .Previous}}<a class="button quiet" id="page-previous" href="{{.Previous}}" hx-get="{{.Previous}}" {{template "register-swap"}}>Previous</a>{{else}}<span class="button quiet off" aria-hidden="true">Previous</span>{{end}}
+<span class="page-nums">
+{{- range .Numbers}}{{if not .N}}<span class="gap" aria-hidden="true">…</span>{{else}}<a id="page-{{.N}}" href="{{.Href}}" hx-get="{{.Href}}" {{template "register-swap"}} aria-label="Page {{.N}}"{{if .Current}} aria-current="page"{{end}}>{{.N}}</a>{{end}}{{end -}}
+</span>
+{{- if .Next}}<a class="button quiet" id="page-next" href="{{.Next}}" hx-get="{{.Next}}" {{template "register-swap"}}>Next</a>{{else}}<span class="button quiet off" aria-hidden="true">Next</span>{{end}}
+</nav>
+{{- end}}
+{{- end}}

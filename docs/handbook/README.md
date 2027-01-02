@@ -37,7 +37,7 @@ docs/handbook/
 
 | What do you need? | Start here |
 | --- | --- |
-| Which screen shows deadlines, sent roles, or the full cross-Track Pipeline, and how do reminders work? | [Tracking Applications and reminders](features/tracking-applications.md) |
+| Which screen shows deadlines, sent roles, or every Application across Tracks, and how do reminders work? | [Tracking Applications and reminders](features/tracking-applications.md) |
 | Can I use Rolecall by hand without connecting an AI client? | [Use Rolecall without an AI client](features/tracking-applications.md#use-rolecall-without-an-ai-client) |
 | How do Tracks, Search area, Job boards, Listing limits, and RE2 blockers filter roles? | [Job search, job boards and Tracks](features/job-search-and-tracks.md) |
 | Why did a PDF build fail on Contact or Profile facts, or skip checking a link? | [Profile, trusted links and form answers](features/profile-and-trusted-links.md) |

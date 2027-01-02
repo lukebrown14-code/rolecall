@@ -366,7 +366,7 @@ func TestMoveToAppliedAsksThenRecordsWhatWasSent(t *testing.T) {
 		t.Fatal("a refused move froze sent/")
 	}
 
-	page = m.postFrom("/drafts?app=SWE%2Fdraft", "/move", m.shown("draft", "to", "Applied", "application_id", "REQ-42", "force", "1"))
+	page = m.postFrom("/preparing?app=SWE%2Fdraft", "/move", m.shown("draft", "to", "Applied", "application_id", "REQ-42", "force", "1"))
 	says(t, page, "Acme · Moved to Applied", "Undo last change", `id="record-body"`)
 	m.wantHistory("draft", "Lead", "Draft", "Applied")
 	manifest, err := os.ReadFile(filepath.Join(m.folder("draft"), "sent", "manifest.yml"))
@@ -664,17 +664,17 @@ func TestAMoveSaysWhereTheRecordWent(t *testing.T) {
 
 	page := m.dismiss("/leads", "lead")
 	says(t, page, "Acme · Dismissed")
-	want(page, "/leads", "app=SWE%2Flead&view=dismissed", "Leads › Dismissed")
+	want(page, "/leads", "app=SWE%2Flead&view=dismissed", "Dismissed")
 
 	// Undone from where it went, it leaves that view again.
 	undo := m.postFrom("/leads?view=dismissed", "/undo?n="+undoSeq(t, page), nil)
 	says(t, undo, "Undone · Acme · Dismissed")
 	want(undo, "/leads", "app=SWE%2Flead", "Leads")
 
-	page = m.postFrom("/drafts", "/move", m.shown("draft", "to", "Applied"))
-	want(page, "/pipeline", "app=SWE%2Fdraft&view=applied", "Pipeline › Applied")
+	page = m.postFrom("/preparing", "/move", m.shown("draft", "to", "Applied"))
+	want(page, "/waiting", "app=SWE%2Fdraft", "Waiting to hear")
 	// Undone on the screen it came from, it is back in view.
-	undo = m.postFrom("/drafts", "/undo?n="+undoSeq(t, page), nil)
+	undo = m.postFrom("/preparing", "/undo?n="+undoSeq(t, page), nil)
 	says(t, undo, "Undone · Globex · Moved to Applied")
 	want(undo)
 
@@ -696,7 +696,7 @@ func TestADoubleSubmitWritesOnce(t *testing.T) {
 		var wg sync.WaitGroup
 		out := make(chan string, 4)
 		for range 4 {
-			wg.Go(func() { out <- m.request(target, "/pipeline", m.token, values).Body.String() })
+			wg.Go(func() { out <- m.request(target, "/applications", m.token, values).Body.String() })
 		}
 		wg.Wait()
 		close(out)
@@ -886,7 +886,7 @@ func TestMoveAsksAboutAnAppointment(t *testing.T) {
 		t.Errorf("an appointment kept beside an offer: %q", got)
 	}
 	// Both fall on one day, and the record shows both.
-	record := m.get("/pipeline?app=SWE%2Frole")
+	record := m.get("/applications?app=SWE%2Frole")
 	says(t, record, "reply due", "Phone screen")
 	silent(t, record, "no reply date")
 	says(t, m.undo(page), "Undone · Relay · Moved to Offer")

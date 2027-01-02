@@ -24,7 +24,7 @@
 }
 
 /* The blue gutter marks the batch independently of the current yellow row. */
-.queue.bulk :is(.queue-list > li, .pipeline th, .pipeline-card):has(.queue-pick:checked) {
+.queue.bulk .queue-list > li:has(.queue-pick:checked) {
   background-color: var(--hover);
   box-shadow: inset 3px 0 var(--blue);
 }

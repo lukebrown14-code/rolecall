@@ -1,5 +1,5 @@
-{{- /* The list screens: Leads, Drafts, Submitted, Pipeline and Search all (split.html). The data is
-   listPageData (lists.go).
+{{- /* The list screens (split.html). The data is listPageData (lists.go). This file draws the queue of
+   Leads and Search all; the lists of work are in lists/register.html.
 
    The form asks for the screen's own address and takes the rows and the foot from it. The
    selects are in #selects, which every answer replaces (hx-swap-oob), so the view counts and
@@ -15,26 +15,17 @@
 <script src="{{path "/static/screens/record.js"}}" defer></script>
 <link rel="stylesheet" href="{{path "/static/screens/bulk.css"}}">
 <script src="{{path "/static/screens/bulk.js"}}" defer></script>
+<link rel="stylesheet" href="{{path "/static/screens/register.css"}}">
+<script src="{{path "/static/screens/register.js"}}" defer></script>
+<link rel="stylesheet" href="{{path "/static/screens/round.css"}}">
 {{- end}}
 
 {{- define "queue-rows"}}
 {{- with .Data}}
-{{- if .Board}}
-{{template "pipeline-board" .Board}}
-{{- else if and .Rows .Table}}
-{{template "pipeline-table" .Table}}
-{{- else if .Rows}}
+{{- if .Rows}}
 <ul class="queue-list">
 {{- range .Rows}}{{template "queue-row" .}}{{end}}
 </ul>
-{{- end}}
-{{- if .Closed}}
-<details id="closed" class="queue-closed">
-<summary>Closed · {{len .Closed}}</summary>
-<ul class="queue-list">
-{{- range .Closed}}{{template "queue-row" .}}{{end}}
-</ul>
-</details>
 {{- end}}
 {{- with .Empty}}
 <div class="queue-empty">{{template "state" .}}</div>
@@ -45,12 +36,6 @@
 {{- define "queue-foot"}}
 {{- with .Data.Foot}}
 <span>{{.Count}}</span>
-{{- if $.Data.Head.Layout}}
-<div class="pipeline-pan" hidden>
-<button type="button" data-pan="-1" aria-controls="rows" aria-label="Scroll left" title="Scroll left">←</button>
-<button type="button" data-pan="1" aria-controls="rows" aria-label="Scroll right" title="Scroll right">→</button>
-</div>
-{{- end}}
 {{- range .Notes}}<span class="muted">{{.}}</span>{{end}}
 {{- with .Clear}}<a class="link" href="{{.}}" data-clear-filters>Clear filters</a>{{end}}
 {{- if .Bulk}}

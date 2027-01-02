@@ -432,10 +432,10 @@ async function changeTheme(window, mode) {
 
 async function downloadFiles(window) {
   const contents = window.webContents;
-  await contents.executeJavaScript('document.querySelector(\'nav[aria-label="Work"] a[href$="/drafts"]\').click()');
-  await waitFor(contents, 'document.querySelector("h1")?.textContent.trim() === "Drafts"', "Drafts did not load");
+  await contents.executeJavaScript('document.querySelector(\'nav[aria-label="Work"] a[href$="/preparing"]\').click()');
+  await waitFor(contents, 'document.querySelector("h1")?.textContent.trim() === "Preparing"', "Preparing did not load");
   const href = await contents.executeJavaScript(`(async () => {
-    for (const row of document.querySelectorAll("a.queue-row")) {
+    for (const row of document.querySelectorAll("#row-list a[href*='app=']")) {
       const response = await fetch(row.href);
       const html = await response.text();
       if (html.includes('id="download-every-pdf"')) return row.href;

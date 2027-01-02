@@ -78,7 +78,7 @@ func TestCoverLetterReadinessAcrossDesktopAndMCP(t *testing.T) {
 			check("requested", false)
 			set("unclear")
 			check("unclear", false)
-			says(t, m.get("/drafts?app=SWE%2Ffern"), "The ad does not say if it wants a cover letter.")
+			says(t, m.get("/preparing?app=SWE%2Ffern"), "The ad does not say if it wants a cover letter.")
 			set("omitted")
 			check("omitted", true)
 		})

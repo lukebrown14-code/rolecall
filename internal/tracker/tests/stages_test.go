@@ -8,7 +8,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
-func TestPipelineStages(t *testing.T) {
+func TestStages(t *testing.T) {
 	t.Parallel()
 	var apps []store.Application
 	for _, tc := range []struct {
@@ -36,18 +36,18 @@ func TestPipelineStages(t *testing.T) {
 	}
 }
 
-func TestPipelineSortUsesCurrentAssessment(t *testing.T) {
+func TestSortUsesCurrentAssessment(t *testing.T) {
 	t.Parallel()
 	low := role("A", "Lead", "2026-01-01", fit("Strong"))
 	low.Assessment.Fit = store.RatingLow
 	high := role("B", "Lead", "2026-01-01")
 	high.Assessment.Fit = store.RatingHigh
-	q := query(tracker.Pipeline, tracker.ViewCombined)
+	q := query(tracker.PlaceAll)
 	q.Sort = tracker.SortFit
 	ordered(t, q, []store.Application{low, high}, "B", "A")
 }
 
-func TestPipelineCloseRequiresSent(t *testing.T) {
+func TestCloseRequiresSent(t *testing.T) {
 	t.Parallel()
 	b := newMoveBench(t)
 	a := b.add("lead", store.StatusShortlisted, "")

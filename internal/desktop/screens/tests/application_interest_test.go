@@ -73,9 +73,9 @@ func expectAssessmentText(t *testing.T, got string, want ...string) {
 func TestLegacyFitAssessmentSurvivesMigration(t *testing.T) {
 	t.Parallel()
 	desktop, client := assessmentWorkspace(t)
-	expectAssessmentText(t, desktop.get("/drafts?app=SWE%2Ffern", ""),
+	expectAssessmentText(t, desktop.get("/preparing?app=SWE%2Ffern", ""),
 		">Fit: High</h2>", "Original reasoning")
-	expectAssessmentText(t, desktop.get("/drafts?app=SWE%2Forbit", ""), "Not assessed yet.")
+	expectAssessmentText(t, desktop.get("/preparing?app=SWE%2Forbit", ""), "Not assessed yet.")
 	got := assessmentCall(t, client, "get_application", map[string]any{"id": "SWE/fern"})
 	expectAssessmentText(t, got, `"fit":"Strong"`, `"fit_level":"High"`, `"effective_interest":"Unassessed"`)
 	expectAssessmentText(t, assessmentCall(t, client, "read_application_file",
@@ -110,7 +110,7 @@ func TestFitAndInterestStayIndependentAcrossDesktopAndMCP(t *testing.T) {
 		"uncertainty": "Team size unknown", "predicted_interest": "Low",
 		"interest_reasoning": "Owner prefers application development",
 	})
-	const fern = "/drafts?app=SWE%2Ffern"
+	const fern = "/preparing?app=SWE%2Ffern"
 	page := desktop.get(fern, "")
 	expectAssessmentText(t, page, ">Fit: High</h2>", "Operated a production platform", "Linux operations",
 		"No Rust yet", "Team size unknown", "Owner prefers application development")
@@ -156,21 +156,21 @@ func TestInterestCanBeAssessedWhileFitStaysUnassessed(t *testing.T) {
 	assessmentCall(t, client, "set_role_assessment", map[string]any{
 		"id": "SWE/orbit", "expected_revision": assessmentRevision(t, client, "SWE/orbit"), "predicted_interest": "Low", "uncertainty": "Requirements are unclear",
 	})
-	expectAssessmentText(t, desktop.get("/drafts?app=SWE%2Forbit", ""),
+	expectAssessmentText(t, desktop.get("/preparing?app=SWE%2Forbit", ""),
 		"Not assessed yet.", "Requirements are unclear", "suggests <strong>Low</strong>")
 	expectAssessmentText(t, assessmentCall(t, client, "get_application", map[string]any{"id": "SWE/orbit"}),
 		`"fit_level":"Unassessed"`, `"effective_interest":"Low"`)
 }
 
-func TestPipelineAcrossDesktopAndMCP(t *testing.T) {
+func TestAMoveByMCPShowsOnTheLists(t *testing.T) {
 	t.Parallel()
 	desktop, client := assessmentWorkspace(t)
 	assessmentCall(t, client, "move_application", map[string]any{"id": "SWE/fern", "status": "Shortlisted"})
-	page := desktop.get("/pipeline?view=shortlisted&fit=High", "")
-	expectAssessmentText(t, page, `id="row-SWE/fern"`, `data-status="Shortlisted">Shortlisted</span>`)
+	page := desktop.get("/applications?status=Shortlisted&fit=High", "")
+	expectAssessmentText(t, page, `id="row-SWE/fern"`, `<span class="st prep">Shortlisted</span>`)
 	expectAssessmentText(t, desktop.get("/move?app=SWE%2Ffern", ""), "<strong>Draft</strong>", "<strong>Interviewing</strong>")
 	assessmentCall(t, client, "move_application", map[string]any{"id": "SWE/fern", "status": "Accepted"})
-	expectAssessmentText(t, desktop.get("/pipeline?view=accepted", ""), `id="row-SWE/fern"`, `data-status="Accepted">Accepted</span>`)
+	expectAssessmentText(t, desktop.get("/interviews", ""), `id="row-SWE/fern"`, `>Accepted</span>`)
 	expectAssessmentText(t, assessmentCall(t, client, "get_application", map[string]any{"id": "SWE/fern"}), `"status":"Draft"`, `"status":"Shortlisted"`, `"status":"Accepted"`)
 }
 

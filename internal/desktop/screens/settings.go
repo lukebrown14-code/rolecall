@@ -84,7 +84,6 @@ func settingsSpec(slug string) settingsPageSpec {
 // settingsView is which part of Settings is open: a page and, on Tracks, one Track.
 type settingsView struct{ Page, Track, SourceHow, SourceKind, Client string }
 
-const paramPage = "page"
 const paramClient = "client"
 
 // settingsHref is a view's address.
@@ -493,8 +492,8 @@ func (a *app) undo(t, settingsT *template.Template) http.HandlerFunc {
 		fb := feedback{Message: "Undone · " + label, Where: a.undoneTo(r, about.moved)}
 		// Today puts the row back as it was.
 		if id := cmp.Or(about.moved, about.followedUp, about.edited); id != "" {
-			if view := a.viewing(r); view != nil && view.today {
-				a.visit.undone(id)
+			view := a.viewing(r)
+			if a.takenBack(view, id) {
 				a.answerChange(w, t, view, fb)
 				spent()
 				return

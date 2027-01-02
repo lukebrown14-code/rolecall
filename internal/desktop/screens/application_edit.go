@@ -249,7 +249,7 @@ func (a *app) editViewOf(now store.Application, s editState) editView {
 				continue
 			}
 			v.Listing = append(v.Listing, out)
-		case "Pay":
+		case wordPay:
 			v.Pay, v.MoreOpen = append(v.Pay, out), v.MoreOpen || inMore
 		default:
 			v.Asked, v.MoreOpen = append(v.Asked, out), v.MoreOpen || inMore
@@ -529,7 +529,7 @@ func (a *app) saveEditIn(tx *store.Store, w http.ResponseWriter, r *http.Request
 func (a *app) editChanges(now store.Application, form tracker.EditForm, status, ad string) []editDiff {
 	var out []editDiff
 	if status != now.Status {
-		out = append(out, editDiff{Label: "Status", Was: status, Now: now.Status})
+		out = append(out, editDiff{Label: wordStatus, Was: status, Now: now.Status})
 	}
 	tracks, _ := a.workspace.Tracks()
 	flat := strings.NewReplacer("\r", "", "\n", "").Replace

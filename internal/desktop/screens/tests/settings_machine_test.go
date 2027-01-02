@@ -102,7 +102,7 @@ func TestSettingsAppearanceRowsAndRootClass(t *testing.T) {
 	}
 	s.post("/settings/config", url.Values{"key": {"text_size"}, "value": {"120"}})
 	s.post("/settings/config", url.Values{"key": {"compact_rows"}, "value": {"true"}})
-	for _, screen := range []string{"/today", "/leads", "/drafts", "/pipeline", "/search"} {
+	for _, screen := range []string{"/today", "/leads", "/preparing", "/applications", "/search"} {
 		body := s.get(screen)
 		if !strings.Contains(body, `class="dark large dense"`) {
 			t.Errorf("%s does not carry the theme, size and density classes: %s", screen, body)

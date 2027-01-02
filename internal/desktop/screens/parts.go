@@ -44,16 +44,13 @@ type selectBox struct {
 
 // queueRow is one Application in a queue. Meter, when set, takes Tag's place.
 type queueRow struct {
-	Move                                                        string
-	Track, Fit, Interest, Salary, Arrangement, Deadline, Source string
-	App, Href                                                   string
-	Company, Title                                              string
-	Tag                                                         string // the Status, or the Fit
-	Meter                                                       *meter
-	Task                                                        string // what to do, in the action colour
-	When                                                        string // Pipeline's action date or urgency
-	Note                                                        string // quiet metadata
-	Detail                                                      string // a date, at the row's end
+	App, Href      string
+	Company, Title string
+	Tag            string // the Status, or the Fit
+	Meter          *meter
+	Task           string // what to do, in the action colour
+	Note           string // quiet metadata
+	Detail         string // a date, at the row's end
 	// Pick draws the row's bulk-selection checkbox (the work lists, bulk.go).
 	Pick bool
 }

@@ -5,22 +5,24 @@ import (
 	"testing"
 )
 
-// All three row renderers must submit the same Application ID for a bulk move,
-// even when drawn on its own.
+// Both row renderers must submit the same Application ID for a bulk move.
 func TestSelectionAcrossRowComponents(t *testing.T) {
 	tpl := (&app{}).listTemplates()
-	row := queueRow{App: "design/fern", Company: "Fern & Fig", Pick: true}
-	for _, name := range []string{"queue-row", "pipeline-table", "pipeline-card"} {
+	for name, test := range map[string]struct {
+		data any
+		want []string
+	}{
+		"queue-row": {queueRow{App: "design/fern", Company: "Fern & Fig", Pick: true},
+			[]string{`data-mark="ink" aria-hidden="true">FF</span>`, `name="pick" value="design/fern"`, `aria-label="Select Fern &amp; Fig"`}},
+		"register-row": {registerRow{App: "design/fern", Company: "Fern & Fig", Ticks: true},
+			[]string{`data-tick value="design/fern"`, `aria-label="Tick Fern &amp; Fig"`}},
+	} {
 		t.Run(name, func(t *testing.T) {
 			var out strings.Builder
-			var data any = row
-			if name == "pipeline-table" {
-				data = pipelineTable{Rows: []queueRow{row}}
-			}
-			if err := tpl.ExecuteTemplate(&out, name, data); err != nil {
+			if err := tpl.ExecuteTemplate(&out, name, test.data); err != nil {
 				t.Fatal(err)
 			}
-			for _, want := range []string{`data-mark="ink" aria-hidden="true">FF</span>`, `data-bulk-pick`, `name="pick" value="design/fern"`, `aria-label="Select Fern &amp; Fig"`} {
+			for _, want := range test.want {
 				if strings.Count(out.String(), want) != 1 {
 					t.Errorf("want one %s in %s", want, out.String())
 				}
@@ -53,7 +55,7 @@ func TestCompanyMotif(t *testing.T) {
 func TestListDialogsAndRecordControlsLoadTogether(t *testing.T) {
 	tpl := (&app{}).listTemplates()
 	for _, name := range []string{
-		"add-lead", "bulk-dialog", "today",
+		"add-lead", "bulk-dialog", "round", "close-search", "register",
 		"record-body", "record-form", "edit-dialog", "move-dialog",
 	} {
 		part := tpl.Lookup(name)

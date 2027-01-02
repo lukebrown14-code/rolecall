@@ -34,29 +34,21 @@ func (a *app) welcome() *emptyState {
 // emptyList says why a list shows nothing and what to do about it. The first case is the
 // welcome state: a Workspace with no Applications at all.
 func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *tracker.Index, apps []store.Application, q tracker.Query) *emptyState {
-	filtered := state.fields != (tracker.PipelineFields{}) || state.text != "" || state.track != "" || (spec == submittedList && v.value != "")
-	switch {
-	case len(apps) == 0:
+	if len(apps) == 0 {
 		return a.welcome()
-	case spec == submittedList && !filtered:
-		return &emptyState{Heading: "No submitted applications", Text: "Applications appear here after you record a submission."}
 	}
-
+	filtered := state.text != "" || state.track != ""
 	e := &emptyState{Heading: "No matching applications", Text: "Try another company, title or Track."}
-	switch {
-	case filtered:
+	if filtered {
 		// The design's no-match state, with Clear filters.
-		if spec == submittedList {
-			e.Text = "Try another status, company, title, person or Track."
-		}
-		e.Clear = a.address(spec.screen, state.cleared())
+		e.Clear = a.address(spec.screen, listState{from: state.from})
 		if state.text != "" {
 			e.Heading = "No matching applications for “" + state.text + "”"
 		}
-	default:
+	} else {
 		// An empty view with no filter: plain "No …" heading.
 		e = &emptyState{
-			Heading: emptyViewHeading(spec, v),
+			Heading: emptyViewHeading(v),
 			Text:    "Choose another view.",
 			Primary: &emptyAction{Label: "Add a lead", Get: a.path(addPath)},
 		}
@@ -65,19 +57,15 @@ func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *tracke
 		return e
 	}
 	// Where else the filters find something: another view here, then anywhere at all.
-	if spec.list != "" {
-		q.Screen, q.View = spec.list, v.view
-		for _, m := range x.Elsewhere(q) {
-			if m.Screen != spec.list {
-				continue
-			}
-			for _, c := range spec.views {
-				if c.view == m.View {
-					there := state
-					there.view, there.sort = c.value, ""
-					e.Actions = append(e.Actions, link{Label: strconv.Itoa(m.Count) + " in " + c.label, Href: a.address(spec.screen, there)})
-				}
-			}
+	for _, c := range spec.views {
+		if c.value == v.value {
+			continue
+		}
+		q.Place = c.place
+		if n := x.Count(q); n > 0 {
+			there := state
+			there.view, there.sort = c.value, ""
+			e.Actions = append(e.Actions, link{Label: strconv.Itoa(n) + " in " + c.label, Href: a.address(spec.screen, there)})
 		}
 	}
 	if filtered {
@@ -87,36 +75,15 @@ func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *tracke
 	return e
 }
 
-// emptyViewHeading is "No …" for a list view with nothing in it.
-func emptyViewHeading(spec *listSpec, v viewChoice) string {
-	switch spec {
-	case leadsList:
-		switch v.view {
-		case tracker.ViewDismissed:
-			return "No dismissed Leads"
-		case tracker.ViewFiltered:
-			return "No Leads a Search rule dismissed"
-		}
+// emptyViewHeading is "No …" for a view with nothing in it.
+func emptyViewHeading(v viewChoice) string {
+	switch v.place {
+	case tracker.PlaceLeads:
 		return "No Leads"
-	case draftsList:
-		if v.view == tracker.ViewDeadlines {
-			return "No Leads or Drafts with a close date yet"
-		}
-		return "No Drafts yet"
-	case pipelineList:
-		switch v.view {
-		case tracker.ViewApplied:
-			return "No Applied Applications yet"
-		case tracker.ViewInterviewing:
-			return "No Interviewing Applications yet"
-		case tracker.ViewOffer:
-			return "No Offers yet"
-		case tracker.ViewClosed:
-			return "No closed Applications yet"
-		case tracker.ViewFollowUps:
-			return "No Applications due a Follow-up yet"
-		}
-		return "No Applications yet"
+	case tracker.PlaceDismissed:
+		return "No dismissed Leads"
+	case tracker.PlaceFiltered:
+		return "No Leads a Search rule dismissed"
 	}
 	return "No Applications"
 }

@@ -471,7 +471,7 @@ func (a *app) addSelection(folder, from string) *page {
 		return nil // another Application is open, and stays open
 	}
 	data := a.buildList(leadsList, state, apps, env, ws)
-	if !slices.Contains(rowIDs(data), id) {
+	if !slices.Contains(data.ids, id) {
 		data = a.buildList(leadsList, listState{}, apps, env, ws)
 	}
 	return &page{Data: data}
@@ -488,7 +488,7 @@ func (a *app) addOrigin(current string) string {
 		return ""
 	}
 	path := strings.TrimPrefix(u.Path, a.base)
-	for _, s := range []screen{todayScreen, leadsScreen, draftsScreen, pipelineScreen, searchScreen, statsScreen, profileScreen, settingsScreen} {
+	for _, s := range []screen{todayScreen, leadsScreen, preparingScreen, waitingScreen, talkingScreen, allScreen, searchScreen, statsScreen, profileScreen, settingsScreen} {
 		if s.Path != path {
 			continue
 		}

@@ -181,7 +181,7 @@ func (a *app) statsView(q url.Values, fresh bool) statsView {
 		tracks = nil
 	}
 
-	options := []choice{{Value: "", Label: "All Tracks"}}
+	options := []choice{{Value: "", Label: wordAllTracks}}
 	for _, track := range tracker.Tracks(apps, tracks) {
 		options = append(options, choice{Value: track, Label: tracker.TrackLabel(track)})
 	}
@@ -209,7 +209,7 @@ func (a *app) statsView(q url.Values, fresh bool) statsView {
 		ByTrack:      chosen == "",
 		Closure:      statsClosureOf(report),
 		Insights:     a.statsInsights(on),
-		Now:          a.statsNow(on, now, days),
+		Now:          a.statsNow(apps, on),
 		Unreadable:   statsUnreadable(report.Malformed),
 	}
 	view.TrackRows, view.IdleTracks = statsTrackRows(report, tracks)
@@ -341,25 +341,34 @@ func statsUnreadable(n int) string {
 // statsNow is what wants doing today, from internal/schedule: the counts as a statement,
 // each linking to the screen that lists it, and one row per item, linking to its
 // Application.
-func (a *app) statsNow(apps []store.Application, now time.Time, days int) statsNow {
-	due := schedule.NowFor(apps, now, days, schedule.SoonDays)
+func (a *app) statsNow(apps, on []store.Application) statsNow {
+	env, _ := a.env()
+	now := env.Now
+	due := schedule.NowFor(slices.DeleteFunc(slices.Clone(on), tracker.EndingFor(apps, now).Over), now, env.FollowUpDays, schedule.SoonDays)
+	// A follow-up is due here when Waiting to hear says so.
+	due.FollowUps = nil
+	for _, f := range a.today(apps, env).FollowUps {
+		if slices.ContainsFunc(on, func(x store.Application) bool { return x.Folder == f.App.Folder }) {
+			due.FollowUps = append(due.FollowUps, f.App)
+		}
+	}
 	var out statsNow
 	if n := len(due.FollowUps); n > 0 {
 		out.Phrases = append(out.Phrases, statsPhrase{
-			Text: fmt.Sprintf("%s on %s", plural(n, "follow-up due", "follow-ups due"), pipelineScreen.Name),
-			Href: a.path(pipelineScreen.Path),
+			Text: fmt.Sprintf("%s on %s", plural(n, "follow-up due", "follow-ups due"), waitingScreen.Name),
+			Href: a.address(waitingScreen, listState{asks: map[string]string{tracker.AskSilent: tracker.AnswerDue}}),
 		})
 	}
 	if n := len(due.NextSteps); n > 0 {
 		out.Phrases = append(out.Phrases, statsPhrase{
-			Text: fmt.Sprintf("%s within %d days on %s", plural(n, "next step", "next steps"), schedule.SoonDays, pipelineScreen.Name),
-			Href: a.path(pipelineScreen.Path),
+			Text: fmt.Sprintf("%s within %d days on %s", plural(n, "next step", "next steps"), schedule.SoonDays, allScreen.Name),
+			Href: a.path(allScreen.Path),
 		})
 	}
 	if n := len(due.Closing); n > 0 {
 		out.Phrases = append(out.Phrases, statsPhrase{
-			Text: fmt.Sprintf("%d closing within %d days on %s", n, schedule.SoonDays, draftsScreen.Name),
-			Href: a.path(draftsScreen.Path),
+			Text: fmt.Sprintf("%d closing within %d days on %s", n, schedule.SoonDays, preparingScreen.Name),
+			Href: a.path(preparingScreen.Path),
 		})
 	}
 	for _, x := range due.FollowUps {

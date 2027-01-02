@@ -41,7 +41,7 @@
 
 {{- /* move-answer (moveAnswer): every element is out of band, so the dialog closes. */}}
 {{define "move-answer"}}
-{{- with .Page}}{{if .Data.Record}}{{template "record-body" .}}{{else}}{{template "list-swap" .}}{{end}}{{end}}
+{{- with .Page}}{{if .Data.Record}}{{template "record-body" .}}{{else}}{{template "list-parts" .}}{{end}}{{end}}
 {{- with .Today}}{{template "today" .}}{{end}}
 {{- template "feedback" .Feedback}}
 {{- end}}
