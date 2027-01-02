@@ -737,41 +737,6 @@
   font: var(--type-meta);
 }
 
-/* The small dialogs */
-.record-form .form-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--s-4) var(--s-3);
-  margin: var(--s-3) 0 var(--s-4);
-}
-
-.form-fields > :not(.half) {
-  grid-column: 1 / -1;
-}
-
-.record-form .log {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.field label .muted {
-  font-weight: 400;
-}
-
-.clash:not(:empty) {
-  color: var(--red);
-}
-
-.dialog-remove {
-  margin-right: auto;
-  color: var(--red);
-}
-
-.dialog:has(.record-form.wide) {
-  width: 46rem;
-}
-
 /* The briefing: the same margin, all the way down. */
 .brief {
   --when: 10.5rem;

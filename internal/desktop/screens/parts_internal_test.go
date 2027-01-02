@@ -26,8 +26,6 @@ type showcaseDesk struct {
 	Choice  *choiceControl
 	Fields  []field
 	Selects []selectBox
-	Meters  []meter
-	Report  []reportRow
 	Empty   emptyState
 	Error   errorState
 	Undo    *undoAction
@@ -61,8 +59,6 @@ func showcase(t *testing.T) map[string]string {
 		pages[name] = w.Body.String()
 	}
 
-	two := meter{Done: 1, Total: 2, Label: "1 of 2 files available"}
-	four := meter{Done: 3, Total: 4, Label: "3 of 4 steps done"}
 	statuses := []choice{{"", "Choose status"}, {"Draft", "Draft"}, {"Applied", "Applied"}}
 	desk := showcaseDesk{
 		Nav: deskNav{Label: "Profile sections", Current: "Contact", Groups: []deskGroup{{Name: "About you", Links: []deskLink{
@@ -78,11 +74,9 @@ func showcase(t *testing.T) map[string]string {
 			{ID: "status", Name: "status", Label: "New status", Options: statuses, Selected: "Draft"},
 			{ID: "fit", Name: "fit", Label: "Fit", Options: []choice{{"", "Not assessed"}}, Error: "Choose a Fit."},
 		},
-		Meters: []meter{two, four},
-		Report: []reportRow{{Label: "Lead", Count: 18, Total: 18}, {Label: "Applied", Count: 5, Total: 18}, {Label: "Offer", Count: 1, Total: 180}},
-		Empty:  emptyState{Heading: "No matching applications", Text: "Try another company, title or Track.", Primary: &emptyAction{Label: "Add a lead", Get: a.path("/leads/add")}, Actions: []link{{"Clear filters", a.path("/leads")}}, Setup: &setupSummary{Missing: []string{"Plugin — set plugin in config.toml"}, Connect: a.settingsHref(settingsView{Page: pageConnectAI})}},
-		Error:  errorState{Heading: "Can’t read SWE / Cedar Lake", Problem: "An indented field belongs inside the status log.", File: "jobs/SWE/cedar-lake/meta.yml", Line: 4, Rescan: true, Actions: []link{{"Try again", a.path("/leads")}}},
-		Undo:   undo,
+		Empty: emptyState{Heading: "No matching applications", Text: "Try another company, title or Track.", Primary: &emptyAction{Label: "Add a lead", Get: a.path("/leads/add")}, Actions: []link{{"Clear filters", a.path("/leads")}}},
+		Error: errorState{Heading: "Can’t read SWE / Cedar Lake", Problem: "An indented field belongs inside the status log.", File: "jobs/SWE/cedar-lake/meta.yml", Line: 4, Rescan: true, Actions: []link{{"Try again", a.path("/leads")}}},
+		Undo:  undo,
 	}
 	page("desk.html", parse("templates/desk.html", "templates/empty.html"), profileScreen, desk)
 
@@ -112,9 +106,8 @@ func TestShowcaseDrawsEveryPart(t *testing.T) {
 			`<span class="error-text" id="closes-error">Enter a valid date, for example 15 Dec.</span>`,
 			`aria-describedby="url-hint">`, `<textarea id="note" name="note"`,
 			`<select id="fit" name="fit" aria-invalid="true" aria-describedby="fit-error" autofocus>`,
-			`<div class="report-row">`, `<div class="state">`, `jobs/SWE/cedar-lake/meta.yml · line 4`,
+			`<div class="state">`, `jobs/SWE/cedar-lake/meta.yml · line 4`,
 			`<button type="button" class="button-primary" hx-get="/leads/add" hx-target="#dialog-body"`,
-			`<details class="setup-summary">`, `<summary>Set up Rolecall for document tools and AI</summary>`, `/settings?page=connect-ai-client">Connect your AI client</a>`,
 			`<button type="button" class="button-outline" hx-post="/rescan" hx-swap="none">Rescan</button>`,
 			`Undo last change<small>Fern &amp; Fig · Follow-up recorded</small>`,
 		},
@@ -163,33 +156,6 @@ func writeShowcase(t *testing.T, dir string, pages map[string]string) {
 	for name, page := range pages {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(page), 0o600); err != nil {
 			t.Fatal(err)
-		}
-	}
-}
-
-// A report of more records than a strip can show keeps its proportions, and neither hides
-// a small count nor shows a short one as whole.
-func TestReportStripSegments(t *testing.T) {
-	filled := func(r reportRow) (on, all int) {
-		for _, s := range r.Segments() {
-			if s {
-				on++
-			}
-		}
-		return on, len(r.Segments())
-	}
-	for _, tc := range []struct{ count, total, on, all int }{
-		{0, 0, 0, 0},
-		{2, 5, 2, 5},
-		{40, 40, 40, 40},
-		{0, 500, 0, 40},
-		{1, 500, 1, 40},
-		{250, 500, 20, 40},
-		{499, 500, 39, 40},
-		{500, 500, 40, 40},
-	} {
-		if on, all := filled(reportRow{Count: tc.count, Total: tc.total}); on != tc.on || all != tc.all {
-			t.Errorf("%d of %d draws %d of %d segments, want %d of %d", tc.count, tc.total, on, all, tc.on, tc.all)
 		}
 	}
 }

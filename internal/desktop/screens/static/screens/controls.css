@@ -350,7 +350,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .switch i::after {
-    transition: translate var(--motion);
+    transition: translate var(--settle);
   }
 }
 

@@ -146,9 +146,9 @@ func TestAddDialogRendersInternalAppsFields(t *testing.T) {
 	r, cookie, _ := addServer(t, addWS)
 	_, page := addDialog(t, r, cookie)
 	for _, want := range []string{
-		`name="url"`, `name="title"`, `name="company"`, `name="track"`, `name="closes"`, `name="fit"`,
-		`<label for="add-url">URL</label>`, `<label for="add-title">Title</label>`, `<label for="add-company">Company</label>`,
-		"<legend>Role</legend>", "Fetch the ad", "Add Lead", `name="jd"`,
+		`name="line"`, `name="title"`, `name="company"`, `name="track"`, `name="closes"`, `name="fit"`,
+		`<label for="add-line">In one line, or a link to the ad`, `<label for="add-title">Title</label>`, `<label for="add-company">Company</label>`,
+		`>High</option>`, `>Medium</option>`, `>Low</option>`, "Fetch the ad", "Add Lead", `name="jd"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the dialog lacks %q", want)
@@ -507,15 +507,15 @@ func inputTag(page, id string) string {
 	return m
 }
 
-func TestAddDialogIsTitledAndOpensOnTheURL(t *testing.T) {
+func TestAddDialogIsTitledAndOpensOnTheLine(t *testing.T) {
 	t.Parallel()
 	r, cookie, _ := addServer(t, addWS)
 	_, page := addDialog(t, r, cookie)
 	if !strings.Contains(page, `<h2 id="dialog-title">Add a Lead</h2>`) {
 		t.Errorf("the dialog is not titled \"Add a Lead\"")
 	}
-	if !strings.Contains(inputTag(page, "add-url"), "autofocus") {
-		t.Errorf("the dialog does not open on the URL: %s", inputTag(page, "add-url"))
+	if !strings.Contains(inputTag(page, "add-line"), "autofocus") {
+		t.Errorf("the dialog does not open on the line: %s", inputTag(page, "add-line"))
 	}
 	for _, id := range []string{"add-title", "add-company", "add-track", "add-closes", "add-jd"} {
 		if strings.Contains(inputTag(page, id), "autofocus") {
@@ -534,14 +534,14 @@ func TestAddFocusGoesToTheRefusalOrTheDuplicateBox(t *testing.T) {
 	form.Set("nonce", nonce)
 	form.Set("title", "")
 	page := body(t, addPost(r, cookie, token, "/leads/add", form))
-	if strings.Contains(inputTag(page, "add-url"), "autofocus") || !strings.Contains(inputTag(page, "add-title"), "autofocus") {
-		t.Errorf("a refused Title does not take the focus from the URL")
+	if strings.Contains(inputTag(page, "add-line"), "autofocus") || !strings.Contains(inputTag(page, "add-title"), "autofocus") {
+		t.Errorf("a refused Title does not take the focus from the line")
 	}
 
 	form = validAdd()
 	form.Set("nonce", nonce)
 	page = body(t, addPost(r, cookie, token, "/leads/add", form))
-	if strings.Contains(inputTag(page, "add-url"), "autofocus") || !strings.Contains(page, `name="override" value="1" autofocus`) {
+	if strings.Contains(inputTag(page, "add-line"), "autofocus") || !strings.Contains(page, `name="override" value="1" autofocus`) {
 		t.Errorf("the duplicate warning does not take the focus to its box: %q", page)
 	}
 }

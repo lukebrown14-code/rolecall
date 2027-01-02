@@ -1,6 +1,7 @@
-// Loads the main screens of the running Desktop app (browser mode) in light and dark and
-// fails on console errors, page errors, failed requests and HTTP errors. Screenshots go to
-// a temp folder (or ROLECALL_SHOTS), never into the repo.
+// Loads the screens of the running Desktop app (browser mode) in light and dark and fails on
+// console errors, page errors, failed requests, HTTP errors, sideways scroll and a heading
+// that is not the screen's. Screenshots go to a temp folder (or ROLECALL_SHOTS), never into
+// the repo.
 //
 //   rolecall --browser --no-open --dir <copy of examples/workspace>   # prints the sign-in URL
 //   ROLECALL_APP_URL='<that URL>' [ROLECALL_BROWSER=webkit] node design/app.cjs
@@ -17,21 +18,22 @@ if (!signIn) throw new Error('Set ROLECALL_APP_URL to the sign-in URL that `role
 const shots = process.env.ROLECALL_SHOTS || path.join(os.tmpdir(), 'rolecall-app-' + engine.name)
 fs.mkdirSync(shots, {recursive: true})
 
-// Screens as drawn by the app. A record is a Today row opened by its link.
+// Name, address and heading. Today's heading is the date, and a record's is its employer.
 const screens = [
-  ['today', 'today', 'Today'],
-  ['leads', 'leads', 'Leads'],
-  ['drafts', 'drafts', 'Drafts'],
-  ['submitted', 'submitted', 'Submitted'],
-  ['pipeline', 'pipeline?layout=table', 'Pipeline'],
-  ['board', 'pipeline?layout=board', 'Pipeline'],
-  ['search-all', 'search', 'Search all'],
-  ['record', 'today', null],
-  ['stats', 'stats', 'Stats'],
-  ['profile', 'profile', 'Profile'],
-  ['settings', 'settings', 'Settings'],
-  ['help', 'settings/help', 'Help'],
+  ['today', 'today', /^\w+ \d+ \w+$/],
+  ['leads', 'leads', /^Leads$/],
+  ['preparing', 'preparing', /^Preparing$/],
+  ['waiting', 'waiting', /^Waiting to hear$/],
+  ['interviews', 'interviews', /^Interviews & offers$/],
+  ['applications', 'applications', /^All applications$/],
+  ['record', null, /./],
+  ['search', 'search', /^Search$/],
+  ['going', 'stats', /^How it’s going$/],
+  ['profile', 'profile', /./],
+  ['settings', 'settings', /./],
+  ['help', 'help', /^Help$/],
 ]
+const sizes = [[1280, 800], [820, 800]] // and a narrow window
 
 ;(async () => {
   const browser = await engine.launch()
@@ -63,62 +65,26 @@ const screens = [
         await page.waitForURL(/\/today/)
         base = new URL('.', page.url())
       }
-      for (const [name, route, h1] of screens) {
+      let record
+      for (const [name, route, heading] of screens) {
         leaving = true
         where = name
-        await page.goto(new URL(route, base).href, {waitUntil: 'load'})
+        await page.goto(route === null ? record : new URL(route, base).href, {waitUntil: 'load'})
         leaving = false
         await page.waitForLoadState('networkidle').catch(() => {})
         await page.evaluate(() => document.fonts.ready)
-        assert.equal(await page.evaluate(() => getComputedStyle(document.body).fontSize), '16px')
-        if (name === 'pipeline' || name === 'board') {
-          assert(!await page.locator('#record').isVisible(), 'Pipeline starts in full-width comparison')
-          if (name === 'pipeline') {
-            const headers = await page.locator('.pipeline thead th:visible').allTextContents()
-            assert.deepEqual(headers.map(h => h.trim()), ['Application', 'Stage', 'Fit', 'Next step', 'When'])
-          } else {
-            await page.locator('.pipeline-card').first().waitFor()
-          }
-        }
-        if (name === 'submitted') {
-          // The compact reference fixes these proportions at 1280 × 800.
-          const dimensions = await page.evaluate(() =>
-            ['.masthead', '.queue', '#record', '.company-mark', '.spread > .rail', '.queue-list .queue-row'].map(selector => {
-              const {width, height, right} = document.querySelector(selector).getBoundingClientRect()
-              return {width, height, right}
-            }))
-          const [header, queue, sheet, mark, rail, firstRow] = dimensions
-          assert.equal(header.height, 76)
-          assert.equal(Math.round(queue.width), 395)
-          assert.equal(Math.round(1280 - sheet.right), 18)
-          assert.equal(Math.round(rail.width), 326)
-          assert.equal(Math.round(firstRow.height), 88)
-          assert.equal(mark.width, 36)
-          assert.equal(mark.height, 36)
-          assert.equal(await page.locator('#closed').evaluate(el => el.open), false)
-          assert.equal(await page.locator('.queue-row[aria-current]').count(), 1)
-        }
-        if (h1) {
-          assert.equal(await page.locator('h1').first().innerText(), h1)
-        } else {
-          // Exercise a real row in this workspace, including the expired group on quiet days.
-          const choices = page.locator('#row-list a[id^="row-"]')
-          const row = choices.nth(await choices.count() > 1 ? 1 : 0)
-          const id = (await row.getAttribute('id')).slice('row-'.length)
-          if (!await row.isVisible()) await page.locator('#expired summary').click()
-          await row.press('Enter')
-          await page.waitForFunction(id => document.querySelector('#record-body').dataset.rolecallApp === id &&
-            document.activeElement.closest('#record'), id)
-          assert.equal(await page.locator('.queue-row[aria-current]').count(), 1)
-          assert(await page.locator('.lede h1').innerText(), 'a record shows an employer')
-          const task = await page.locator('.record-task').boundingBox()
-          const reading = await page.locator('.reading').boundingBox()
-          assert(task.y + task.height <= reading.y, 'the task precedes the reading tabs')
-        }
+        assert.match((await page.locator('h1').first().innerText()).trim(), heading, name)
+        if (name === 'applications') record = await page.locator('main a[href*="app="]').first().evaluate(a => a.href)
+        assert.equal(await page.locator('.spine').count(), 1, name + ' has the side menu')
         assert.equal(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches), scheme === 'dark')
-        const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)
-        if (overflow) note('page scrolls sideways at 1280 x 800')
-        await page.screenshot({path: path.join(shots, `${name}-${scheme}.png`)})
+        for (const [width, height] of sizes) {
+          await page.setViewportSize({width, height})
+          if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) {
+            note(`page scrolls sideways at ${width} x ${height}`)
+          }
+          await page.screenshot({path: path.join(shots, `${name}-${scheme}-${width}.png`)})
+        }
+        await page.setViewportSize({width: 1280, height: 800})
       }
       leaving = true
       await page.close()

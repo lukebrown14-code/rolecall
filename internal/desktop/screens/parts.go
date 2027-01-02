@@ -26,6 +26,7 @@ type field struct {
 	Kind                     inputKind
 	Placeholder, Hint, Error string
 	Required, Autofocus      bool
+	Optional                 bool // says so beside the label
 }
 
 // choice is one option of a selectBox.
@@ -40,51 +41,6 @@ type selectBox struct {
 	Hint, Error     string
 	Bare            bool
 	Focus           bool
-}
-
-// meter is a segmented count of Done out of Total. Label says it in words.
-type meter struct {
-	Done, Total int
-	Label       string
-}
-
-// Segments is one entry for each segment, true where filled.
-func (m meter) Segments() []bool { return segments(m.Done, m.Total) }
-
-// stripSegments is the most segments a report strip draws: more would be thinner than the
-// gaps between them.
-const stripSegments = 40
-
-// reportRow is one line of a report: Count of Total, as a number and a strip.
-type reportRow struct {
-	Label        string
-	Count, Total int
-}
-
-// Segments scales a large Total down to stripSegments, keeping the rows of one report on
-// the same scale. A count above none shows at least one segment, and one short of the
-// total never looks whole.
-func (r reportRow) Segments() []bool {
-	count, total := r.Count, r.Total
-	if total > stripSegments {
-		count = (count*stripSegments + total/2) / total
-		if r.Count > 0 {
-			count = max(count, 1)
-		}
-		if r.Count < total {
-			count = min(count, stripSegments-1)
-		}
-		total = stripSegments
-	}
-	return segments(count, total)
-}
-
-func segments(filled, total int) []bool {
-	all := make([]bool, max(total, 0))
-	for i := range all {
-		all[i] = i < filled
-	}
-	return all
 }
 
 // dialogActions ends a dialog's form: Commit is the label of its one button. Error says
@@ -123,13 +79,11 @@ type feedback struct {
 
 // emptyState is a screen or pane with nothing to show. Primary is the one action the
 // design draws as a button (the Add form on first run); Actions are the quiet links.
-// Setup is the read-only internal/doctor summary shown on first run, or nil.
 type emptyState struct {
 	Heading, Text string
 	Clear         string
 	Primary       *emptyAction
 	Actions       []link
-	Setup         *setupSummary
 }
 
 // errorState is a file that could not be used: File is its path, Line 0 when unknown, and

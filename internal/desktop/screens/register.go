@@ -96,7 +96,7 @@ const (
 )
 
 var colLabels = map[string]string{
-	tracker.ColNext: "Next", tracker.ColRole: "Role", tracker.ColStatus: wordStatus, tracker.ColFit: "Fit", tracker.ColInterest: "Interest",
+	tracker.ColNext: "Next", tracker.ColRole: "Role", tracker.ColStatus: wordStatus, tracker.ColFit: wordFit, tracker.ColInterest: wordInterest,
 	tracker.ColPay: wordPay, tracker.ColSilence: "Silent for", tracker.ColFollow: "Follow up", tracker.ColPerson: "Person",
 	tracker.ColCloses: "Closes", tracker.ColEnded: "Ended", tracker.ColGot: "Got as far as", tracker.ColReason: "Why",
 	tracker.ColTrack: wordTrack, tracker.ColLocation: "Location", tracker.ColArrangement: "Arrangement", tracker.ColSource: "Source",
@@ -128,8 +128,8 @@ var questions = map[string]question{
 		}
 		return append(out, choice{Value: labelFiltered, Label: labelFiltered})
 	}()},
-	tracker.AskFit:      {"Fit", ratingAnswers("Any Fit", "Not assessed")},
-	tracker.AskInterest: {"Interest", ratingAnswers("Any Interest", "Not set")},
+	tracker.AskFit:      {wordFit, ratingAnswers("Any Fit", "Not assessed")},
+	tracker.AskInterest: {wordInterest, ratingAnswers("Any Interest", "Not set")},
 	tracker.AskPay: {wordPay, []choice{{Label: "Any pay"}, {Value: "120", Label: "$120k a year or more"}, {Value: "150", Label: "$150k a year or more"},
 		{Value: "180", Label: "$180k a year or more"}, {Value: tracker.AnswerStated, Label: "Stated"}, {Value: tracker.AnswerNone, Label: notStated}}},
 	tracker.AskArrangement: {"Arrangement", []choice{{Label: "Any arrangement"}, {Value: store.WorkOnSite, Label: "On-site"},
@@ -833,7 +833,7 @@ func (a *app) pagerOf(s screen, st listState, rows int) *pager {
 func (d *registerDrawing) empty(apps int) *emptyState {
 	a := d.app
 	if apps == 0 {
-		return a.welcome()
+		return a.noneYet()
 	}
 	if len(d.all) > 0 {
 		e := &emptyState{Heading: "No matches", Text: "Nothing here matches. Try fewer words, or search everything.",
@@ -863,5 +863,5 @@ func (d *registerDrawing) empty(apps int) *emptyState {
 	case tracker.PlaceClosed:
 		return to("Nothing closed", "Rejected and withdrawn applications are kept here with their history.", "All applications", allScreen)
 	}
-	return a.welcome() // only records that cannot be read
+	return a.noneYet() // only records that cannot be read
 }

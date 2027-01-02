@@ -301,10 +301,22 @@ func editFieldOf(f tracker.Field) editField {
 	if f.Kind == tracker.KindDate || f.Kind == tracker.KindDateTime {
 		out.Placeholder, out.Hint = "e.g. tomorrow", tracker.DateHint
 	}
-	for _, c := range f.Choices {
-		out.Options = append(out.Options, choice{Value: c.Value, Label: c.Label})
+	if f.Choices != nil {
+		out.Options = optionsOf(f)
 	}
 	return out
+}
+
+// optionsOf is what a field offers, with a Fit in the words the page uses.
+func optionsOf(f tracker.Field) []choice {
+	if f.Key == tracker.KeyFit {
+		return fitOptions(f.Value)
+	}
+	var options []choice
+	for _, c := range f.Choices {
+		options = append(options, choice{Value: c.Value, Label: c.Label})
+	}
+	return options
 }
 
 // editPeopleOf are the People rows: the posted ones, else now's. focusFirst puts the
@@ -539,6 +551,9 @@ func (a *app) editChanges(now store.Application, form tracker.EditForm, status, 
 			continue
 		}
 		shown := func(value string) string {
+			if value != "" && f.Key == tracker.KeyFit {
+				return string(store.Application{Fit: value}.FitLevel())
+			}
 			for _, c := range f.Choices {
 				if c.Value == value {
 					return c.Label

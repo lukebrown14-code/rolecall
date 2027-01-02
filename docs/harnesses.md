@@ -1,7 +1,7 @@
 # Connect a Harness
 
 Your Harness is the AI client you already use. Choose Claude Code, Codex, Gemini CLI or
-opencode 2 in **Settings → Connect your AI**. The first-run summary links to the same
+opencode 2 in **Settings → Connect your AI**. **How to connect** on the first page opens the same
 page.
 
 1. Copy and run **Add the MCP server** in a terminal on macOS or Linux, or in PowerShell on Windows.

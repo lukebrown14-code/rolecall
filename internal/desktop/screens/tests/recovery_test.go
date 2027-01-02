@@ -52,7 +52,7 @@ func TestRecoveryBrowserAttempt(t *testing.T) {
 	restored := openProduction(t, dest)
 	folder = filepath.Join(dest, "jobs", restartID)
 	desktop := signedInMover(t, startWithStore(t, restored), dest)
-	says(t, desktop.get("/leads?app=SWE%2Ffern"), "Check the submission with your Harness")
+	says(t, desktop.get("/leads?app=SWE%2Ffern"), "Check the submission with your AI client")
 	call := restartClient(t, openProduction(t, dest))
 	status := eventOutput[store.Submission](t, call("browser_submission", map[string]any{"id": restartID, "action": "status"}).StructuredContent)
 	if status.State != store.SubmissionVerify || status.Attempt != packet.Attempt {

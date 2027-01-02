@@ -1,10 +1,12 @@
+{{- /* handoff-status (handoffStatus): a task sent to the AI client, and where it has got to, at the
+   foot of the spine. The client works in its own window. */}}
 {{define "handoff-status"}}
-<div id="handoff-status" class="handoff-status" data-rolecall-handoff{{with .Application}} data-rolecall-app="{{.}}"{{end}} hx-get="{{path "/handoff/status"}}" hx-trigger="rolecall:refresh" hx-target="this" hx-swap="outerHTML" role="status"{{if not .Phase}} hidden{{end}}>
+<div id="handoff-status" class="task" data-rolecall-handoff{{with .Application}} data-rolecall-app="{{.}}"{{end}} hx-get="{{path "/handoff/status"}}" hx-trigger="rolecall:refresh" hx-target="this" hx-swap="outerHTML" role="status"{{if not .Phase}} hidden{{end}}>
 {{- if .Phase}}
-<strong>{{.Phase}}</strong>
-{{- if .Back}} · <a class="link" href="{{.Back}}">{{.Label}}</a>{{end}}
-{{- if .Intervene}} · Continue in your Harness.{{end}}
-{{- if .Interrupted}} · Check the Application and your Harness before starting again.{{end}}
+<strong>{{.Client}}</strong> {{.Phase}} “{{.Task}}”{{with .Back}} for <a href="{{.}}">{{$.Label}}</a>{{end}}.
+{{- if .Intervene}} Go to its window.{{end}}
+{{- if .Interrupted}} Check the record before you start again.{{end}}
+{{- if not .Active}} <button type="button" class="text-btn" hx-post="{{path "/handoff/clear"}}">Clear</button>{{end}}
 {{- end}}
 </div>
 {{end}}

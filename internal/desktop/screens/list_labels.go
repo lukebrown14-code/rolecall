@@ -23,6 +23,8 @@ const (
 	wordTomorrow    = "Tomorrow"
 	wordStatus      = "Status"
 	wordPay         = "Pay"
+	wordFit         = "Fit"
+	wordInterest    = "Interest"
 	wordResume      = "Resume"
 	wordUnwritten   = "Not written"
 	wordAllTracks   = "All Tracks"

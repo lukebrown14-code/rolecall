@@ -410,3 +410,93 @@
     padding: var(--s-2) 0;
   }
 }
+
+/* The first page, before there is an Application. */
+.steps {
+  max-width: 62rem;
+}
+
+.steps h2 {
+  margin-bottom: var(--s-1);
+}
+
+.steps > :first-child h2 {
+  font: var(--type-heading);
+  letter-spacing: var(--track-heading);
+}
+
+.first-add {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+}
+
+.first-add input {
+  min-height: var(--control);
+}
+
+.setup-summary ul {
+  margin: var(--s-2) 0 0;
+  padding-left: var(--s-5);
+}
+
+.welcome-do {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+
+.welcome-do > .quiet:first-child {
+  margin-left: calc(var(--s-2) * -1);
+}
+
+.done-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  color: var(--talk);
+  font: var(--type-label);
+}
+
+.setup-summary > summary {
+  color: var(--act);
+}
+
+.setup-summary li {
+  margin-top: var(--s-2);
+  overflow-wrap: anywhere;
+}
+
+.today .update-ask {
+  display: block;
+  max-width: 62ch;
+  margin: var(--s-5) 0 var(--s-4);
+  padding: var(--s-4) 0 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 0;
+  background: none;
+}
+
+.today .update-ask form {
+  margin-top: var(--s-2);
+}
+
+.private-note {
+  margin-top: var(--s-4);
+  color: var(--ink-3);
+  font: var(--type-meta);
+}
+
+@container page (max-width: 44rem) {
+  .first-add {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
+  .first-add .field {
+    width: 100%;
+  }
+}

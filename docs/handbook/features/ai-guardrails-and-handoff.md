@@ -28,7 +28,7 @@ Rolecall appends one private (`0600`) JSON line per MCP write, web fetch (`fetch
 
 ## Opt-in Desktop handoff
 
-To launch **Assess Fit**, **Draft Documents**, **Prepare for an interview**, or **Draft a follow-up** directly from an Application's **Harness handoff** rail ([mcp.md](../../reference/mcp.md#opt-in-desktop-handoff)), install a trusted adapter outside your Workspace and export `ROLECALL_HANDOFF_ADAPTER` to its absolute path before starting `rolecall`.
+To launch **Assess Fit**, **Draft Documents**, **Prepare for an interview**, or **Draft a follow-up** directly with **Send a task to your AI client** on an Application's page ([mcp.md](../../reference/mcp.md#opt-in-desktop-handoff)), install a trusted adapter outside your Workspace and export `ROLECALL_HANDOFF_ADAPTER` to its absolute path before starting `rolecall`.
 
 To use the bundled non-interactive Codex CLI adapter (requires Python 3, `rolecall` on `PATH`, and `codex login status` signed in):
 

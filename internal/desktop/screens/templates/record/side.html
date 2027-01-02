@@ -51,7 +51,7 @@
 <p class="hint">It works outside Rolecall. Copy a prompt into it.</p>
 <ul class="prompts">
 {{- range .Prompts}}<li>{{template "copy-prompt" .}}</li>{{end}}
-<li><button type="button" class="button quiet" id="record-handoff" hx-get="{{.Handoff}}" hx-target="#dialog-body">{{template "icon-move"}}Send a task to your AI client…</button></li>
+<li><a class="button quiet" id="record-handoff" href="{{.Handoff}}">{{template "icon-move"}}Send a task to your AI client…</a></li>
 </ul>
 </section>
 <section class="side-block">

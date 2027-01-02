@@ -109,8 +109,8 @@ type todayPage struct {
 	OpenCount          int
 	CloseSearch, Round string
 	Accepted           bool
-	AddDetails         string // where to add a name and email, when a resume would have none
-	Empty              *emptyState
+	AddDetails         string        // where to add a name and email, when a resume would have none
+	Welcome            *welcomeSteps // the whole page, while there are no Applications
 }
 
 // Dated reports that the agenda holds anything.
@@ -226,7 +226,7 @@ func (a *app) todayPage(fresh, answering bool) (todayPage, error) {
 	now := env.Now
 	page := todayPage{Date: now.Format("Monday 2 January"), FollowUpDays: env.FollowUpDays}
 	if len(apps) == 0 {
-		page.Empty = a.welcome()
+		page.Welcome = a.welcome()
 		return page, nil
 	}
 	today := a.today(apps, env)

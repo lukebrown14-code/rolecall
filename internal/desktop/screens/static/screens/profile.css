@@ -390,7 +390,7 @@
 }
 
 .profile-attach label:has(input:focus-visible) {
-  outline: var(--ring) solid var(--act);
+  outline: 2px solid var(--act);
   outline-offset: 2px;
 }
 

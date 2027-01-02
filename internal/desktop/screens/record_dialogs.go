@@ -238,6 +238,16 @@ func (a *app) saveOfferPay(w http.ResponseWriter, r *http.Request, t *template.T
 var fitChoices = []choice{{Label: "Not set"}, {Value: store.FitStrong, Label: string(store.RatingHigh)},
 	{Value: store.FitGood, Label: string(store.RatingMedium)}, {Value: store.FitMarginal, Label: string(store.RatingLow)}}
 
+// fitOptions are the Fits a dialog offers. An older record can hold Poor, which also reads as
+// Low: it stays the Low offered there, so saving another field never changes it.
+func fitOptions(now string) []choice {
+	options := slices.Clone(fitChoices)
+	if now == store.FitPoor {
+		options[len(options)-1].Value = now
+	}
+	return options
+}
+
 func (a *app) saveFit(w http.ResponseWriter, r *http.Request, t *template.Template, now store.Application) {
 	value := r.PostForm.Get(string(tracker.KeyFit))
 	at := slices.IndexFunc(fitChoices, func(c choice) bool { return c.Value == value })

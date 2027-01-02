@@ -6,11 +6,14 @@
 {{- with .Data}}
 <header class="day-title">
 <h1>{{.Date}}</h1>
+{{- if .Welcome}}
+<p class="day-line">This page is blank. One role is enough to start it.</p>
+{{- end}}
 {{- with .Sentence}}
 <p class="day-line">{{template "phrases" .}}</p>
 {{- end}}
 </header>
-{{- if .Empty}}{{template "state" .Empty}}{{else}}
+{{- if .Welcome}}{{template "welcome" $}}{{else}}
 <div class="today-body">
 <div class="days">
 {{- if .Dated}}

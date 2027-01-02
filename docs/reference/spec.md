@@ -80,7 +80,7 @@ rolecall/                                      <workspace>/  (private data)
   SameSite=Strict` cookie and strict CSP (ADR-0012). Runs in a native window via `rolecall`
   (ADR-0014), with browser mode kept behind the hidden `--browser` flag (`[--dir PATH] [--no-open]`)
   for troubleshooting, browser preview and design checks. No keyboard shortcuts, no command
-  palette and no Build button (ADR-0013). An opt-in Harness handoff opens supported tasks through
+  palette and no Build button (ADR-0013). An opt-in handoff sends supported tasks to the AI client through
   a configured adapter (ADR-0017). Visual layout and interaction rules live in [`DESIGN.md`](../../DESIGN.md).
 - **CLI surface (`cmd/rolecall`):** `rolecall [--dir PATH]` launches the native Desktop app
   (auto-creating `~/.rolecall/workspace` on first run). The headless commands `rolecall mcp [--dir PATH]`,
@@ -91,8 +91,8 @@ rolecall/                                      <workspace>/  (private data)
   before exiting non-zero.
 - **MCP server (`internal/mcp`):** `rolecall mcp`, a stdio server over the same core. The only
   way an AI client reads or writes a Workspace (ADR-0011, ADR-0013); contract in [`docs/reference/mcp.md`](mcp.md).
-- **Connect your AI** is always available in Settings and linked from the first-run
-  summary. It offers copyable, user-wide MCP and skill setup commands for Claude Code,
+- **Connect your AI** is always available in Settings and linked from the first
+  page. It offers copyable, user-wide MCP and skill setup commands for Claude Code,
   Codex, Gemini CLI and opencode 2 on macOS, Linux and Windows. The MCP command points to
   the open Workspace. The skill command uses the installed Plugin path. The page shows the
   last client name and time for that Workspace, when available. See

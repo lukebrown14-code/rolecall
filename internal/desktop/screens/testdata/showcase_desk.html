@@ -8,16 +8,11 @@
 {{define "desk"}}
 <div class="desk">
 {{template "desk-nav" .Data.Nav}}
-<div class="desk-sheet">
-<div class="desk-main">{{template "showcase-main" .}}</div>
-<aside class="rail" aria-label="Profile files">{{template "showcase-rail" .}}</aside>
-</div>
+<div class="desk-sheet">{{template "showcase-main" .}}</div>
 </div>
 {{end}}
 {{define "showcase-main"}}
-<div class="sub"><h2>Facts and fields</h2><button type="button" class="button-outline">Edit</button></div>
-<div class="fact"><strong>Name</strong><div>Ada Quill<small>From the Profile</small></div><button type="button" class="link">Edit</button></div>
-<div class="fact"><strong>Location</strong><div>Melbourne, VIC</div><span></span></div>
+<div class="sub"><h2>Fields</h2><button type="button" class="button-outline">Edit</button></div>
 <form class="stack">
 <div class="field-grid">{{range .Data.Fields}}{{template "field" .}}{{end}}</div>
 <div class="field-grid">{{range .Data.Selects}}{{template "select" .}}{{end}}</div>
@@ -40,18 +35,11 @@
 </div>
 <div class="sub"><h2>Choices</h2></div>
 {{template "choice-control" .Data.Choice}}
-<div class="sub"><h2>Meters and report</h2></div>
-<div class="stack">
-<div class="cluster cluster-wrap">{{range .Data.Meters}}{{template "meter" .}}{{end}}</div>
-<div>{{range .Data.Report}}{{template "report-row" .}}{{end}}</div>
-</div>
 <div class="sub"><h2>States</h2></div>
 {{template "state" .Data.Empty}}
 {{template "error-state" .Data.Error}}
-{{end}}
-{{define "showcase-rail"}}
-<div class="rail-block"><h3>Profile files</h3><p>master-profile.md</p></div>
-<div class="rail-block"><h3>Undo</h3><p>The slot in the spine, filled:</p>{{template "undo-button" .Data.Undo}}</div>
+<div class="sub"><h2>Undo, as in the spine</h2></div>
+<div class="spine-foot">{{template "undo-button" .Data.Undo}}</div>
 {{end}}
 {{define "dialog"}}
 <form>

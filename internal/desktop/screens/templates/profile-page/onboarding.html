@@ -3,7 +3,7 @@
 {{if .Name}}
 <section class="profile-step">
 <h3>Review extracted facts from {{.Name}}</h3>
-<p>Correct mistakes and remove anything unverified or private. Only confirmed text becomes professional evidence.</p>
+<p>Correct mistakes and remove anything unverified or private. Only confirmed text becomes Evidence.</p>
 <p>Keep up to 16,000 bytes. Label separate lines with Role:, Responsibilities:, Outcome:, Skills: or Education: to skip those questions.</p>
 {{if not .Draft}}<p>No readable text extracted. Paste facts from the original below.</p>{{end}}
 <form hx-post="{{path "/profile/onboarding"}}">
@@ -35,8 +35,8 @@
 <button name="action" value="skip" formnovalidate>Skip question</button>
 </div>
 </form>
-{{else}}<h3>Interview complete</h3><p>Add further facts in Professional evidence.</p>{{end}}
-<p><a href="{{path "/profile"}}?view=evidence">Review professional evidence</a></p>
+{{else}}<h3>Interview complete</h3><p>Add further facts in Evidence.</p>{{end}}
+<p><a href="{{path "/profile"}}?view=evidence">Review your Evidence</a></p>
 </section>
 {{end}}
 {{with .Sources}}

@@ -508,24 +508,6 @@
     return answer.slice(0, 300) || "Rolecall could not do that. Reload the page and try again.";
   }
 
-  // Another record can be open by the time a change made from one is answered, or take its
-  // refusal away later. A refusal therefore names the Application it was for.
-  function sender(form) {
-    var pane = form.closest("#record-body");
-    return pane && { app: pane.getAttribute("data-rolecall-app"), name: pane.querySelector("h1").textContent.trim() };
-  }
-
-  function naming(from, message) {
-    var name = from && from.name + " \u00b7 ";
-    return name && message.indexOf(name) !== 0 ? name + message : message;
-  }
-
-  // Whether the record on the page is still the one a change was made from.
-  function stillOpen(from) {
-    var pane = byId("record-body");
-    return pane && pane.getAttribute("data-rolecall-app") === from.app ? pane : null;
-  }
-
   function words(note) {
     return note.textContent.trim().replace(/\s+/g, " ");
   }
@@ -536,13 +518,8 @@
     return note ? words(note) : "";
   }
 
-  // Refusals a record shows, to be said once they leave the page: another record was opened,
-  // or live refresh redrew this one.
+  // Refusals a record shows, to be said once live refresh draws it again without them.
   var shown = [];
-
-  function watch(note, from, message) {
-    shown.push({ note: note, message: naming(from, message) });
-  }
 
   function sayLost() {
     setTimeout(function () { // after the whole answer, which may empty the feedback box
@@ -559,26 +536,23 @@
 
   // A request that failed is said beside what sent it, in the dialog if one is open, else
   // in the feedback box.
-  function sayFailure(form, from, message) {
-    if (form.isConnected) {
-      var open = byId("dialog");
-      var error = open && open.open && open.querySelector("[data-dialog-error]");
-      if (error) {
-        error.textContent = message;
-        return;
-      }
+  function sayFailure(form, message) {
+    var open = form.isConnected && byId("dialog");
+    var error = open && open.open && open.querySelector("[data-dialog-error]");
+    if (error) {
+      error.textContent = message;
+    } else {
+      tell(message);
     }
-    tell(naming(from, message));
   }
 
   // A refusal the answer draws in the record is left there while it is on the page.
-  function sayRecordRefusal(from, message) {
-    var pane = stillOpen(from);
-    var note = pane && all(pane, '[role="alert"]').find(function (n) { return words(n) === message; });
+  function sayRecordRefusal(message) {
+    var note = all(byId("record-body") || document, '[role="alert"]').find(function (n) { return words(n) === message; });
     if (note) {
-      watch(note, from, message);
+      shown.push({ note: note, message: message });
     } else {
-      tell(naming(from, message));
+      tell(message);
     }
   }
 
@@ -602,14 +576,14 @@
     var form = event.detail.elt;
     var change = event.detail.requestConfig.verb !== "get";
     var place = event.detail.target;
-    var from = change && sender(form);
+    var inRecord = change && form.closest("#record-body");
     var gone = false;
     function read() {
       return new DOMParser().parseFromString(xhr.responseText, "text/html");
     }
     function failed(message) {
       if (change || form.isConnected) {
-        sayFailure(form, from, message);
+        sayFailure(form, message);
       }
     }
     if (change) {
@@ -618,16 +592,6 @@
         return !form.contains(refusal.note) && !place.contains(refusal.note);
       });
     }
-    // An answer that only goes out of band redraws the record it was asked from. Once another
-    // record is open, take its message and leave the page alone.
-    if (from && place === form) {
-      form.addEventListener("htmx:beforeSwap", function (swap) {
-        if (!stillOpen(from)) {
-          swap.detail.serverResponse = all(read(), '[hx-swap-oob$="#feedback"], [hx-swap-oob$="#undo-last"]')
-            .map(function (part) { return part.outerHTML; }).join("");
-        }
-      }, { once: true });
-    }
     xhr.addEventListener("readystatechange", function () { // before htmx draws the answer
       gone = !place.isConnected;
     });
@@ -635,10 +599,10 @@
       if (xhr.status >= 400) {
         failed(refusal(xhr));
       } else if (change && xhr.responseText) {
-        if (from) {
+        if (inRecord) {
           var message = refusalIn(read());
           if (message) {
-            sayRecordRefusal(from, message);
+            sayRecordRefusal(message);
           }
         } else if (gone) {
           sayRefusal(read());

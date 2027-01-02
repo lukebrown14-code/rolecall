@@ -9,24 +9,24 @@
 
 .bulk-list .bulk-pick {
   padding: .45rem 0;
-  border-bottom: var(--hair) solid var(--line);
+  border-bottom: 1px solid var(--rule);
   overflow-wrap: anywhere;
 }
 
 .bulk-list .bulk-status {
-  color: var(--gray);
-  font-size: var(--small);
+  color: var(--ink-3);
+  font-size: .8125rem;
 }
 
 .bulk-list .bulk-why {
   display: block;
-  color: var(--gray);
-  font-size: var(--small);
+  color: var(--ink-3);
+  font-size: .8125rem;
 }
 
 .bulk-list .bulk-pick.skipped strong,
 .bulk-list .bulk-pick.skipped .bulk-status {
-  color: var(--gray);
+  color: var(--ink-3);
 }
 
 .bulk-list .bulk-pick.skipped .bulk-why {

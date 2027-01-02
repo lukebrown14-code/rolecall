@@ -21,6 +21,7 @@
 {{- end}}
 </nav>
 <div class="spine-foot">
+{{template "handoff-status" .Handoff}}
 {{with .Updates}}{{template "update-button" .}}{{end}}
 <div hx-get="{{path "/reminders"}}" data-rolecall-reminders hx-trigger="rolecall:refresh" aria-live="polite"></div>
 {{template "undo-slot" .Undo}}

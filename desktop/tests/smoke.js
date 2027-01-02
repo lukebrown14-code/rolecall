@@ -105,8 +105,9 @@ async function waitFor(contents, expression, message) {
 // Clicks in the same step as the check, so that a live refresh cannot replace the button between them.
 const clickWhenReady = (contents, selector) => waitFor(contents, `(() => {
   const button = document.querySelector(${JSON.stringify(selector)});
-  button?.click();
-  return Boolean(button);
+  if (!button || document.readyState !== "complete") return false; // its scripts are not in yet
+  button.click();
+  return true;
 })()`, `${selector} did not appear`);
 
 async function until(check, message, limit = 15_000) {

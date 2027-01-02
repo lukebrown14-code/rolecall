@@ -1,9 +1,20 @@
 {{define "privacy-notice"}}
-<div id="privacy-notice" class="update-notice" role="status">
+<div id="privacy-notice" class="band" role="status">
+{{template "icon-lock"}}
+<div>
+{{- if eq (len .) 1}}
+<p class="exact">{{index . 0}}</p>
+{{- else}}
+<p>Rolecall checked who can read your files. There are {{len .}} things to know.</p>
+<details class="exact-files fold-line" id="privacy-notes">
+<summary>{{template "icon-chevron"}}Read them</summary>
 {{range .}}<p class="exact">{{.}}</p>
 {{end -}}
-<form class="cluster cluster-wrap" hx-post="{{path "/privacy-notice/dismiss"}}" hx-target="#privacy-notice" hx-swap="outerHTML">
-<button type="submit" class="button-outline">Got it</button>
+</details>
+{{- end}}
+</div>
+<form hx-post="{{path "/privacy-notice/dismiss"}}" hx-target="#privacy-notice" hx-swap="outerHTML">
+<button type="submit">Got it</button>
 </form>
 </div>
 {{end}}

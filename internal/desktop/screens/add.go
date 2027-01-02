@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"html/template"
@@ -15,9 +16,9 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
-// The Add dialog (W7): internal/tracker's Add fields, laid out as DESIGN.md shows, a URL fetch
+// The Add dialog: internal/tracker's Add fields, the one line that fills them (add_line.go), a URL fetch
 // through internal/tracker's Go fetcher, a Likely duplicate warning, and a create through
-// internal/store. It is opened from the spine on every page and from Stats. The whole form is untrusted: every ad
+// internal/store. It is opened from the spine on every page. The whole form is untrusted: every ad
 // and every typed value is escaped by html/template.
 
 const (
@@ -60,15 +61,19 @@ var addKeys = []tracker.FieldKey{tracker.KeyURL, tracker.KeyTitle, tracker.KeyCo
 type addView struct {
 	Action, Fetch string
 	Nonce, From   string
-	URL           addText
-	Top           []field   // Company and Role title
-	Role          []addPart // Track, Fit, Closing date, Location and Work arrangement, in the design's order
-	CoverLetter   selectBox
-	Ad            field
-	AdOpen        bool
-	FetchErr      string
-	Signals       []string
-	Warning       *addWarning
+	// Line is the one line, or the ad's link. Read is what it says, drawn under it.
+	Line, LineHref string
+	LineFocus      bool
+	LineError      string
+	Read           addRead
+	Top            []field   // Company and Title
+	Role           []addPart // Closes and Track
+	More           []addPart // what most Leads do without
+	Ad             field
+	MoreOpen       bool
+	FetchErr       string
+	Signals        []string
+	Warning        *addWarning
 	// Draft is set on every redraw that holds the Owner's text (a refusal, a duplicate
 	// warning, a fetch): the typed values come back as the form's defaults, so the browser
 	// cannot tell they were typed, and Escape and Cancel must still ask first.
@@ -76,12 +81,10 @@ type addView struct {
 	Actions dialogActions
 }
 
-// addText is a text input the shared "field" part cannot draw: one that takes the focus
-// when the dialog opens (the URL) or answers as it is typed (Closes, with the date it
-// reads).
+// addText is a text input the shared "field" part cannot draw: it answers as it is typed, with
+// the date it reads.
 type addText struct {
 	field
-	Focus bool
 	// EchoHref is where the typed date is read back from; Echoed is what it said for the
 	// value drawn. Both empty for a field with no echo.
 	EchoHref, Echoed string
@@ -108,6 +111,7 @@ type addInput struct {
 	// typed holds the form's answers; nil on the first draw, so internal/tracker's defaults
 	// (the first Track) stand.
 	typed    map[tracker.FieldKey]string
+	line     string // the one line as typed, or "" for the ad's link
 	errs     map[tracker.FieldKey]string
 	ad       string
 	dialog   string
@@ -121,6 +125,7 @@ type addInput struct {
 // feedback links to the Lead on Leads instead (Open, Href).
 type addAnswer struct {
 	Selection *page
+	Today     *page // Today drawn again, when the Lead was added from there
 	Feedback  feedback
 	Open      *link
 }
@@ -132,7 +137,10 @@ func (a *app) addRoutes(r router, t *template.Template) {
 	r.get(addPath, func(w http.ResponseWriter, req *http.Request) {
 		draw(w, t, "add-lead", a.buildAddView(addInput{}, rand.Text(), a.addOrigin(req.Header.Get("HX-Current-URL"))))
 	})
-	r.get(addClosesPath, a.addCloses)
+	r.get(addClosesPath, a.echoCloses)
+	r.get(addLinePath, func(w http.ResponseWriter, req *http.Request) {
+		draw(w, t, "add-read", a.readLine(req.FormValue(addLine)))
+	})
 	r.post(addFetchPath, func(w http.ResponseWriter, req *http.Request) { a.fetchAdd(w, req, t) })
 	r.post(addPath, func(w http.ResponseWriter, req *http.Request) { a.createAdd(w, req, t, submits) })
 }
@@ -147,53 +155,52 @@ func (a *app) buildAddView(in addInput, nonce, from string) addView {
 			fields[i].Value = v
 		}
 	}
-	// The URL takes the focus unless a refusal or the duplicate warning has a better place
+	// The line takes the focus unless a refusal or the duplicate warning has a better place
 	// for it: the refused field and the "different role" box ask for it themselves.
-	url := addText{field: addWebField(fieldByKey(fields, tracker.KeyURL), in.errs[tracker.KeyURL]),
-		Focus: len(in.errs) == 0 && in.warning == nil}
-	company := addWebField(fieldByKey(fields, tracker.KeyCompany), in.errs[tracker.KeyCompany])
-	title := addWebField(fieldByKey(fields, tracker.KeyTitle), in.errs[tracker.KeyTitle])
+	line := cmp.Or(in.line, fieldByKey(fields, tracker.KeyURL).Value)
+	text := func(key tracker.FieldKey) addPart {
+		f := addWebField(fieldByKey(fields, key), in.errs[key])
+		return addPart{Field: &f}
+	}
+	choose := func(key tracker.FieldKey) addPart {
+		box := addWebSelect(fieldByKey(fields, key), in.errs[key])
+		return addPart{Select: &box}
+	}
+	track := choose(tracker.KeyTrack)
+	if fieldByKey(fields, tracker.KeyTrack).Choices == nil {
+		track = text(tracker.KeyTrack)
+	}
+	where := text(tracker.KeyLocation)
 	view := addView{
 		Action: a.path(addPath), Fetch: a.path(addFetchPath), Nonce: nonce, From: from,
-		URL: url, Top: []field{company, title},
-		Role:        a.roleParts(fields, in.errs),
-		CoverLetter: addWebSelect(fieldByKey(fields, tracker.KeyCoverLetterRequirement), in.errs[tracker.KeyCoverLetterRequirement]),
-		Ad:          field{ID: addFieldPrefix + adField, Name: adField, Label: "Job description", Kind: kindTextarea, Value: in.ad, Placeholder: "Paste the job ad here"},
-		AdOpen:      strings.TrimSpace(in.ad) != "",
-		Signals:     in.signals, Warning: in.warning,
+		Line: line, LineHref: a.path(addLinePath), LineError: in.errs[tracker.KeyURL], Read: a.readLine(line),
+		LineFocus: len(in.errs) == 0 && in.warning == nil,
+		Top:       []field{*text(tracker.KeyCompany).Field, *text(tracker.KeyTitle).Field},
+		Role:      []addPart{a.addCloses(fields, in.errs), track},
+		More:      []addPart{where, choose(tracker.KeyWorkArrangement), choose(tracker.KeyFit), choose(tracker.KeyCoverLetterRequirement)},
+		Ad:        field{ID: addFieldPrefix + adField, Name: adField, Label: "The ad", Kind: kindTextarea, Value: in.ad, Placeholder: "Paste the text. Ads get taken down."},
+		Signals:   in.signals, Warning: in.warning,
 		FetchErr: in.fetchErr,
 		Actions:  dialogActions{Commit: "Add Lead", Error: in.dialog},
-		Draft:    in.typed != nil && addDrafted(fields, a.addFieldsFrom(nil), in.ad),
+		Draft:    in.typed != nil && (in.line != "" || addDrafted(fields, a.addFieldsFrom(nil), in.ad)),
+	}
+	// What is in there is seen when a fetch or a refusal put it there.
+	view.MoreOpen = strings.TrimSpace(in.ad) != "" || where.Field.Value != ""
+	for _, part := range view.More {
+		view.MoreOpen = view.MoreOpen || part.Select != nil && part.Select.Error != ""
 	}
 	return view
 }
 
-// roleParts are the role fieldset's controls in the design's order (DESIGN.md's Add):
-// Track, Fit, the closing date, Location and Work arrangement.
-func (a *app) roleParts(fields []tracker.Field, errs map[tracker.FieldKey]string) []addPart {
-	var parts []addPart
-	track := fieldByKey(fields, tracker.KeyTrack)
-	if track.Choices != nil {
-		box := addWebSelect(track, errs[tracker.KeyTrack])
-		parts = append(parts, addPart{Select: &box})
-	} else {
-		f := addWebField(track, errs[tracker.KeyTrack])
-		parts = append(parts, addPart{Field: &f})
+// addCloses is the closing date, which reads back the date it understands.
+func (a *app) addCloses(fields []tracker.Field, errs map[tracker.FieldKey]string) addPart {
+	f := fieldByKey(fields, tracker.KeyCloses)
+	closes := addText{field: addWebField(f, errs[tracker.KeyCloses]), EchoHref: a.path(addClosesPath)}
+	closes.Placeholder, closes.Hint = "friday, or 18 dec", tracker.DateHint
+	if f.Echo != nil && closes.Error == "" {
+		closes.Echoed = f.Echo(f.Value)
 	}
-	fit := addWebSelect(fieldByKey(fields, tracker.KeyFit), errs[tracker.KeyFit])
-	parts = append(parts, addPart{Select: &fit})
-	closesField := fieldByKey(fields, tracker.KeyCloses)
-	closes := addText{field: addWebField(closesField, errs[tracker.KeyCloses]), EchoHref: a.path(addClosesPath)}
-	closes.Placeholder, closes.Hint = "e.g. tomorrow", tracker.DateHint
-	if closesField.Echo != nil && closes.Error == "" {
-		closes.Echoed = closesField.Echo(closesField.Value)
-	}
-	parts = append(parts, addPart{Text: &closes})
-	where := addWebField(fieldByKey(fields, tracker.KeyLocation), errs[tracker.KeyLocation])
-	parts = append(parts, addPart{Field: &where})
-	how := addWebSelect(fieldByKey(fields, tracker.KeyWorkArrangement), errs[tracker.KeyWorkArrangement])
-	parts = append(parts, addPart{Select: &how})
-	return parts
+	return addPart{Text: &closes}
 }
 
 // addDrafted reports whether the form holds anything the Owner put there: a value that
@@ -210,9 +217,9 @@ func addDrafted(fields, fresh []tracker.Field, ad string) bool {
 	return false
 }
 
-// addCloses is GET /leads/add/closes?closes=…: the date as understood, drawn under the
+// echoCloses is GET /leads/add/closes?closes=…: the date as understood, drawn under the
 // field as it is typed.
-func (a *app) addCloses(w http.ResponseWriter, r *http.Request) {
+func (a *app) echoCloses(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", htmlType)
 	f := fieldByKey(a.addFieldsFrom(nil), tracker.KeyCloses)
 	if f.Echo != nil {
@@ -232,10 +239,11 @@ func fieldByKey(fields []tracker.Field, key tracker.FieldKey) tracker.Field {
 
 // addWebField is one internal/tracker field as the shared "field" part draws it, with the
 // refusal, if any, under the input.
+// It is never marked required: the line may hold the answer, and the server says what is missing.
 func addWebField(f tracker.Field, errMsg string) field {
 	return field{
 		ID: addFieldPrefix + string(f.Key), Name: string(f.Key), Label: f.Label, Value: f.Value,
-		Kind: addInputKind(f.Kind), Placeholder: f.Placeholder, Hint: f.Note, Required: f.Required, Error: errMsg,
+		Kind: addInputKind(f.Kind), Placeholder: f.Placeholder, Hint: f.Note, Error: errMsg,
 	}
 }
 
@@ -249,12 +257,8 @@ func addInputKind(k tracker.FieldKind) inputKind {
 
 // addWebSelect is one internal/tracker choice field as the shared "select" part draws it.
 func addWebSelect(f tracker.Field, errMsg string) selectBox {
-	options := make([]choice, len(f.Choices))
-	for i, c := range f.Choices {
-		options[i] = choice{Value: c.Value, Label: c.Label}
-	}
 	return selectBox{ID: addFieldPrefix + string(f.Key), Name: string(f.Key), Label: f.Label,
-		Options: options, Selected: f.Value, Error: errMsg}
+		Options: optionsOf(f), Selected: f.Value, Error: errMsg}
 }
 
 // addValue reads one posted answer, falling back to the default letter choice.
@@ -295,11 +299,13 @@ func addFieldErrors(fields []tracker.Field, value func(tracker.FieldKey) string)
 // failure is shown in plain words and the form goes on by hand.
 func (a *app) fetchAdd(w http.ResponseWriter, r *http.Request, t *template.Template) {
 	typed := addTypedValues(r)
+	line := r.FormValue(addLine)
+	a.takeLine(r, typed)
 	ad := r.FormValue(adField)
 	nonce, from := r.FormValue(addNonce), r.FormValue(addFrom)
 	fields := a.addFieldsFrom(typed)
 	if err := fieldByKey(fields, tracker.KeyURL).Check(typed[tracker.KeyURL]); err != nil {
-		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, errs: map[tracker.FieldKey]string{tracker.KeyURL: err.Error()}}, nonce, from))
+		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, line: line, ad: ad, errs: map[tracker.FieldKey]string{tracker.KeyURL: err.Error()}}, nonce, from))
 		return
 	}
 	// A saved URL warns before any request is made; ticking "This is
@@ -307,11 +313,11 @@ func (a *app) fetchAdd(w http.ResponseWriter, r *http.Request, t *template.Templ
 	if r.FormValue(addOverride) == "" {
 		saved, err := a.workspace.FindByURL(strings.TrimSpace(typed[tracker.KeyURL]))
 		if err != nil {
-			draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, dialog: err.Error()}, nonce, from))
+			draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, line: line, ad: ad, dialog: err.Error()}, nonce, from))
 			return
 		}
 		if len(saved) > 0 {
-			draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, warning: a.addWarningFor(saved)}, nonce, from))
+			draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, line: line, ad: ad, warning: a.addWarningFor(saved)}, nonce, from))
 			return
 		}
 	}
@@ -319,7 +325,7 @@ func (a *app) fetchAdd(w http.ResponseWriter, r *http.Request, t *template.Templ
 	defer cancel()
 	done := tracker.FetchAd(ctx, a.fetcher, a.workspace, strings.TrimSpace(typed[tracker.KeyURL]))
 	if done.Failed != "" {
-		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, fetchErr: done.Failed}, nonce, from))
+		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, line: line, ad: ad, fetchErr: done.Failed}, nonce, from))
 		return
 	}
 	filled := map[tracker.FieldKey]string{}
@@ -338,7 +344,7 @@ func (a *app) fetchAdd(w http.ResponseWriter, r *http.Request, t *template.Templ
 	if strings.TrimSpace(ad) == "" {
 		ad = done.JD
 	}
-	draw(w, t, "add-lead", a.buildAddView(addInput{typed: filled, ad: ad, signals: done.Signals}, nonce, from))
+	draw(w, t, "add-lead", a.buildAddView(addInput{typed: filled, line: line, ad: ad, signals: done.Signals}, nonce, from))
 }
 
 // createAdd is POST /leads/add: it checks the fields, warns on a Likely duplicate, adds a
@@ -347,12 +353,14 @@ func (a *app) fetchAdd(w http.ResponseWriter, r *http.Request, t *template.Templ
 // from Leads, selects the new Lead.
 func (a *app) createAdd(w http.ResponseWriter, r *http.Request, t *template.Template, submits *addSubmits) {
 	typed := addTypedValues(r)
+	line := r.FormValue(addLine)
+	a.takeLine(r, typed)
 	ad := r.FormValue(adField)
 	nonce, from := r.FormValue(addNonce), r.FormValue(addFrom)
 	fields := a.addFieldsFrom(typed)
-	value := addValue(r)
+	value := func(k tracker.FieldKey) string { return typed[k] }
 	if errs := addFieldErrors(fields, value); len(errs) > 0 {
-		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, errs: errs}, nonce, from))
+		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, line: line, ad: ad, errs: errs}, nonce, from))
 		return
 	}
 	answers := tracker.ReadAnswers(value, a.clock())
@@ -360,11 +368,11 @@ func (a *app) createAdd(w http.ResponseWriter, r *http.Request, t *template.Temp
 	if r.FormValue(addOverride) == "" {
 		matches, err := a.workspace.LikelyDuplicates(create.Company, "", create.Title, ad, create.URL)
 		if err != nil {
-			draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, dialog: err.Error()}, nonce, from))
+			draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, line: line, ad: ad, dialog: err.Error()}, nonce, from))
 			return
 		}
 		if len(matches) > 0 {
-			draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, warning: a.addWarningFor(matches)}, nonce, from))
+			draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, line: line, ad: ad, warning: a.addWarningFor(matches)}, nonce, from))
 			return
 		}
 	}
@@ -376,7 +384,7 @@ func (a *app) createAdd(w http.ResponseWriter, r *http.Request, t *template.Temp
 	folder, err := a.createLead(create)
 	if err != nil && !store.Made(err) {
 		submits.release(nonce)
-		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, dialog: err.Error()}, nonce, from))
+		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, line: line, ad: ad, dialog: err.Error()}, nonce, from))
 		return
 	}
 	// The folder exists now, so a jd.md failure is said in the feedback rather than
@@ -447,6 +455,11 @@ func addDisplay(create store.CreateFields) string {
 func (a *app) answerAdd(w http.ResponseWriter, t *template.Template, answer addAnswer, from, folder string) {
 	if addFromScreen(from) == leadsScreen.Path && folder != "" {
 		answer.Selection = a.addSelection(folder, from)
+	}
+	if addFromScreen(from) == todayScreen.Path && folder != "" {
+		if today, err := a.todayPage(true, false); err == nil {
+			answer.Today = &page{Screen: todayScreen, Data: today, OOB: true}
+		}
 	}
 	if folder != "" && answer.Selection == nil {
 		answer.Open = &link{Label: "Open on Leads", Href: a.path(leadsScreen.Path) + "?app=" + url.QueryEscape(a.id(folder))}

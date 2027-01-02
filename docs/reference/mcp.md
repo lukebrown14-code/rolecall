@@ -38,7 +38,7 @@ the Workspace is lost: calls under way end as cancelled ones do.
 ## Connecting a client
 
 The server is the only way an AI client works with a Workspace (ADR-0013). The Owner adds
-the server under **Settings → Connect your AI**, which the first-run summary links to.
+the server under **Settings → Connect your AI**, which the first page links to.
 It provides commands to add the MCP server from any folder and install the skill from the
 local Plugin. The server command names the open Workspace with `--dir`. See
 [Connect a Harness](../harnesses.md) for headless setup.
@@ -50,8 +50,8 @@ An unavailable record does not interfere with MCP requests.
 ### Opt-in Desktop handoff
 
 Set `ROLECALL_HANDOFF_ADAPTER` to the absolute path of an executable you trust before
-starting Desktop. Select an Application, open **Harness handoff** in its side rail,
-and choose a task. If the adapter is unavailable, the handoff page links back to the
+starting Desktop. Select an Application, choose **Send a task to your AI client** beside it,
+and pick a task. If the adapter is unavailable, that page links back to the
 Application and shows its ID for use with a manually connected Harness.
 
 #### Use the bundled Codex adapter

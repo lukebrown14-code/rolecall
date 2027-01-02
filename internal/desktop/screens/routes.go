@@ -243,7 +243,7 @@ func (a *app) routes() http.Handler {
 	r.post(backupPickPath, a.pickBackupFolder(settingsT))
 	r.post(settingsWorkspaceSwitchPath, a.switchWorkspace(settingsT))
 
-	a.helpRoutes(r, a.parse("templates/desk.html", "templates/help.html"))
+	a.helpRoutes(r, a.parse("templates/help.html"))
 
 	a.editorRoutes(r, partsT) // open one file of an Application in the Owner's Editor
 	downloadsT := a.parse("templates/downloads.html")

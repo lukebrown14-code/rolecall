@@ -3,6 +3,7 @@ package screens_test
 import (
 	"database/sql"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,9 +16,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
-// The empty and first-run states (internal/desktop/screens/empty.go). Wording is the design's
-// (design/states.html and the approved prototype), with plain "No …" headings for empty
-// views the design does not name.
+// The empty and first-run states (internal/desktop/screens/empty.go).
 
 // missing is a PATH lookup that finds nothing, counting how often it is asked.
 func missing(calls *int32) doctor.LookupPath {
@@ -48,20 +47,19 @@ func TestEmptyWorkspaceShowsTheFirstActionAndSetupSummary(t *testing.T) {
 	page := s.page("/today")
 
 	for _, want := range []string{
-		"No applications yet",
-		"Add your first role to get started.",
-		`<a class="link" href="` + s.base + `/profile">Open Profile</a>`,
-		`<button type="button" class="button-primary" hx-get="` + s.base + `/leads/add" hx-target="#dialog-body"`,
-		"Set up Rolecall",
+		"This page is blank. One role is enough to start it.",
+		"Write down a role you are looking at",
+		`hx-post="` + s.base + `/leads/add" hx-target="#dialog-body"`,
+		`<a class="button button-outline" href="` + s.base + `/profile">Add your details</a>`,
+		"What this computer still needs",
 		// Setup that is not done is a warning.
 		`<ul class="warning">`,
-		"Plugin path — Set plugin in /xdg/rolecall/config.toml or ROLECALL_PLUGIN",
+		"Plugin path: Set plugin in /xdg/rolecall/config.toml or ROLECALL_PLUGIN",
 		"MCP server",
-		// The one action for documents or a Sweep is to ask the AI client, with how to
-		// connect it (docs/reference/mcp.md and the doctor's MCP check).
-		`/settings?page=connect-ai-client">Connect your AI client</a>`,
+		// The one action for documents or a Sweep is to connect an AI client
+		// (docs/reference/mcp.md and the doctor's MCP check).
+		`/settings?page=connect-ai-client">How to connect</a>`,
 		doctor.MCPDocsURL,
-		"ask your AI client",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the empty Workspace page lacks %q", want)
@@ -96,12 +94,32 @@ func TestSetupSummaryRunsDoctorOnceAndNotWithoutApplications(t *testing.T) {
 	write(t, filepath.Join(busy, "jobs", "SWE", "acme", "meta.yml"), meta("Acme Example", "Lead", "closes: 2026-11-03"))
 	var busyCalls int32
 	b := emptyRun(t, busy, &busyCalls)
-	if page := b.page("/today"); strings.Contains(page, "Set up Rolecall") {
+	if page := b.page("/today"); strings.Contains(page, "What this computer still needs") {
 		t.Error("a Workspace with Applications shows the first-run summary")
 	}
 	if atomic.LoadInt32(&busyCalls) != 0 {
 		t.Errorf("doctor ran %d times without an empty Workspace", atomic.LoadInt32(&busyCalls))
 	}
+}
+
+// The first page's form adds the role and Today is drawn with it. A role refused opens the Add
+// dialog with what was typed.
+func TestTheFirstRoleIsAddedFromTheFirstPage(t *testing.T) {
+	t.Parallel()
+	r, cookie, _ := addServerAfter(t, "", nil)
+	s := signed{r, cookie}
+	form := between(t, s.get("/today", ""), `<form class="first-add"`, "</form>")
+	sent := url.Values{"company": {"Fern Systems"}, "closes": {"soonish"}}
+	for _, name := range []string{"nonce", "from", "track"} {
+		sent.Set(name, hiddenValue(t, form, name))
+	}
+	says(t, s.form(s.base+"/leads/add", sent), "Fern Systems", `id="add-title"`, `aria-invalid="true"`, "soonish")
+	sent.Set("title", "Platform engineer")
+	sent.Set("closes", "")
+	added := s.form(s.base+"/leads/add", sent)
+	says(t, added, `<div id="today"`, `hx-swap-oob="true"`, "Leads to decide", "Fern Systems")
+	silent(t, added, "This page is blank")
+	silent(t, s.get("/today", ""), "This page is blank")
 }
 
 // Each empty view says why and offers a next action.
@@ -184,7 +202,7 @@ func TestSetupSummaryIsDismissibleWithoutAConfigKey(t *testing.T) {
 	var calls int32
 	s := emptyRun(t, root, &calls)
 	page := s.page("/today")
-	if !strings.Contains(page, `<details class="setup-summary">`) {
+	if !strings.Contains(page, `<details class="setup-summary fold-line" id="setup-summary">`) {
 		t.Error("optional setup should start collapsed")
 	}
 	if strings.Contains(page, "first_run") || strings.Contains(page, "dismissed") {

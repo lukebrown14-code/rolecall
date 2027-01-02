@@ -39,19 +39,21 @@ func TestAddShowsLocationWorkArrangementAndCoverLetter(t *testing.T) {
 			t.Errorf("the Add dialog lacks %q", want)
 		}
 	}
-	// The two sit in the Role fieldset, after the closing date, as the design draws them.
-	role := page[strings.Index(page, "<legend>Role</legend>"):strings.Index(page, "</fieldset>")]
-	order := []string{`name="track"`, `name="fit"`, `name="closes"`, `name="location"`, `name="work_arrangement"`}
-	last := -1
-	for _, name := range order {
-		at := strings.Index(role, name)
-		if at <= last {
-			t.Errorf("%s is out of order in the Role fieldset", name)
-		}
-		last = at
+	// Most Leads need none of these, so they wait behind "More details", closed.
+	at := strings.Index(page, `<details class="dialog-more fold-line" id="add-more">`)
+	if at < 0 {
+		t.Fatal("the Add dialog has no closed More details")
 	}
-	if strings.Contains(role, `name="cover_letter_requirement"`) {
-		t.Errorf("Cover letter requirement is in the Role fieldset; the design puts it under the description")
+	before, more := page[:at], page[at:]
+	for _, name := range []string{`name="location"`, `name="work_arrangement"`, `name="fit"`, `name="cover_letter_requirement"`, `name="jd"`} {
+		if !strings.Contains(more, name) || strings.Contains(before, name) {
+			t.Errorf("%s is not under More details", name)
+		}
+	}
+	for _, name := range []string{`name="line"`, `name="company"`, `name="title"`, `name="closes"`, `name="track"`} {
+		if !strings.Contains(before, name) {
+			t.Errorf("%s is not in sight when the dialog opens", name)
+		}
 	}
 }
 

@@ -292,7 +292,7 @@ The design in which Rolecall has no AI of its own. The Owner's Harness does all 
 _Avoid_: built-in AI, AI integration
 
 **Harness**:
-The AI coding tool the Owner already uses (Claude Code, Codex, Gemini CLI, opencode…). It does all AI work using the Owner's own credentials and model. First-run copy explains it in those words: "connect a Harness, the AI coding tool you already use".
+The AI coding tool the Owner already uses (Claude Code, Codex, Gemini CLI, opencode…). It does all AI work using the Owner's own credentials and model. The Desktop app calls it "your AI client"; Harness is the word in the docs and the code.
 _Avoid_: provider (for the harness), AI connection
 
 **MCP server**:

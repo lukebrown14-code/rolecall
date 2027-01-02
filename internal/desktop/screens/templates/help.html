@@ -1,43 +1,20 @@
-{{- /* Help (DESIGN.md, "Secondary workspaces"; design/COVERAGE.md, "Help and commands"): It draws where things are,
-   rolecall's own words and the marks the Desktop app draws. It reads nothing and writes
-   nothing, so it takes no Rescan. The words and glyphs come from help.go's tables, never
-   from this file. */ -}}
-
+{{- /* Help: lists of things to look up. Every word comes from help.go. It reads nothing, so it
+   takes no Rescan. */ -}}
 {{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/help.css"}}">{{end}}
-
-{{define "desk"}}
-<div class="desk">
-{{template "help-topics"}}
-<div class="desk-sheet help-sheet">{{template "help-main" .Data}}</div>
+{{define "content"}}
+<div class="desk-page">
+<header class="desk-head"><h1>{{.Screen.Name}}</h1></header>
+<div class="desk-scroll">
+<div class="help">
+{{- range .Data}}
+<section>
+<h2>{{.Heading}}</h2>
+<dl>
+{{- range .Terms}}<div><dt>{{.Word}}</dt><dd>{{.Meaning}}</dd></div>{{end}}
+</dl>
+</section>
+{{- end}}
 </div>
-{{end}}
-
-{{- /* help-main (*helpPage): where things are, the Words block and the glyphs. */}}
-{{define "help-main"}}
-<div class="sub" id="where"><h2>Where things are</h2></div>
-<dl class="help-terms help-tips">
-{{- range .Where}}<div class="help-term"><dt>{{.Word}}</dt><dd>{{.Meaning}}</dd></div>{{end}}
-</dl>
-<div class="sub" id="words"><h2>Words</h2></div>
-<dl class="help-terms">
-{{- range .Words}}<div class="help-term"><dt>{{.Word}}</dt><dd>{{.Meaning}}</dd></div>{{end}}
-</dl>
-<div class="sub" id="glyphs"><h2>Glyphs</h2></div>
-<dl class="help-terms">
-{{- range .Glyphs}}<div class="help-term"><dt class="help-mark">{{.Mark}}</dt><dd>{{.Meaning}}</dd></div>{{end}}
-</dl>
-<div class="sub" id="meters"><h2>Document meters</h2></div>
-<dl class="help-terms help-meters">
-{{- range .Meters}}<div class="help-term"><dt>{{template "meter" .Meter}}</dt><dd>{{.Meaning}}</dd></div>{{end}}
-</dl>
-{{end}}
-
-{{- /* Jump links keep topics reachable as the Help page grows. */}}
-{{define "help-topics"}}
-<nav class="directory" aria-label="Help topics">
-<a href="#where">Where things are</a>
-<a href="#words">Words</a>
-<a href="#glyphs">Glyphs</a>
-<a href="#meters">Document meters</a>
-</nav>
+</div>
+</div>
 {{end}}

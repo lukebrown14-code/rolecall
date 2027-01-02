@@ -173,7 +173,7 @@ func fieldDateRule(notReal, help string, now func() time.Time, read func(string,
 			if !exists {
 				return errors.New(notReal)
 			}
-			return errors.New(help)
+			return errors.New("Not a date. Try one of these: " + help)
 		}
 		return nil
 	}

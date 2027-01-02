@@ -36,7 +36,7 @@ func TestUpdatesRequireConsentOrManualCheck(t *testing.T) {
 	}}
 	s := settingsStart(t, screens.WithMachine(machine), screens.WithUpdates("v1.1.0", releases.URL+"/releases/latest"))
 	serveUpdateTest(t, s)
-	for _, want := range []string{"GitHub will see your internet address", "No Profile or Application data is sent"} {
+	for _, want := range []string{"GitHub will see your internet address", "Nothing about you or your applications is sent"} {
 		if !strings.Contains(s.get("/today"), want) {
 			t.Errorf("first run is missing %q", want)
 		}

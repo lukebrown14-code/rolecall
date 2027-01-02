@@ -4,8 +4,8 @@
 <legend class="visually-hidden">New Status</legend>
 {{- range .Targets.Likely}}{{template "move-option" .}}{{if and .Checked (eq $.Focus "target")}} autofocus{{end}}{{template "move-option-end" .}}{{end}}
 {{- with .Targets.Other}}
-<details id="move-other"{{if $.Targets.OtherOpen}} open{{end}}>
-<summary>Another Status</summary>
+<details class="dialog-more fold-line" id="move-other"{{if $.Targets.OtherOpen}} open{{end}}>
+<summary>{{template "icon-chevron"}}Another Status</summary>
 {{- range .}}{{template "move-option" .}}{{if and .Checked (eq $.Focus "target")}} autofocus{{end}}{{template "move-option-end" .}}{{end}}
 </details>
 {{- end}}

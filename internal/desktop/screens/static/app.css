@@ -180,62 +180,10 @@
 @media (prefers-reduced-motion: reduce) { :root { --quick: 0ms; --settle: 0ms; --draw: 0ms; } }
 /* tokens:end */
 
-/* Names the screens not yet rebuilt still use, mostly as the new tokens under their old
-   names. Each step of the redesign takes some away, and the last removes this block. */
-/* legacy:begin */
-:root {
-  --index: var(--paper);
-  --gray: var(--ink-3);
-  --line: var(--rule);
-  --blue: var(--act);
-  --focus: var(--act);
-  --link: var(--act);
-  --action: var(--act);
-  --selection: var(--sunk);
-  --on-selection: var(--ink);
-  --selection-muted: var(--ink-2);
-  --selection-edge: var(--edge);
-  --feedback: var(--ink);
-  --interview: var(--talk);
-  --preparing: var(--prep);
-  --neutral: var(--aside);
-  --sent-wash: var(--sunk);
-  --interview-wash: var(--sunk);
-  --offer-wash: var(--sunk);
-  --neutral-wash: var(--sunk);
-  --preparing-wash: var(--sunk);
-  --mark-ink: var(--ink-2);
-  --mark-paper: var(--paper);
-  --mark-sand: var(--sunk);
-  --mark-earth: var(--ink-2);
-  --mark-sage: var(--sunk);
-  --mark-mint: var(--sunk);
-  --mark-iris: var(--sunk);
-  --overlay-shadow: var(--float);
-  --sheet-shadow: none;
-  --backdrop: rgb(24 30 22 / .45);
-  --reading: 1.0625rem;
-  --small: .8125rem;
-  --space: 1rem;
-  --control-shadow: none;
-  --unit: .25rem;
-  --hair: 1px;
-  --divider: 1px;
-  --ring: 2px;
-  --target: 24px;
-  --icon: 1.0625rem;
-  --radius-small: var(--r);
-  --radius-control: var(--r);
-  --radius-row: var(--r);
-  --radius-sheet: var(--r-l);
-  --row-y: .68rem;
-  --motion: 140ms;
-  --desk-width: var(--page-max);
-  --directory: 12rem;
+/* Larger text, chosen in Settings. Every size is in rem, so all of it grows. */
+:root.large {
+  font-size: 120%;
 }
-:root.large {font-size:120%}
-@media(prefers-reduced-motion:reduce){:root{--motion:0s}}
-/* legacy:end */
 
 @font-face {
   font-family: 'Literata';
@@ -322,14 +270,14 @@ h3 {
 }
 
 a {
-  color: var(--link);
+  color: var(--act);
   text-underline-offset: 3px;
 }
 
 svg {
   flex: none;
-  width: var(--icon);
-  height: var(--icon);
+  width: 1.0625rem;
+  height: 1.0625rem;
 }
 
 section {
@@ -347,7 +295,7 @@ code {
 }
 
 :focus-visible {
-  outline: var(--ring) solid var(--focus);
+  outline: 2px solid var(--act);
   outline-offset: 2px;
   border-radius: 3px;
 }
@@ -379,11 +327,11 @@ code {
 /* Text */
 
 small, .muted {
-  color: var(--gray);
+  color: var(--ink-3);
 }
 
 small, .small, summary {
-  font-size: var(--small);
+  font-size: .8125rem;
 }
 
 sup, .mono {
@@ -391,21 +339,8 @@ sup, .mono {
   font-variant-numeric: tabular-nums;
 }
 
-.caps {
-  font: bold .76rem var(--mono);
-  letter-spacing: .07em;
-  text-transform: uppercase;
-}
-
 .error-text {
   color: var(--red);
-}
-
-.copy {
-  max-width: 61ch;
-  font: 1.2rem/1.4 var(--serif);
-  white-space: pre-line;
-  overflow-wrap: anywhere;
 }
 
 .note {
@@ -418,7 +353,7 @@ sup, .mono {
 /* Rendered Workspace Markdown. Its element also carries hx-disable (README.md). */
 .prose {
   max-width: var(--measure);
-  font: var(--reading)/1.47 var(--serif);
+  font: 1.0625rem/1.47 var(--serif);
   overflow-wrap: anywhere;
 }
 
@@ -455,20 +390,20 @@ sup, .mono {
 .prose blockquote {
   margin: 1em 0;
   padding-left: 1em;
-  border-left: 3px solid var(--selection);
+  border-left: 3px solid var(--sunk);
   font-style: italic;
 }
 
 .prose code {
   padding: .1em .25em;
-  background: var(--index);
+  background: var(--sunk);
   font: .9rem var(--mono);
 }
 
 .prose pre {
   padding: .75rem;
   overflow: auto;
-  background: var(--index);
+  background: var(--sunk);
 }
 
 /* A wide table scrolls by itself, so wrap it in this. */
@@ -488,7 +423,7 @@ sup, .mono {
   /* Words stay whole: the table scrolls instead. */
   overflow-wrap: break-word;
   padding: .5rem;
-  border-bottom: var(--hair) solid var(--line);
+  border-bottom: 1px solid var(--rule);
 }
 
 /* Layout helpers */
@@ -497,10 +432,6 @@ sup, .mono {
   display: flex;
   align-items: center;
   gap: .75em;
-}
-
-.cluster-between {
-  justify-content: space-between;
 }
 
 .cluster-wrap {
@@ -520,17 +451,17 @@ sup, .mono {
   gap: 1em;
   margin: 1.4rem 0 .68rem;
   padding-top: 1rem;
-  border-top: var(--hair) solid var(--line);
+  border-top: 1px solid var(--rule);
 }
 
 .sub h2 {
-  font-style: italic;
+  font: var(--type-section);
 }
 
 .warning {
   margin-top: .85rem;
   padding-left: .8rem;
-  border-left: 4px solid var(--selection);
+  border-left: 3px solid var(--edge);
 }
 
 .notice {
@@ -567,13 +498,13 @@ button, select, summary {
 }
 
 button, .button {
-  border-radius: var(--radius-small);
+  border-radius: var(--r);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: .52em;
-  min-width: var(--target);
-  min-height: max(var(--target), var(--control-s));
+  min-width: 1.5rem;
+  min-height: max(1.5rem, var(--control-s));
   padding: 0 var(--s-2);
   font: var(--type-label);
   cursor: pointer;
@@ -751,13 +682,13 @@ button:disabled {
 
 /* A text link, on an <a> or a <button>. */
 .link {
-  min-width: var(--target);
-  min-height: var(--target);
+  min-width: 1.5rem;
+  min-height: 1.5rem;
   padding: 0 .1em;
   color: inherit;
   font-weight: 500;
   text-decoration: underline;
-  text-decoration-color: var(--gray);
+  text-decoration-color: var(--ink-3);
   text-underline-offset: 4px;
 }
 
@@ -768,7 +699,7 @@ a.link {
 }
 
 summary {
-  min-height: var(--target);
+  min-height: 1.5rem;
   padding: .75rem 0;
 }
 
@@ -954,6 +885,23 @@ body {
   background: var(--spine-hover);
 }
 
+/* A task the AI client has, and where it has got to. */
+.task {
+  padding: var(--s-2) var(--s-3) 0;
+  border-top: 1px solid var(--spine-rule);
+  font: var(--type-meta);
+  overflow-wrap: anywhere;
+}
+
+.task :is(a, .text-btn) {
+  color: inherit;
+}
+
+.task .text-btn {
+  width: auto;
+  margin: 0;
+}
+
 .undo-last small {
   display: -webkit-box;
   overflow: hidden;
@@ -1039,12 +987,6 @@ body {
   }
 }
 
-.handoff-status:not([hidden]) {
-  padding: .45rem var(--pad);
-  border-bottom: var(--divider) solid;
-  overflow-wrap: anywhere;
-}
-
 /* A short set of choices that save at once. One of several is joined up; any of several has a
    box to tick. */
 .choices {
@@ -1116,16 +1058,110 @@ body {
   z-index: 1;
 }
 
-.update-notice {
-  padding: .5rem var(--pad);
-}
-
-.update-notice > form {
-  margin-top: .35rem;
-}
-
-.first-backup code {
+/* News that stays until it is put away: a band of ink across the page, one at a time. */
+.band {
+  display: flex;
+  align-items: start;
+  gap: var(--s-3);
+  max-height: 60vh;
+  padding: var(--s-2) var(--pad);
+  overflow: auto;
+  color: var(--paper);
+  background: var(--ink);
   overflow-wrap: anywhere;
+}
+
+.band ~ :is(.band, #update-notice) {
+  display: none;
+}
+
+.band > svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-top: .375rem;
+}
+
+.band > :is(div, p) {
+  flex: 1;
+  min-width: 0;
+  max-width: 72ch;
+  padding-block: var(--s-1);
+}
+
+.band a {
+  color: inherit;
+}
+
+.band > form, .band > button {
+  margin-left: auto;
+}
+
+.band button {
+  border: 1px solid currentColor;
+  color: inherit;
+}
+
+.band button:hover {
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.band :focus-visible {
+  outline-color: var(--hi);
+}
+
+.exact-files {
+  margin-top: var(--s-1);
+}
+
+.fold-line > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 0;
+  font: var(--type-label);
+  list-style: none;
+}
+
+.fold-line > summary:hover {
+  color: inherit;
+  background: none;
+  text-decoration: underline;
+}
+
+.fold-line > summary svg {
+  width: .75rem;
+  height: .75rem;
+  rotate: -90deg;
+}
+
+.fold-line[open] > summary svg {
+  rotate: 0deg;
+}
+
+.exact-files :is(p, ul) {
+  margin: var(--s-2) 0;
+}
+
+/* Asked once: on the first page as part of it, elsewhere as a strip above it. */
+.update-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-5);
+  padding: var(--s-2) var(--pad);
+  border-bottom: 1px solid var(--rule);
+  background: var(--sunk);
+}
+
+.update-ask form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.update-ask button {
+  min-height: var(--control-s);
 }
 
 /* Text that names files. Two spaces in a name stay two: with one it would be another's. */
@@ -1138,6 +1174,51 @@ body {
 
 /* The frames. <main> fills the page beside the spine; each pane scrolls by itself. */
 
+/* A list's Filter, and Search. The page says how wide. */
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: var(--control);
+  padding: 0 var(--s-2);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  background: var(--sheet);
+}
+
+.search-field:focus-within {
+  border-color: var(--act);
+  outline: 1px solid var(--act);
+}
+
+.search-field svg {
+  width: 1rem;
+  height: 1rem;
+  color: var(--ink-3);
+}
+
+.search-field label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.search-field input {
+  flex: 1;
+  width: 10px;
+  min-width: 0;
+}
+
+.search-field input:focus-visible {
+  outline: none;
+}
+
+.search-field input::placeholder {
+  color: var(--ink-3);
+}
+
 main {
   display: flex;
   flex: 1;
@@ -1148,61 +1229,6 @@ main:focus {
   outline: none;
 }
 
-.search-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 2.55em;
-  border-bottom: 1px solid var(--gray);
-}
-
-.search-field:focus-within {
-  border-color: var(--blue);
-}
-
-.search-field svg {
-  width: 1rem;
-  height: 1rem;
-  color: var(--gray);
-}
-
-.search-field label {
-  font-size: .88rem;
-}
-
-.search-field input {
-  flex: 1;
-  width: 10px;
-  min-width: 0;
-}
-
-.search-field input::placeholder {
-  color: var(--gray);
-}
-
-.rail h2 {
-  margin-top: .4rem;
-}
-
-.rail h3 {
-  font-size: 1.1rem;
-}
-
-.rail .button-primary {
-  margin-top: 1rem;
-}
-
-.rail details {
-  margin: .75em 0;
-  border-top: var(--hair) solid var(--line);
-}
-
-.rail summary {
-  font-weight: bold;
-  line-height: 1.5;
-}
-
-/* Secondary workspaces: Stats, Profile and Settings use the whole width. */
 /* The margin: when or what on the left, a double line, and the rest on the right. */
 .led {
   display: grid;
@@ -1243,25 +1269,6 @@ main:focus {
   flex: 1;
   min-width: 0;
   overflow: auto;
-}
-
-.workspace-scroll {
-  background: var(--index);
-}
-
-.workspace {
-  max-width: var(--desk-width);
-  margin: auto;
-  padding: 1.6rem var(--pad) 4rem;
-  overflow-wrap: anywhere;
-}
-
-.workspace .desk-head {
-  margin-bottom: 1.15rem;
-}
-
-.workspace > p {
-  margin-block: .8rem;
 }
 
 /* Settings, Profile and Help: a fixed head, then a directory beside the page open. */
@@ -1463,33 +1470,8 @@ main:focus {
 }
 
 /* A label, its value and a local action. */
-.fact {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto;
-  gap: .7rem;
-  align-items: baseline;
-  padding: .8rem 0;
-  border-bottom: 1px solid var(--line);
-  overflow-wrap: anywhere;
-}
-
-.fact > div {
-  min-width: 0;
-}
 
 /* Fields under a list of facts start their own block. */
-.fact + :not(.fact, .sub) {
-  margin-top: 1rem;
-}
-
-.fact small, .origin {
-  display: block;
-  margin-top: .4rem;
-}
-
-.desk .rail p {
-  margin-block: .8rem;
-}
 
 /* Fields */
 
@@ -1507,7 +1489,7 @@ label, legend {
   width: 100%;
   min-width: 0;
   padding: .53rem .65rem;
-  border-radius: var(--radius-control);
+  border-radius: var(--r);
   border: 1px solid var(--edge);
   background: var(--sheet);
   font: var(--type-body);
@@ -1526,7 +1508,7 @@ input, textarea {
 }
 
 .field-hint, .field .error-text {
-  font-size: var(--small);
+  font-size: .8125rem;
 }
 
 /* Related fields, side by side. */
@@ -1542,7 +1524,7 @@ fieldset {
   margin: 1rem 0 0;
   padding: .65rem 0 0;
   border: 0;
-  border-top: var(--hair) solid var(--line);
+  border-top: 1px solid var(--rule);
 }
 
 legend {
@@ -1552,7 +1534,7 @@ legend {
 input:is([type="radio"], [type="checkbox"]) {
   width: 1rem;
   height: 1rem;
-  accent-color: var(--blue);
+  accent-color: var(--act);
 }
 
 /* A checkbox or radio with its words. */
@@ -1566,7 +1548,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .pick:has(:checked) {
-  background: var(--line);
+  background: var(--rule);
 }
 
 /* One choice in a list of them, or one line of a history. */
@@ -1577,81 +1559,28 @@ input:is([type="radio"], [type="checkbox"]) {
   gap: .75rem;
   width: 100%;
   padding: .82rem .5rem;
-  border-bottom: var(--hair) solid var(--line);
+  border-bottom: 1px solid var(--rule);
   overflow-wrap: anywhere;
 }
 
 .option:has(input:checked) {
-  border-radius: var(--radius-control);
-  color: var(--on-selection);
-  background: var(--selection);
+  border-radius: var(--r);
+  color: var(--ink);
+  background: var(--sunk);
 }
 
 .option input {
   margin-right: .8rem;
-  accent-color: var(--on-selection);
+  accent-color: var(--ink);
 }
 
 .option:has(input:checked) input:focus-visible {
-  outline-color: var(--on-selection);
+  outline-color: var(--ink);
 }
 
 /* Segmented meter: done of total, one slanted segment each. */
-.meter {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.meter i {
-  display: block;
-  width: 10px;
-  height: 13px;
-  border: 1px solid var(--gray);
-  transform: skew(-14deg);
-}
-
-.meter i:nth-child(3) {
-  margin-left: 3px;
-}
-
-.meter .filled {
-  border-color: currentColor;
-  background: currentColor;
-}
-
-.meter b {
-  min-width: 3ch;
-  margin-left: 10px;
-  font: 400 .8rem var(--mono);
-}
 
 /* Report strip: a label and a count beside equal segments of one total. */
-.report-row {
-  display: grid;
-  grid-template-columns: 7rem minmax(0, 1fr) 2rem;
-  gap: .65rem;
-  align-items: center;
-  margin-bottom: .65rem;
-}
-
-.strip {
-  display: flex;
-  gap: 3px;
-  height: 1.4rem;
-  overflow: hidden;
-}
-
-.strip i {
-  flex: 1;
-  background: var(--blue);
-  transform: skew(-14deg);
-}
-
-.strip .off {
-  border: var(--hair) solid var(--line);
-  background: var(--index);
-}
 
 /* Dialog */
 .dialog {
@@ -1659,15 +1588,16 @@ input:is([type="radio"], [type="checkbox"]) {
   max-width: 95vw;
   max-height: 92dvh;
   padding: 0;
-  border-radius: var(--radius-sheet);
-  border: 1px solid var(--edge);
-  box-shadow: var(--overlay-shadow);
+  border-radius: var(--r-l);
+  border: 0;
+  box-shadow: var(--float);
   color: inherit;
-  background: var(--paper);
+  background: var(--sheet);
 }
 
 .dialog::backdrop {
-  background: var(--backdrop);
+  background: var(--spine);
+  opacity: .48;
 }
 
 .dialog:has(.prose) {
@@ -1675,17 +1605,16 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .dialog-body > * {
-  padding: 1.6rem clamp(1rem, 4vw, 2rem) 2rem;
+  padding: var(--s-4) var(--s-5) var(--s-5);
 }
 
 .dialog-head {
   display: flex;
   justify-content: space-between;
-  align-items: start;
-  gap: .75em;
-  margin-bottom: 1.35rem;
-  padding-bottom: .95rem;
-  border-bottom: var(--hair) solid var(--line);
+  align-items: center;
+  gap: var(--s-4);
+  margin-bottom: var(--s-4);
+  margin-right: calc(-1 * var(--s-2));
 }
 
 .dialog-head h2 {
@@ -1703,23 +1632,43 @@ input:is([type="radio"], [type="checkbox"]) {
   flex: none;
 }
 
+.dialog-more > .field {
+  margin-top: var(--s-4);
+}
+
+.dialog-more > summary {
+  display: flex;
+  margin-bottom: var(--s-3);
+  color: var(--act);
+}
+
 .dialog-end {
   display: flex;
   flex-wrap: wrap;
   justify-content: end;
   align-items: center;
-  gap: 1rem;
-  margin-top: 1.45rem;
+  gap: var(--s-2);
+  margin-top: var(--s-4);
+}
+
+/* The decision sits on its own strip along the foot of the dialog. */
+.dialog-body :is(form, div):not(.dialog-discard) > .dialog-end {
+  position: sticky;
+  bottom: 0;
+  margin: var(--s-5) calc(-1 * var(--s-5)) calc(-1 * var(--s-5));
+  padding: var(--s-3) var(--s-5);
+  border-top: 1px solid var(--rule);
+  background: var(--sunk);
 }
 
 .dialog-discard {
-  border-radius: var(--radius-control);
+  border-radius: var(--r);
   position: sticky;
   bottom: 0;
-  margin-top: 1rem;
+  margin-block: var(--s-4);
   padding: 1rem;
   border: 1px solid var(--ink);
-  background: var(--index);
+  background: var(--sunk);
 }
 
 .dialog-discard:not([hidden]) + .dialog-end {
@@ -1731,7 +1680,7 @@ input:is([type="radio"], [type="checkbox"]) {
   display: flex;
   flex-direction: column;
   max-height: calc(92dvh - 2px);
-  padding: 1.25rem clamp(1rem, 4vw, 2rem) 1rem;
+  padding-bottom: 0;
 }
 
 :is(.add-form, .edit-form) > .stack {
@@ -1743,13 +1692,88 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 :is(.add-form, .edit-form) > .dialog-head {
-  margin-bottom: .6rem;
+  margin-bottom: var(--s-2);
 }
 
-:is(.add-form, .edit-form) > .dialog-end {
-  margin-top: .5rem;
-  padding-top: .75rem;
-  border-top: var(--hair) solid var(--line);
+.dialog-body > :is(.add-form, .edit-form) > .dialog-end {
+  flex: none;
+  margin-top: var(--s-2);
+  margin-bottom: 0;
+}
+
+/* The fields of a small dialog, opened from any page. */
+.form-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-4) var(--s-3);
+}
+
+.form-fields > :not(.half) {
+  grid-column: 1 / -1;
+}
+
+.record-form .form-fields {
+  margin: var(--s-3) 0 var(--s-4);
+}
+
+.record-form .log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.field label .muted {
+  font-weight: 400;
+}
+
+.clash:not(:empty) {
+  color: var(--red);
+}
+
+.dialog-remove {
+  margin-right: auto;
+  color: var(--red);
+}
+
+.dialog:has(.record-form.wide) {
+  width: 46rem;
+}
+
+/* The files of one record, and the versions of one file. */
+.dialog .inventory > h3 {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--s-2);
+  margin-top: var(--s-5);
+  padding-bottom: var(--s-2);
+  border-bottom: 1px solid var(--ink);
+  font: var(--type-label);
+}
+
+.inventory-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s-1) var(--s-4);
+  padding: var(--s-2) 0;
+  border-bottom: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+
+.inventory-row > :is(.cluster, .link) {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.inventory pre {
+  margin: var(--s-3) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.inventory > .cluster {
+  margin-top: var(--s-2);
 }
 
 /* Feedback: inverse, above the bottom edge. It leaves after 4.5 seconds, unless the pointer
@@ -1765,15 +1789,15 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .feedback-box {
-  border-radius: var(--radius-row);
-  box-shadow: var(--overlay-shadow);
+  border-radius: var(--r);
+  box-shadow: var(--float);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: .4rem var(--space);
+  gap: .4rem var(--s-4);
   padding: .65em 1em;
   color: var(--paper);
-  background: var(--feedback);
+  background: var(--ink);
   animation: feedback-leave 0s linear 4.5s forwards;
 }
 
@@ -1788,8 +1812,8 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .feedback-box button:hover {
-  color: var(--on-selection);
-  background: var(--selection);
+  color: var(--ink);
+  background: var(--sunk);
 }
 
 /* Where a moved record went: a link in the message, in the message's own colour. */
@@ -1812,7 +1836,6 @@ input:is([type="radio"], [type="checkbox"]) {
 /* Empty and error states */
 .state {
   max-width: 62rem;
-  margin: auto;
   padding: 2rem var(--pad) 3rem;
   overflow-wrap: anywhere;
 }
@@ -1824,39 +1847,53 @@ input:is([type="radio"], [type="checkbox"]) {
 .state-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space);
+  gap: var(--s-4);
 }
 
-.scroll:has(> .recovery) {
-  background: var(--index);
-  padding: clamp(.75rem, 3vw, 2rem);
-}
-
+/* No Workspace to open: what happened, and the ways on. */
 .recovery {
-  background: var(--paper);
-  border-radius: var(--radius-sheet);
-  box-shadow: var(--sheet-shadow);
-  max-width: 44rem;
+  max-width: 40rem;
+  padding: 12vh var(--pad) var(--s-6);
+  overflow-wrap: anywhere;
+}
+
+.recovery h1 {
+  margin-bottom: var(--s-4);
+}
+
+.recovery p {
+  margin-bottom: var(--s-2);
 }
 
 .recovery-actions {
-  align-items: center;
-  margin-top: 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: var(--s-4) 0;
 }
 
-.recovery-error:empty {
-  margin-top: 0;
+.handoff {
+  display: grid;
+  gap: var(--s-4);
+  max-width: 40rem;
+  padding: var(--s-5) var(--pad) var(--s-7);
+}
+
+.handoff form {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-4);
+}
+
+.handoff .field {
+  width: 20rem;
+  max-width: 100%;
 }
 
 /* Widths count the spine, so each is the design's own plus the spine beside it. */
 
 /* Compact, through 98.5rem */
 @media (max-width: 98.5rem) {
-
-  .copy {
-    font-size: 1.14rem;
-    line-height: 1.37;
-  }
 
   .note {
     font-size: 1.1rem;
@@ -1877,24 +1914,12 @@ input:is([type="radio"], [type="checkbox"]) {
 /* Narrow, through 64.25rem: the queue or the record, whole, with a strip to switch. */
 @media (max-width: 64.25rem) {
 
-  .state, .workspace {
+  .state {
     padding: 1rem;
   }
 
   .field-grid {
     grid-template-columns: 1fr;
-  }
-
-  .fact {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .fact > :last-child {
-    justify-self: start;
-  }
-
-  .report-row {
-    grid-template-columns: 6.4rem minmax(0, 1fr) 2rem;
   }
 }
 
@@ -1930,13 +1955,6 @@ input:is([type="radio"], [type="checkbox"]) {
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-
-  .meter i {
-    transition: transform var(--motion);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   :is(button, .button):active {
     translate: none;
@@ -1967,13 +1985,8 @@ input:is([type="radio"], [type="checkbox"]) {
     border: 1px solid CanvasText;
   }
 
-  .strip i:not(.off), .meter .filled {
-    background: Highlight;
-    forced-color-adjust: none;
-  }
-
   :focus-visible {
-    outline: var(--ring) solid Highlight !important;
+    outline: 2px solid Highlight !important;
     outline-offset: -3px !important;
   }
 }
@@ -1984,17 +1997,28 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 /* The Add dialog (templates/lists/add.html). */
-.add-fetch {
+.add-line {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .25rem var(--space);
+  gap: var(--s-2);
+}
+
+.add-line input {
+  flex: 1;
+}
+
+.add-line button {
+  flex: none;
+}
+
+.add-line [hidden] {
+  display: none;
 }
 
 /* htmx marks the status while the fetch is in flight; it is out of sight otherwise. */
 .add-fetching {
   display: none;
-  color: var(--gray);
+  color: var(--ink-3);
+  font: var(--type-meta);
 }
 
 .add-fetching.htmx-request {
@@ -2002,17 +2026,8 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 /* The date as understood, as Edit's echo is, in the field's own colour. */
-.add-form .add-echo {
+.add-form .add-echo:not(:empty) {
   font-weight: 600;
-}
-
-/* Keep the date and its examples together. */
-.add-form .field-grid > .add-closes {
-  grid-column: 1 / -1;
-}
-
-.add-form .add-closes input {
-  text-overflow: ellipsis;
 }
 
 .feedback-box a.link {
@@ -2023,26 +2038,9 @@ input:is([type="radio"], [type="checkbox"]) {
 /* Settings rows line up. The last column was `auto`, so each row sized it to its own
    buttons and slid its value column with it. A fixed track gives every row of a group the
    same columns; the narrow window keeps its two-column layout above. */
-@media (min-width: 64.26rem) {
-  .fact {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 14rem);
-  }
-}
 
 [data-rolecall-reminders]:empty {
   display: none;
-}
-
-.search-field input:focus-visible {
-  outline: none;
-}
-
-[data-focus-entry] .search-field label {
-  position: absolute;
-  clip-path: inset(50%);
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
 }
 
 /* Update controls share the shell's surfaces and sit above the work area. */
@@ -2059,8 +2057,8 @@ input:is([type="radio"], [type="checkbox"]) {
   max-height: calc(100dvh - 2 * min(1rem, 4vh));
   background: var(--paper);
   border: 1px solid var(--edge);
-  border-radius: var(--radius-sheet);
-  box-shadow: var(--overlay-shadow);
+  border-radius: var(--r-l);
+  box-shadow: var(--float);
   overflow-wrap: anywhere;
 }
 
@@ -2096,7 +2094,7 @@ input:is([type="radio"], [type="checkbox"]) {
   margin-bottom: .35rem;
   padding: .05rem .4rem;
   border: 1px solid currentColor;
-  border-radius: var(--radius-control);
+  border-radius: var(--r);
   color: var(--red);
   font-size: .8rem;
   font-weight: 700;
@@ -2113,11 +2111,11 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .update-card > header {
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--rule);
 }
 
 .update-card > footer {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--rule);
 }
 
 .update-card-notes {
@@ -2136,7 +2134,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .update-version h3 small {
-  color: var(--gray);
+  color: var(--ink-3);
   font-weight: 400;
 }
 
@@ -2156,9 +2154,9 @@ input:is([type="radio"], [type="checkbox"]) {
   gap: .6rem;
   padding: .7rem;
   margin: .6rem 0;
-  background: var(--index);
+  background: var(--sunk);
   border: 1px solid var(--edge);
-  border-radius: var(--radius-control);
+  border-radius: var(--r);
 }
 
 .update-command code {

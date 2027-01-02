@@ -1357,7 +1357,7 @@ async function theFirstRunCreatesAWorkspace() {
   for (const opening of ["first", "second"]) {
     const run = await startWorking(env);
     assert.equal(await run.do("heading"), "Today", `The ${opening} opening`);
-    assert.match(await run.do("text"), /Add your first role/);
+    assert.match(await run.do("text"), /Write down a role you are looking at/);
     await run.do("close");
     await assertEnded(run);
   }

@@ -92,10 +92,9 @@ func TestFirstRunCreatesStarterWorkspaceAndShowsMCPHint(t *testing.T) {
 	)
 	page := s.page("/today")
 	for _, want := range []string{
-		"No applications yet",
-		"Set up Rolecall",
-		"Use the Rolecall skill to build your Profile.",
-		`/settings?page=connect-ai-client">Connect your AI client</a>`,
+		"One role is enough to start it.",
+		"What this computer still needs",
+		`/settings?page=connect-ai-client">How to connect</a>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("first-run Today page missing %q", want)
@@ -211,7 +210,7 @@ func TestRecoveryChooseFolderValidRebindsLiveWithoutRestart(t *testing.T) {
 	if todayRes.StatusCode != http.StatusOK {
 		t.Fatalf("GET /today after rebind = %d, want 200", todayRes.StatusCode)
 	}
-	if page := body(t, todayRes); !strings.Contains(page, "No applications yet") {
+	if page := body(t, todayRes); !strings.Contains(page, "One role is enough to start it.") {
 		t.Errorf("GET /today after rebind did not serve the Workspace:\n%s", page)
 	}
 }

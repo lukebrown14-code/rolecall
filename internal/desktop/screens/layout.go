@@ -24,8 +24,7 @@ const (
 // parse reads the layout and the shared parts together with a screen's own files, which
 // define "content", or a frame such as templates/desk.html and what it asks for. All of
 // them have path, which builds addresses (routes.go), and hasHost, which reports whether
-// a native Desktop host is present (host.go). With no files it is the shell alone, with
-// its placeholder content. Call it once, when the route is registered: templates are
+// a native Desktop host is present (host.go). With no files it is the shell alone. Call it once, when the route is registered: templates are
 // embedded, so one that fails to parse is a bug.
 func (a *app) parse(files ...string) *template.Template {
 	files = append([]string{"templates/layout.html", "templates/parts.html", "templates/shared/*.html", "templates/handoff-status.html"}, files...)
@@ -59,7 +58,7 @@ type page struct {
 	// the Owner dismisses them.
 	OldRecords oldRecordsNotice
 	Version    string // what live refresh's stream takes as already shown (versionHeader)
-	// RootClass is the theme, text size and density the root element carries, from
+	// RootClass is the theme and text size the root element carries, from
 	// config.toml: "dark" or "light", "large" for 120%. Empty
 	// draws the defaults. The server sets it, so no page flashes the wrong theme.
 	RootClass string
@@ -80,6 +79,12 @@ func (p page) Title() string {
 
 // Href is where the spine's link for a screen goes.
 func (p page) Href(s screen) string { return p.hrefs[s.Path] }
+
+// AsksInPage reports that the page itself asks whether to look for updates, so no band does.
+func (p page) AsksInPage() bool {
+	today, ok := p.Data.(todayPage)
+	return ok && today.Welcome != nil
+}
 
 // DueCount is DueToday for the "due-count" template.
 func (p page) DueCount() int { return p.DueToday }

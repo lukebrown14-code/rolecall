@@ -25,28 +25,41 @@ func TestDesktopHandoffShowsInterventionAndCommittedWork(t *testing.T) {
 	s, root := startHandoff(t, "complete")
 	target, values := handoffForm(t, s)
 	s.form(target, values)
-	waitForHandoff(t, s, "Harness needs an answer")
+	waitForHandoff(t, s, "needs your answer on")
 	page := s.get("/applications", "")
 	status := between(t, page, `<div id="handoff-status"`, `</div>`)
-	if !strings.Contains(status, "Harness needs an answer") {
+	if !strings.Contains(status, "needs your answer on") {
 		t.Fatal("intervention was not shown away from the selected Application")
 	}
 	back := address(t, status, "href", "app=SWE%2Ffern")
 	if _, record := s.fetch(back); !strings.Contains(pane(t, record), "Fern Systems") {
 		t.Fatal("intervention link did not return to Fern Systems")
 	}
+	// A task still waiting for the Owner stays in view.
+	s.form(s.base+"/handoff/clear", nil)
+	if !strings.Contains(s.get("/handoff/status", ""), "needs your answer on") {
+		t.Error("Clear put away a task that is not over")
+	}
 	res, _ := s.post(target, "application/x-www-form-urlencoded", strings.NewReader(values.Encode()))
 	if res.StatusCode != http.StatusConflict {
 		t.Fatalf("repeated handoff while waiting: status %d", res.StatusCode)
 	}
 	writeFile(t, filepath.Join(root, "owner-answered"), "yes")
-	waitForHandoff(t, s, "Harness finished")
+	waitForHandoff(t, s, "finished")
 	if _, record := s.fetch(back); !strings.Contains(pane(t, record), "Updated through MCP") {
 		t.Fatal("Desktop did not show the committed MCP result")
 	}
 	res, _ = s.post(target, "application/x-www-form-urlencoded", strings.NewReader(values.Encode()))
 	if res.StatusCode != http.StatusConflict {
 		t.Fatalf("repeated handoff after completion: status %d", res.StatusCode)
+	}
+	// Clear puts the line away. The form sent before it still cannot start the task twice.
+	s.form(s.base+"/handoff/clear", nil)
+	if said := s.get("/handoff/status", ""); strings.Contains(said, "finished") || !strings.Contains(said, " hidden") {
+		t.Errorf("after Clear the side bar says %s", said)
+	}
+	if res, _ = s.post(target, "application/x-www-form-urlencoded", strings.NewReader(values.Encode())); res.StatusCode != http.StatusConflict {
+		t.Fatalf("repeated handoff after Clear: status %d", res.StatusCode)
 	}
 }
 
@@ -55,10 +68,10 @@ func TestDesktopHandoffUnavailableKeepsManualPath(t *testing.T) {
 		t.Setenv("ROLECALL_HANDOFF_ADAPTER", adapter)
 		s := startLists(t, workspaceWith(t, record{"SWE/fern", draftMeta, nil}))
 		page := s.get("/preparing?app=SWE%2Ffern", "")
-		href := address(t, pane(t, page), "hx-get", "/handoff?")
+		href := address(t, pane(t, page), "href", "/handoff?")
 		_, handoff := s.fetch(href)
-		if !strings.Contains(handoff, "Harness unavailable") || strings.Contains(handoff, "Start handoff") {
-			t.Fatal("unavailable Harness offered a launch instead of manual instructions")
+		if !strings.Contains(handoff, "Rolecall can’t start your AI client") || strings.Contains(handoff, "Send the task") {
+			t.Fatal("an AI client that cannot start offered a launch instead of manual instructions")
 		}
 		back := address(t, handoff, "href", "/preparing?app=SWE%2Ffern")
 		if _, record := s.fetch(back); !strings.Contains(pane(t, record), "Fern Systems") {
@@ -109,7 +122,7 @@ func TestApplicationCopyPromptsKeepConfiguredHandoffAvailable(t *testing.T) {
 		t.Fatalf("got %d copy prompts with an adapter configured, want four", got)
 	}
 	handoff := s.get("/handoff?app=SWE%2Ffern", "")
-	if !strings.Contains(handoff, "Start handoff") {
+	if !strings.Contains(handoff, "Send the task") {
 		t.Fatal("copy prompts hid or disabled the configured adapter handoff")
 	}
 }
@@ -119,7 +132,7 @@ func TestDesktopHandoffInterruptedLeavesCommittedResultAndNeverRetries(t *testin
 	target, values := handoffForm(t, s)
 	writeFile(t, filepath.Join(root, "owner-answered"), "yes")
 	s.form(target, values)
-	waitForHandoff(t, s, "Handoff interrupted")
+	waitForHandoff(t, s, "stopped during")
 	page := s.get("/preparing?app=SWE%2Ffern", "")
 	if !strings.Contains(pane(t, page), "Updated through MCP") {
 		t.Fatal("interruption hid a committed result")
@@ -150,7 +163,7 @@ func startHandoff(t *testing.T, mode string) (signed, string) {
 func handoffForm(t *testing.T, s signed) (string, url.Values) {
 	t.Helper()
 	page := s.get("/preparing?app=SWE%2Ffern", "")
-	_, handoff := s.fetch(address(t, pane(t, page), "hx-get", "/handoff?"))
+	_, handoff := s.fetch(address(t, pane(t, page), "href", "/handoff?"))
 	match := regexp.MustCompile(`name="version" value="([^"]+)"`).FindStringSubmatch(handoff)
 	if match == nil {
 		t.Fatal("missing handoff form")

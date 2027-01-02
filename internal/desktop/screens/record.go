@@ -631,9 +631,9 @@ func (d recordDrawing) head(p *recordPage) {
 	p.Moment, p.Line = d.moment(), d.line()
 	switch r.SubmissionState {
 	case store.SubmissionPrepared:
-		p.Notices = append(p.Notices, "Review or cancel the prepared submission in your Harness.")
+		p.Notices = append(p.Notices, "Review or cancel the prepared submission in your AI client.")
 	case store.SubmissionVerify:
-		p.Notices = append(p.Notices, "Check the submission with your Harness before applying again.")
+		p.Notices = append(p.Notices, "Check the submission with your AI client before applying again.")
 	}
 	if p.Chased = d.chasedToday(); p.Chased {
 		p.ChasedUndo = d.app.undoLog.followUpOf(d.id)

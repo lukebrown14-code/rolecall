@@ -69,8 +69,7 @@ func TestSpineOrder(t *testing.T) {
 	}
 }
 
-// design/COVERAGE.md puts Rescan on Profile (as Refresh) and in Settings, on Folders and
-// editor (as Reload files).
+// Rescan is on Profile (as Refresh) and in Settings, on Folders and editor (as Reload files).
 func TestRescanIsOnProfile(t *testing.T) {
 	t.Parallel()
 	r := start(t)
@@ -190,9 +189,7 @@ func tokens(t *testing.T) (rules, inside string) {
 	if !found || !closed {
 		t.Fatal("app.css has no tokens markers")
 	}
-	// The old names stand for the new tokens until their screens are rebuilt.
-	legacy := regexp.MustCompile(`(?s)/\* legacy:begin \*/.*/\* legacy:end \*/`)
-	return before + legacy.ReplaceAllString(after, ""), inside
+	return before + after, inside
 }
 
 func read(t *testing.T, name string) string {
@@ -380,26 +377,6 @@ func TestShellScript(t *testing.T) {
 	}, "\n")
 	if got := strings.TrimSpace(string(out)); got != want {
 		t.Errorf("shell.js did:\n%s\nwant:\n%s", got, want)
-	}
-}
-
-// A Settings row's columns do not depend on the row's own buttons: a last column sized by
-// `auto` made the value column start at a different place on every row.
-func TestFactRowsShareTheirColumns(t *testing.T) {
-	t.Parallel()
-	css := read(t, "../static/app.css")
-	last := ""
-	for _, m := range regexp.MustCompile(`(?s)\n\s*\.fact \{([^}]*)\}`).FindAllStringSubmatch(css, -1) {
-		// The wide window's three columns; the narrow window's two are not the subject.
-		if strings.Contains(m[1], "grid-template-columns") && strings.Contains(m[1], "minmax") {
-			last = m[1]
-		}
-	}
-	if last == "" {
-		t.Fatal("app.css sets no columns for .fact")
-	}
-	if strings.Contains(last, "auto") || strings.Contains(last, "max-content") {
-		t.Errorf("the .fact columns the wide window ends with size a column by its content: %s", last)
 	}
 }
 

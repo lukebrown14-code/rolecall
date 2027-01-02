@@ -1,16 +1,16 @@
 package screens
 
 import (
+	"cmp"
+	"crypto/rand"
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// The empty and first-run states. The wording is the design's (design/states.html and the
-// approved prototype, design/approved/index.html) wherever the design has it, with plain
-// "No …" headings for empty list views the design does not name. Setup that is not done
-// is always a warning: the desktop still opens and reads.
+// The empty and first-run states. Setup that is not done is always a warning: the desktop
+// still opens and reads.
 
 // emptyAction is a state's one primary action. Get opens a dialog (the Add form); Href is
 // a plain link.
@@ -18,14 +18,45 @@ type emptyAction struct {
 	Label, Href, Get string
 }
 
-// welcome is a Workspace with no Applications at all.
-func (a *app) welcome() *emptyState {
+// firstTrack is the Track the first role goes on when there is none yet. Settings renames it.
+const firstTrack = "General"
+
+// welcomeSteps is Today on a Workspace with no Applications: three things to do, in the order
+// that helps. Named and Client are set once those two are done.
+type welcomeSteps struct {
+	Add, Nonce, From, Track string // the form, which posts to the Add dialog's address
+	Named                   bool
+	Contact, Import         string
+	Client, Connect         string
+	Setup                   *setupSummary
+}
+
+func (a *app) welcome() *welcomeSteps {
+	w := &welcomeSteps{
+		Add: a.path(addPath), Nonce: rand.Text(), From: todayScreen.Path,
+		Contact: a.profileHref(profilePageNamed(profileHeadingContact).Parts[0]),
+		Import:  a.profileHref(profilePageNamed(pageImport).Parts[0]),
+		Connect: a.settingsHref(settingsView{Page: pageConnectAI}),
+		Setup:   a.firstRunSummary(),
+	}
+	tracks, _ := a.workspace.Tracks()
+	w.Track = cmp.Or(append(tracks, firstTrack)...)
+	if profile, err := a.workspace.ReadMasterProfile(); err == nil {
+		_, missing := store.ContactFields(string(profile.Bytes()))
+		w.Named = len(missing) == 0
+	}
+	if last, ok := a.workspace.LastClientConnection(); ok {
+		w.Client = store.DisplayText(last.Name)
+	}
+	return w
+}
+
+// noneYet is a list in a Workspace with no Applications.
+func (a *app) noneYet() *emptyState {
 	return &emptyState{
 		Heading: "No applications yet",
 		Text:    "Add your first role to get started.",
 		Primary: &emptyAction{Label: wordAddLead, Get: a.path(addPath)},
-		Actions: []link{{Label: "Open Profile", Href: a.path(profileScreen.Path)}},
-		Setup:   a.firstRunSummary(),
 	}
 }
 
@@ -57,15 +88,11 @@ func (a *app) unreadable(r store.Application) *errorState {
 const setupTimeout = 2 * time.Second
 
 // setupSummary is the short, read-only internal/doctor summary shown on first run: what
-// the local setup still needs, and how to connect the AI client that prepares documents
-// and runs a Sweep. It never reads the Workspace and starts no program.
+// this computer still needs. It never reads the Workspace and starts no program.
 type setupSummary struct {
 	// Missing is one line per dependency doctor did not find, in doctor's own words.
 	Missing []string
-	// Connect is the Settings page with instructions for each client.
-	Connect string
-	// Timeout is set when the checks did not finish in time: Missing is then empty and
-	// only the connection hint is shown.
+	// Timeout is set when the checks did not finish in time: Missing is then empty.
 	Timeout bool
 }
 
@@ -80,7 +107,7 @@ func (a *app) firstRunSummary() *setupSummary {
 		case summary := <-result:
 			a.firstRun = summary
 		case <-time.After(setupTimeout):
-			a.firstRun = &setupSummary{Connect: a.settingsHref(settingsView{Page: pageConnectAI}), Timeout: true}
+			a.firstRun = &setupSummary{Timeout: true}
 		}
 	})
 	return a.firstRun
@@ -92,7 +119,7 @@ func (a *app) firstRunSummary() *setupSummary {
 func (a *app) checkSetup() *setupSummary {
 	report := doctor.CheckSetup(a.setup, a.lookup)
 	checks := append(report.Checks, doctor.CheckMCP(a.setup.Workspace))
-	summary := &setupSummary{Connect: a.settingsHref(settingsView{Page: pageConnectAI})}
+	summary := &setupSummary{}
 	for _, check := range checks {
 		if check.Found {
 			continue
@@ -102,7 +129,7 @@ func (a *app) checkSetup() *setupSummary {
 			line += " (" + check.Detail + ")"
 		}
 		if check.Hint != "" {
-			line += " — " + check.Hint
+			line += ": " + check.Hint
 		}
 		summary.Missing = append(summary.Missing, line)
 	}

@@ -273,7 +273,7 @@ func (a *app) moveFormFor(now store.Application, values url.Values, refusal stri
 		}
 		plan := sentPlanOf(now)
 		f.Sent = &plan
-		f.ApplicationID = &field{ID: "move-application-id", Name: fieldApplicationID, Label: "Employer’s application ID · optional",
+		f.ApplicationID = &field{ID: "move-application-id", Name: fieldApplicationID, Optional: true, Label: "Employer’s application ID",
 			Value: values.Get(fieldApplicationID)}
 	}
 	if store.ClosedStatus(target) {

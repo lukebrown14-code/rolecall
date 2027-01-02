@@ -1,4 +1,4 @@
-{{- /* The Add dialog (W7) and its answer.
+{{- /* The Add dialog and its answer.
 
    The spine opens it from every page. It is served at /leads/add and posts to the same address; a refused form comes back as "add-lead" with the typed values kept, a success
    as "add-answer" (feedback, and the Leads list re-drawn with the new Lead selected).
@@ -10,32 +10,41 @@
 <form class="add-form" hx-post="{{.Action}}" hx-target="#dialog-body" hx-disabled-elt="find .button-primary" hx-disinherit="hx-disabled-elt">
 {{template "dialog-head" "Add a Lead"}}
 <div class="stack">
-{{template "add-text" .URL}}
-<div class="add-fetch">
+<div class="field">
+<label for="add-line">In one line, or a link to the ad <span class="muted">optional</span></label>
+<div class="add-line">
+<input id="add-line" name="line" type="text" value="{{.Line}}" placeholder="Backend Engineer at Curlew Bay, closes next friday" autocomplete="off" aria-describedby="add-read"
+{{- if .LineError}} aria-invalid="true" autofocus{{else if .LineFocus}} autofocus{{end}} hx-get="{{.LineHref}}" hx-trigger="input changed delay:150ms" hx-target="#add-read" hx-swap="outerHTML" hx-disinherit="*">
 {{- /* Fetch and Add Lead are both disabled until the answer comes (hx-disabled-elt), and the
    status says what is happening; the fetch can take up to 45 seconds. */}}
-<button type="button" class="link" id="add-fetch" hx-post="{{.Fetch}}" hx-target="#dialog-body" hx-include="closest form" hx-disabled-elt="#add-fetch, #dialog-body .button-primary" hx-indicator="#add-fetching">Fetch the ad</button>
+<button type="button" class="button-outline" id="add-fetch" hx-post="{{.Fetch}}" hx-target="#dialog-body" hx-include="closest form" hx-disabled-elt="#add-fetch, #dialog-body .button-primary" hx-indicator="#add-fetching"{{if not .Read.URL}} hidden{{end}}>Fetch the ad</button>
+</div>
+{{- with .LineError}}<span class="error-text" id="add-url-error">{{.}}</span>{{end}}
+{{template "add-read" .Read}}
 <span class="add-fetching" id="add-fetching" role="status">Fetching the ad…</span>
 </div>
-{{- with .FetchErr}}<p class="warning" role="alert">{{.}}</p>{{end}}
+{{- with .FetchErr}}<p class="notice" role="alert">{{template "icon-info"}}{{.}}</p>{{end}}
 {{- range .Signals}}<p class="note">{{.}}</p>{{end}}
 <div class="field-grid">
 {{- range .Top}}{{template "field" .}}{{end}}
 </div>
-<fieldset><legend>Role</legend>
-<div class="field-grid">
-{{- range .Role}}{{if .Select}}{{template "select" .Select}}{{else if .Text}}{{template "add-text" .Text}}{{else}}{{template "field" .Field}}{{end}}{{end}}
-</div>
-</fieldset>
 {{- with .Warning}}
-<div class="warning" role="alert">
-<p>{{.Intro}} {{range $i, $l := .Links}}{{if $i}}, {{end}}<a class="link" href="{{$l.Href}}">{{$l.Label}}</a>{{end}}</p>
-<label class="pick"><input type="checkbox" name="override" value="1" autofocus>This is a different role</label>
+<div class="notice" role="alert">
+{{- template "icon-info"}}
+<div>
+<p>{{.Intro}} {{range $i, $l := .Links}}{{if $i}}, {{end}}<a href="{{$l.Href}}">{{$l.Label}}</a>{{end}}</p>
+<label class="check"><input type="checkbox" name="override" value="1" autofocus>This is a different role</label>
+</div>
 </div>
 {{- end}}
-{{template "select" .CoverLetter}}
-<details id="add-description"{{if .AdOpen}} open{{end}}>
-<summary>Job description</summary>
+<div class="field-grid">
+{{- range .Role}}{{template "add-part" .}}{{end}}
+</div>
+<details class="dialog-more fold-line" id="add-more"{{if .MoreOpen}} open{{end}}>
+<summary>{{template "icon-chevron"}}More details: place, work arrangement, Fit, cover letter, ad text</summary>
+<div class="field-grid">
+{{- range .More}}{{template "add-part" .}}{{end}}
+</div>
 {{template "field" .Ad}}
 </details>
 </div>
@@ -46,19 +55,23 @@
 </form>
 {{end}}
 
-{{- /* add-text (addText): a text input that takes the focus when the dialog opens, or reads
-   its date back as it is typed. Like the "field" part otherwise. */}}
+{{- /* add-read (addRead): what the line says, and its parts for static/add-lead.js. */}}
+{{define "add-read"}}<small class="field-hint" id="add-read" role="status" data-read-title="{{.Title}}" data-read-company="{{.Company}}" data-read-closes="{{.Closes}}"{{if .URL}} data-read-link{{end}}>{{.Said}}</small>{{end}}
+
+{{define "add-part"}}{{if .Select}}{{template "select" .Select}}{{else if .Text}}{{template "add-text" .Text}}{{else}}{{template "field" .Field}}{{end}}{{end}}
+
+{{- /* add-text (addText): the closing date, which reads back as it is typed. Like the "field"
+   part otherwise. */}}
 {{define "add-text"}}
-<div class="field{{if .EchoHref}} add-closes{{end}}">
-<label for="{{.ID}}">{{.Label}}</label>
-<input id="{{.ID}}" name="{{.Name}}" type="{{or .Kind "text"}}" value="{{.Value}}" placeholder="{{.Placeholder}}"{{if .Required}} required{{end}}{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error" autofocus{{else}}{{if .Hint}} aria-describedby="{{.ID}}-hint"{{end}}{{if .Focus}} autofocus{{end}}{{end}}
-{{- if .EchoHref}} autocomplete="off" hx-get="{{.EchoHref}}" hx-trigger="input changed delay:200ms" hx-target="#{{.ID}}-echo" hx-swap="innerHTML" hx-disinherit="*"{{end}}>
+<div class="field">
+<label for="{{.ID}}">{{.Label}} <span class="muted">optional</span></label>
+<input id="{{.ID}}" name="{{.Name}}" type="text" value="{{.Value}}" placeholder="{{.Placeholder}}"{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error" autofocus{{else}} aria-describedby="{{.ID}}-hint"{{end}} autocomplete="off" hx-get="{{.EchoHref}}" hx-trigger="input changed delay:200ms" hx-target="#{{.ID}}-echo" hx-swap="innerHTML" hx-disinherit="*">
 {{- if .Error}}
 <span class="error-text" id="{{.ID}}-error">{{.Error}}</span>
-{{- else if .Hint}}
+{{- else}}
 <small class="field-hint" id="{{.ID}}-hint">{{.Hint}}</small>
 {{- end}}
-{{- if .EchoHref}}<small class="add-echo" id="{{.ID}}-echo" role="status">{{.Echoed}}</small>{{end}}
+<small class="add-echo" id="{{.ID}}-echo" role="status">{{.Echoed}}</small>
 </div>
 {{- end}}
 
@@ -67,6 +80,7 @@
    screen other than Leads the feedback links to the new Lead. */}}
 {{define "add-answer"}}
 {{- with .Selection}}{{template "list-parts" .}}{{end}}
+{{- with .Today}}{{template "today" .}}{{end}}
 {{- if .Open}}
 <div hx-swap-oob="innerHTML:#feedback"><div class="feedback-box" data-saved-lead><span>{{.Feedback.Message}}</span><a class="link" href="{{.Open.Href}}">{{.Open.Label}}</a><button type="button" data-dismiss-lead>Dismiss</button></div></div>
 {{- else}}

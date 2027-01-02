@@ -104,19 +104,6 @@
 
 .toolbar .search-field {
   width: 17rem;
-  height: var(--control);
-  padding: 0 var(--s-2);
-  border: 1px solid var(--edge);
-  border-radius: var(--r);
-  background: var(--sheet);
-}
-
-.toolbar .search-field label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
 }
 
 .toolbar .search-field input {

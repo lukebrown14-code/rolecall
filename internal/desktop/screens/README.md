@@ -4,8 +4,6 @@ Go `html/template` plus htmx. State lives in the Workspace and the URL, never in
 The design authority is [DESIGN.md](../../../DESIGN.md), which points at the Daybook specification and
 prototype in `design/approved/daybook/`. The prototype is a picture to match, not code to copy.
 
-[Build the visual catalogue](../../../design/components/README.md) to inspect the desktop components and their template source.
-
 [Browse all features](../../README.md) or open the [native window code](../window/).
 
 ## Files
@@ -15,8 +13,10 @@ prototype in `design/approved/daybook/`. The prototype is a picture to match, no
 | `templates/layout.html` | Page shell and content slot |
 | `templates/list.html` | Frame: a list, or the one Application its address names (Leads and the lists of work) |
 | `templates/search.html` | Search and its results |
-| `templates/desk.html` | Frame: full width with a directory (Settings, Profile, Help) |
+| `templates/desk.html` | Frame: full width with a directory (Settings, Profile) |
 | `templates/parts.html`, `templates/shared/`, `parts.go` | Navigation, controls, icons, dialogs, feedback, states and their data |
+| `templates/help.html`, `templates/recovery.html`, `templates/handoff.html` | Help, a Workspace that will not open, and sending a task to the AI client |
+| `templates/empty.html` | The first page (`welcome`) and what this computer still needs |
 | `templates/lists/` | Add and bulk dialogs, the lists (`register.html`) and their pages, going through follow-ups and closing the search (`round.html`) |
 | `templates/today/` | Today, drawn for the page, a live refresh and the answer to a change |
 | `templates/record.html`, `templates/record/` | An Application's page: head, timeline, main column, side column, small dialogs and the briefing |
@@ -25,9 +25,10 @@ prototype in `design/approved/daybook/`. The prototype is a picture to match, no
 | `templates/settings/` | Settings and their controls, dialogs, backup, restore and export |
 | `templates/stats.html` | How it's going |
 | `templates/compare.html` | Live Applications side by side |
-| `static/app.css` | Tokens (a checked copy of the design's), the old names still in use, then every shared style |
+| `static/app.css` | Tokens (a checked copy of the design's), then every shared style |
 | `static/fonts/` | Literata and Schibsted Grotesk, with their licences |
 | `static/shell.js` | The only shell script: dialog, drafts, fields that save in place, errors |
+| `static/add-lead.js` | Puts what the Add dialog's one line says into its boxes |
 | `static/live-refresh.js` | Live refresh |
 
 The top-level templates compose named components. Register each screen’s template
@@ -43,6 +44,8 @@ stable when moving markup.
 | List routes and page assembly | `lists.go` | `list.html` and `lists/` |
 | List filters and selection | `list_state.go`, `list_labels.go` | `lists/filters.html` |
 | Preparing, Waiting to hear, Interviews & offers, All applications | `register.go` (page), `register_cells.go` (cells), `register_line.go` (the sentence), `register_routes.go` (bulk actions, old addresses), `held.go` (rows that stay, ticked) | `lists/register.html` |
+| Add a Lead | `add.go` (dialog, fetch, save), `add_line.go` (reading the one line) | `lists/add.html` |
+| The first page and empty lists | `empty.go` | `empty.html` |
 | Follow-ups one at a time, and Close the search | `round.go` | `lists/round.html` |
 | An Application's page | `record.go` (assembly), `record_run.go` (timeline), `record_actions.go` (buttons), `record_side.go` (columns), `record_brief.go` (briefing) | `record.html` and `record/` |
 | Its small dialogs | `record_form.go` (one form, one way to save), `record_dialogs.go`, `record_events.go` (dates) | `record/form.html` |
@@ -146,30 +149,33 @@ A live refresh with no place for a draft (its job was removed elsewhere) waits.
 | `choice-control` | `*choiceControl` | A short set of buttons that save at once, the chosen one ticked |
 | `desk-nav` | `deskNav` | A desk's directory, with each page's value |
 | `select` | `selectBox` | Native select; `Bare` hides the label |
-| `meter` | `meter` | Done of total, segmented |
-| `report-row` | `reportRow` | Label, strip and count |
 | `dialog-head` | string | Dialog title and Close |
 | `dialog-actions` | `dialogActions` | Error, discard question, Cancel, commit button |
 | `feedback` | `feedback` | The message after a write, with Undo when set |
 | `undo-button` | `*undoAction` | The "Undo last change" button |
-| `state` | `emptyState` | Nothing to show; an optional `Primary` button, `Actions` links and the first-run `Setup` summary |
+| `state` | `emptyState` | Nothing to show; an optional `Primary` button and `Actions` links |
 | `state-action` | `emptyAction` | A state's one primary action: a link, or a dialog button when `Get` is set |
 | `error-state` | `errorState` | A file that could not be used: path and line, with Rescan |
 | `rescan` | string | Rescan button; the string is its label |
 | `icon-*` | nothing | `logo`, `search`, `chevron`, `edit`, `move`; the record's own are in `templates/record/icons.html` |
 
-`state` asks for `setup-summary` (`setupSummary`, `empty.go`) when `Setup` is set: the
-first-run doctor summary. A list screen that draws `state` must parse
-`templates/empty.html`, which defines it, and `state-action`.
+Today draws `welcome` (`welcomeSteps`, `empty.go`) in place of its page until the first record
+is saved. An empty list draws `state` with `noneYet`.
+
+## Notices
+
+News about the Workspace is a `.band` above the page, in `layout.html`. They are listed most
+urgent first and CSS shows only the first one left, so a new band needs a place in that order. Its one
+line says what happened. Details fold away in `.fold-line`. The question about updates comes last.
 
 Classes to use as they are:
 
 - Buttons: `button-primary` (blue), `button-solid` (dark), `button-outline`, `button-wide`,
   `link`. A plain button is quiet. A link drawn as a button needs `button` too.
-- Layout: `sub` (section heading with its action), `cluster`, `cluster-between`,
+- Layout: `sub` (section heading with its action), `cluster`,
   `cluster-wrap`, `grow`, `stack`, `field-grid`.
-- Content: `fact` (label, value, action), `option`, `pick`, `note`, `warning`, `origin`,
-  `caps`, `muted`, `mono`, `visually-hidden`.
+- Content: `option`, `pick`, `note`, `warning`,
+  `fold-line` (a `details` with a chevron), `muted`, `mono`, `visually-hidden`.
 - Workspace Markdown: `prose`.
 
 ## Dialogs and feedback
@@ -255,11 +261,11 @@ Give an element an `hx-get`, `hx-trigger="rolecall:refresh"` and one of:
 
 ## Seeing the parts
 
-The showcase draws every fragment in both frames. It is test-only: no route serves it.
+The showcase draws every fragment. It is test-only: no route serves it.
 
 ```sh
 ROLECALL_SHOWCASE=/tmp/showcase go test ./internal/desktop/screens -run Showcase
-python3 -m http.server -d /tmp/showcase --bind 127.0.0.1   # queue.html, desk.html
+python3 -m http.server -d /tmp/showcase --bind 127.0.0.1   # desk.html
 ```
 
 The sources are `testdata/showcase_*.html` and `parts_internal_test.go`. A new shared part

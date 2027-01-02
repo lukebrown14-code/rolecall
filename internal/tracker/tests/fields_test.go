@@ -83,8 +83,8 @@ func TestEachFieldAcceptsAndRefuses(t *testing.T) {
 	first := tracker.AddFields(nil, fieldClock)
 	const (
 		urlErr   = "URL must start with https://"
-		dateHelp = tracker.DateHint
-		stepHelp = tracker.DateHint + " · with a time: fri 9:00"
+		dateHelp = "Not a date. Try one of these: " + tracker.DateHint
+		stepHelp = dateHelp + " · with a time: fri 9:00"
 	)
 	for _, tc := range []struct {
 		fields []tracker.Field
