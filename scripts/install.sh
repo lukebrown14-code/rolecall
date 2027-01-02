@@ -4,7 +4,8 @@
 #   curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh
 #
 # Environment:
-#   ROLECALL_VERSION  release tag to install, such as v0.8.0 (default: latest)
+#   ROLECALL_VERSION  release tag to install, such as v0.8.0 (default: latest; on macOS, the
+#                     newest finished release that has a Mac download)
 #   ROLECALL_PREFIX   install prefix (default: ~/.local)
 #   ROLECALL_VARIANT  release variant: desktop (default) or nogui (MCP-only, no GUI libraries)
 #   ROLECALL_BASE_URL release download URL to use instead of GitHub (mirrors and tests)
@@ -45,6 +46,80 @@ download() {
   else
     fail "curl or wget is required"
   fi
+}
+
+# GitHub's list of releases is in $1. Print one line per release: "-" if it does not have the file
+# $2, its version without the v if it is finished, else "unfinished". Fail if $1 is not a whole list,
+# a release has no list of files, or $3 is given and a release has another tag.
+# Release notes can hold any text, so this follows the JSON and does not search it. Once escaped
+# quotes are replaced, every second piece between quotes is a string, and the brackets in the other
+# pieces give the depth: 2 is inside a release and 4 is inside one of its files. The replacement is
+# a "?", which no version or file name here has, so a name that held a quote matches nothing.
+list_releases() {
+  LC_ALL=C sed 's/\\\\/?/g; s/\\"/?/g' "$1" | LC_ALL=C awk -v want="$2" -v only="${3:-}" '
+    BEGIN { RS = "\"" }
+    NR % 2 == 0 { text = $0; next }
+    {
+      gsub(/[ \t\r\n]/, "")
+      if (NR == 1) whole = /^\[/
+      if (/^:/) {
+        key = text
+        if (depth == 2 && (key == "draft" || key == "prerelease") && /^:false/) finished++
+      } else if (depth == 2 && key == "tag_name") {
+        tag = text
+      } else if (depth == 4 && key == "name") {
+        name = text
+      } else if (depth == 4 && key == "state") {
+        state = text
+      }
+      for (i = 1; i <= length($0); i++) {
+        c = substr($0, i, 1)
+        if (c == "{" || c == "[") {
+          depth++
+          if (depth == 2) { tag = ""; finished = 0; found = 0; listed = 0 }
+          if (depth == 3) list = key
+          if (depth == 3 && key == "assets" && c == "[") listed = 1
+          if (depth == 4) { name = ""; state = "" }
+        } else if (c == "}" || c == "]") {
+          if (depth == 4 && list == "assets" && name == want && state == "uploaded") found = 1
+          if (depth == 2) {
+            if (tag == "" || !listed || (only != "" && tag != only)) whole = 0
+            usable = finished == 2 && tag ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
+            print (!found ? "-" : usable ? substr(tag, 2) : "unfinished")
+          }
+          depth--
+        }
+      }
+    }
+    END { exit !(whole && depth == 0) }'
+}
+
+# Set version to the highest finished release that has the Mac download $1. The latest release
+# may have none, and a fix for an older version can be published after it, so read every page.
+find_mac_release() {
+  page=1
+  while :; do
+    if ! download "https://api.github.com/repos/$repo/releases?per_page=100&page=$page" "$tmp/releases.json" ||
+      ! list_releases "$tmp/releases.json" "$1" > "$tmp/page"; then
+      fail "could not read the list of releases from GitHub; nothing was changed.
+GitHub limits how many requests one network can make. Try again in an hour, or choose a release
+with ROLECALL_VERSION."
+    fi
+    cat "$tmp/page" >> "$tmp/versions"
+    [ "$(grep -c '' "$tmp/page")" -eq 100 ] || break
+    page=$((page + 1))
+  done
+  version=$(grep '^[0-9]' "$tmp/versions" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+  [ -n "$version" ] || fail "no finished release has a Mac download named $1; nothing was changed"
+  version="v$version"
+}
+
+# Succeed only if GitHub describes the release $1 and it does not have the file $2. A failed
+# request proves nothing.
+lacks_file() {
+  download "https://api.github.com/repos/$repo/releases/tags/$1" "$tmp/release.json" 2>/dev/null || return 1
+  { echo "["; cat "$tmp/release.json"; echo "]"; } > "$tmp/releases.json"
+  found=$(list_releases "$tmp/releases.json" "$2" "$1") && [ "$found" = "-" ]
 }
 
 sha256() {
@@ -344,7 +419,9 @@ main() {
   if [ -n "${ROLECALL_BASE_URL:-}" ]; then
     base="$ROLECALL_BASE_URL"
   else
-    if [ "$version" = latest ]; then
+    if [ "$version" = latest ] && [ "$os" = darwin ]; then
+      find_mac_release "$archive"
+    elif [ "$version" = latest ]; then
       # Resolve the tag through the API: the releases/latest/download redirect can
       # stay cached on the previous release for a while after a new one ships.
       download "https://api.github.com/repos/$repo/releases/latest" "$tmp/latest.json" ||
@@ -360,7 +437,13 @@ main() {
   bin_dir="$prefix/bin"
 
   echo "Downloading $archive ($version)..."
-  download "$base/$archive" "$tmp/$archive" || fail "could not download $base/$archive"
+  if ! download "$base/$archive" "$tmp/$archive"; then
+    if [ "$os" = darwin ] && [ -z "${ROLECALL_BASE_URL:-}" ] && lacks_file "$version" "$archive"; then
+      fail "$version has no Mac download named $archive; nothing was changed.
+Run this again without ROLECALL_VERSION to install the newest release that has one."
+    fi
+    fail "could not download $base/$archive"
+  fi
   download "$base/checksums.txt" "$tmp/checksums.txt" || fail "could not download checksums.txt"
 
   verify_signature

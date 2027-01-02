@@ -2,6 +2,7 @@ package scripts_test
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -623,5 +624,385 @@ func TestInstallMacRefusesToDeleteAWorkspaceInTheApp(t *testing.T) {
 	}
 	if _, err := os.Stat(data); err != nil {
 		t.Fatalf("the update removed the Workspace: %v", err)
+	}
+}
+
+// ghRelease is one release as GitHub's API lists it. The fields are in GitHub's order.
+type ghRelease struct {
+	URL        string    `json:"url"`
+	Author     ghUser    `json:"author"`
+	Tag        string    `json:"tag_name"`
+	Name       string    `json:"name"`
+	Draft      bool      `json:"draft"`
+	Prerelease bool      `json:"prerelease"`
+	Assets     []ghAsset `json:"assets"`
+	Body       string    `json:"body"`
+}
+
+type ghAsset struct {
+	Name     string `json:"name"`
+	Label    string `json:"label"`
+	State    string `json:"state"`
+	Uploader ghUser `json:"uploader"`
+}
+
+type ghUser struct {
+	Name string `json:"name"`
+}
+
+const (
+	macApp      = "rolecall_macos_universal.dmg"
+	macHeadless = "rolecall_nogui_darwin_arm64.tar.gz"
+	linuxApp    = "rolecall_linux_amd64.tar.gz"
+)
+
+// release describes a finished release. Every place a name can appear other than the release's
+// own files names the Mac downloads too, so a search of the whole text finds the wrong release.
+func release(tag string, files ...string) ghRelease {
+	r := ghRelease{
+		URL: "https://api.github.com/releases/1", Tag: tag, Name: macApp, Author: ghUser{Name: macHeadless},
+		Assets: []ghAsset{},
+		Body: "## \"Notes\" }]} [{\r\n\"tag_name\": \"v99.0.0\", \"assets\": [{\"name\": \"" + macApp + "\"}, {\"name\": \"" +
+			macHeadless + "\"}] caf\u00e9 C:\\",
+	}
+	for _, file := range files {
+		r.Assets = append(r.Assets,
+			ghAsset{Name: file, Label: macApp, State: "uploaded", Uploader: ghUser{Name: macHeadless}},
+			ghAsset{Name: file + ".sbom.json", State: "uploaded"})
+	}
+	return r
+}
+
+// github is a stand-in for GitHub: curl serves the files under root and logs each address.
+type github struct {
+	*installEnv
+	root string
+}
+
+func newGitHub(t *testing.T, uname, machine string) *github {
+	t.Helper()
+	g := &github{installEnv: newInstallEnv(t, uname, machine), root: t.TempDir()}
+	g.stub("curl", `out=$3
+echo "$4" >> "`+g.root+`/log"
+case "$4" in
+  https://api.github.com/repos/lukebrown14-code/rolecall/releases/tags/*) file=tags/${4##*/} ;;
+  https://api.github.com/repos/lukebrown14-code/rolecall/releases*) file=${4##*/} ;;
+  https://github.com/lukebrown14-code/rolecall/releases/download/*) file=${4##*/download/} ;;
+  *) echo "unexpected address $4" >&2; exit 3 ;;
+esac
+[ -f "`+g.root+`/$file" ] || { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }
+exec cp "`+g.root+`/$file" "$out"`)
+	return g
+}
+
+func (g *github) write(name string, content []byte) {
+	g.t.Helper()
+	path := filepath.Join(g.root, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		g.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, content, 0o644); err != nil {
+		g.t.Fatal(err)
+	}
+}
+
+// list publishes page n of the release list, indented as GitHub sends it.
+func (g *github) list(page int, releases ...ghRelease) {
+	g.t.Helper()
+	content, err := json.MarshalIndent(releases, "", "  ")
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	g.write(fmt.Sprintf("releases?per_page=100&page=%d", page), content)
+}
+
+// describe publishes GitHub's answer about one release.
+func (g *github) describe(r ghRelease) {
+	g.t.Helper()
+	content, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	g.write("tags/"+r.Tag, content)
+}
+
+// upload puts one download and its checksums on the release tag. An archive's rolecall prints
+// the tag.
+func (g *github) upload(tag, name string) {
+	g.t.Helper()
+	g.release = g.t.TempDir()
+	if name == macApp {
+		g.publish(name, []byte("disk image "+tag))
+	} else {
+		g.tarballWith(name, "echo "+tag, nil)
+	}
+	for _, file := range []string{name, "checksums.txt"} {
+		content, err := os.ReadFile(filepath.Join(g.release, file))
+		if err != nil {
+			g.t.Fatal(err)
+		}
+		g.write(tag+"/"+file, content)
+	}
+}
+
+// install runs the script against the stand-in with no version asked for.
+func (g *github) install(extra ...string) (string, error) {
+	g.t.Helper()
+	return g.run(append([]string{"ROLECALL_VERSION=", "ROLECALL_BASE_URL=", "ROLECALL_APP_DIR=" + g.appDir()}, extra...)...)
+}
+
+func (g *github) appDir() string { return filepath.Join(g.home, "Apps") }
+
+func (g *github) requests() string {
+	log, _ := os.ReadFile(filepath.Join(g.root, "log"))
+	return string(log)
+}
+
+func TestInstallMacTakesTheNewestReleaseWithAMacDownload(t *testing.T) {
+	prerelease := release("v0.13.0", macApp, macHeadless)
+	prerelease.Prerelease = true
+	draft := release("v0.14.0", macApp, macHeadless)
+	draft.Draft = true
+	unfinished := release("v0.16.0", macApp, macHeadless)
+	for i := range unfinished.Assets {
+		unfinished.Assets[i].State = "starter"
+	}
+	releases := []ghRelease{
+		unfinished,
+		// Not versions, unless the quote or the backslash is lost.
+		release(`v0.17.0"`, macApp, macHeadless),
+		release(`v0.18.0\`, macApp, macHeadless),
+		// Published last, but not the highest version.
+		release("v0.9.1", macApp, macHeadless, linuxApp),
+		release("v1.0.0", linuxApp),
+		draft,
+		prerelease,
+		release("v0.15.0-rc.1", macApp, macHeadless),
+		release("nightly", macApp, macHeadless),
+		release("v0.9.0", macApp, macHeadless, linuxApp),
+		release("v0.12.1", macHeadless, linuxApp),
+		release("v0.12.0", macApp, "rolecall_nogui_darwin_amd64.tar.gz", linuxApp),
+		release("v0.1.1"),
+	}
+	indented, err := json.MarshalIndent(releases, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	compact, err := json.Marshal(releases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for layout, list := range map[string][]byte{"indented": indented, "compact": compact} {
+		t.Run(layout, func(t *testing.T) {
+			g := newGitHub(t, "Darwin", "arm64")
+			g.fakeMacApp()
+			g.write("releases?per_page=100&page=1", list)
+			g.upload("v0.12.0", macApp)
+			g.upload("v0.12.1", macHeadless)
+
+			if out, err := g.install(); err != nil || !strings.Contains(out, macApp+" (v0.12.0)") {
+				t.Fatalf("want the app from v0.12.0, got err=%v\n%s", err, out)
+			}
+			if !exists(filepath.Join(g.appDir(), "Rolecall.app")) {
+				t.Fatal("the app was not installed")
+			}
+			if out, err := g.install("ROLECALL_VARIANT=nogui"); err != nil {
+				t.Fatalf("headless install failed: %v\n%s", err, out)
+			}
+			if got, err := g.runInstalled(); err != nil || got != "v0.12.1" {
+				t.Fatalf("headless rolecall = %q, %v; want v0.12.1", got, err)
+			}
+		})
+	}
+}
+
+func TestInstallMacReadsEveryPageOfReleases(t *testing.T) {
+	g := newGitHub(t, "Darwin", "arm64")
+	var first []ghRelease
+	for i := range 99 {
+		first = append(first, release(fmt.Sprintf("v1.0.%d", i), linuxApp))
+	}
+	g.list(1, append(first, release("v0.9.0", macHeadless))...)
+	g.list(2, release("v0.12.0", macHeadless))
+	g.upload("v0.12.0", macHeadless)
+	if out, err := g.install("ROLECALL_VARIANT=nogui"); err != nil {
+		t.Fatalf("install failed: %v\n%s", err, out)
+	}
+	if got, err := g.runInstalled(); err != nil || got != "v0.12.0" {
+		t.Fatalf("rolecall = %q, %v; want v0.12.0", got, err)
+	}
+	if strings.Contains(g.requests(), "page=3") {
+		t.Fatalf("asked for a page after the last one:\n%s", g.requests())
+	}
+}
+
+// Every way of finding no Mac download stops with a plain message and keeps the old install.
+func TestInstallMacKeepsTheOldInstallWhenThereIsNoMacDownload(t *testing.T) {
+	full := make([]ghRelease, 100)
+	for i := range full {
+		full[i] = release(fmt.Sprintf("v0.11.%d", i), macHeadless)
+	}
+	for name, c := range map[string]struct {
+		prepare func(g *github)
+		version string
+		want    string
+	}{
+		"no release has one": {
+			prepare: func(g *github) { g.list(1, release("v1.0.0", linuxApp)) },
+			want:    "no finished release has a Mac download",
+		},
+		"GitHub does not answer": {
+			prepare: func(*github) {},
+			want:    "could not read the list of releases",
+		},
+		"GitHub stops answering part way": {
+			prepare: func(g *github) { g.list(1, full...) },
+			want:    "could not read the list of releases",
+		},
+		"the answer is not a list": {
+			prepare: func(g *github) { g.write("releases?per_page=100&page=1", []byte("<html>Sign in</html>\n")) },
+			want:    "could not read the list of releases",
+		},
+		"the answer is cut short": {
+			prepare: func(g *github) {
+				g.write("releases?per_page=100&page=1", []byte(`[{"tag_name":"v0.11.2","draft":false,"prerelease":false,"assets":[{"name":"`+macHeadless+`"}]},`))
+			},
+			want: "could not read the list of releases",
+		},
+		"the version asked for has none": {
+			prepare: func(g *github) {
+				g.upload("v1.0.0", linuxApp)
+				g.describe(release("v1.0.0", linuxApp))
+			},
+			version: "v1.0.0",
+			want:    "v1.0.0 has no Mac download",
+		},
+		"the version asked for has no files at all": {
+			prepare: func(g *github) { g.describe(release("v0.1.1")) },
+			version: "v0.1.1",
+			want:    "v0.1.1 has no Mac download",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newGitHub(t, "Darwin", "arm64")
+			g.list(1, release("v0.11.1", macHeadless))
+			g.upload("v0.11.1", macHeadless)
+			if out, err := g.install("ROLECALL_VARIANT=nogui"); err != nil {
+				t.Fatalf("first install failed: %v\n%s", err, out)
+			}
+			if err := os.Remove(filepath.Join(g.root, "releases?per_page=100&page=1")); err != nil {
+				t.Fatal(err)
+			}
+			c.prepare(g)
+			out, err := g.install("ROLECALL_VARIANT=nogui", "ROLECALL_VERSION="+c.version)
+			if err == nil || !strings.Contains(out, c.want) || !strings.Contains(out, "othing was changed") {
+				t.Fatalf("want %q, got err=%v\n%s", c.want, err, out)
+			}
+			if got, err := g.runInstalled(); err != nil || got != "v0.11.1" {
+				t.Fatalf("old install = %q, %v; want v0.11.1", got, err)
+			}
+			g.assertNoStagingLeftovers()
+		})
+	}
+}
+
+// A failed download is not proof that the version has no Mac download.
+func TestInstallMacDoesNotGuessWhyADownloadFailed(t *testing.T) {
+	candidate := release("v0.12.0-rc.1", macHeadless)
+	candidate.Prerelease = true
+	for name, c := range map[string]struct {
+		prepare func(g *github)
+		version string
+	}{
+		"GitHub does not answer":            {func(*github) {}, "v0.12.0"},
+		"the answer is not about a release": {func(g *github) { g.write("tags/v0.12.0", []byte(`{"message":"Sign in"}`)) }, "v0.12.0"},
+		"the answer is another release": {func(g *github) {
+			other, _ := json.Marshal(release("v0.11.0", linuxApp))
+			g.write("tags/v0.12.0", other)
+		}, "v0.12.0"},
+		"the answer lists no files": {func(g *github) {
+			g.write("tags/v0.12.0", []byte(`{"tag_name":"v0.12.0","draft":false,"prerelease":false}`))
+		}, "v0.12.0"},
+		"the release has the file":     {func(g *github) { g.describe(release("v0.12.0", macHeadless)) }, "v0.12.0"},
+		"the pre-release has the file": {func(g *github) { g.describe(candidate) }, "v0.12.0-rc.1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newGitHub(t, "Darwin", "arm64")
+			c.prepare(g)
+			out, err := g.install("ROLECALL_VARIANT=nogui", "ROLECALL_VERSION="+c.version)
+			if err == nil || !strings.Contains(out, "could not download") || strings.Contains(out, "no Mac download") {
+				t.Fatalf("want a download failure and no guess, got err=%v\n%s", err, out)
+			}
+			if exists(filepath.Join(g.home, ".local", "share", "rolecall")) {
+				t.Fatal("something was installed")
+			}
+		})
+	}
+}
+
+func TestInstallMacInstallsTheVersionAskedFor(t *testing.T) {
+	g := newGitHub(t, "Darwin", "arm64")
+	g.fakeMacApp()
+	g.upload("v0.11.1", macApp)
+	if out, err := g.install("ROLECALL_VERSION=v0.11.1"); err != nil || !exists(filepath.Join(g.appDir(), "Rolecall.app")) {
+		t.Fatalf("install failed: %v\n%s", err, out)
+	}
+	if strings.Contains(g.requests(), "api.github.com") {
+		t.Fatalf("a named version needs no list of releases:\n%s", g.requests())
+	}
+}
+
+func TestInstallMacChecksTheReleaseItPicked(t *testing.T) {
+	for name, c := range map[string]struct {
+		tamper func(g *github)
+		want   string
+	}{
+		"checksum": {
+			tamper: func(g *github) { g.write("v0.12.0/"+macApp, []byte("tampered")) },
+			want:   "checksum mismatch",
+		},
+		"signature": {
+			tamper: func(g *github) {
+				g.write("v0.12.0/checksums.txt.sigstore.json", []byte("{}"))
+				g.stub("cosign", "exit 1")
+			},
+			want: "did not verify",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newGitHub(t, "Darwin", "arm64")
+			g.fakeMacApp()
+			g.list(1, release("v1.0.0", linuxApp), release("v0.12.0", macApp))
+			g.upload("v0.12.0", macApp)
+			c.tamper(g)
+			out, err := g.install()
+			if err == nil || !strings.Contains(out, c.want) {
+				t.Fatalf("want %q, got err=%v\n%s", c.want, err, out)
+			}
+			if exists(filepath.Join(g.appDir(), "Rolecall.app")) {
+				t.Fatal("an unchecked app was installed")
+			}
+		})
+	}
+}
+
+// Linux keeps taking the release GitHub calls latest, whatever else is published.
+func TestInstallLinuxTakesGitHubsLatestRelease(t *testing.T) {
+	g := newGitHub(t, "Linux", "x86_64")
+	latest, err := json.MarshalIndent(release("v1.0.0", linuxApp), "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.write("latest", latest)
+	g.list(1, release("v2.0.0", linuxApp), release("v1.0.0", linuxApp))
+	g.upload("v1.0.0", linuxApp)
+	if out, err := g.install(); err != nil {
+		t.Fatalf("install failed: %v\n%s", err, out)
+	}
+	if got, err := g.runInstalled(); err != nil || got != "v1.0.0" {
+		t.Fatalf("rolecall = %q, %v; want v1.0.0", got, err)
+	}
+	if strings.Contains(g.requests(), "per_page") {
+		t.Fatalf("Linux read the list of releases:\n%s", g.requests())
 	}
 }
