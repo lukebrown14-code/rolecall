@@ -269,7 +269,7 @@ func (d recordDrawing) side() recordSide {
 	if s.WasSent {
 		s.Sent, s.SentNote = a.submitted(d.id, sent, d.env), "Kept as sent, read-only."
 		if on, ok := d.sentDay(); ok {
-			s.SentNote = "Kept as sent, read-only since " + tracker.ShortDate(on, d.env.Now) + "."
+			s.SentNote = "Sent " + tracker.ShortDate(on, d.env.Now) + ". This copy is read-only."
 		}
 	}
 	for i := range s.Files.Pages {

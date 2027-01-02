@@ -365,7 +365,7 @@ func TestApplicationsCapture(t *testing.T) {
 	if _, err = ws.Move(folder, "Draft", now); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := ws.MoveWithID(folder, "Applied", now, "REF-1"); err != nil || !r.MadeSent || r.SetAside == "" {
+	if r, err := ws.MoveWith(folder, "Applied", now, store.MoveDetails{ApplicationID: "REF-1"}); err != nil || !r.MadeSent || r.SetAside == "" {
 		t.Fatalf("Move = %+v, %v", r, err)
 	}
 	check()

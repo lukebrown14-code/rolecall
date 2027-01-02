@@ -385,7 +385,7 @@ func TestAnUnrecordedSentStopsNoMoveOrSubmission(t *testing.T) {
 		aside string
 	}{
 		"move": {aside: "sent.earlier", send: func(s *store.Store, folder string) error {
-			r, err := s.MoveWithID(folder, store.StatusApplied, stopDay, "REF-1")
+			r, err := s.MoveWith(folder, store.StatusApplied, stopDay, store.MoveDetails{ApplicationID: "REF-1"})
 			if err == nil && (!r.MadeSent || r.SetAside == "") {
 				err = fmt.Errorf("kept it: %+v", r)
 			}

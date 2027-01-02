@@ -3,9 +3,12 @@ package screens_test
 import (
 	"html"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/schedule"
 )
 
 // formBehind opens the dialog a button of a record asks for. It is the dialog, the address it
@@ -132,4 +135,42 @@ func TestSmallChangesOnARecord(t *testing.T) {
 	says(t, m.postFrom(offer, "/record/offer-pay", form("offer", "offer_pay", "148000")), "Recorded what Globex offered.", "<strong>$148,000")
 	says(t, m.meta("offer"), `offer_pay: "148000"`)
 	says(t, m.postFrom(offer, "/record/offer-pay", form("offer", "offer_pay", "lots")), "Enter the pay as a number.")
+}
+
+// The day it was sent is the Owner's to give: it dates the history and the follow-up, and an Undo
+// leaves no trace of it in any count.
+func TestRecordAsAppliedOnAnEarlierDay(t *testing.T) {
+	t.Parallel()
+	m := moveStart(t, moveRecord{slug: "late", company: "Acme", status: "Draft"})
+	says(t, m.get("/move?app=SWE%2Flate&to=Applied"), `name="sent_on"`, "Leave it empty if you sent it today.")
+
+	says(t, m.move("late", "Applied", "force", "1", "sent_on", "2031-01-01"), "That day has not come yet.", `id="move-sent-on-error"`, `value="2031-01-01"`)
+	says(t, m.move("late", "Applied", "force", "1", "sent_on", "soonish"), "Enter a real date.")
+	m.wantHistory("late", "Lead", "Draft")
+
+	// Sent before it was saved here, on 1 October.
+	page := m.move("late", "Applied", "force", "1", "sent_on", "2026-09-28")
+	says(t, page, "Moved to Applied", "sent Mon 28 Sep")
+	says(t, m.meta("late"), "{status: Applied, at: 2026-09-28}")
+	says(t, m.get("/applications?app=SWE%2Flate"), "28 Sep")
+
+	m.undo(page)
+	m.wantHistory("late", "Lead", "Draft", "Applied", "Draft")
+	says(t, m.meta("late"), "corrects: Applied")
+	app, err := m.other().Rescan(filepath.Join(m.root, "jobs", "SWE", "late"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if on := schedule.AppliedDate(*app); on != nil {
+		t.Errorf("after Undo it still counts as applied on %s", on.At)
+	}
+
+	// No day, or today, is the time of the move, as before.
+	m.move("late", "Applied", "force", "1")
+	silent(t, m.meta("late"), "{status: Applied, at: 2026-11-20}")
+	m.wantHistory("late", "Lead", "Draft", "Applied", "Draft", "Applied")
+
+	// The first day stands, so it is not asked for again.
+	m.move("late", "Interviewing")
+	silent(t, m.get("/move?app=SWE%2Flate&to=Applied"), `name="sent_on"`)
 }

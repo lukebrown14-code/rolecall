@@ -526,3 +526,14 @@ func TestStatsAndWaitingAgreeOnFollowUps(t *testing.T) {
 	won := wonSearch(t)
 	silent(t, won.get("/stats"), "follow-up due", "closing within")
 }
+
+// How the rows refresh is theirs alone: a dialog asked for from a row would otherwise be cut down
+// to the list, which it does not hold, and never open.
+func TestARowsButtonsDoNotTakeHowTheListRefreshes(t *testing.T) {
+	t.Parallel()
+	m := moveStart(t, moveRecord{slug: "a", company: "Aster", status: "Applied"})
+	for _, list := range []string{"/preparing", "/waiting", "/interviews", "/applications"} {
+		rows := regexp.MustCompile(`<div id="rows"[^>]*>`).FindString(m.get(list))
+		says(t, rows, `hx-select="#row-list"`, `hx-disinherit="*"`)
+	}
+}

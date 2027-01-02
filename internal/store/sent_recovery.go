@@ -711,6 +711,9 @@ func (s *Store) CorrectStatus(folder, status, wrong string, at time.Time, neverS
 // SentAfter is the SentUndo of the move of the Application in folder that gave r just now.
 func (s *Store) SentAfter(folder string, r MoveResult) SentUndo {
 	u := SentUndo{made: r.MadeSent, kept: r.KeptSent, recorded: r.recorded, earlier: r.SetAside}
+	if r.dated {
+		u.corrects = StatusApplied // how long ago it was recorded cannot be read from a day
+	}
 	u.sent, u.err = sentPrint(filepath.Join(folder, sentDir))
 	if u.earlier != "" && u.err == nil {
 		u.earlierSent, u.err = sentPrint(filepath.Join(folder, u.earlier))

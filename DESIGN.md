@@ -21,13 +21,10 @@ The [file contract](docs/reference/SCHEMA.md) stays in force over any design.
 | 6 | How it's going, and Compare | Not yet |
 | 7 | Profile and Settings | Not yet |
 | 8 | Help, first run, recovery and notices | Not yet |
-| 9 | Full design review | Not yet |
+| 9 | Merge in `v1` again, give anything new there its place in this design, then the full design review | Not yet |
 
 A screen marked "Not yet" wears the new colours and fonts on its [earlier layout](docs/archive/desktop-design-before-daybook.md). Until step 8, `app.css` maps the old token names to the new ones between its `legacy` markers. Each step removes the names it no longer needs.
 
-Each Application is now a page of its own, so the lists no longer keep one open beside them. Two parts of the prototype wait:
-
-- **The day it was sent**, in Record as applied. The store records a Status at the moment it is saved.
-- **Compare side by side**, for offers. It comes with step 6.
+Each Application is now a page of its own, so the lists no longer keep one open beside them. One part of the prototype waits: **Compare side by side**, for offers. It comes with step 6.
 
 `design/app.cjs`, `design/review.cjs` and the captures in `design/components/` measure the earlier layout, so they fail during the redesign. Step 8 replaces them.

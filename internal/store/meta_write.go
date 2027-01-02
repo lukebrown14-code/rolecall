@@ -83,18 +83,26 @@ func (s *Store) AppendStatus(folder, status string, at time.Time) (bool, error) 
 // statusChange is the edit AppendStatus makes.
 func statusChange(status string, at time.Time) recordEdit { return correction(status, "", at) }
 
+// datedStatus is statusChange with the day on as the entry's date, or at for "".
+func datedStatus(status, on string, at time.Time) recordEdit {
+	return changeStatus(fieldChange{status: status, on: on, at: at})
+}
+
 // correction is statusChange that also marks the entry as putting right corrects, which must be
 // the Status it leaves.
 func correction(status, corrects string, at time.Time) recordEdit {
+	return changeStatus(fieldChange{status: status, corrects: corrects, at: at})
+}
+
+// changeStatus is the change to a new Status, with what always goes along with one.
+func changeStatus(to fieldChange) recordEdit {
 	return changeFields(func(was Application) fieldChange {
-		if was.Status == status {
+		if was.Status == to.status {
 			return fieldChange{}
 		}
-		return fieldChange{
-			status: status, corrects: corrects, at: at,
-			overrule:   was.Status == StatusDismissed && was.FilterReason != "",
-			clearClose: !ClosedStatus(status),
-		}
+		to.overrule = was.Status == StatusDismissed && was.FilterReason != ""
+		to.clearClose = !ClosedStatus(to.status)
+		return to
 	})
 }
 

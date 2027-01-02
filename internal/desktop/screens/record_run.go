@@ -63,7 +63,9 @@ func (d recordDrawing) run() (stops []recordStop, ended bool, began string) {
 		stops = append(stops, stop)
 	}
 	if len(stops) > 0 {
-		began = "It began " + withDay(stops[0].day, now) + ", as " + article(stops[0].Label) + ". Scroll the timeline back to see it."
+		// One sent before it was saved here began the day it was sent.
+		first := slices.MinFunc(stops, func(a, b recordStop) int { return a.day.Compare(b.day) })
+		began = "It began " + withDay(first.day, now) + ", as " + article(first.Label) + ". Scroll the timeline back to see it."
 	}
 	if on, ok := store.LocalDay(d.r.FollowedUp, now.Location()); ok {
 		stops = append(stops, recordStop{Label: "Followed up", Class: "past note", day: on})

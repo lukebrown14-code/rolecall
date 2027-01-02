@@ -405,7 +405,7 @@ files:
   - {path: "attached/cover-letter/Letter to Acme.docx", bytes: 18230}
 ```
 
-`at` is the time of the `Applied` entry. `url`, `source` and the `salary_*` lines are
+`at` is when the copy was made: the time of the `Applied` entry, unless the Owner gave an earlier day. `url`, `source` and the `salary_*` lines are
 `meta.yml`'s values at that moment, and `application_id` is the employer's reference supplied in Desktop or through MCP. `attempt` is the browser submission the Owner finished themselves (`owner_submitted`), so that a repeated call is matched to it; any other `sent/` has none. A value that is not known has no line. `files` lists every
 copied file by its path in `sent/` with its size; with none it is `files: []`.
 
@@ -672,6 +672,7 @@ Each entry is a flow map on one line:
 
 ```yaml
   - {status: <Status>, at: <RFC 3339 UTC, Z suffix>}
+  - {status: Applied, at: <YYYY-MM-DD>}                         # the earlier day it was sent
   - {status: <Status>, at: <date or timestamp>, approx: true}   # migration only
   - {status: <Status>, at: <RFC 3339 UTC>, corrects: <Status>}  # the entry before was a mistake
 ```
@@ -679,6 +680,9 @@ Each entry is a flow map on one line:
 - Status values: `Lead` · `Shortlisted` · `Draft` · `Applied` · `Interviewing` · `Offer` · `Accepted` · `Rejected` ·
   `Withdrawn` · `Dismissed`. Case-sensitive.
 - Pipeline displays `Draft` as Preparing and `Interviewing` as Interview. Ready is derived from current PDFs before submission. Rejected and Withdrawn appear as Closed.
+- An `Applied` entry has a date only when the Owner says it was sent on an earlier day (**Sent on** in the
+  app). That day can be before the entry above it, as for a job saved after it was sent. It is never after
+  today. Undo of that move marks its entry with `corrects`, because a date has no time to compare.
 - The log is append only: entries are never edited or removed. Undo appends the earlier Status again.
 - An entry is never appended if it repeats the current Status.
 - An exact repeat (same Status and `at`) is never written: a write that replaces the whole

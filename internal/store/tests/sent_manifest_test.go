@@ -39,7 +39,7 @@ func TestMoveToAppliedWritesTheManifest(t *testing.T) {
 	withMeta(t, folder, "url: https://jobs.example.test/1\nsource: seek\nsalary_expected: 160000\n"+
 		"salary_basis: incl_super\nsalary_stated_as: \"$150k - $170k\"\n")
 	s := openWorkspace(t, root)
-	if _, err := s.MoveWithID(folder, store.StatusApplied, appliedAt, `REF "7"`); err != nil {
+	if _, err := s.MoveWith(folder, store.StatusApplied, appliedAt, store.MoveDetails{ApplicationID: `REF "7"`}); err != nil {
 		t.Fatal(err)
 	}
 	want := `schema: 1
@@ -131,7 +131,7 @@ func TestApplicationIDIsNeverDropped(t *testing.T) {
 		}
 		s := openWorkspace(t, root)
 		before := metaText(t, s, folder)
-		if _, err := s.MoveWithID(folder, tc.status, appliedAt, "REF-7"); !errors.Is(err, store.ErrNoNewSent) {
+		if _, err := s.MoveWith(folder, tc.status, appliedAt, store.MoveDetails{ApplicationID: "REF-7"}); !errors.Is(err, store.ErrNoNewSent) {
 			t.Errorf("%s: err = %v, want ErrNoNewSent", tc.name, err)
 		}
 		if got := metaText(t, s, folder); got != before {

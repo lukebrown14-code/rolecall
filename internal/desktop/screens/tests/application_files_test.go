@@ -216,7 +216,7 @@ status_log:
 		t.Fatal(err)
 	}
 	record := pane(t, s.get("/applications?app=SWE%2Ffern", ""))
-	says(t, record, "What you sent", "Kept as sent, read-only since 3 Oct.", "Sam résumé.txt", `aria-label="Read the Resume you sent"`,
+	says(t, record, "What you sent", "Sent 3 Oct. This copy is read-only.", "Sam résumé.txt", `aria-label="Read the Resume you sent"`,
 		"These can still change. The copy you sent cannot.")
 
 	_, all := s.fetch(address(t, record, "hx-get", "/files/all"))

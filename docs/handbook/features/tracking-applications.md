@@ -35,6 +35,7 @@ flowchart TD
 - **Add, edit, and move:** Choose **Add a Lead** (Title and Company required), or paste a job URL and select **Fetch the ad**. Each Application has a page with its dates, notes, Fit, ad, files and People. Its Status opens **Change Status**, which bulk selection also offers, and **Undo** reverses your last change.
 - **Long lists:** Each list shows 20 rows a page. Choose a column heading to sort. **Filters**, on All applications, narrows by Fit, Interest, pay and more. Ticks carry from page to page, so you can close or follow up on several at once.
 - **After you accept a job:** Rolecall stops asking about the rest. **Close the search** withdraws the other sent Applications and dismisses the unsent ones. One **Undo** puts them back.
+- **Sent earlier?** **Record as applied** has an optional **Sent on** day. Follow-ups and Stats count from it.
 - **Interviews:** An interview's page has a **Briefing**: when, where, who, your notes, questions to rehearse and what you sent. Afterwards, choose **Record how it went**.
 - **Mistakes:** In **Change Status**, choose **Put it back** when a Status was recorded by mistake. The history keeps both, and counts leave the mistake out.
 - **Live refresh:** Open views refresh automatically over Server-Sent Events whenever `rolecall mcp` or your Editor updates Workspace files.

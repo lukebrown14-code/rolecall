@@ -35,6 +35,7 @@ const (
 	fieldNewWhat       = "new_what"
 
 	fieldReplyDay = "reply_day"
+	fieldSentOn   = "sent_on"
 	// fieldOpened says how the dialog was opened: modeOnly for the one Status a button named, and
 	// modeReply for the Owner's answer to an offer.
 	fieldOpened = "opened"
@@ -324,7 +325,7 @@ func (a *app) moveFormFor(now store.Application, values url.Values, refusal stri
 }
 
 // moreNames are the fields moreFor can ask.
-var moreNames = []string{fieldDay, fieldClock, fieldTitle, fieldPlace, fieldReplyDay, string(tracker.KeyOfferPay), fieldNote}
+var moreNames = []string{fieldDay, fieldClock, fieldTitle, fieldPlace, fieldReplyDay, fieldSentOn, string(tracker.KeyOfferPay), fieldNote}
 
 // moreFor is what the new Status wants to know, asked in the same place.
 func (a *app) moreFor(now store.Application, to string) (head string, fields []recordField) {
@@ -332,6 +333,11 @@ func (a *app) moreFor(now store.Application, to string) (head string, fields []r
 		return "", nil
 	}
 	switch to {
+	case store.StatusApplied:
+		if schedule.AppliedDate(now) != nil {
+			return "", nil // the day it was first sent is known
+		}
+		return "", []recordField{hinted(optional(dayField("move-sent-on", fieldSentOn, "Sent on", "")), "Leave it empty if you sent it today.")}
 	case store.StatusInterviewing:
 		if schedule.NextStepBooked(now, a.clock()) {
 			return "", nil // the appointment is asked about instead
@@ -360,6 +366,8 @@ type moveExtra struct {
 	event *store.EventDetails
 	pay   string
 	note  string
+	// sentOn is the earlier day it was sent, saved with the move itself.
+	sentOn string
 	// step books what was told, in place of anything booked before.
 	step *tracker.NextStepChange
 	// was is the appointment booked before the move and now what the Owner chose for it, nil
@@ -376,6 +384,20 @@ func (a *app) readMore(r *http.Request, now store.Application, to string) (x mov
 		return x, "", ""
 	}
 	switch to {
+	case store.StatusApplied:
+		if value(fieldSentOn) == "" {
+			return x, "", ""
+		}
+		today := store.Today(a.clock()).Format(time.DateOnly)
+		at, ok := a.readWhen(value(fieldSentOn), "")
+		switch {
+		case !ok || len(at) != len(time.DateOnly):
+			return x, notADate, fieldSentOn
+		case at > today:
+			return x, "That day has not come yet.", fieldSentOn
+		case at < today:
+			x.sentOn = at
+		}
 	case store.StatusInterviewing:
 		if value(fieldDay) == "" {
 			if value(fieldClock)+value(fieldTitle)+value(fieldPlace) != "" {
@@ -668,6 +690,7 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 	options := tracker.MoveOptions{
 		Force:         r.PostFormValue(fieldForce) != "",
 		ApplicationID: strings.TrimSpace(r.PostFormValue(fieldApplicationID)),
+		SentOn:        more.sentOn,
 		NextStep:      booking,
 	}
 	if to != store.StatusApplied {
@@ -723,7 +746,11 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 		return
 	}
 
-	message := company + " · Moved to " + to
+	message, said := company+" · Moved to "+to, ""
+	if more.sentOn != "" {
+		message += " · sent " + a.dayWords(more.sentOn)
+		said = "Applied " + a.dayWords(more.sentOn) + "."
+	}
 	if result.KeptSent {
 		message += " (earlier sent copy kept, as it has the same files)"
 	}
@@ -749,7 +776,7 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 		message += " · not all you typed was saved: " + a.problem(moreErr)
 	}
 	message += cmp.Or(a.warning(reasonErr), a.warning(err), a.warning(moreErr))
-	a.answerChange(w, t, before, feedback{Message: message, Undo: undo, moved: id})
+	a.answerChange(w, t, before, feedback{Message: message, Undo: undo, moved: id, said: said})
 }
 
 const correctPath = "/move/correct"

@@ -17,7 +17,7 @@
 <p id="list-count" class="count-line" role="status">{{.Count}}</p>
 </form>
 {{- end}}
-<div id="rows" class="table-wrap" hx-get="" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-select="#row-list" hx-select-oob="#queue-foot" hx-swap="innerHTML">
+<div id="rows" class="table-wrap" hx-get="" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-select="#row-list" hx-select-oob="#queue-foot" hx-swap="innerHTML" hx-disinherit="*">
 {{template "row-list" .}}
 </div>
 <div id="queue-foot" class="list-foot">{{template "register-foot" .Data.Register}}</div>

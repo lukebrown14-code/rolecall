@@ -209,6 +209,9 @@ type MoveOptions struct {
 	// ApplicationID is the employer's reference, recorded in sent/. A move that makes no new
 	// sent/ is refused with store.ErrNoNewSent.
 	ApplicationID string
+	// SentOn is the earlier day it was sent, YYYY-MM-DD, for a move to Applied. An undo leaves that
+	// day out of every count, however late it is.
+	SentOn string
 	// NextStep, when not nil, sets or clears the booked next step along with the move, as the
 	// Owner chose. An undo puts the earlier one back while the file still holds this choice.
 	NextStep *NextStepChange
@@ -325,7 +328,7 @@ func (s *Session) moveIn(tx *store.Store, a store.Application, status string, o 
 	if !o.Force && NeedsForce(now, status) {
 		return store.MoveResult{}, undoEntry{}, notReady(now)
 	}
-	r, err := tx.MoveWithID(now.Folder, status, s.now(), o.ApplicationID)
+	r, err := tx.MoveWith(now.Folder, status, s.now(), store.MoveDetails{ApplicationID: o.ApplicationID, SentOn: o.SentOn})
 	if err != nil || !r.Wrote {
 		return r, undoEntry{}, err
 	}
