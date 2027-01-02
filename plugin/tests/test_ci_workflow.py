@@ -62,3 +62,9 @@ def test_race_detector_covers_every_package_and_checkptr_is_off_only_for_sqlite(
 def test_docs_only_pull_requests_gate_app_jobs():
     for name in ("go", "coverage", "nogui", "build-tools", "windows", "macos"):
         assert "needs.changes.outputs.app == 'true'" in job_condition(name)
+
+
+def test_go_never_reuses_test_results():
+    commands = [line for line in WORKFLOW.splitlines() if re.search(r"\bgo test ", line) and not line.lstrip().startswith("#")]
+    assert commands
+    assert all("-count=1" in line for line in commands)
