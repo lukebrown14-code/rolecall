@@ -46,9 +46,9 @@ The app and an AI client can run at the same time. Each locks the Workspace whil
 
 ## Install
 
-macOS and Linux are supported. On Windows, use WSL.
+Rolecall 1.0 runs on Linux. **Macs stay on 0.x until v1.1**: the same command installs the newest 0.x release there, with its security and data fixes. On Windows, use WSL.
 
-**macOS or Linux:**
+**Linux or macOS:**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh
