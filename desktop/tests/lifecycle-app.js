@@ -128,6 +128,7 @@ if (process.env.ROLECALL_TEST_LATE_WRITE || process.env.ROLECALL_TEST_CLOSE_REVI
   };
   let first = true;
   const closeAborted = Promise.withResolvers();
+  const pageFree = Promise.withResolvers();
   dialog.showMessageBox = async (_window, { buttons, signal }) => {
     if (buttons.includes("Reload Workspace")) {
       console.log("LATE-WRITE-REVIEW");
@@ -148,6 +149,13 @@ if (process.env.ROLECALL_TEST_LATE_WRITE || process.env.ROLECALL_TEST_CLOSE_REVI
       if (first && process.env.ROLECALL_TEST_CLOSE_REVIEW === "editor-first") {
         await closeAborted.promise;
         await delay(150);
+      }
+      if (first && process.env.ROLECALL_TEST_CLOSE_REVIEW === "page-stalls") {
+        commands.stallPage = async (window) => {
+          await inPage(window, "{ const end = Date.now() + 1200; while (Date.now() < end); }");
+          pageFree.resolve();
+        };
+        await pageFree.promise;
       }
       const response = first ? 1 : 0;
       first = false;
@@ -431,6 +439,14 @@ const commands = {
   followRedirect: (window) => followLink(window, "/redirect"),
   followRefusedRedirect: (window) => followLink(window, "/refuse"),
   followBrowserFailure: (window) => followLink(window, "https://example.test/browser-failure", "_blank"),
+  alert: (window) => inPage(window, 'alert("over the question")'),
+  pickFile(window) {
+    const refused = new Promise((resolve) => window.webContents.debugger.on("message", (_event, method) => {
+      if (method === "Page.fileChooserOpened") resolve("refused");
+    }));
+    void inPage(window, '{ const file = document.createElement("input"); file.type = "file"; file.click(); }');
+    return Promise.race([refused, delay(5000, "opened")]);
+  },
   askAboutLink: (window) => inPage(window, 'void window.open("https://example.test/job")'),
   failNavigationRecovery(window) {
     let handlingFailure = false;

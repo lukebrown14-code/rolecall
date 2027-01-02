@@ -50,6 +50,10 @@ server.listen(0, "127.0.0.1", async () => {
       { action: "reload", url: "http://localhost:3000/?t=test" },
       { action: "reload", url: address + "/?t=test&other=invalid" },
       { action: "unknown" },
+      // Go quotes each command, so the Owner can see every character of it.
+      { action: "confirm_editor", command: "" },
+      { action: "confirm_editor", command: "code\n--wait" },
+      { action: "confirm_editor", command: "code \u202e" },
     ];
     for (const [index, request] of requests.entries()) {
       const id = index + 1;
@@ -62,6 +66,13 @@ server.listen(0, "127.0.0.1", async () => {
     }
     for (const [id, command] of [[50, '"code"'], [51, '"code ' + "x".repeat(591) + ' END"']]) {
       send({ type: "request", id, action: "confirm_editor", command });
+      // The browser must not open over a question, which id 51 leaves open for over a second.
+      if (id === 51) {
+        send({ type: "request", id: 52, action: "open_external", url: "https://example.test/over-question" });
+        const refused = JSON.parse((await parent.next()).value);
+        assert.equal(refused.id, 52);
+        assert.ok(refused.error, "a link opened over the Editor question");
+      }
       const reply = JSON.parse((await parent.next()).value);
       assert.deepEqual(reply, id === 50 ? { type: "reply", id } : { type: "reply", id, approved: true });
     }

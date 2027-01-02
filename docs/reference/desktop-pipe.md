@@ -136,6 +136,9 @@ follow the system setting.
   cancelled picker returns only `type` and `id`. A path is a JSON string and may contain whitespace,
   quotes and non-ASCII characters. Go stops waiting when the HTTP request or pipe ends. Electron
   ends a pending picker request when the window or its renderer goes away.
+- **Keep the Editor question on top.** Until it is answered, Go starts no program and reveals no
+  file, and Electron opens no link, folder picker or file window. If the page was silent, as it is
+  behind a print window, an approval counts only once the question has been back in view for a second.
 - **Identify the request.** Electron sets `X-Rolecall-Request` on local POSTs. Go echoes its numeric
   string as `request_id` on picker, Editor confirmation and reload actions. Only the matching POST is exempt from the
   save guard while its dialog is open. The guard counts the POST again before Go receives a path or approval.

@@ -37,7 +37,7 @@ Keep Workspaces outside Git repositories; moving a Workspace leaves behind any f
 Keep backup folders private: backups are unencrypted. Machine preferences (`config.toml`) stay outside backups, and CSV, JSON, or `.ics` exports cannot restore a Workspace.
 
 1. Finish and save open Editor changes so files do not change mid-copy.
-2. Open **More › Settings › Backup and export**, enter a new destination folder path outside the Workspace, and select **Save backup**. Read the message: it names anything the backup does not hold in full. With more than 20, it gives the number and folds the names away.
+2. Open **More › Settings › Backup and export**, use **Choose backup parent…** to pick a folder outside the Workspace, and select **Save backup**. Rolecall names a new folder inside it. In browser mode, type the full path to a new folder instead. Read the message: it names anything the backup does not hold in full. With more than 20, it gives the number and folds the names away.
 3. If saving fails once the folder has its name, Rolecall renames the folder to `do-not-use-…` and never deletes it. It may be out of date and cannot be restored. Delete it when a later backup succeeds. If Rolecall itself is stopped before the backup is finished, the folder may keep its own name, and restore refuses it too.
 4. When copying backups across drives, include hidden files and preserve file modification times so PDF freshness checks stay valid.
 
@@ -45,7 +45,7 @@ Keep backup folders private: backups are unencrypted. Machine preferences (`conf
 
 Only restore backups you trust—`rolecall-backup.sha256` proves integrity after creation, not origin. Restore always creates a new folder and leaves your active Workspace and `config.toml` unchanged.
 
-Choose **Restore a copy** under **More › Settings › Backup and export**, or run the CLI from a terminal when the Desktop app cannot start:
+Under **More › Settings › Backup and export**, use **Choose existing backup…** and **Choose restore parent…**, then select **Restore a copy**. Or run the CLI from a terminal when the Desktop app cannot start or you want to name the new folder yourself:
 
 ```sh
 rolecall restore ~/backups/rolecall-december ~/rolecall-recovered

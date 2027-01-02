@@ -412,6 +412,37 @@ async function showPageLink(window, raw, confirm, refuse, signal) {
   if (!signal.aborted && response === 1) clipboard.writeText(address);
 }
 
+// A page that takes longer than this to answer may have had a window of its own open.
+const pageStalled = 250;
+
+// Runs ask, which shows the Editor question, and keeps the page's own windows off it: closing one
+// would uncover a message already old enough to accept. File windows do not open meanwhile. Electron
+// cannot refuse the print window, but the page answers nothing while that is open. So ask is given a
+// function that says when the page last came back from such a silence.
+async function withPageBehind({ debugger: page }, ask) {
+  page.attach();
+  try {
+    await page.sendCommand("Page.enable");
+    await page.sendCommand("Page.setInterceptFileChooserDialog", { enabled: true });
+    let answered = performance.now();
+    let uncovered = answered;
+    const stalled = () => performance.now() - answered > pageStalled;
+    void (async () => {
+      try {
+        for (;;) {
+          await page.sendCommand("Runtime.evaluate", { expression: "0" });
+          if (stalled()) uncovered = performance.now();
+          answered = performance.now();
+          await delay(50);
+        }
+      } catch { /* The question or the page has gone. */ }
+    })();
+    return await ask(() => stalled() ? performance.now() : uncovered);
+  } finally {
+    if (page.isAttached()) page.detach();
+  }
+}
+
 async function pickFolder(window, { title, initial }) {
   const options = { title, properties: ["openDirectory"] };
   if (initial !== undefined) options.defaultPath = initial;
@@ -441,6 +472,7 @@ function openWindow(origin, hold, sessionEnded, linkSignal) {
       devTools: !app.isPackaged,
       nodeIntegration: false,
       navigateOnDragDrop: false,
+      disableDialogs: true, // alert, confirm and prompt, which no page here uses
       webviewTag: false,
       partition: "rolecall",
       spellcheck: false,
@@ -792,7 +824,7 @@ function startDesktop() {
 
   // Keep every character visible even on systems that clip long native messages.
   // Go sends quoted, printable ASCII. Only the last part offers approval.
-  async function confirmEditor(command) {
+  async function confirmEditor(command, uncovered) {
     if (!textValue(command) || /[^ -~]/.test(command)) return { error: "Cannot review this Editor command." };
     const parts = command.match(/.{1,160}/g);
     for (const [i, part] of parts.entries()) {
@@ -804,14 +836,14 @@ function startDesktop() {
         detail: part.match(/.{1,32}/g).join("\n"),
         buttons: ["Cancel", last ? "Approve" : "Next"],
       };
-      // A save question can cover this one. Give the Owner a full second
+      // A save question or the page can cover this one. Give the Owner a full second
       // after it becomes visible again. Cancel always works.
       for (;;) {
         if (saveQuestions) return {};
         const opened = performance.now();
         const { response } = await dialog.showMessageBox(window, options);
         if (response !== 1 || window.isDestroyed() || saveQuestions) return {};
-        if (performance.now() - Math.max(opened, lastSaveQuestionClosed) >= 1000) break;
+        if (performance.now() - Math.max(opened, lastSaveQuestionClosed, uncovered()) >= 1000) break;
       }
     }
     return { approved: true };
@@ -828,13 +860,15 @@ function startDesktop() {
     switch (message.action) {
       case "confirm_editor":
         if (fields(message, [...request, "command"], ["request_id"])) {
-          return ownerDialog(message, () => confirmEditor(message.command));
+          return ownerDialog(message, () => withPageBehind(window.webContents,
+            (uncovered) => confirmEditor(message.command, uncovered)));
         }
         break;
       case "pick_folder":
         if (fields(message, [...request, "title"], ["initial", "request_id"])) return chooseFolder(message);
         break;
       case "open_external":
+        if (questionOpen) return { error: "Rolecall already has a question open." }; // the browser would cover it
         if (fields(message, [...request, "url"])) return openExternal(message.url);
         break;
       case "reload":

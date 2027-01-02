@@ -305,7 +305,7 @@ func (a *app) revealDownloads(t *template.Template) http.HandlerFunc {
 			http.Error(w, "That download is no longer available to reveal.", http.StatusNotFound)
 			return
 		}
-		if err := a.host.Reveal(paths...); err != nil {
+		if err := a.unlessAsking(func() error { return a.host.Reveal(paths...) }); err != nil {
 			draw(w, t, "feedback", feedback{Message: "Could not reveal file: " + store.DisplayText(err.Error())})
 			return
 		}
