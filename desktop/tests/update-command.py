@@ -54,6 +54,16 @@ PROCEED = re.compile(rb"Proceed with installation\? \[Y/n\] (\x1b\[\?25h)?$")
 SKIP = re.compile(rb"skip the above package for this upgrade\? \[y/N\] (\x1b\[\?25h)?$")
 CTRL_C = b"\x03"
 
+# A fictional 0.x install. A copy of the new package lists these files as a release, because the
+# list that ships holds real releases only.
+OLD_INSTALL = {
+    "rolecall": '#!/bin/sh\necho "old fictional Rolecall"\n',
+    "plugin/README.md": "The old fictional Plugin.\n",
+    "dev.rolecall.Rolecall.desktop": "[Desktop Entry]\nType=Application\nName=Rolecall\nExec=rolecall\n",
+    "dev.rolecall.Rolecall.svg": "<svg/>\n",
+}
+OLD_LIST = "".join(f"{hashlib.sha256(content.encode()).hexdigest()}  v0.0.1/{name}\n" for name, content in OLD_INSTALL.items())
+
 COSIGN = """#!/bin/sh
 # Stands in for a real signature: the bundle names who signed and what.
 [ "$1" != version ] || exit 0
@@ -135,6 +145,13 @@ class Deb:
         def change(root):
             control = root / "DEBIAN/control"
             control.write_text(re.sub(r"(?m)^(Version: .*)$", r"\1-1", control.read_text()))
+        return self.changed(package, scratch, change)
+
+    def with_old_list(self, package, scratch):
+        def change(root):
+            listed = root / "opt/rolecall/old-install-files.txt"
+            listed.write_text(listed.read_text() + OLD_LIST)
+        # The package has no list of checksums of its own: dpkg makes one as it unpacks.
         return self.changed(package, scratch, change)
 
     def changed(self, package, scratch, change):
@@ -222,6 +239,20 @@ class Arch:
 
     def newer_revision(self, package, scratch):
         return self.changed(package, scratch, lambda info: re.sub(r"(?m)^(pkgver = .*)-1$", r"\1-2", info))
+
+    def with_old_list(self, package, scratch):
+        root, changed = scratch / "variant", scratch / "variant.pkg.tar"
+        root.mkdir()
+        run("bsdtar", "-xpf", package, "-C", root)
+        listed = root / "usr/lib/rolecall/old-install-files.txt"
+        listed.write_text(listed.read_text() + OLD_LIST)
+        names = sorted(name for name in os.listdir(root) if name != ".MTREE")
+        # As makepkg writes it, so that pacman can check every file.
+        run("bsdtar", "-czf", ".MTREE", "--format=mtree",
+            "--options=!all,use-set,type,uid,gid,mode,time,size,md5,sha256,link", *names, cwd=root)
+        run("bsdtar", "-cf", changed, "-C", root, ".MTREE", *names)
+        shutil.rmtree(root)
+        return changed
 
     def changed(self, package, scratch, change):
         root, changed = scratch / "variant", scratch / "variant.pkg.tar"
@@ -479,6 +510,27 @@ def tree(folder):
             content = hashlib.sha256(path.read_bytes()).hexdigest()
         found[str(path)] = (info.st_uid, info.st_gid, info.st_mode, content)
     return found
+
+
+def put_old_install(owner):
+    """Put the fictional 0.x install in the home folder, with a file of the Owner's among it.
+    Return what an update must remove, and that file."""
+    share = owner.home / ".local/share"
+    program, command = share / "rolecall", owner.home / ".local/bin/rolecall"
+    launcher = share / "applications/dev.rolecall.Rolecall.desktop"
+    icon = share / "icons/hicolor/scalable/apps/dev.rolecall.Rolecall.svg"
+    files = {program / name: content for name, content in OLD_INSTALL.items()}
+    files[launcher] = OLD_INSTALL[launcher.name].replace("Exec=rolecall", f"Exec={command}")
+    files[icon] = OLD_INSTALL[icon.name]
+    notes = program / "my-notes.txt"
+    for path, content in (files | {notes: "mine\n"}).items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+    (program / "rolecall").chmod(0o755)
+    command.parent.mkdir(parents=True, exist_ok=True)
+    command.symlink_to(program / "rolecall")
+    run("chown", "-hR", f"{OWNER}:", owner.home / ".local")
+    return [*files, command, program / "plugin"], notes
 
 
 def records(workspace):
@@ -804,6 +856,28 @@ def check(system, old, new, scratch, cleanup):
         assert want in output, output
         assert system.state() == system.working(new_version), system.state()
     print("ok: same and older versions change nothing", flush=True)
+
+    # An old install in the home folder goes once the package is in place, whichever way it got there.
+    (scratch / "listed").mkdir()
+    github.release(tag, file, system.with_old_list(new, scratch / "listed"))
+    theirs = tree(owner.home / ".rolecall"), tree(owner.home / ".config")
+    for way, how, answers, prepare in (
+        ("a first install", quick, install, system.remove),
+        ("an update", command, install, lambda: system.install(old)),
+        ("running the command again", command, [], lambda: None),
+    ):
+        prepare()
+        gone, notes = put_old_install(owner)
+        status, output = owner.paste(how, answers)
+        assert status == 0 and system.state() == system.working(new_version), output
+        left = [str(path) for path in gone if os.path.lexists(path)]
+        assert not left, f"still there: {left}\n{output}"
+        assert notes.read_text() == "mine\n" and f"Kept: {notes}" in output, output
+        assert "set it to /usr/bin/rolecall" in output, output
+        assert "older launcher" not in output and "older command" not in output, output
+        same(theirs[0], tree(owner.home / ".rolecall"), "the Workspace folder")
+        same(theirs[1], tree(owner.home / ".config"), "the settings")
+        print(f"ok: {way} removes the old install and keeps the Owner's file", flush=True)
 
     # Open the records in the new version. It may add its first-open backup beside them.
     with owner.start("/usr/bin/rolecall", "--browser", "--no-open", stdin=subprocess.DEVNULL,

@@ -45,6 +45,8 @@ func main() {
 		case "doctor":
 			exitOn(doctorCommand(os.Args[2:]))
 			return
+		case "old-install":
+			os.Exit(oldInstallCommand(os.Args[2:]))
 		}
 	}
 	flag.Usage = usage
@@ -119,8 +121,8 @@ func exitOn(err error) {
 }
 
 // usage is `rolecall --help`: the public subcommands and flags only. The hidden
-// fallback flags (--browser, --no-open) and desktop-pipe, which only another program runs,
-// are intentionally omitted.
+// fallback flags (--browser, --no-open) and desktop-pipe and old-install, which only another
+// program runs, are intentionally omitted.
 func usage() {
 	out := flag.CommandLine.Output()
 	_, _ = fmt.Fprint(out, `usage: rolecall [--dir PATH]    open the Workspace in the Desktop app

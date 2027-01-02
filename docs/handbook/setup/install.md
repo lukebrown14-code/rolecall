@@ -54,6 +54,58 @@ On 0.x Linux machines with 8 GiB of RAM or less, Rolecall defaults to software r
 - **0.x release tarballs:** [GitHub Releases][releases] provides `rolecall_linux_<arch>.tar.gz` (desktop + MCP + `.desktop` entry + SVG icon) and `rolecall_nogui_linux_<arch>.tar.gz` (headless MCP + [browser mode](browser-mode.md)). Keep `rolecall` beside `plugin/` when extracting manually.
 - **Build the Arch package from source:** From the repository root, run `cd packaging/arch && ROLECALL_SOURCE_DIR="$(git rev-parse --show-toplevel)" makepkg -si` as a regular user ([packaging/arch/PKGBUILD](../../../packaging/arch/PKGBUILD)). The package builds Rolecall and bundles the locked Electron runtime.
 
+## Upgrade from 0.x on Linux
+
+Run the install command again, as yourself and without `sudo`. Once the 1.0 package is installed, the script removes the program that a 0.x script put in `~/.local` (or in `ROLECALL_PREFIX`), so `rolecall` starts the new version. It does not touch your Workspace, Rolecall settings or AI client settings.
+
+The script does this after every install or update of the package, and when the package is already installed. This includes the update command that the app shows. Running it again finishes a clean-up that stopped.
+
+It removes only files that are unchanged from a 0.x release, and it says what it did:
+
+| You see | What happened | What to do |
+| --- | --- | --- |
+| `Removed: …` | That part of the old program is gone | Nothing |
+| `Kept: …` | You added or changed that file | Keep it, move it or delete it yourself |
+| `If an AI client starts …` | The old program is gone from both of its paths | If a client has one of them, set it to `/usr/bin/rolecall` |
+| `Kept: …/plugin, the whole folder, because these still lead to it:` | A setting or AI client uses the old Plugin | Point what is listed at the new Plugin, then delete the old folder yourself |
+| `Kept: …/plugin, the whole folder, because it may still be used.` | A listed file or folder could not be read | Check it, then delete the old folder yourself |
+| `Nothing was removed: …` | The message says why | Fix that, then run the command again |
+
+The new Plugin is in `/opt/rolecall/plugin` on Ubuntu and Debian, and in `/usr/lib/rolecall/plugin` on Arch. Running the script again does not remove a kept Plugin.
+
+To decide about the Plugin, Rolecall reads your settings, your AI clients' settings and skill folders, and those in your Workspace. It does not search your other project folders.
+
+If an AI client starts Rolecall by the full path `~/.local/bin/rolecall` or `~/.local/share/rolecall/rolecall`, set it to `/usr/bin/rolecall` with the same arguments, then restart the client.
+
+Nothing is removed if any of these is true:
+
+- The new package did not install completely.
+- You run it as `root`, or the old install belongs to another user.
+- The old install is reached through a link, or something is mounted inside it.
+- The old program is running or was changed.
+- The command or launcher was changed.
+
+### The build without a window
+
+With `ROLECALL_VARIANT=nogui`, the new version goes into the same folder as the old one. The script stops and changes nothing if:
+
+- the folder holds files that you added or changed: move them somewhere else, then run it again
+- Python left `__pycache__` folders there when it ran the old Plugin: the script names them, and you can delete them
+- `ROLECALL_PREFIX` has `..` after a link, so it could mean two folders
+- the program folder, `share/rolecall`, is a link, or something is mounted inside it
+- the install belongs to another user, or you run it with `sudo` over your own install
+- `bin/rolecall` is not the link that the script made
+- `bin` and `share` lead to the same folder
+- a mirror's release has no list of its files and is not a 0.x release
+
+`bin` and `share` may be links, for example into a dotfiles folder. `root` can update an install that `root` made for itself.
+
+The new version is first put in a new folder, `share/rolecall.install.` and six characters. The previous files are then deleted one by one. Anything saved in either folder while the script ran stays, and the script names it. So does a `bin/rolecall` that you changed while it ran. If something makes `share/rolecall` again during the swap, the script puts the previous version back and moves what appeared to `share/rolecall.saved.` and six characters.
+
+If the script is killed, run it again. It puts the previous version back and finishes. It only names a `rolecall.install.` folder that the killed run left, because another install may still use it. You can delete that folder.
+
+An install of a 0.x release still replaces the whole program folder, with everything in it.
+
 ## PDF build tools
 
 Building resumes and cover letters through `rolecall mcp` requires `pandoc` and `typst` on `PATH`, and uses `pdftotext` (`poppler`) for ATS contact verification when present.

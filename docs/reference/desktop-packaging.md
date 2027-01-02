@@ -174,3 +174,7 @@ success when nothing was installed.
 
 The update must then work, with and without Cosign on the computer, keep every file, and let the new version read every record. Running the
 command again, or for an older version, must change nothing.
+
+A first install, an update and running the command again must each remove a fictional 0.x install
+from the account's home folder, and keep a file of the account's own in it. The released files that
+ship hold real releases only, so the test adds its own to a copy of `NEW`.

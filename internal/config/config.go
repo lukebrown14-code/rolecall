@@ -192,8 +192,12 @@ func keyKind(key string) string {
 // that cannot be read returns a *FileError together with every setting at its default
 // (and dir, when given), so the caller can carry on and show the error.
 func Load(home, dir string) (Config, error) {
+	return LoadFile(Path(home), home, dir)
+}
+
+// LoadFile is Load for the settings file at path.
+func LoadFile(path, home, dir string) (Config, error) {
 	var c Config
-	path := Path(home)
 	b, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return c, err

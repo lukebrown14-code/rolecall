@@ -84,6 +84,7 @@ install_and_check() {
     test -f /usr/share/icons/hicolor/scalable/apps/dev.rolecall.Rolecall.svg
     test -f /usr/share/doc/rolecall/copyright
     test -d /opt/rolecall/plugin
+    cmp scripts/tests/testdata/old-install/released-files.txt /opt/rolecall/old-install-files.txt
     test -z "$(find /opt/rolecall \( -name tests -o -name '*.test.js' -o -name node_modules -o -perm /6000 \) -print)"
     test ! -e /opt/rolecall/chrome-sandbox
     test ! -e /opt/rolecall/resources/default_app.asar

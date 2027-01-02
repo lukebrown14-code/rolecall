@@ -56,6 +56,8 @@ fs.writeFileSync(dest, JSON.stringify({ name, main, version, desktopName }) + "\
 CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -tags nogui \
     -ldflags "-s -w -X main.version=v$version" -o "$install/rolecall" ./cmd/rolecall
 scripts/stage-plugin.sh "$install"
+# What Rolecall released up to now, so that install.sh can tell an old program's files from yours.
+install -m 644 scripts/tests/testdata/old-install/released-files.txt "$install/old-install-files.txt"
 cp LICENSE "$docs/copyright"
 mv "$install/LICENSE" "$install/LICENSES.chromium.html" "$docs/"
 ln -s /opt/rolecall/rolecall "$root/usr/bin/rolecall"

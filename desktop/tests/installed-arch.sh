@@ -73,6 +73,7 @@ installed() {
     node desktop/tests/fuses.mjs /usr/lib/rolecall/rolecall-desktop
     test -f /usr/lib/rolecall/resources/app/main.js
     test -d /usr/lib/rolecall/plugin
+    cmp scripts/tests/testdata/old-install/released-files.txt /usr/lib/rolecall/old-install-files.txt
     test -f /usr/share/licenses/rolecall/LICENSE
     test -f /usr/share/licenses/rolecall/LICENSES.chromium.html
     test -f /usr/share/applications/dev.rolecall.Rolecall.desktop

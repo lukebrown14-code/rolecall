@@ -145,13 +145,16 @@ build_nogui() {
   "$repo_root/scripts/stage-plugin.sh" "$stage"
   cp -p "$repo_root/LICENSE" "$stage/LICENSE"
   cp -p "$repo_root/README.md" "$stage/README.md"
+  # What Rolecall released up to now, so that install.sh can tell an old program's files from yours.
+  cp "$repo_root/scripts/tests/testdata/old-install/released-files.txt" "$stage/old-install-files.txt"
 
   archive="$out_abs/rolecall_nogui_linux_${arch}.tar.gz"
   GZIP=-n tar -czf "$archive" -C "$stage" \
     rolecall \
     plugin \
     LICENSE \
-    README.md
+    README.md \
+    old-install-files.txt
   echo "Wrote $archive"
 }
 

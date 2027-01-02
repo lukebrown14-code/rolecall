@@ -31,11 +31,18 @@
 # $PREFIX/bin/rolecall to Rolecall.app/Contents/MacOS/rolecall, which finds the Plugin in
 # Contents/Resources/plugin. The nogui variant uses the tarball layout on every OS.
 #
-# Upgrades never leave you without a working install. The new release is unpacked beside the
-# old one, its binary must run (`rolecall --version`) and its Plugin must be present, and only
-# then are the two renamed into place; the old one is deleted last. If the script is killed
+# Upgrades never leave you without a working install. The new release is put in a folder of its own
+# beside the old one, its binary must run (`rolecall --version`) and its Plugin must be present, and
+# only then are the two renamed into place; the old one is deleted last. If the script is killed
 # mid-swap, running it again restores the previous install first. Workspace data is never touched:
 # if a Workspace is inside the program folder, the script stops before changing anything.
+#
+# On Linux, once the system package works, the program files that a 0.x script put under $PREFIX
+# are removed and named. Only files that are as that release had them go (internal/oldinstall).
+# The build without a window stops instead, if an update would replace a file you added or changed,
+# and then deletes only the files it knows, one by one. Anything else stays and is named.
+# Only an install of a 0.x release, or one on macOS, deletes the previous program folder as a whole
+# (drop_previous).
 set -eu
 
 repo="lukebrown14-code/rolecall"
@@ -84,32 +91,88 @@ MCP-only build with ROLECALL_VARIANT=nogui."
   fi
 }
 
-# Put $1 (a verified, staged directory) at $2 and keep the old $2 as $2.previous until the
-# new one is in place. Both paths must be on one filesystem, so each step is a rename.
-# A leftover $2.previous means an earlier run died mid-swap; recover_swap puts it back.
+# Copy the new release $1 into a new folder beside $2, so that a rename puts it in place. Nothing
+# else has used that name, so what is in it later and not in $1 is somebody's. Sets staged to it.
+stage() {
+  for left in "$2".install.??????; do
+    [ ! -d "$left" ] || echo "Kept: $left. An install that was stopped may have left it. If nothing in it is yours, you can delete it."
+  done
+  source=$1
+  staged=$(mktemp -d "$2.install.XXXXXX") || { staged=; fail "could not stage the new install beside $2"; }
+  # Neither way writes over a file that somebody saved there meanwhile.
+  if [ "$os" = linux ]; then
+    tar -C "$source" -cf "$tmp/staged.tar" . && tar -C "$staged" -xokf "$tmp/staged.tar"
+  else
+    cp -Rn "$source/." "$staged/" && diff -r "$source" "$staged" >/dev/null
+  fi || fail "could not stage the new install beside $2"
+  chmod +rx "$staged" # as open as any new folder, which mktemp's is not
+}
+
+# Take away what stage put in $staged, and only that: a file goes if it holds what its source holds,
+# or the first part of it, as after a copy that was cut short. An edit that leaves exactly such a first
+# part cannot be told from that, and goes.
+discard_staged() {
+  [ -d "$staged" ] || return 0
+  find "$staged" -type f | while IFS= read -r file; do
+    from="$source/${file#"$staged"/}"
+    if [ -f "$from" ] && head -c "$(($(wc -c <"$file")))" "$from" | cmp -s - "$file"; then
+      rm -f "$file"
+    fi
+  done
+  find "$staged" -depth -type d -exec rmdir {} + 2>/dev/null || true
+  [ ! -d "$staged" ] || echo "Kept: $staged. Something in it was saved or changed while this ran."
+}
+
+# Rename $1 to exactly $2. Plain mv puts $1 inside a folder that has appeared there.
+rename_to() {
+  if [ "$os" = linux ]; then
+    mv -T "$1" "$2"
+  else
+    [ ! -e "$2" ] && [ ! -L "$2" ] && mv "$1" "$2"
+  fi
+}
+
+# Put $1 (a verified, staged directory) at $2 and keep the old $2 as $2.previous. Both paths must be on
+# one filesystem, so each step is a rename. If this stops in the middle, cleanup calls undo_swap.
 swap_into_place() {
-  new="$1"
-  dest="$2"
-  rm -rf "$dest.previous"
-  if [ -e "$dest" ]; then
-    mv "$dest" "$dest.previous" || fail "could not move the existing install aside; it was left in place"
+  if [ -e "$2.previous" ] || [ -L "$2.previous" ]; then
+    fail "$2.previous is in the way. Move it somewhere else, then run this again."
   fi
-  swapping="$dest"
-  if ! mv "$new" "$dest"; then
-    [ ! -e "$dest.previous" ] || mv "$dest.previous" "$dest"
+  swapping="$2"
+  if [ -e "$2" ] && ! rename_to "$2" "$2.previous"; then
     swapping=
-    fail "could not move the new install into place; the previous install was restored"
+    fail "could not move the existing install aside; it was left in place"
   fi
+  rename_to "$1" "$2" || fail "could not move the new install into place"
   swapping=
 }
 
-# If a previous run was killed between the two renames, $1 is missing and $1.previous is the
-# last working install. Restore it so this run (or a failed one) starts from a working state.
-recover_swap() {
-  if [ ! -e "$1" ] && [ -e "$1.previous" ]; then
-    mv "$1.previous" "$1" && echo "Restored the previous install at $1 (an earlier install was interrupted)."
+# While $staged is still there, the new install is not in place. Put the previous one back, and keep
+# what appeared where it belongs.
+undo_swap() {
+  [ -d "$staged" ] && [ -d "$swapping.previous" ] || return 0
+  if [ -e "$swapping" ] || [ -L "$swapping" ]; then
+    saved=$(mktemp -d "$swapping.saved.XXXXXX") && mv "$swapping" "$saved/" || return 1
+    echo "Kept: $saved/${swapping##*/}. It appeared while this ran."
   fi
-  rm -rf "$1.new"
+  rename_to "$swapping.previous" "$swapping" && echo "The previous install was restored."
+}
+
+# If a previous run was killed between the two renames, $1 is missing and $1.previous is the
+# last working install. Restore it first of all, so that whatever stops this run leaves it working.
+# $2 is the program in it.
+recover_swap() {
+  if [ ! -e "$1" ] && [ ! -L "$1" ] && [ ! -L "$1.previous" ] && [ -f "$1.previous/$2" ]; then
+    rename_to "$1.previous" "$1" && echo "Restored the previous install at $1 (an earlier install was interrupted)."
+  fi
+}
+
+# Delete $1.previous, which the install at $1 replaced. This is the one place that deletes an install
+# as a whole, as the 0.x scripts do. Only an install of a 0.x release, or one on macOS, comes here.
+drop_previous() {
+  [ -e "$1" ] || [ ! -e "$1.previous" ] ||
+    fail "$1.previous is not a Rolecall install. Move it somewhere else, then run this again."
+  rm -rf "$1.previous"
 }
 
 # An update replaces the whole program folder. If the Owner keeps a Workspace in $1, stop
@@ -122,98 +185,124 @@ refuse_user_data() {
 Nothing was changed. Move that folder somewhere else, such as your home folder, then run this again."
 }
 
-# Point link $2 at $1 without a moment when $2 is missing (ln -sf unlinks, then creates).
-link_atomically() {
-  ln -s "$1" "$2.new.$$" && mv -f "$2.new.$$" "$2"
+# Is there nothing at command $1, or the link that an install script makes there? Its whole text must
+# be one that a script writes: the prefix as given, as cd and pwd give it or, by V1, with links followed.
+may_replace_command() {
+  [ -e "$1" ] || [ -L "$1" ] || return 0
+  leads=$(readlink "$1") || return 1
+  for dir in "$prefix/share" "$(CDPATH= cd -- "$prefix/share" 2>/dev/null && pwd)" "$(CDPATH= cd -- "$prefix/share" 2>/dev/null && pwd -P)"; do
+    [ "$leads" != "$dir/rolecall/rolecall" ] || return 0
+  done
+  [ "$os" = darwin ] || return 1
+  for dir in "${ROLECALL_APP_DIR:-/Applications}" /Applications "$HOME/Applications"; do
+    [ "$leads" != "$(CDPATH= cd -- "$dir" 2>/dev/null && pwd)/Rolecall.app/Contents/MacOS/rolecall" ] || return 0
+  done
+  return 1
 }
 
-# Exit and signal handler: remove the temp dir and any half-staged copy, and if we are between
-# the two renames put the previous install back.
+refuse_other_command() {
+  may_replace_command "$1" || fail "$1 is not a link that this script made.
+Nothing was changed. Move it somewhere else, then run this again."
+}
+
+# Point link $2 at $1 without a moment when $2 is missing (ln -sf unlinks, then creates). It may
+# have been changed since refuse_other_command looked.
+link_atomically() {
+  may_replace_command "$2" && ln -s "$1" "$2.new.$$" && mv -f "$2.new.$$" "$2"
+}
+
+# The end of an install whose command $1 could not be made. $2 is the new program, which works.
+fail_for_command() {
+  fail "the new Rolecall is in place, but $1 may not start it, because it appeared or was changed while this ran, or could not be made.
+If it is there, move it somewhere else. Then run this again. Until then, run $2."
+}
+
+# Exit and signal handler: if we are between the two renames put the previous install back, and
+# remove what was staged and the temp dir.
 cleanup() {
-  if [ -n "${swapping:-}" ] && [ ! -e "$swapping" ] && [ -e "$swapping.previous" ]; then
-    mv "$swapping.previous" "$swapping" 2>/dev/null || true
-  fi
-  [ -z "${staged:-}" ] || rm -rf "$staged"
+  [ -z "${swapping:-}" ] || undo_swap >&2 || echo "Your previous install is in $swapping.previous." >&2
+  [ -z "${staged:-}" ] || discard_staged >&2
+  [ -z "${mounted:-}" ] || hdiutil detach -quiet "$mounted" >/dev/null 2>&1 || true
   [ -z "${tmp:-}" ] || rm -rf "$tmp"
 }
 
+# Print launcher $1 as it is installed to start command $2.
+launcher_text() {
+  # Quote Exec per the FreeDesktop Desktop Entry Spec only when the path has spaces or
+  # reserved characters, and point directly at $PREFIX/bin/rolecall so Wayland/systemd
+  # launchers work even when ~/.local/bin is not in their default PATH.
+  case "$2" in
+    *[[:space:]\"\'\\\$]*)
+      escaped=$(printf '%s' "$2" | sed 's/["\\$`]/\\&/g')
+      exec_value="\"$escaped\""
+      ;;
+    *)
+      exec_value="$2"
+      ;;
+  esac
+  awk -v val="$exec_value" '/^Exec=/ { print "Exec=" val; next } { print }' "$1"
+}
+
+# Is the launcher or icon at $1 what the script installs from release folder $2, to start command $3?
+asset_is_from() {
+  [ ! -L "$1" ] && [ -f "$2/${1##*/}" ] || return 1
+  case "$1" in
+    *.desktop) launcher_text "$2/${1##*/}" "$3" | cmp -s - "$1" ;;
+    *) cmp -s "$2/${1##*/}" "$1" ;;
+  esac
+}
+
+# Have the desktop read the launchers and icons under prefix $1 again.
+refresh_desktop() {
+  if [ -d "$1/share/applications" ] && command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$1/share/applications" >/dev/null 2>&1 || true
+  fi
+  if [ -d "$1/share/icons/hicolor" ] && command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t -f "$1/share/icons/hicolor" >/dev/null 2>&1 || true
+  fi
+}
+
+# Install the launcher and icon of the new release $2 under prefix $1, to start command $3. One that
+# the previous release $4 did not install as it is now was edited, and stays with a note.
 install_linux_desktop_assets() {
-  prefix="$1"
-  home_dir="$2"
-  exec_path="$3"
-
-  desktop_src="$home_dir/${app_id}.desktop"
-  icon_src="$home_dir/${app_id}.svg"
-  apps_dir="$prefix/share/applications"
-  icons_root="$prefix/share/icons/hicolor"
-  icons_dir="$icons_root/scalable/apps"
-
-  if [ -f "$desktop_src" ]; then
-    mkdir -p "$apps_dir"
-    # Quote Exec per the FreeDesktop Desktop Entry Spec only when the path has spaces or
-    # reserved characters, and point directly at $PREFIX/bin/rolecall so Wayland/systemd
-    # launchers work even when ~/.local/bin is not in their default PATH.
-    case "$exec_path" in
-      *[[:space:]\"\'\\\$]*)
-        escaped=$(printf '%s' "$exec_path" | sed 's/["\\$`]/\\&/g')
-        exec_value="\"$escaped\""
+  for asset in "$1/share/applications/${app_id}.desktop" "$1/share/icons/hicolor/scalable/apps/${app_id}.svg"; do
+    shipped="$2/${asset##*/}"
+    [ -f "$shipped" ] || continue
+    if { [ -e "$asset" ] || [ -L "$asset" ]; } && ! asset_is_from "$asset" "$4" "$3" && ! asset_is_from "$asset" "$2" "$3"; then
+      echo "Left $asset in place because it was edited."
+      continue
+    fi
+    mkdir -p "${asset%/*}"
+    case "$asset" in
+      *.desktop)
+        launcher_text "$shipped" "$3" >"$asset"
+        installed_entry=1
         ;;
-      *)
-        exec_value="$exec_path"
-        ;;
+      *) cp "$shipped" "$asset" ;;
     esac
-    awk -v val="$exec_value" '/^Exec=/ { print "Exec=" val; next } { print }' \
-      "$desktop_src" > "$apps_dir/${app_id}.desktop"
-    chmod 644 "$apps_dir/${app_id}.desktop"
-    installed_entry=1
-    if command -v update-desktop-database >/dev/null 2>&1; then
-      update-desktop-database "$apps_dir" >/dev/null 2>&1 || true
-    fi
-  fi
-
-  if [ -f "$icon_src" ]; then
-    mkdir -p "$icons_dir"
-    cp "$icon_src" "$icons_dir/${app_id}.svg"
-    chmod 644 "$icons_dir/${app_id}.svg"
-    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
-      gtk-update-icon-cache -q -t -f "$icons_root" >/dev/null 2>&1 || true
-    fi
-  fi
+    chmod 644 "$asset"
+  done
+  refresh_desktop "$1"
 }
 
 # The desktop launcher assets are installer-owned files that live outside the install
 # directory. A nogui release carries none, so after a desktop-to-nogui switch the old entry
 # would still be in the menu and fail, because nogui has no window. Remove the entry and icon
 # the previous desktop release installed, but only if they are still what it installed; a
-# file the Owner edited stays, with a note. $1 is the prefix, $2 the previous install
-# directory (still on disk), which holds the entry and icon that release shipped.
+# file the Owner edited stays, with a note. $1 is the prefix, $2 the previous install directory
+# (still on disk), which holds the entry and icon that release shipped, and $3 the command.
 retire_linux_desktop_assets() {
-  prefix="$1"
-  old_home="$2"
-
-  entry="$prefix/share/applications/${app_id}.desktop"
-  old_entry="$old_home/${app_id}.desktop"
-  if [ -f "$entry" ] && [ -f "$old_entry" ]; then
-    # The installer rewrites the Exec line, so compare everything else.
-    if [ "$(grep -v '^Exec=' "$entry")" = "$(grep -v '^Exec=' "$old_entry")" ]; then
-      rm -f "$entry"
-      retired_entry=1
-      if command -v update-desktop-database >/dev/null 2>&1; then
-        update-desktop-database "$prefix/share/applications" >/dev/null 2>&1 || true
-      fi
-    else
-      echo "Left $entry in place because it was edited. This variant has no desktop window, so it will not launch; delete it or point it at 'rolecall --browser'."
-    fi
+  [ -f "$2/${app_id}.desktop" ] || [ -f "$2/${app_id}.svg" ] || return 0
+  entry="$1/share/applications/${app_id}.desktop"
+  if asset_is_from "$entry" "$2" "$3"; then
+    rm -f "$entry"
+    retired_entry=1
+  elif [ -f "$entry" ]; then
+    echo "Left $entry in place because it was edited. This variant has no desktop window, so it will not launch; delete it or point it at 'rolecall --browser'."
   fi
-
-  icon="$prefix/share/icons/hicolor/scalable/apps/${app_id}.svg"
-  old_icon="$old_home/${app_id}.svg"
-  if [ -f "$icon" ] && [ -f "$old_icon" ] && cmp -s "$icon" "$old_icon"; then
-    rm -f "$icon"
-    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
-      gtk-update-icon-cache -q -t -f "$prefix/share/icons/hicolor" >/dev/null 2>&1 || true
-    fi
-  fi
+  icon="$1/share/icons/hicolor/scalable/apps/${app_id}.svg"
+  ! asset_is_from "$icon" "$2" "$3" || rm -f "$icon"
+  refresh_desktop "$1"
 }
 
 # Tell the user about PATH and the next commands once an install is done.
@@ -301,8 +390,7 @@ install_macos_app() {
   mkdir "$mount"
   hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mount" "$dmg" ||
     fail "could not open $dmg"
-  # Detach on every exit path after this point; cleanup still removes $tmp and any staged copy.
-  trap 'hdiutil detach -quiet "$mount" >/dev/null 2>&1 || true; cleanup' EXIT
+  mounted="$mount" # so that cleanup detaches it
   [ -x "$mount/Rolecall.app/Contents/MacOS/rolecall" ] || fail "the .dmg does not contain Rolecall.app"
 
   # Replace a previous install, but never delete a directory that is not a Rolecall app.
@@ -310,29 +398,32 @@ install_macos_app() {
     fail "$app_path exists and is not a Rolecall app; remove it or set ROLECALL_APP_DIR"
   fi
   mkdir -p "$app_dir" "$bin_dir"
+  recover_swap "$app_path" Contents/MacOS/rolecall
   # Stage beside the destination so the final step is a rename, and prove the new app runs
   # before the old one is touched.
-  for dir in "$app_path" "$app_path.previous" "$app_path.new"; do
+  for dir in "$app_path" "$app_path.previous"; do
     refuse_user_data "$dir"
   done
-  recover_swap "$app_path"
-  staged="$app_path.new"
-  cp -R "$mount/Rolecall.app" "$staged"
-  hdiutil detach -quiet "$mount" >/dev/null 2>&1 || true
+  refuse_other_command "$bin_dir/rolecall"
+  stage "$mount/Rolecall.app" "$app_path"
   [ -d "$staged/Contents/Resources/plugin" ] || fail "the .dmg's Rolecall.app has no bundled Plugin; the existing install was left alone"
   verify_runs "$staged/Contents/MacOS/rolecall" "Rolecall.app"
+  drop_previous "$app_path"
   swap_into_place "$staged" "$app_path"
   staged=
+  hdiutil detach -quiet "$mount" >/dev/null 2>&1 || true
+  mounted=
   # Installed from a download the script verified, so skip the first-launch Gatekeeper prompt.
   if command -v xattr >/dev/null 2>&1; then
     xattr -dr com.apple.quarantine "$app_path" >/dev/null 2>&1 || true
   fi
-  rm -rf "$app_path.previous"
 
   app_abs=$(CDPATH= cd -- "$app_path" && pwd)
   app_path="$app_abs"
   bin_abs=$(CDPATH= cd -- "$bin_dir" && pwd)
-  link_atomically "$app_path/Contents/MacOS/rolecall" "$bin_abs/rolecall"
+  link_atomically "$app_path/Contents/MacOS/rolecall" "$bin_abs/rolecall" ||
+    fail_for_command "$bin_abs/rolecall" "$app_path/Contents/MacOS/rolecall"
+  drop_previous "$app_path"
 }
 
 # Read only the distribution ID and numeric version. ID_LIKE does not make a
@@ -423,7 +514,7 @@ run_with_sudo() {
 }
 
 warn_legacy_linux_install() {
-  legacy_entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/$app_id.desktop"
+  legacy_entry="${XDG_DATA_HOME:-${HOME:-}/.local/share}/applications/$app_id.desktop"
   if [ -f "$legacy_entry" ]; then
     echo "The older launcher at $legacy_entry may hide /usr/share/applications/$app_id.desktop."
     echo "Use /usr/bin/rolecall, or move the older launcher out of that applications folder to keep a backup."
@@ -432,14 +523,146 @@ warn_legacy_linux_install() {
   if [ -n "$legacy_bin" ] && [ "$legacy_bin" != /usr/bin/rolecall ]; then
     echo "Your PATH resolves rolecall to $legacy_bin. Use /usr/bin/rolecall and update your AI client to that path."
   fi
-  if [ "$legacy_bin" != "$HOME/.local/bin/rolecall" ] &&
-      { [ -x "$HOME/.local/bin/rolecall" ] || [ -L "$HOME/.local/bin/rolecall" ]; }; then
-    echo "The older command at $HOME/.local/bin/rolecall can take precedence on PATH. Use /usr/bin/rolecall in your terminal and AI client."
+  if [ "$legacy_bin" != "${HOME:-}/.local/bin/rolecall" ] &&
+      { [ -x "${HOME:-}/.local/bin/rolecall" ] || [ -L "${HOME:-}/.local/bin/rolecall" ]; }; then
+    echo "The older command at ${HOME:-}/.local/bin/rolecall can take precedence on PATH. Use /usr/bin/rolecall in your terminal and AI client."
   fi
+}
+
+# The 0.x script put Rolecall in the home folder. Once the system package is installed and whole,
+# that program is removed, so that AI clients do not keep starting it. Deleting is done by the new
+# program (internal/oldinstall, ADR-0025), as the Owner and never through sudo.
+
+# As for the tarball install, stop before anything if a Workspace is in the old program folder.
+stop_for_old_workspace() {
+  old_prefix=${ROLECALL_PREFIX:-${HOME:+$HOME/.local}}
+  case "$old_prefix" in
+    /*) ;;
+    *) return 0 ;;
+  esac
+  for dir in "$old_prefix/share/rolecall" "$old_prefix/share/rolecall.previous" "$old_prefix/share/rolecall.new"; do
+    refuse_user_data "$dir"
+  done
+}
+
+has_old_install() {
+  old_prefix=${ROLECALL_PREFIX:-${HOME:-}/.local}
+  for old_path in "$old_prefix/share/rolecall" "$old_prefix/share/rolecall.previous" "$old_prefix/share/rolecall.new" \
+    "$old_prefix/bin/rolecall" "$old_prefix/share/applications/$app_id.desktop" \
+    "$old_prefix/share/icons/hicolor/scalable/apps/$app_id.svg"; do
+    if [ -e "$old_path" ] || [ -L "$old_path" ]; then return 0; fi
+  done
+  return 1
+}
+
+# The clean-up runs only after an install that worked. Say what that means for an older Rolecall. It
+# says nothing about the new one: a package manager can install it whole and still report an error.
+say_old_install_stays() {
+  ! has_old_install || echo "Nothing was removed: the clean-up of the older Rolecall in your home folder was skipped."
+}
+
+remove_old_linux_install() {
+  # As root, there is no telling whose files are whose.
+  if [ "$(id -u)" = 0 ]; then
+    if [ -n "${SUDO_USER:-}" ] || has_old_install; then
+      echo "Nothing was removed: an older Rolecall in a home folder is never removed as root. Run this again as yourself, without sudo."
+    fi
+    return 0
+  fi
+  old_prefix=${ROLECALL_PREFIX:-${HOME:-}/.local}
+  old_entry="$old_prefix/share/applications/$app_id.desktop"
+  old_icon="$old_prefix/share/icons/hicolor/scalable/apps/$app_id.svg"
+  had_entry=
+  had_icon=
+  [ ! -f "$old_entry" ] || had_entry=1
+  [ ! -f "$old_icon" ] || had_icon=1
+  /usr/bin/rolecall old-install remove ||
+    echo "The older Rolecall could not be dealt with. Run this again; /usr/bin/rolecall is installed."
+  if { [ -n "$had_entry" ] && [ ! -e "$old_entry" ]; } || { [ -n "$had_icon" ] && [ ! -e "$old_icon" ]; }; then
+    refresh_desktop "$old_prefix"
+  fi
+}
+
+# ".." after a link can mean the folder the link is in, or the one it leads to, so a path with
+# one is not guessed at.
+clear_path() {
+  walked=.
+  case "$1" in /*) walked= ;; esac
+  passed_link=
+  rest=$1/
+  while [ -n "$rest" ]; do
+    part=${rest%%/*}
+    rest=${rest#*/}
+    case "$part" in
+      "" | .) ;;
+      ..)
+        [ -z "$passed_link" ] || return 1
+        walked=$walked/.. ;;
+      *)
+        walked=$walked/$part
+        [ ! -L "$walked" ] || passed_link=1 ;;
+    esac
+  done
+}
+
+# Where the install without a window goes, worked out once. Links on the way, such as ~/.local/bin
+# into a dotfiles folder, are followed here, and the script and the new program then use these real
+# folders, so they cannot mean different ones. $1 is the prefix.
+find_real_folders() {
+  clear_path "$1" || fail "$1 has .. after a link, so it could mean two different folders.
+Nothing was changed. Set ROLECALL_PREFIX to the folder itself, then run this again."
+  mkdir -p "$1/share" "$1/bin"
+  share_dir=$(CDPATH= cd -P -- "$1/share" && pwd -P)
+  link_dir=$(CDPATH= cd -P -- "$1/bin" && pwd -P)
+  # A name that ends in a line break is cut short above.
+  [ "$share_dir" -ef "$1/share" ] && [ "$link_dir" -ef "$1/bin" ] ||
+    fail "it could not be told where $1 leads. Nothing was changed."
+  home_dir="$share_dir/rolecall"
+}
+
+# In one folder, the command and the program folder would have one name.
+refuse_one_folder() {
+  ! [ "$1" -ef "$2" ] || fail "$1 and $2 are one folder, so the command and the program would have one name.
+Nothing was changed. Make them two folders, or set ROLECALL_PREFIX to another folder, then run this again."
+}
+
+# After a checked update, delete the previous install file by file, and the launcher of a 0.x
+# desktop install. $1 is the prefix, $2 the new install.
+tidy_previous_install() {
+  old_entry="$1/share/applications/${app_id}.desktop"
+  had_entry=
+  [ ! -f "$old_entry" ] || had_entry=1
+  "$2/rolecall" old-install tidy "$share_dir" "$link_dir" ||
+    echo "Part of the previous install could not be removed. Run this again."
+  if [ -n "$had_entry" ] && [ ! -e "$old_entry" ]; then
+    retired_entry=1
+    refresh_desktop "$1"
+  fi
+}
+
+# Only a 0.x release may replace the whole program folder. The release build writes its version
+# without a v, and other builds with one. A program that names no version is believed to be what its
+# tag says. $1 is the new program, which runs here.
+refuse_unlisted_release() {
+  says=$("$1" --version 2>/dev/null) || says=
+  case "$says" in
+    "rolecall 0."* | "rolecall v0."*) return 0 ;;
+    "rolecall "*) ;;
+    *) case "$version" in v0.*) return 0 ;; esac ;;
+  esac
+  fail "this release has no list of released files, so an update could not tell your files from its own.
+Nothing was changed. For a 0.x release from a mirror, set ROLECALL_VERSION to its tag."
+}
+
+# Note what this release puts in its folder, so that the next update knows which files are its.
+list_installed_files() {
+  (cd "$1" && find . -type f -exec sha256sum {} +) >"$tmp/listed" || fail "could not list the files of the new release"
+  sed 's|  \./|  |' "$tmp/listed" >"$1/installed-files.txt"
 }
 
 # A system package is in place, from a first install or an update. What must follow both goes here.
 after_linux_package() {
+  remove_old_linux_install
   warn_legacy_linux_install
 }
 
@@ -456,6 +679,7 @@ install_linux_package() {
       wanted=$(printf '%s' "${version#v}" | sed 's/-//')
       ;;
   esac
+  stop_for_old_workspace
   target=
   read_installed
   if [ "$health" != none ]; then
@@ -498,10 +722,14 @@ read_download() {
 install_with_sudo() {
   status=0
   run_with_sudo "$@" || status=$?
-  [ "$status" != 93 ] || fail "nothing was installed" # update_step_script said why
+  if [ "$status" = 93 ]; then # update_step_script said why
+    say_old_install_stays
+    fail "nothing was installed"
+  fi
   outcome="Now:"
   read_installed
   if [ "$status" != 0 ] || [ "$health" != good ] || [ "$have" != "$target" ]; then
+    say_old_install_stays
     fail "the install was cancelled or did not finish. Your Workspace was not touched.
 If apt or pacman asked for something, do that. If another program is installing software, wait for
 it to finish. Check that the disk has free space. If a system package is missing or too old, update
@@ -707,8 +935,11 @@ main() {
   tmp=$(mktemp -d)
   staged=
   swapping=
+  mounted=
+  checked=
   # A signal exits through the EXIT trap, so cleanup runs once and the script stops.
   trap cleanup EXIT
+  trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
 
@@ -774,6 +1005,7 @@ main() {
   prefix="${ROLECALL_PREFIX:-$HOME/.local}"
   home_dir="$prefix/share/rolecall"
   bin_dir="$prefix/bin"
+  link_dir=$bin_dir
 
   echo "Downloading $archive ($version)..."
   download "$base/$archive" "$tmp/$archive" || fail "could not download $base/$archive"
@@ -794,43 +1026,68 @@ main() {
   fi
 
   mkdir "$tmp/extract"
-  tar -xzf "$tmp/$archive" -C "$tmp/extract"
+  # -o: unpacked by root, the files are root's, not those of the account that built the release.
+  tar -xozf "$tmp/$archive" -C "$tmp/extract"
   [ -f "$tmp/extract/rolecall" ] || fail "archive does not contain the rolecall executable"
   [ -d "$tmp/extract/plugin" ] || fail "archive does not contain the bundled plugin"
+  chmod 755 "$tmp/extract/rolecall"
 
-  # Replace a previous install, but never delete a directory rolecall did not create.
-  mkdir -p "$prefix/share" "$bin_dir"
+  # On Linux, a release that lists its files updates by deleting only those, and internal/oldinstall
+  # decides what may go. A 0.x release has no list, and replaces its whole folder as it always did.
+  if [ "$os" = linux ] && [ -f "$tmp/extract/old-install-files.txt" ]; then
+    checked=1
+    find_real_folders "$prefix"
+  else
+    mkdir -p "$prefix/share" "$bin_dir"
+  fi
+  refuse_one_folder "$prefix/bin" "$prefix/share"
+  recover_swap "$home_dir" rolecall
+  [ -z "$checked" ] || list_installed_files "$tmp/extract"
   for dir in "$home_dir" "$home_dir.previous" "$home_dir.new"; do
     refuse_user_data "$dir"
   done
-  recover_swap "$home_dir"
+  [ -n "$checked" ] || refuse_other_command "$bin_dir/rolecall"
+
+  # Stage on the destination filesystem so the swap is a rename, and prove the new binary
+  # runs before the old install is touched.
+  stage "$tmp/extract" "$home_dir"
+  verify_runs "$staged/rolecall" "rolecall"
+  if [ -n "$checked" ]; then
+    "$staged/rolecall" old-install check "$share_dir" "$link_dir" || exit 1
+    # Clear what an earlier update that was stopped left.
+    "$staged/rolecall" old-install tidy "$share_dir" "$link_dir" || exit 1
+  elif [ "$os" = linux ]; then
+    refuse_unlisted_release "$staged/rolecall"
+  fi
+  # Replace a previous install, but never a directory rolecall did not create.
   if [ -e "$home_dir" ] && [ ! -f "$home_dir/rolecall" ]; then
     fail "$home_dir exists and is not a rolecall install; remove it or set ROLECALL_PREFIX"
   fi
-  # Stage on the destination filesystem so the swap is a rename, and prove the new binary
-  # runs before the old install is touched.
-  staged="$home_dir.new"
-  mv "$tmp/extract" "$staged" || fail "could not stage the new install under $prefix/share"
-  chmod 755 "$staged/rolecall"
-  verify_runs "$staged/rolecall" "rolecall"
+  [ -n "$checked" ] || drop_previous "$home_dir"
   swap_into_place "$staged" "$home_dir"
   staged=
 
   home_abs=$(CDPATH= cd -- "$home_dir" && pwd)
-  bin_abs=$(CDPATH= cd -- "$bin_dir" && pwd)
-  link_atomically "$home_abs/rolecall" "$bin_abs/rolecall"
-
+  bin_abs=$(CDPATH= cd -- "$link_dir" && pwd)
   # Report only what this run did: an entry left by an earlier install does not count.
   installed_entry=0
   retired_entry=0
-  if [ "$os" = "linux" ]; then
-    if [ -f "$home_abs/${app_id}.desktop" ] || [ -f "$home_abs/${app_id}.svg" ]; then
-      install_linux_desktop_assets "$prefix" "$home_abs" "$bin_abs/rolecall"
-    else
-      retire_linux_desktop_assets "$prefix" "$home_dir.previous"
+  if [ -n "$checked" ]; then
+    "$home_abs/rolecall" old-install link "$share_dir" "$link_dir" ||
+      fail_for_command "$bin_abs/rolecall" "$home_abs/rolecall"
+    tidy_previous_install "$prefix" "$home_abs"
+  else
+    link_atomically "$home_abs/rolecall" "$bin_abs/rolecall" ||
+      fail_for_command "$bin_abs/rolecall" "$home_abs/rolecall"
+    if [ "$os" = "linux" ]; then
+      if [ -f "$home_abs/${app_id}.desktop" ] || [ -f "$home_abs/${app_id}.svg" ]; then
+        install_linux_desktop_assets "$prefix" "$home_abs" "$bin_abs/rolecall" "$home_dir.previous"
+      else
+        retire_linux_desktop_assets "$prefix" "$home_dir.previous" "$bin_abs/rolecall"
+      fi
     fi
+    drop_previous "$home_dir"
   fi
-  rm -rf "$home_dir.previous"
 
   echo "Installed rolecall to $bin_abs/rolecall (Plugin: $home_abs/plugin)"
   if [ "$installed_entry" -eq 1 ]; then

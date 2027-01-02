@@ -19,7 +19,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/config"
 )
 
-// These tests are the contract for #541: what happens to the program that the 0.x install script
+// These tests are the contract of #541: what happens to the program that the 0.x install script
 // put in the home folder, once the V1 system package is installed. Losing an Owner's file is the
 // worst outcome, so where a case is unclear nothing goes, and the Owner is told why.
 //
@@ -50,7 +50,6 @@ import (
 // look for paths elsewhere, and leave the wording to #541.
 
 func TestOldInstallIsReplaced(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	nogui := slices.DeleteFunc(oldReleaseFiles(t, "v0.11.2"), func(path string) bool { return strings.HasPrefix(path, appID) })
 	for name, tc := range map[string]struct {
@@ -86,7 +85,6 @@ func TestOldInstallIsReplaced(t *testing.T) {
 }
 
 func TestOldInstallNothingToReplaceSaysNothing(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	m := newOldMachine(t)
 	before := m.snapshot()
@@ -99,7 +97,6 @@ func TestOldInstallNothingToReplaceSaysNothing(t *testing.T) {
 
 // The V1 build without a window still installs in the home folder. It must not remove itself.
 func TestOldInstallNoguiV1StaysInTheHomeFolder(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	m := newOldMachine(t)
 	m.installOld("v0.11.2", smallRelease...)
@@ -111,16 +108,19 @@ func TestOldInstallNoguiV1StaysInTheHomeFolder(t *testing.T) {
 	m.assertNoguiWorks(out)
 }
 
-var noguiFiles = map[string]string{
-	"rolecall": "#!/bin/sh\necho rolecall " + newVersion + "\n", "LICENSE": "The V1 licence", "README.md": "The V1 guide",
-	"plugin/README.md": "The V1 Plugin", "plugin/templates/brand.typ": "The V1 template",
+// noguiFiles are the files of the V1 build without a window, its program being version.
+func (m *oldMachine) noguiFiles(version string) map[string]string {
+	return map[string]string{
+		"rolecall": m.standInProgram(version), "LICENSE": "The V1 licence", "README.md": "The V1 guide",
+		"plugin/README.md": "The V1 Plugin", "plugin/templates/brand.typ": "The V1 template",
+	}
 }
 
 // publishNogui releases the V1 build without a window. Its archive has the list of old files too, so
 // that the script can tell a file the Owner changed.
 func (m *oldMachine) publishNogui() {
 	m.t.Helper()
-	files := maps.Clone(noguiFiles)
+	files := m.noguiFiles(newVersion)
 	files[releasedList] = oldReleaseList(m.t)
 	m.publish("rolecall_nogui_linux_amd64.tar.gz", archive(m.t, files))
 }
@@ -135,7 +135,7 @@ func (m *oldMachine) assertNoguiWorks(out string, changed ...string) {
 	if got, err := m.runInside(m.program("rolecall"), "--version"); err != nil || got != "rolecall "+newVersion {
 		m.t.Errorf("the installed program gives %q, %v\n%s", got, err, out)
 	}
-	for path, want := range noguiFiles {
+	for path, want := range m.noguiFiles(newVersion) {
 		got, err := os.ReadFile(m.program(path))
 		if err != nil || string(got) != want && !slices.Contains(changed, m.program(path)) {
 			m.t.Errorf("%s is not the one of V1: %q, %v\n%s", path, got, err, out)
@@ -148,7 +148,6 @@ func (m *oldMachine) assertNoguiWorks(out string, changed ...string) {
 // keep each of those files: where it was, or as a copy of its own in another place that it names. Either
 // way a command stays that works. So it may keep the Owner's own command in place only if that starts V1.
 func TestOldInstallNoguiKeepsTheOwnersFiles(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	settings := "theme = \"dark\"\n"
 	for name, tc := range map[string]struct {
@@ -258,7 +257,6 @@ func TestOldInstallNoguiKeepsTheOwnersFiles(t *testing.T) {
 }
 
 func TestOldInstallInACustomPrefix(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	for name, prefix := range map[string]string{
 		"plain":          "apps",
@@ -306,7 +304,6 @@ func TestOldInstallInACustomPrefix(t *testing.T) {
 
 // The home folder itself is often reached through a link, such as /home on another disk.
 func TestOldInstallHomeOnAnotherDisk(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	m := newOldMachine(t)
 	owners := filepath.Join(m.dir, "owners")
@@ -326,7 +323,6 @@ func TestOldInstallHomeOnAnotherDisk(t *testing.T) {
 
 // What an old script leaves when it is stopped.
 func TestOldInstallLeftoversOfAStoppedInstall(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		leave func(*oldMachine)
@@ -409,7 +405,6 @@ func (m *oldMachine) owners(paths []string) []string {
 // V1 must be proven to work before anything goes. The old command is first on the PATH, so asking
 // `rolecall` by name proves nothing.
 func TestOldInstallStaysUntilV1Works(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	replace := func(path, content string, mode os.FileMode) func(*oldMachine) {
 		return func(m *oldMachine) { write(m.t, m.packaged(path), content, mode) }
@@ -471,7 +466,6 @@ func TestOldInstallStaysUntilV1Works(t *testing.T) {
 // Files in the program folder that the old script did not put there, or that the Owner changed.
 // They stay, they are named, and the released files around them go.
 func TestOldInstallKeepsTheOwnersFilesInTheProgramFolder(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		tag    string
@@ -628,7 +622,6 @@ func TestOldInstallKeepsTheOwnersFilesInTheProgramFolder(t *testing.T) {
 // Files that match a release are not an old install. Without a recognised program they may be
 // copies the Owner made.
 func TestOldInstallStaysWithoutARecognisedProgram(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	only := func(keep ...string) func(*oldMachine) {
 		return func(m *oldMachine) {
@@ -680,7 +673,6 @@ func TestOldInstallStaysWithoutARecognisedProgram(t *testing.T) {
 // A Workspace or backup in a folder the script would delete from stops it before sudo asks for a
 // password, as it does today.
 func TestOldInstallStopsForAWorkspaceInTheProgramFolder(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	for _, data := range []string{
 		"rolecall/rolecall.sqlite",
@@ -720,7 +712,6 @@ func TestOldInstallStopsForAWorkspaceInTheProgramFolder(t *testing.T) {
 
 // The program folder is in a Workspace, or the Owner's settings lead to it.
 func TestOldInstallStaysWhenTheOwnersDataOrSettingsUseIt(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	settings := func(line string) func(*oldMachine) {
 		return func(m *oldMachine) { write(m.t, m.owner(".config/rolecall/config.toml"), line+"\n", 0o600) }
@@ -790,7 +781,6 @@ var pluginSettings = map[string]string{
 // Something of the Owner's leads into the old Plugin. It would break without it, and nothing here may
 // edit it, so the plugin folder stays whole.
 func TestOldInstallKeepsAPluginInUse(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	const config = ".config/rolecall/config.toml"
 	type useCase struct {
@@ -954,7 +944,6 @@ func TestOldInstallKeepsAPluginInUse(t *testing.T) {
 
 // A folder on the way that is a link leads somewhere the Owner chose, and it may be shared.
 func TestOldInstallStaysBehindALinkedFolder(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	for _, folder := range []string{
 		".local", ".local/bin", ".local/share", ".local/share/rolecall", ".local/share/applications",
@@ -1017,7 +1006,6 @@ func TestOldInstallStaysBehindALinkedFolder(t *testing.T) {
 // A link inside the program folder is the Owner's. It is not followed, even to a file that is the
 // same as a released one.
 func TestOldInstallDoesNotFollowLinksInTheProgramFolder(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		change func(m *oldMachine)
@@ -1066,7 +1054,6 @@ func TestOldInstallDoesNotFollowLinksInTheProgramFolder(t *testing.T) {
 // What starts the old program is not what the old script left, so something the Owner made may need
 // it. Nothing goes.
 func TestOldInstallStaysWhenTheOwnerChangedHowItStarts(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	replaceCommand := func(make func(m *oldMachine)) func(*oldMachine) string {
 		return func(m *oldMachine) string {
@@ -1141,7 +1128,6 @@ func TestOldInstallStaysWhenTheOwnerChangedHowItStarts(t *testing.T) {
 
 // The place the old script used now holds the system package.
 func TestOldInstallNeverRemovesTheSystemPackage(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	t.Run("program folder links to it", func(t *testing.T) {
 		t.Parallel()
@@ -1184,7 +1170,6 @@ func TestOldInstallNeverRemovesTheSystemPackage(t *testing.T) {
 // Folders and files the Owner cannot read or change. The script does not know what is there, and
 // does not ask for administrator access to find out.
 func TestOldInstallStaysWhenItCannotBeReadOrChanged(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	if os.Getuid() == 0 {
 		t.Skip("permissions do not stop root")
@@ -1231,7 +1216,6 @@ func TestOldInstallStaysWhenItCannotBeReadOrChanged(t *testing.T) {
 // Stopped at any step, by a power cut or Ctrl+C, or by a disk that fails: a Rolecall still works,
 // nothing of the Owner's is missing, and the next run finishes the work.
 func TestOldInstallStoppedPartwayStillWorks(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	for _, tc := range []struct {
 		name    string
@@ -1361,7 +1345,6 @@ func wholeRun(t *testing.T, prepare func(*testing.T) *oldMachine) [][]string {
 // The second change is made right after the deletion before. So a check must come between the two. What
 // these tests cannot reach is the instant between that check and the deletion itself.
 func TestOldInstallKeepsWhatChangesWhileItRuns(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	steps := wholeRun(t, newSmallOldInstall)
 	targets := newSmallOldInstall(t)
@@ -1497,7 +1480,6 @@ func (m *oldMachine) duringThePackageInstall() {
 // Under sudo, or as root with someone else's home folder, the script cannot tell whose files these
 // are. It leaves them, and says to run it again as the Owner.
 func TestOldInstallStaysWhenTheScriptDoesNotRunAsTheOwner(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	if os.Getuid() == 0 {
 		t.Skip("the files would belong to root, who would be the Owner")
@@ -1535,7 +1517,6 @@ func TestOldInstallStaysWhenTheScriptDoesNotRunAsTheOwner(t *testing.T) {
 
 // With no usable home folder or prefix, a path such as /.local/share/rolecall is not the Owner's.
 func TestOldInstallStaysWithoutAFullPath(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	for name, setting := range map[string]string{
 		"no HOME":               "HOME",
@@ -1577,7 +1558,6 @@ func TestOldProgramRuns(t *testing.T) {
 // An AI client may be saving, so the old program is not stopped (ADR-0026). The Owner closes it and
 // runs the script again.
 func TestOldInstallStaysWhileItRuns(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	m := newOldMachine(t)
 	self, err := os.Executable()
@@ -1622,7 +1602,6 @@ func TestOldInstallStaysWhileItRuns(t *testing.T) {
 // release keeps the old program. This runs scripts/package-deb.sh with stand-ins for npm, Node, Go and
 // dpkg-deb, and looks at the files it would pack. An Arch package needs the same list and a like test.
 func TestOldInstallPackageHoldsTheReleasedList(t *testing.T) {
-	pending541(t)
 	t.Parallel()
 	if os.Getenv(draftScript) != "" {
 		t.Skip("a draft script has no package")

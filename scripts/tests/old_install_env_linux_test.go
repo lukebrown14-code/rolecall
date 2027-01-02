@@ -22,10 +22,13 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/oldinstall"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // This file is the harness for old_install_linux_test.go: how a test makes an old install, how it
-// starts the V1 install, and how it compares the whole home folder. #541 may change how the V1
+// starts the V1 install, and how it compares the whole home folder. It may change how the V1
 // install is started here. It may not change what the tests expect.
 //
 // The entry point is scripts/install.sh, run the way an Owner runs it. The package's own scripts
@@ -50,8 +53,14 @@ import (
 // together while it runs, such as "$empty/usr/bin/sudo" or an eval. Read a draft before running it
 // here, and run one you do not trust in a container.
 //
-// The steps (stepScript) are uses of rm, mv and the like. If #541 deletes from Go, the harness must
-// count and stop each deletion there instead. The tests that use steps fail until it does.
+// The steps are each use of rm, mv and the like by the script (stepScript), and each deletion by the
+// removal code (internal/oldinstall). Both count in one log and stop in the same ways. The packaged
+// program is a stand-in (standInProgram): it answers --version itself, and hands `old-install` to a
+// copy of this test program, which runs the real code with a hook at each deletion (standInDelete).
+// TestOldInstallEveryDeletionIsAStep checks that nothing goes without passing the hook, and
+// TestOldInstallWithTheRealProgram runs the built rolecall itself.
+//
+// TestOldInstallArch runs the cases again on a computer that installs the Arch package.
 
 const (
 	appID        = "dev.rolecall.Rolecall"
@@ -59,8 +68,8 @@ const (
 	releasedList = "old-install-files.txt"
 	oldTestdata  = "testdata/old-install"
 
-	// draftScript names another copy of install.sh to run these tests against. It also turns the
-	// skips off, so that a reviewer can try a draft, or an unsafe version, before #541 lands.
+	// draftScript names another copy of install.sh to run these tests against, so that a reviewer
+	// can try a draft, or an unsafe version.
 	draftScript = "ROLECALL_TEST_INSTALL_SCRIPT"
 )
 
@@ -81,14 +90,6 @@ var tools = []string{
 // resets are commands that can start a program with the usual environment or PATH, or as someone else.
 var resets = []string{"env", "getconf", "bash", "busybox", "su", "doas", "pkexec"}
 
-// pending541 skips a test until #541 writes the code it checks.
-func pending541(t *testing.T) {
-	t.Helper()
-	if os.Getenv(draftScript) == "" {
-		t.Skip("waiting for #541, which removes the old Linux install")
-	}
-}
-
 // oldMachine is a temporary computer: an Owner's home, a second disk and the folders of the system
 // package. Every test compares all three.
 type oldMachine struct {
@@ -106,7 +107,13 @@ type oldMachine struct {
 	pluginInUse bool
 	// installed is what the old script added, as the tests found it on disk.
 	installed snapshot
+	// arch is set for a computer that installs the Arch package, which keeps the program in
+	// /usr/lib/rolecall. The tests write the paths of the .deb, and system and packaged map them.
+	arch bool
 }
+
+// archTests is the test under which each machine is an Arch one.
+const archTests = "TestOldInstallArch"
 
 // snapshot maps each path below oldMachine.dir to its kind, permissions and content.
 type snapshot map[string]string
@@ -115,6 +122,7 @@ func newOldMachine(t *testing.T) *oldMachine {
 	t.Helper()
 	dir := t.TempDir()
 	m := &oldMachine{installEnv: newInstallEnv(t, "Linux", "x86_64"), dir: dir, installed: snapshot{}}
+	m.arch = strings.HasPrefix(t.Name(), archTests+"/")
 	m.home = filepath.Join(dir, "home")
 	m.prefix = filepath.Join(m.home, ".local")
 	m.steps = filepath.Join(t.TempDir(), "steps")
@@ -126,7 +134,21 @@ func newOldMachine(t *testing.T) *oldMachine {
 	for _, folder := range []string{m.home, m.steps, m.disk(""), m.system(""), m.packaged("")} {
 		must(t, os.MkdirAll(folder, 0o755))
 	}
-	m.linuxRelease("ubuntu", "24.04")
+	if m.arch {
+		m.linuxRelease("arch", "rolling")
+		// Like dpkg-query below. Only sudo may install.
+		m.stub("pacman", `case "$1" in
+  -Q) [ -f "`+m.unpacked+`" ] || exit 1; echo "rolecall `+strings.TrimPrefix(newVersion, "v")+`-1" ;;
+  -Qkk) echo "rolecall: 3 total files, 0 altered files" ;;
+  -Qp) echo "rolecall `+strings.TrimPrefix(newVersion, "v")+`-1" ;;
+  -Dk) ;;
+  *) exit 99 ;;
+esac`)
+		m.publish("rolecall_linux_amd64.pkg.tar.zst", []byte("fictional package"))
+	} else {
+		m.linuxRelease("ubuntu", "24.04")
+		m.publish("rolecall_linux_amd64.deb", []byte("fictional package"))
+	}
 	m.stub("curl", "exec "+realTool(t, "curl")+" --proto '=file' \"$@\"")
 	for _, command := range resets {
 		m.stub(command, `echo "`+command+` $*" >> "`+m.escaped+`"; exit 99`)
@@ -148,17 +170,29 @@ esac`)
 	for _, command := range []string{"rm", "rmdir", "unlink", "mv", "ln", "find"} {
 		m.stub(command, m.stepScript(command))
 	}
-	m.publish("rolecall_linux_amd64.deb", []byte("fictional package"))
 	m.publish("checksums.txt.sigstore.json", []byte("{}"))
 	m.packNew()
 	m.fillHome()
 	return m
 }
 
-func (m *oldMachine) owner(path string) string    { return filepath.Join(m.home, path) }
-func (m *oldMachine) disk(path string) string     { return filepath.Join(m.dir, "disk", path) }
-func (m *oldMachine) system(path string) string   { return filepath.Join(m.dir, "system", path) }
-func (m *oldMachine) packaged(path string) string { return filepath.Join(m.steps, "package", path) }
+func (m *oldMachine) owner(path string) string { return filepath.Join(m.home, path) }
+func (m *oldMachine) disk(path string) string  { return filepath.Join(m.dir, "disk", path) }
+func (m *oldMachine) system(path string) string {
+	return filepath.Join(m.dir, "system", m.layout(path))
+}
+
+func (m *oldMachine) packaged(path string) string {
+	return filepath.Join(m.steps, "package", m.layout(path))
+}
+
+// layout is where this computer's package has what the .deb has at path.
+func (m *oldMachine) layout(path string) string {
+	if rest, ok := strings.CutPrefix(path, "opt/rolecall"); ok && m.arch && (rest == "" || rest[0] == '/') {
+		return "usr/lib/rolecall" + rest
+	}
+	return path
+}
 func (m *oldMachine) program(path string) string {
 	return filepath.Join(m.prefix, "share", "rolecall", path)
 }
@@ -182,7 +216,7 @@ func (m *oldMachine) packNew() {
 	m.t.Helper()
 	program := "opt/rolecall/"
 	for path, content := range map[string]string{
-		program + "rolecall":                           "#!/bin/sh\necho rolecall " + newVersion + "\n",
+		program + "rolecall":                           m.standInProgram(newVersion),
 		program + "rolecall-desktop":                   "#!/bin/sh\n",
 		program + "plugin/README.md":                   "The V1 Plugin.\n",
 		program + releasedList:                         oldReleaseList(m.t),
@@ -194,7 +228,134 @@ func (m *oldMachine) packNew() {
 		}
 		write(m.t, m.packaged(path), content, mode)
 	}
-	link(m.t, m.system("opt/rolecall/rolecall"), m.packaged("usr/bin/rolecall"))
+	target := m.system("opt/rolecall/rolecall")
+	if m.arch {
+		target = "../lib/rolecall/rolecall"
+	}
+	link(m.t, target, m.packaged("usr/bin/rolecall"))
+}
+
+// standInProgram is a packaged or unpacked rolecall of version, for this machine.
+func (m *oldMachine) standInProgram(version string) string {
+	self, err := os.Executable()
+	must(m.t, err)
+	return "#!/bin/sh\n" +
+		`[ "${1:-}" != --version ] || { echo rolecall ` + version + "; exit 0; }\n" +
+		standInAs + `="$(readlink -f "$0")" ` + standInSteps + "='" + m.steps + "' " + standInTools + "='" + m.tools +
+		"' " + standInSystem + "='" + m.system("") + "' exec '" + self + `' "$@"` + "\n"
+}
+
+const (
+	standInAs    = "ROLECALL_TEST_PROGRAM" // the path of the program that stands in
+	standInSteps = "ROLECALL_TEST_STEPS"
+	standInTools = "ROLECALL_TEST_TOOLS"
+	// standInSystem is the folder that stands in for the root of the system.
+	standInSystem = "ROLECALL_TEST_SYSTEM"
+)
+
+// TestMain lets a copy of this test program run the removal code, as the packaged rolecall does.
+func TestMain(m *testing.M) {
+	if os.Getenv(standInAs) != "" {
+		os.Exit(standIn())
+	}
+	testenv.Main(m)
+}
+
+// standIn is cmd/rolecall's old-install, with the deletions counted.
+func standIn() int {
+	if len(os.Args) < 2 || os.Args[1] != "old-install" {
+		fmt.Fprintln(os.Stderr, "the stand-in only has old-install")
+		return 2
+	}
+	env := oldinstall.Env{
+		Executable: os.Getenv(standInAs), Getenv: os.Getenv, UID: os.Geteuid(), Out: os.Stdout, Err: os.Stderr,
+		Root: os.Getenv(standInSystem), MountInfo: "/proc/self/mountinfo", Delete: standInDelete,
+	}
+	// A test that cannot mount, or be root, says so in a file beside the steps.
+	steps := os.Getenv(standInSteps)
+	if _, err := os.Lstat(filepath.Join(steps, "mountinfo")); err == nil {
+		env.MountInfo = filepath.Join(steps, "mountinfo")
+	}
+	if content, err := os.ReadFile(filepath.Join(steps, "uid")); err == nil {
+		env.UID, _ = strconv.Atoi(strings.TrimSpace(string(content)))
+	}
+	// Nor can it give a file away: "owner" is who the files of the test are said to belong to,
+	// all but the one path that "others" names. What is in the folder that "builder" names is
+	// said to belong to the account that built the release, as after root unpacked an archive.
+	if content, err := os.ReadFile(filepath.Join(steps, "owner")); err == nil {
+		owner, _ := strconv.Atoi(strings.TrimSpace(string(content)))
+		others, _ := os.ReadFile(filepath.Join(steps, "others"))
+		builder, _ := os.ReadFile(filepath.Join(steps, "builder"))
+		env.Owner = func(path string, uid int) int {
+			if uid != os.Getuid() || path == string(others) {
+				return uid
+			}
+			if len(builder) != 0 && strings.HasPrefix(path, string(builder)+"/") {
+				return uid + 1
+			}
+			return owner
+		}
+	}
+	return oldinstall.Command(os.Args[2:], env)
+}
+
+// standInDelete is stepScript for a deletion by the removal code.
+func standInDelete(path string, remove func() error) error {
+	steps := os.Getenv(standInSteps)
+	read := func(name string) string {
+		content, err := os.ReadFile(filepath.Join(steps, name))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			panic(err)
+		}
+		return strings.TrimSpace(string(content))
+	}
+	count, _ := strconv.Atoi(read("count"))
+	count++
+	log, err := os.OpenFile(filepath.Join(steps, "log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, writeErr := fmt.Fprintf(log, "%s\t\n", path)
+	if err := errors.Join(writeErr, log.Close(), os.WriteFile(filepath.Join(steps, "count"), []byte(strconv.Itoa(count)+"\n"), 0o600)); err != nil {
+		return err
+	}
+	at, how, _ := strings.Cut(read("at"), " ")
+	if at != strconv.Itoa(count) {
+		return remove()
+	}
+	meanwhile := func() {
+		tools := os.Getenv(standInTools)
+		cmd := exec.Command(filepath.Join(tools, "sh"), "-e", filepath.Join(steps, "meanwhile"))
+		cmd.Env = append(os.Environ(), "PATH="+tools)
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			panic(err)
+		}
+	}
+	switch how {
+	case "kill", "interrupt":
+		signal := syscall.SIGKILL
+		if how == "interrupt" {
+			signal = syscall.SIGINT
+		}
+		// The whole process group, as a power cut or Ctrl+C takes it. This process ends while
+		// it waits, before anything is deleted.
+		_ = syscall.Kill(0, signal)
+		time.Sleep(time.Minute)
+		os.Exit(130)
+	case "fail":
+		return errors.New("input/output error")
+	case "before":
+		meanwhile()
+		return remove()
+	case "after":
+		if err := remove(); err != nil {
+			return err
+		}
+		meanwhile()
+		return nil
+	}
+	return fmt.Errorf("unknown step %q", how)
 }
 
 // fillHome gives the Owner records, backups, settings and files with names close to Rolecall's.
@@ -361,7 +522,11 @@ func (m *oldMachine) installV1(settings ...string) (string, error) {
 	// Administrator access is for the package only, never for deleting.
 	if log, _ := os.ReadFile(m.sudoLog); len(log) != 0 {
 		for _, line := range strings.Split(strings.TrimSpace(string(log)), "\n") {
-			if !strings.HasPrefix(line, "apt-get install ") {
+			install := "apt-get install "
+			if m.arch {
+				install = "pacman -U --needed "
+			}
+			if !strings.HasPrefix(line, install) {
 				m.t.Errorf("sudo ran something other than the package install: %s", line)
 			}
 		}
