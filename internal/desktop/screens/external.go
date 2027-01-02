@@ -179,7 +179,8 @@ func (a *app) openSettingsFile(w http.ResponseWriter, r *http.Request, say func(
 }
 
 // startEditor starts the Editor on file without waiting for it, and says what happened.
-// compose builds the command, and runs only once the Editor is known to be there: it may
+// Every Editor start goes through here, and compose is given the very command the Owner
+// approved. compose runs only once the Editor is known to be there and approved: it may
 // create the file (notes.md, config.toml). A terminal Editor is never started: the Desktop
 // app has no terminal of its own, so the Owner is told to choose a windowed Editor and given
 // the file's path instead (docs/archive/desktop-parity.md X4). An Editor that cannot be started
@@ -294,11 +295,11 @@ func WithExternal(e External) Option { return func(c *config) { c.external = &e 
 
 // startExternal starts a composed program without waiting for it.
 func (a *app) startExternal(cmd tracker.Command) error {
-	start := process.Start
 	if a.external != nil && a.external.Start != nil {
-		start = a.external.Start
+		// A test's own start is held as internal/process holds a real one.
+		return process.UnlessHeld(func() error { return a.external.Start(cmd.Cmd()) })
 	}
-	return start(cmd.Cmd())
+	return process.Start(cmd.Cmd())
 }
 
 // externalLookup is how a terminal or an Editor is looked for: internal/process, or the

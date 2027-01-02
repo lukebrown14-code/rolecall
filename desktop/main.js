@@ -461,6 +461,37 @@ async function showPageLink(window, raw, confirm, refuse, signal) {
   if (!signal.aborted && response === 1) clipboard.writeText(address);
 }
 
+// A page that takes longer than this to answer may have had a window of its own open.
+const pageStalled = 250;
+
+// Runs ask, which shows the Editor question, and keeps the page's own windows off it: closing one
+// would uncover a message already old enough to accept. File windows do not open meanwhile. Electron
+// cannot refuse the print window, but the page answers nothing while that is open. So ask is given a
+// function that says when the page last came back from such a silence.
+async function withPageBehind({ debugger: page }, ask) {
+  page.attach();
+  try {
+    await page.sendCommand("Page.enable");
+    await page.sendCommand("Page.setInterceptFileChooserDialog", { enabled: true });
+    let answered = performance.now();
+    let uncovered = answered;
+    const stalled = () => performance.now() - answered > pageStalled;
+    void (async () => {
+      try {
+        for (;;) {
+          await page.sendCommand("Runtime.evaluate", { expression: "0" });
+          if (stalled()) uncovered = performance.now();
+          answered = performance.now();
+          await delay(50);
+        }
+      } catch { /* The question or the page has gone. */ }
+    })();
+    return await ask(() => stalled() ? performance.now() : uncovered);
+  } finally {
+    if (page.isAttached()) page.detach();
+  }
+}
+
 async function pickFolder(window, { title, initial }) {
   const options = { title, properties: ["openDirectory"] };
   if (initial !== undefined) options.defaultPath = initial;
@@ -490,6 +521,7 @@ function openWindow(origin, hold, sessionEnded, linkSignal) {
       devTools: !app.isPackaged,
       nodeIntegration: false,
       navigateOnDragDrop: false,
+      disableDialogs: true, // alert, confirm and prompt, which no page here uses
       webviewTag: false,
       partition: "rolecall",
       spellcheck: false,
@@ -601,6 +633,7 @@ function startDesktop() {
   let saves;
   let queuedReload;
   let cancelPick;
+  let editorQuestion; // the open one: its request's ID, and close, which takes it off the screen
   let notice; // says that Rolecall is starting or closing, while it has no window
   let reopen; // the arguments to open again with, asked for while this one was closing
   let childErrors = "";
@@ -864,7 +897,7 @@ function startDesktop() {
 
   // Keep every character visible even on systems that clip long native messages.
   // Go sends quoted, printable ASCII. Only the last part offers approval.
-  async function confirmEditor(command) {
+  async function confirmEditor(command, uncovered, signal) {
     if (!textValue(command) || /[^ -~]/.test(command)) return { error: "Cannot review this Editor command." };
     const parts = command.match(/.{1,160}/g);
     for (const [i, part] of parts.entries()) {
@@ -875,15 +908,21 @@ function startDesktop() {
           (last ? "Allow Rolecall to run this command until it changes?" : "Review the entire command before approving."),
         detail: part.match(/.{1,32}/g).join("\n"),
         buttons: ["Cancel", last ? "Approve" : "Next"],
+        signal,
       };
-      // A save question can cover this one. Give the Owner a full second
-      // after it becomes visible again. Cancel always works.
+      const question = options.message;
+      // A save question or the page can cover this one. Give the Owner a full second
+      // after it becomes visible again. Cancel always works. A busy computer can look like a
+      // covered question, so say why the answer did not count. The same question stays open.
       for (;;) {
-        if (saveQuestions) return {};
+        if (saveQuestions || signal.aborted) return {};
         const opened = performance.now();
         const { response } = await dialog.showMessageBox(window, options);
-        if (response !== 1 || window.isDestroyed() || saveQuestions) return {};
-        if (performance.now() - Math.max(opened, lastSaveQuestionClosed) >= 1000) break;
+        if (response !== 1 || window.isDestroyed() || saveQuestions || signal.aborted) return {};
+        const pageBack = uncovered();
+        if (performance.now() - Math.max(opened, lastSaveQuestionClosed, pageBack) >= 1000) break;
+        options.message = pageBack > opened
+          ? `The computer was busy, so that answer did not count. Please try again.\n\n${question}` : question;
       }
     }
     return { approved: true };
@@ -900,13 +939,19 @@ function startDesktop() {
     switch (message.action) {
       case "confirm_editor":
         if (fields(message, [...request, "command"], ["request_id"])) {
-          return ownerDialog(message, () => confirmEditor(message.command));
+          return ownerDialog(message, () => {
+            const closing = new AbortController();
+            editorQuestion = { id: message.id, close: () => closing.abort() };
+            return withPageBehind(window.webContents,
+              (uncovered) => confirmEditor(message.command, uncovered, closing.signal));
+          });
         }
         break;
       case "pick_folder":
         if (fields(message, [...request, "title"], ["initial", "request_id"])) return chooseFolder(message);
         break;
       case "open_external":
+        if (questionOpen) return { error: "Rolecall already has a question open." }; // the browser would cover it
         if (fields(message, [...request, "url"])) return openExternal(message.url);
         break;
       case "reload":
@@ -932,7 +977,8 @@ function startDesktop() {
     }
     const earlyAppearance = expected === "ready" && message?.type === "request" &&
       message.action === "set_appearance";
-    if (Buffer.byteLength(line) >= 1 << 20 || (message?.type !== expected && !earlyAppearance)) {
+    const cancel = expected === "request" && message?.type === "cancel";
+    if (Buffer.byteLength(line) >= 1 << 20 || (message?.type !== expected && !earlyAppearance && !cancel)) {
       stopped();
       return;
     }
@@ -1012,6 +1058,12 @@ function startDesktop() {
           (result) => send({ type: "reply", id: message.id, ...result }),
           () => send({ type: "reply", id: message.id, error: "The desktop action failed." }),
         );
+        break;
+      // The page that asked has gone. Its request is answered once the question has closed. If it
+      // has been answered already, there is nothing to close.
+      case "cancel":
+        if (!fields(message, ["type", "id"])) stopped();
+        else if (editorQuestion?.id === message.id) editorQuestion.close();
         break;
     }
   });

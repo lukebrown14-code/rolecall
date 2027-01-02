@@ -135,5 +135,7 @@ func OpenWindowsTarget(path string) error {
 		return err
 	}
 	verb, _ := windows.UTF16PtrFromString("open")
-	return windows.ShellExecute(0, verb, target, nil, nil, windows.SW_SHOWNORMAL)
+	return UnlessHeld(func() error {
+		return windows.ShellExecute(0, verb, target, nil, nil, windows.SW_SHOWNORMAL)
+	})
 }

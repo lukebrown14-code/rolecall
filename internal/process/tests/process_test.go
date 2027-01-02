@@ -3,6 +3,7 @@ package tests
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -113,4 +114,84 @@ func TestRunDiscardsOutput(t *testing.T) {
 	if _, err := process.Run(filepath.Join(t.TempDir(), "missing")); err == nil {
 		t.Error("a program that does not exist gave no error")
 	}
+}
+
+// No way to start a program goes round Hold: each is refused until release.
+func TestHoldStopsEveryStart(t *testing.T) {
+	testenv.SkipOnWindows(t, "the stand-in program is a /bin/sh script")
+	ran := filepath.Join(t.TempDir(), "ran")
+	args := []string{"-c", `: > "$1"`, "sh", ran}
+	job := process.Job{Name: "/bin/sh", Args: args}
+	for name, start := range map[string]func() error{
+		"Start":           func() error { return process.Start(process.Command("/bin/sh", args...)) },
+		"Capture":         func() error { return process.Capture(t.Context(), time.Minute, job).Err },
+		"RunStreaming":    func() error { return process.RunStreaming(t.Context(), job, io.Discard) },
+		"Run":             func() error { _, err := process.Run("/bin/sh", args...); return err },
+		"RunInForeground": func() error { _, err := process.RunInForeground(job); return err },
+	} {
+		release, err := process.Hold(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := start(); !errors.Is(err, process.ErrHeld) {
+			t.Errorf("%s while held: %v, want ErrHeld", name, err)
+		}
+		if _, err := os.Stat(ran); err == nil {
+			t.Errorf("%s started the program while held", name)
+		}
+		release()
+		release() // does nothing more
+		if err := start(); err != nil {
+			t.Errorf("%s after release: %v", name, err)
+		}
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			if os.Remove(ran) == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s after release started nothing", name)
+			}
+		}
+	}
+}
+
+// A short command can open its window just before it ends, so Hold waits for it, but not past ctx.
+// A program that runs on, such as an Editor, is not waited for.
+func TestHoldWaitsForShortCommandsOnly(t *testing.T) {
+	testenv.SkipOnWindows(t, "the stand-in program is a /bin/sh script")
+	began := make(chan struct{})
+	stop := make(chan struct{})
+	ended := make(chan error, 1)
+	go func() {
+		ended <- process.UnlessHeld(func() error { close(began); <-stop; return nil })
+	}()
+	<-began
+	short, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := process.Hold(short); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Hold during a command: %v, want it to give up with its context", err)
+	}
+	close(stop)
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, kill := context.WithCancel(t.Context())
+	reader, writer := io.Pipe()
+	go func() {
+		ended <- process.RunStreaming(ctx, process.Job{Name: "/bin/sh", Args: []string{"-c", "echo up; exec /bin/sleep 60"}}, writer)
+	}()
+	if _, err := reader.Read(make([]byte, 8)); err != nil {
+		t.Fatal(err)
+	}
+	waiting, cancelWait := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancelWait()
+	release, err := process.Hold(waiting)
+	if err != nil {
+		t.Errorf("Hold beside a program that runs on: %v", err)
+	} else {
+		release()
+	}
+	kill()
+	<-ended
 }

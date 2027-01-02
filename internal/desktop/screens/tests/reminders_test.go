@@ -14,6 +14,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
+	"github.com/lukebrown14-code/rolecall/internal/process"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -106,6 +107,58 @@ func TestReminderChanges(t *testing.T) {
 	if strings.Contains(strings.Join(calls, " "), "Private") {
 		t.Fatal("private title in alert")
 	}
+}
+
+// A notification is another program's window. One that falls due behind an Editor question is not
+// counted as sent: it shows once the question has gone, however long that took.
+func TestAReminderWaitsForTheEditorQuestion(t *testing.T) {
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := restartWorkspace(t)
+	importWorkspace(t, root)
+	ws := migratedStore(t, root)
+	if _, err := ws.SaveApplicationEvent(restartID, 0, 0, store.EventDetails{
+		Kind: "interview", Title: "Synthetic interview", At: "2026-12-22T10:00",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	cfg := config.Config{InterviewAlert: "0", Editor: "code"}
+	h := newWaitingHost()
+	e := &recordingEditor{installed: map[string]bool{"code": true}}
+	r := startWithStore(t, ws, screens.WithClock(func() time.Time { return now }), screens.WithHost(h), screens.WithExternal(e.external()),
+		screens.WithMachine(screens.Machine{Path: filepath.Join(t.TempDir(), "config.toml"), Read: func() (config.Config, error) { return cfg, nil }}))
+	m := signedInMover(t, r, root)
+	shown := 0
+	check := func(want int, when string) {
+		t.Helper()
+		r.server.CheckReminders(t.Context(), func(string) error {
+			// A program that does nothing stands in for the notification command.
+			err := process.Capture(t.Context(), time.Minute, process.Job{Name: program, Args: []string{"-test.run=^$"}}).Err
+			if err == nil {
+				shown++
+			}
+			return err
+		})
+		if shown != want {
+			t.Fatalf("%s: %d reminders shown, want %d", when, shown, want)
+		}
+	}
+	answer := askEditor(t, r, m.token, m.cookie, h)
+	now = now.Add(time.Hour)
+	check(0, "behind the question")
+	now = now.Add(5 * time.Minute)
+	check(0, "still behind it")
+	page := m.get("/reminders")
+	says(t, page, "Interview", "Fern Systems")
+	if strings.Contains(page, "Desktop notification unavailable") {
+		t.Error("a reminder that waits is listed as one that could not be shown")
+	}
+	answer()
+	check(1, "after the question")
+	check(1, "a second look")
 }
 
 func TestWorkspaceSwitchDoesNotWaitForReminderCommand(t *testing.T) {
