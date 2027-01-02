@@ -63,12 +63,34 @@ It removes only files that are unchanged from a 0.x release, and it says what it
 | --- | --- | --- |
 | `Removed: …` | That part of the old program is gone | Nothing |
 | `Kept: …` | You added or changed that file | Keep it, move it or delete it yourself |
-| `Kept: …/plugin, the whole folder, because these still lead to it:` | Your AI client or a setting may still use the old Plugin | Point what is listed at the new Plugin, then delete the old folder yourself. Running the script again will not remove it |
-| `Nothing was removed: …` | The message says why: for example, Rolecall is running or the program was changed | Fix that, then run the command again |
+| `Kept: …/plugin, the whole folder, because these still lead to it:` | A setting or AI client uses the old Plugin | Point what is listed at the new Plugin, then delete the old folder yourself |
+| `Kept: …/plugin, the whole folder, because it may still be used.` | A listed file or folder could not be read | Check it, then delete the old folder yourself |
+| `Nothing was removed: …` | The message says why | Fix that, then run the command again |
 
-The new Plugin is in `/opt/rolecall/plugin` on Ubuntu and Debian, and in `/usr/lib/rolecall/plugin` on Arch. If an AI client starts Rolecall by the full path `~/.local/bin/rolecall`, change it to `rolecall`.
+The new Plugin is in `/opt/rolecall/plugin` on Ubuntu and Debian, and in `/usr/lib/rolecall/plugin` on Arch. Running the script again does not remove a kept Plugin.
 
-With `ROLECALL_VARIANT=nogui`, the new version goes into the same folder as the old one. The script stops and changes nothing if that folder holds files that you added or changed. Move them somewhere else, then run it again.
+To decide about the Plugin, Rolecall reads your settings, your AI clients' settings and skill folders, and those in your Workspace. It does not search your other project folders.
+
+If an AI client starts Rolecall by a full path such as `~/.local/bin/rolecall`, set it to `/usr/bin/rolecall` with the same arguments, then restart the client.
+
+Nothing is removed if any of these is true:
+
+- You run it as `root`, or the old install belongs to another user.
+- The old install is reached through a link, or something is mounted inside it.
+- The old program is running or was changed.
+- The command or launcher was changed.
+
+### The build without a window
+
+With `ROLECALL_VARIANT=nogui`, the new version goes into the same folder as the old one. The script stops and changes nothing if:
+
+- the folder holds files that you added or changed: move them somewhere else, then run it again
+- `ROLECALL_PREFIX` is not a full path, or has `.` or `..` in it
+- one of the folders it installs into is a link, or is reached through one
+- you run it as `root` over an earlier install
+- something is mounted inside the old install
+
+The previous files are then deleted one by one. Anything saved there while the script ran stays, in `rolecall.previous`, and the script names it.
 
 ## PDF build tools
 

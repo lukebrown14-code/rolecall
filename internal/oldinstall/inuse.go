@@ -7,12 +7,14 @@ package oldinstall
 
 import (
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -40,166 +42,173 @@ func (r *runner) leadsInto(value, folder string) bool {
 	})
 }
 
-// settings are the values of Rolecall's settings files. Keys are read in any case, as Rolecall
-// reads them. unsure names each file that could not be read for certain.
+// settings are the values of Rolecall's settings files, as Rolecall reads them. unsure names each
+// file that it cannot read without an error.
 type settings struct {
 	workspaces, downloads, plugins map[string][]string // value to the files that set it
 	unsure                         []string
 }
 
+// readSettings reads the settings file that Rolecall would, and the one it would without
+// XDG_CONFIG_HOME, which an AI client may leave out.
 func (r *runner) readSettings() settings {
 	found := settings{workspaces: map[string][]string{}, downloads: map[string][]string{}, plugins: map[string][]string{}}
-	var files []string
+	files := []string{filepath.Join(r.home, ".config", program, "config.toml")}
 	if dir := r.env.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(dir) {
 		files = append(files, filepath.Join(dir, program, "config.toml"))
 	}
-	files = append(files, filepath.Join(r.home, ".config", program, "config.toml"))
 	for _, file := range slices.Compact(files) {
 		if !exists(file) {
 			continue
 		}
-		var held map[string]any
-		content, err := readPlain(file)
-		if err == nil {
-			err = toml.Unmarshal(content, &held)
-		}
-		if err != nil {
+		// A pipe would keep the reader waiting for ever.
+		if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() {
 			found.unsure = append(found.unsure, file)
 			continue
 		}
-		for key, value := range held {
-			var into map[string][]string
-			switch strings.ToLower(key) {
-			case "workspace":
-				into = found.workspaces
-			case "downloads":
-				into = found.downloads
-			case "plugin":
-				into = found.plugins
-			default:
-				continue
+		held, err := config.LoadFile(file, r.home, "")
+		if err != nil && !errors.Is(err, config.ErrNoWorkspace) {
+			found.unsure = append(found.unsure, file)
+			continue
+		}
+		for _, value := range []struct {
+			into         map[string][]string
+			text, source string
+		}{
+			{found.workspaces, held.Workspace, held.WorkspaceSource},
+			{found.downloads, held.Downloads, held.DownloadsSource},
+			{found.plugins, held.Plugin, held.PluginSource},
+		} {
+			if value.source == config.SourceConfig {
+				value.into[value.text] = append(value.into[value.text], file)
 			}
-			text, ok := value.(string)
-			if !ok {
-				found.unsure = append(found.unsure, file)
-				continue
-			}
-			into[text] = append(into[text], file)
 		}
 	}
 	return found
 }
 
-// skillDepth is how far into a skill folder a link is looked for.
-const skillDepth = 3
-
-// pluginUsers names what leads into the Plugin of the program folder: a variable, a setting, a
-// skill link or an AI client, or a file that could not be read for certain.
-func (r *runner) pluginUsers(found settings, folder string) []string {
-	plugin := filepath.Join(folder, "plugin")
-	if !exists(plugin) {
-		return nil
+// clients are the files and skill folders in which AI clients name what they use: the Owner's own,
+// and those of the project in each Workspace. Other projects are not searched.
+func (r *runner) clients(found settings) (files, skills []string) {
+	add := func(into *[]string, dir string, names ...string) {
+		for _, name := range names {
+			*into = append(*into, filepath.Join(dir, name))
+		}
 	}
+	// moved are the usual folder and the one a variable names.
+	moved := func(usual, variable, below string) []string {
+		dirs := []string{filepath.Join(r.home, usual)}
+		if dir := r.env.Getenv(variable); filepath.IsAbs(dir) {
+			dirs = append(dirs, filepath.Join(dir, below))
+		}
+		return dirs
+	}
+	add(&files, r.home, ".claude.json", ".gemini/settings.json")
+	add(&skills, r.home, ".agents/skills", ".gemini/skills")
+	for _, dir := range moved(".claude", "CLAUDE_CONFIG_DIR", "") {
+		add(&files, dir, ".claude.json", "settings.json", "settings.local.json", "plugins/known_marketplaces.json", "plugins/installed_plugins.json")
+		add(&skills, dir, "skills")
+	}
+	for _, dir := range moved(".codex", "CODEX_HOME", "") {
+		add(&files, dir, "config.toml")
+		add(&skills, dir, "skills")
+	}
+	for _, dir := range moved(".config/opencode", "XDG_CONFIG_HOME", "opencode") {
+		add(&files, dir, "opencode.json", "opencode.jsonc", "config.json")
+		add(&skills, dir, "skills")
+	}
+	workspaces := []string{config.DefaultWorkspace(r.home)}
+	for value := range found.workspaces {
+		workspaces = append(workspaces, r.fromHome(value))
+	}
+	for _, dir := range workspaces {
+		add(&files, dir, ".mcp.json", ".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml",
+			".gemini/settings.json", "opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc")
+		add(&skills, dir, ".claude/skills", ".agents/skills", ".codex/skills", ".gemini/skills", ".opencode/skills")
+	}
+	slices.Sort(files)
+	slices.Sort(skills)
+	return slices.Compact(files), slices.Compact(skills)
+}
+
+// users are what leads into a Plugin, and what may: it could not be read for certain.
+type users struct{ used, unsure []string }
+
+// pluginUsers names what leads into the Plugin of the program folder, and what may: a variable, a
+// setting, a skill link or an AI client.
+func (r *runner) pluginUsers(found settings, folder string) users {
+	plugin := filepath.Join(folder, pluginDir)
 	uses := func(value string) bool {
 		// A setting of the whole program folder finds the Plugin in it too.
 		return r.leadsInto(value, plugin) || value != "" && filepath.Clean(config.ExpandHome(r.home, value)) == folder
 	}
-	var users []string
+	held := users{unsure: slices.Clone(found.unsure)}
 	if uses(r.env.Getenv("ROLECALL_PLUGIN")) {
-		users = append(users, "ROLECALL_PLUGIN")
+		held.used = append(held.used, "ROLECALL_PLUGIN")
 	}
 	for value, files := range found.plugins {
 		if uses(value) {
-			users = append(users, files...)
+			held.used = append(held.used, files...)
 		}
 	}
-	for _, file := range found.unsure {
-		users = append(users, file+" (it could not be read for certain)")
-	}
-	slices.Sort(users)
-	users = slices.Compact(users)
-
-	claude := []string{filepath.Join(r.home, ".claude")}
-	codex := []string{filepath.Join(r.home, ".codex")}
-	if dir := r.env.Getenv("CLAUDE_CONFIG_DIR"); filepath.IsAbs(dir) {
-		claude = append(claude, dir)
-	}
-	if dir := r.env.Getenv("CODEX_HOME"); filepath.IsAbs(dir) {
-		codex = append(codex, dir)
-	}
-	opencode := []string{filepath.Join(r.home, ".config", "opencode")}
-	if dir := r.env.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(dir) {
-		opencode = append(opencode, filepath.Join(dir, "opencode"))
-	}
-
-	skills := []string{filepath.Join(r.home, ".agents", "skills"), filepath.Join(r.home, ".gemini", "skills")}
-	for _, dir := range slices.Concat(claude, codex, opencode) {
-		skills = append(skills, filepath.Join(dir, "skills"))
-	}
+	files, skills := r.clients(found)
 	for _, dir := range skills {
-		users = append(users, r.linksInto(dir, plugin, skillDepth)...)
+		r.links(&held, dir, plugin, skillDepth)
 	}
-
-	files := []string{filepath.Join(r.home, ".claude.json"), filepath.Join(r.home, ".gemini", "settings.json")}
-	for _, dir := range claude {
-		for _, name := range []string{".claude.json", "settings.json", "settings.local.json", "plugins/known_marketplaces.json", "plugins/installed_plugins.json"} {
-			files = append(files, filepath.Join(dir, name))
-		}
-	}
-	for _, dir := range codex {
-		files = append(files, filepath.Join(dir, "config.toml"))
-	}
-	for _, dir := range opencode {
-		files = append(files, filepath.Join(dir, "opencode.json"), filepath.Join(dir, "opencode.jsonc"), filepath.Join(dir, "config.json"))
-	}
-	slices.Sort(files)
-	for _, file := range slices.Compact(files) {
+	for _, file := range files {
 		if !exists(file) {
 			continue
 		}
-		used, err := r.mentions(file, plugin)
-		switch {
+		switch named, err := r.mentions(file, plugin); {
 		case err != nil:
-			users = append(users, file+" (it could not be read for certain)")
-		case used:
-			users = append(users, file)
+			held.unsure = append(held.unsure, file)
+		case named:
+			held.used = append(held.used, file)
 		}
 	}
-	return users
+	slices.Sort(held.used)
+	slices.Sort(held.unsure)
+	return users{slices.Compact(held.used), slices.Compact(held.unsure)}
 }
 
-// linksInto names path, and what is in it, if it is a link that leads into plugin. Only the
-// skills folder itself is followed elsewhere; below it, only plain folders are looked in.
-func (r *runner) linksInto(path, plugin string, depth int) []string {
-	unsure := []string{path + " (it could not be read for certain)"}
+// skillDepth is how far into a skill folder a link is looked for.
+const skillDepth = 3
+
+// nowhere reports whether err says that there is nothing at a path, and not that it is closed.
+func nowhere(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+}
+
+// links adds path, and what is in it, if it is a link that leads into plugin. Only the skills
+// folder itself is followed elsewhere; below it, only plain folders are looked in.
+func (r *runner) links(held *users, path, plugin string, depth int) {
 	info, err := os.Lstat(path)
-	if err != nil {
-		if exists(path) {
-			return unsure
+	if err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		if within(resolve(path), resolve(plugin)) {
+			held.used = append(held.used, path)
+			return
 		}
-		return nil
-	}
-	linked := info.Mode()&fs.ModeSymlink != 0
-	if linked && within(resolve(path), resolve(plugin)) {
-		return []string{path}
-	}
-	if linked && depth == skillDepth {
-		if info, err = os.Stat(path); err != nil {
-			return nil // it leads nowhere
+		if info, err = os.Stat(path); err == nil && depth != skillDepth {
+			return
 		}
 	}
-	if !info.IsDir() || depth == 0 {
-		return nil
+	switch {
+	case nowhere(err):
+		return
+	case err != nil:
+		held.unsure = append(held.unsure, path)
+		return
+	case !info.IsDir() || depth == 0:
+		return
 	}
 	entries, err := os.ReadDir(path)
 	if err != nil {
-		return unsure
+		held.unsure = append(held.unsure, path)
+		return
 	}
-	var users []string
 	for _, entry := range entries {
-		users = append(users, r.linksInto(filepath.Join(path, entry.Name()), plugin, depth-1)...)
+		r.links(held, filepath.Join(path, entry.Name()), plugin, depth-1)
 	}
-	return users
 }
 
 // mentions reports whether the settings file of an AI client names a path that leads into
@@ -284,20 +293,31 @@ func plainJSON(content []byte) []byte {
 	})
 }
 
-// running reports whether a program in one of folders is running. The system names the program
-// of each process of this user.
+// running reports whether a program in one of folders is running, by its path or, started through
+// another name, by the file itself. The system names the program of each process of this user.
 func running(folders []string) (bool, error) {
 	processes, err := os.ReadDir("/proc")
 	if err != nil {
 		return false, err
 	}
+	var programs []os.FileInfo
+	for _, folder := range folders {
+		if info, err := os.Lstat(filepath.Join(folder, program)); err == nil {
+			programs = append(programs, info)
+		}
+	}
 	for _, process := range processes {
-		target, err := os.Readlink(filepath.Join("/proc", process.Name(), "exe"))
+		exe := filepath.Join("/proc", process.Name(), "exe")
+		target, err := os.Readlink(exe)
 		if err != nil {
 			continue // not a process, or not one of this user
 		}
 		target = strings.TrimSuffix(target, " (deleted)")
 		if slices.ContainsFunc(folders, func(folder string) bool { return within(target, resolve(folder)) }) {
+			return true, nil
+		}
+		file, err := os.Stat(exe)
+		if err == nil && slices.ContainsFunc(programs, func(info os.FileInfo) bool { return os.SameFile(info, file) }) {
 			return true, nil
 		}
 	}

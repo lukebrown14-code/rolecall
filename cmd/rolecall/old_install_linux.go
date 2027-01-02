@@ -18,6 +18,6 @@ func oldInstallCommand(args []string) int {
 		return 1
 	}
 	return oldinstall.Command(args, oldinstall.Env{
-		Executable: executable, Getenv: os.Getenv, UID: os.Geteuid(), Out: os.Stdout, Err: os.Stderr,
+		Executable: executable, Getenv: os.Getenv, UID: os.Geteuid(), Root: "/", MountInfo: "/proc/self/mountinfo", Out: os.Stdout, Err: os.Stderr,
 	})
 }

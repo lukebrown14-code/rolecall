@@ -168,7 +168,10 @@ func linkAt(folder int, name string) string {
 	return string(buffer[:n])
 }
 
-// removeIf deletes the file, link or empty folder (flags unix.AT_REMOVEDIR) at path, if check
+// atRemoveDir makes a removal one of an empty folder.
+const atRemoveDir = unix.AT_REMOVEDIR
+
+// removeIf deletes the file, link or empty folder (flags atRemoveDir) at path, if check
 // still accepts it just before. It reports whether it did: not what was gone already or is no
 // longer what check wants. Every deletion of this package is here.
 func (r *runner) removeIf(path string, flags int, check func(folder int, name string) bool) (bool, error) {
@@ -190,7 +193,7 @@ func (r *runner) removeIf(path string, flags int, check func(folder int, name st
 		err = remove()
 	}
 	// A folder that a file was just saved in stays.
-	if errors.Is(err, unix.ENOENT) || flags == unix.AT_REMOVEDIR && (errors.Is(err, unix.ENOTEMPTY) || errors.Is(err, unix.EEXIST)) {
+	if errors.Is(err, unix.ENOENT) || flags == atRemoveDir && (errors.Is(err, unix.ENOTEMPTY) || errors.Is(err, unix.EEXIST)) {
 		return false, nil
 	}
 	return err == nil, err

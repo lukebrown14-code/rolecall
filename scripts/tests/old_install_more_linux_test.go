@@ -56,6 +56,19 @@ var archCases = map[string]func(*testing.T){
 	"StaysWithAPartlyDamagedList":                 TestOldInstallStaysWithAPartlyDamagedList,
 	"StopsWhenTheProgramChanges":                  TestOldInstallStopsWhenTheProgramChanges,
 	"NoguiDistrustsAStaleNote":                    TestOldInstallNoguiDistrustsAStaleNote,
+	"NoguiKeepsAFileSavedDuringTheSwap":           TestOldInstallNoguiKeepsAFileSavedDuringTheSwap,
+	"NoguiRefusesAPrefixReadTwoWays":              TestOldInstallNoguiRefusesAPrefixReadTwoWays,
+	"NoguiNeedsTheListOfAV1Release":               TestOldInstallNoguiNeedsTheListOfAV1Release,
+	"KeepsWhatNoReleaseHolds":                     TestOldInstallKeepsWhatNoReleaseHolds,
+	"StaysWhenSomethingIsMountedThere":            TestOldInstallStaysWhenSomethingIsMountedThere,
+	"NoguiNeverDeletesAsRoot":                     TestOldInstallNoguiNeverDeletesAsRoot,
+	"StaysForALinkOrLauncherThatNoScriptWrites":   TestOldInstallStaysForALinkOrLauncherThatNoScriptWrites,
+	"StaysWhenRunFromACopyOfThePackage":           TestOldInstallStaysWhenRunFromACopyOfThePackage,
+	"StaysWhenThePersonCannotStartTheWindow":      TestOldInstallStaysWhenThePersonCannotStartTheWindow,
+	"KeepsAPluginThatMayBeUsed":                   TestOldInstallKeepsAPluginThatMayBeUsed,
+	"TellsFullPathClientsWhatToDo":                TestOldInstallTellsFullPathClientsWhatToDo,
+	"StaysWhileAHardLinkRuns":                     TestOldInstallStaysWhileAHardLinkRuns,
+	"NoguiStoppedPartwayFinishesNextTime":         TestOldInstallNoguiStoppedPartwayFinishesNextTime,
 }
 
 // TestOldInstallArch runs each case for the Arch package. See newOldMachine.
@@ -270,7 +283,9 @@ func TestOldInstallWithTheRealProgram(t *testing.T) {
 		if err != nil {
 			t.Fatalf("install: %v\n%s", err, out)
 		}
-		m.assertRemoved(before, out, m.program("notes.md"))
+		// This copy is in a temporary folder, so it is not the installed package and removes
+		// nothing. Only a real system install can remove, which the Docker trial covers.
+		m.assertNothingGoes(before, out, `(?i)not the installed`)
 	})
 	t.Run("without a window", func(t *testing.T) {
 		t.Parallel()

@@ -1,56 +1,68 @@
 //go:build linux
 
-// The build without a window installs in the home folder, and an update replaces its program
-// folder, command and launcher. This refuses the update if that would delete something of the
-// Owner's. It changes nothing.
+// The build without a window installs in the home folder. Before an update there, check refuses if
+// anything is not as Rolecall put it there. The update then moves the program folder aside, and
+// tidy deletes it one known file at a time.
 
 package oldinstall
 
 import (
-	"bytes"
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 )
 
-// check returns 1, and names each file, if the update would delete a file that Rolecall did not
-// put there or that was changed. Nothing in it is a guess: what cannot be read is not Rolecall's.
-func (r *runner) check() int {
-	prefix := r.env.Getenv("ROLECALL_PREFIX")
-	if prefix == "" {
-		prefix = r.env.Getenv("HOME") + "/.local"
-	}
-	prefix, err := filepath.Abs(prefix)
+// update is an update of the build without a window: where it is, and what the new release lists.
+func (r *runner) update() (places, releases, error) {
+	prefix, err := r.prefix()
 	if err != nil {
-		_, _ = fmt.Fprintf(r.env.Err, "rolecall install: %v\nNothing was changed.\n", err)
-		return 1
+		return places{}, releases{}, err
 	}
 	list, err := loadReleases(filepath.Join(filepath.Dir(resolve(r.env.Executable)), listName))
 	if err != nil {
-		_, _ = fmt.Fprintf(r.env.Err, "rolecall install: the list of released files in the new release cannot be used: %v\nNothing was changed.\n", err)
-		return 1
+		return places{}, releases{}, fmt.Errorf("the list of released files in the new release cannot be used: %w", err)
 	}
-	p := placesIn(prefix)
+	return placesIn(prefix), list, nil
+}
+
+// refuse stops the update before it changes anything.
+func (r *runner) refuse(reason string) int {
+	_, _ = fmt.Fprintf(r.env.Err, "rolecall install: %s\nNothing was changed.\n", reason)
+	return 1
+}
+
+// check returns 1, and says why, if the update may not go on. It changes nothing.
+func (r *runner) check() int {
+	p, list, err := r.update()
+	if err != nil {
+		return r.refuse(err.Error())
+	}
+	if link := r.linked(p); link != "" {
+		return r.refuse(show(link) + " is a link, so it may lead to shared files.")
+	}
+	if len(p.anythingThere()) == 0 {
+		return 0
+	}
+	if reason := r.forbidden(p); reason != "" {
+		return r.refuse(reason)
+	}
 	var mine []string
 	for _, folder := range p.folders() {
-		mine = append(mine, r.ownersIn(list, folder)...)
+		mine = append(mine, r.sortOut(list, folder).others...)
 	}
-	// The command is replaced, so it may only be the link this script makes.
-	if exists(p.command) {
-		target, err := os.Readlink(p.command)
-		if err != nil || !filepath.IsAbs(target) || filepath.Base(target) != program || resolve(filepath.Dir(target)) != resolve(p.old) {
-			mine = append(mine, p.command)
-		}
+	// The command is replaced, so it may only be the link an install script makes.
+	if exists(p.command) && !r.accepts(p.command, r.scriptLink(p)) {
+		mine = append(mine, p.command)
 	}
-	mine = append(mine, changedAssets(p)...)
 	if len(mine) == 0 {
 		return 0
 	}
 	slices.Sort(mine)
-	_, _ = fmt.Fprintln(r.env.Err, "rolecall install: an update would delete or replace these, which Rolecall did not put there or which were changed:")
+	_, _ = fmt.Fprintln(r.env.Err, "rolecall install: an update would replace these, which Rolecall did not put there or which were changed:")
 	for _, path := range mine {
 		_, _ = fmt.Fprintf(r.env.Err, "  %s\n", show(path))
 	}
@@ -58,50 +70,74 @@ func (r *runner) check() int {
 	return 1
 }
 
-// ownersIn names what in a program folder is not as a release or an earlier install left it.
-func (r *runner) ownersIn(list releases, folder string) []string {
+// sorted is what a program folder holds.
+type sorted struct {
+	files  map[string]string // path below the folder to the content it has, unchanged since Rolecall put it there
+	dirs   []string          // folders below it that Rolecall made
+	others []string          // full paths of everything else
+}
+
+// sortOut parts folder into what a release or an earlier install put there, and what it did not.
+// Nothing in it is a guess: what cannot be read is not Rolecall's.
+func (r *runner) sortOut(list releases, folder string) sorted {
+	found := sorted{files: map[string]string{}}
 	info, err := os.Lstat(folder)
 	switch {
-	case err != nil && !exists(folder):
-		return nil
+	case !exists(folder):
+		return found
 	case err != nil || !info.IsDir():
-		return []string{folder}
+		found.others = []string{folder}
+		return found
 	}
-	// A link on the way here, such as a share folder on another disk, is where Rolecall installs.
-	real := filepath.Join(resolve(filepath.Dir(folder)), filepath.Base(folder))
-	tag := r.releaseOf(list, real)
-	installed := r.manifest(real)
-	var mine []string
+	tag := r.releaseOf(list, folder)
+	note := r.note(folder)
+	// The note counts only with the program it was written for, so one from elsewhere is not one.
+	var installed map[string]string
+	if hash, _, err := r.hashFile(filepath.Join(folder, program)); err == nil && note[program] == hash {
+		installed = note
+	}
+	expected := map[string]bool{}
+	for _, names := range [][]string{list.paths(tag), keys(installed)} {
+		for _, name := range parents(names) {
+			expected[name] = true
+		}
+	}
+	// A tidy that was stopped at its last file leaves only the note.
+	left, _ := os.ReadDir(folder)
+	onlyNote := len(left) == 1 && left[0].Name() == manifestName && note != nil
+
 	var walk func(dir string)
 	walk = func(dir string) {
-		entries, err := os.ReadDir(filepath.Join(real, dir))
+		entries, err := os.ReadDir(filepath.Join(folder, dir))
 		if err != nil {
-			mine = append(mine, filepath.Join(folder, dir))
+			found.others = append(found.others, filepath.Join(folder, dir))
 			return
 		}
 		for _, entry := range entries {
-			name := filepath.Join(dir, entry.Name())
-			if entry.IsDir() {
+			name := path.Join(dir, entry.Name())
+			switch {
+			case entry.IsDir() && expected[name]:
+				found.dirs = append(found.dirs, name)
 				walk(name)
 				continue
-			}
-			if entry.Type()&fs.ModeType == 0 {
-				hash, _, err := r.hashFile(filepath.Join(real, name))
-				ours := installed[name] == hash || list.has(tag, name, hash) || name == manifestName && installed != nil
+			case entry.Type()&fs.ModeType == 0:
+				hash, _, err := r.hashFile(filepath.Join(folder, name))
+				ours := installed != nil && (installed[name] == hash || name == manifestName) ||
+					list.has(tag, name, hash) || name == manifestName && onlyNote
 				if err == nil && ours {
+					found.files[name] = hash
 					continue
 				}
 			}
-			mine = append(mine, filepath.Join(folder, name))
+			found.others = append(found.others, filepath.Join(folder, name))
 		}
 	}
 	walk("")
-	return mine
+	return found
 }
 
-// manifest is what install.sh put in folder, by path, or nil. It counts only with the program it
-// was written for, so a file of that name from elsewhere is not one.
-func (r *runner) manifest(folder string) map[string]string {
+// note is what install.sh wrote down that it put in folder, by path, or nil.
+func (r *runner) note(folder string) map[string]string {
 	content, err := readPlain(filepath.Join(folder, manifestName))
 	if err != nil {
 		return nil
@@ -109,48 +145,118 @@ func (r *runner) manifest(folder string) map[string]string {
 	files := map[string]string{}
 	for _, line := range strings.Split(strings.TrimSuffix(string(content), "\n"), "\n") {
 		hash, name, ok := strings.Cut(line, "  ")
-		if !ok || !plainPath(name) {
+		if !ok || !eligible(name) {
 			return nil
 		}
 		files[name] = hash
 	}
-	if hash, _, err := r.hashFile(filepath.Join(folder, program)); err != nil || files[program] != hash {
-		return nil
-	}
 	return files
 }
 
-// changedAssets names a launcher or icon that the update would take away although the Owner made
-// it theirs. install.sh removes a launcher that differs from the release's only in its Exec line,
-// and an icon that is the release's.
-func changedAssets(p places) []string {
-	from := p.old
-	if !exists(from) {
-		from = p.previous
+// tidy deletes, file by file, what an update moved aside: the previous program folder and a staged
+// one, and the launcher of a 0.x desktop install. What is not Rolecall's stays and is named.
+func (r *runner) tidy() int {
+	p, list, err := r.update()
+	if err != nil {
+		r.keepAll(err.Error())
+		return 1
 	}
-	withoutExec := func(content []byte) []byte {
-		lines := bytes.Split(bytes.TrimRight(content, "\n"), []byte("\n"))
-		return bytes.Join(slices.DeleteFunc(lines, func(line []byte) bool { return bytes.HasPrefix(line, []byte("Exec=")) }), []byte("\n"))
+	// Only the program that the script installed, or is about to, may do this.
+	dir := filepath.Dir(resolve(r.env.Executable))
+	staged := filepath.Dir(dir) == resolve(p.share) && strings.HasPrefix(filepath.Base(dir), program+".check.")
+	if dir != resolve(p.old) && !staged {
+		r.keepAll("only the install script runs this.")
+		return 1
 	}
-	isLink := func(path string) bool {
-		info, err := os.Lstat(path)
-		return err == nil && info.Mode()&fs.ModeSymlink != 0
+	// With no folder moved aside, there is nothing to say, as after a first install.
+	if !exists(p.previous) && !exists(p.staged) {
+		return 0
 	}
-	var mine []string
-	entry, err := readPlain(p.entry)
-	released, releasedErr := readPlain(filepath.Join(from, appID+".desktop"))
-	if err == nil && releasedErr == nil && bytes.Equal(withoutExec(entry), withoutExec(released)) {
-		_, execs := launcherHash(string(entry))
-		if isLink(p.entry) || len(execs) != 1 || !execLine(execs[0], p.command) {
-			mine = append(mine, p.entry)
+	if reason := r.forbidden(p); reason != "" {
+		r.keepAll(reason)
+		return 1
+	}
+	x := &removal{runner: r, places: p, list: list}
+	// Once a newer program is in place, the launcher of the one it replaced starts nothing.
+	if x.releaseOf(list, p.old) == "" {
+		for _, folder := range []string{p.previous, p.staged} {
+			if x.tag = x.releaseOf(list, folder); x.tag != "" {
+				x.takeAssets()
+				break
+			}
 		}
 	}
-	icon, err := readPlain(p.icon)
-	released, releasedErr = readPlain(filepath.Join(from, appID+".svg"))
-	if err == nil && releasedErr == nil && bytes.Equal(icon, released) && isLink(p.icon) {
-		mine = append(mine, p.icon)
+	for _, folder := range []string{p.previous, p.staged} {
+		if !x.tidyFolder(folder) {
+			return 1
+		}
 	}
-	return mine
+	return 0
+}
+
+// takeAssets removes the launcher and icon of release x.tag, if they are as its script left them.
+func (x *removal) takeAssets() {
+	for _, asset := range []struct {
+		path  string
+		check func(int, string) bool
+	}{{x.entry, x.oldLauncher}, {x.icon, x.released(x.tag, appID+".svg")}} {
+		if !exists(asset.path) {
+			continue
+		}
+		switch removed, err := x.removeIf(asset.path, 0, asset.check); {
+		case err != nil:
+			x.failed(asset.path, err)
+		case removed:
+			x.say("Removed: %s", show(asset.path))
+		default:
+			x.say("Kept: %s (changed)", show(asset.path))
+		}
+	}
+}
+
+// tidyFolder deletes what sortOut finds to be Rolecall's in folder, then the folder if it is
+// empty. The program goes after the rest, and the note last, because they show whose it all is.
+func (x *removal) tidyFolder(folder string) bool {
+	if info, err := os.Lstat(folder); err != nil || !info.IsDir() {
+		return true
+	}
+	found := x.sortOut(x.list, folder)
+	take := func(target string, flags int, check func(int, string) bool) bool {
+		if _, err := x.removeIf(target, flags, check); err != nil {
+			x.failed(target, err)
+			return false
+		}
+		return true
+	}
+	file := func(name string) bool {
+		seen, ok := found.files[name]
+		return !ok || take(filepath.Join(folder, name), 0, func(at int, base string) bool {
+			hash, _, err := hashAt(at, base)
+			return err == nil && hash == seen
+		})
+	}
+	for _, name := range keys(found.files) {
+		if name != program && name != manifestName && !file(name) {
+			return false
+		}
+	}
+	// The deepest first.
+	slices.Sort(found.dirs)
+	for _, dir := range slices.Backward(found.dirs) {
+		if full := filepath.Join(folder, dir); empty(full) && !take(full, atRemoveDir, isFolder) {
+			return false
+		}
+	}
+	if !file(program) || !file(manifestName) {
+		return false
+	}
+	if empty(folder) {
+		return x.removeFolder(folder)
+	}
+	for _, path := range x.sortOut(x.list, folder).others {
+		x.say("Kept: %s", show(path))
+	}
+	return true
 }
 
 // readPlain reads the plain file at path, through links. It does not wait on a pipe.

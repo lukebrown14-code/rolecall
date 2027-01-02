@@ -227,13 +227,15 @@ func (m *oldMachine) standInProgram(version string) string {
 	return "#!/bin/sh\n" +
 		`[ "${1:-}" != --version ] || { echo rolecall ` + version + "; exit 0; }\n" +
 		standInAs + `="$(readlink -f "$0")" ` + standInSteps + "='" + m.steps + "' " + standInTools + "='" + m.tools +
-		"' exec '" + self + `' "$@"` + "\n"
+		"' " + standInSystem + "='" + m.system("") + "' exec '" + self + `' "$@"` + "\n"
 }
 
 const (
 	standInAs    = "ROLECALL_TEST_PROGRAM" // the path of the program that stands in
 	standInSteps = "ROLECALL_TEST_STEPS"
 	standInTools = "ROLECALL_TEST_TOOLS"
+	// standInSystem is the folder that stands in for the root of the system.
+	standInSystem = "ROLECALL_TEST_SYSTEM"
 )
 
 // TestMain lets a copy of this test program run the removal code, as the packaged rolecall does.
@@ -250,10 +252,19 @@ func standIn() int {
 		fmt.Fprintln(os.Stderr, "the stand-in only has old-install")
 		return 2
 	}
-	return oldinstall.Command(os.Args[2:], oldinstall.Env{
+	env := oldinstall.Env{
 		Executable: os.Getenv(standInAs), Getenv: os.Getenv, UID: os.Geteuid(), Out: os.Stdout, Err: os.Stderr,
-		Delete: standInDelete,
-	})
+		Root: os.Getenv(standInSystem), MountInfo: "/proc/self/mountinfo", Delete: standInDelete,
+	}
+	// A test that cannot mount, or be root, says so in a file beside the steps.
+	steps := os.Getenv(standInSteps)
+	if _, err := os.Lstat(filepath.Join(steps, "mountinfo")); err == nil {
+		env.MountInfo = filepath.Join(steps, "mountinfo")
+	}
+	if content, err := os.ReadFile(filepath.Join(steps, "uid")); err == nil {
+		env.UID, _ = strconv.Atoi(strings.TrimSpace(string(content)))
+	}
+	return oldinstall.Command(os.Args[2:], env)
 }
 
 // standInDelete is stepScript for a deletion by the removal code.

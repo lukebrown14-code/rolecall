@@ -35,7 +35,8 @@
 #
 # On Linux, once the system package works, the program files that a 0.x script put under $PREFIX
 # are removed and named. Only files that are as that release had them go (internal/oldinstall).
-# The build without a window stops instead, if an update would delete a file you added or changed.
+# The build without a window stops instead, if an update would replace a file you added or changed,
+# and then deletes only the files it knows, one by one. Anything else stays and is named.
 set -eu
 
 repo="lukebrown14-code/rolecall"
@@ -85,7 +86,8 @@ MCP-only build with ROLECALL_VARIANT=nogui."
 swap_into_place() {
   new="$1"
   dest="$2"
-  rm -rf "$dest.previous"
+  # A checked update has no $dest.previous, and deletes nothing here.
+  [ -n "${checked:-}" ] || rm -rf "$dest.previous"
   if [ -e "$dest" ]; then
     mv "$dest" "$dest.previous" || fail "could not move the existing install aside; it was left in place"
   fi
@@ -104,7 +106,7 @@ recover_swap() {
   if [ ! -e "$1" ] && [ -e "$1.previous" ]; then
     mv "$1.previous" "$1" && echo "Restored the previous install at $1 (an earlier install was interrupted)."
   fi
-  rm -rf "$1.new"
+  [ -n "${checked:-}" ] || rm -rf "$1.new"
 }
 
 # An update replaces the whole program folder. If the Owner keeps a Workspace in $1, stop
@@ -416,9 +418,11 @@ new_package_works() {
 }
 
 remove_old_linux_install() {
-  # As root for somebody else, there is no telling whose files are whose.
-  if [ "$(id -u)" = 0 ] && { [ -n "${SUDO_USER:-}" ] || [ "$(stat -c %u -- "${HOME:-/}" 2>/dev/null)" != 0 ]; }; then
-    echo "Nothing was removed: an older Rolecall in a home folder can only be removed by its owner. Run this again as yourself, without sudo."
+  # As root, there is no telling whose files are whose.
+  if [ "$(id -u)" = 0 ]; then
+    if [ -n "${SUDO_USER:-}" ] || has_old_install; then
+      echo "Nothing was removed: an older Rolecall in a home folder is never removed as root. Run this again as yourself, without sudo."
+    fi
     return 0
   fi
   if ! new_package_works; then
@@ -445,8 +449,27 @@ remove_old_linux_install() {
   fi
 }
 
+# An update without a window deletes files under $PREFIX, so the script and the removal must mean
+# the same folder by it: a full path, without . or .., with no link below the home folder.
+plain_folder() {
+  case "$1/" in
+    */./* | */../*) return 1 ;;
+    /*) ;;
+    *) return 1 ;;
+  esac
+  top=${HOME:-}
+  while [ "${top%/}" != "$top" ]; do top=${top%/}; done
+  dir=$1
+  while :; do
+    while [ "${dir%/}" != "$dir" ]; do dir=${dir%/}; done
+    [ -n "$dir" ] && [ "$dir" != "$top" ] || return 0
+    [ ! -L "$dir" ] || return 1
+    dir=${dir%/*}
+  done
+}
+
 # The build without a window replaces its program folder in the home folder. Before anything there
-# changes, the new program refuses if that would delete something of the Owner's. Only releases
+# changes, the new program refuses if that would replace something of the Owner's. Only releases
 # that carry the list of released files can do this. $1 is the unpacked release, $2 the prefix.
 check_home_update() {
   # A folder of its own beside the program folder, because /tmp may not run programs.
@@ -455,14 +478,45 @@ check_home_update() {
   chmod 755 "$staged/rolecall"
   verify_runs "$staged/rolecall" "rolecall"
   "$staged/rolecall" old-install check || exit 1
+  # An earlier update may have been stopped: put its program back, then clear what it left.
+  recover_swap "$home_dir"
+  "$staged/rolecall" old-install tidy || exit 1
+  for left in "$home_dir.previous" "$home_dir.new"; do
+    [ ! -e "$left" ] && [ ! -L "$left" ] || fail "$left is still there. Move it somewhere else, then run this again."
+  done
   rm -rf "$staged"
   staged=
+}
+
+# After a checked update, delete the previous install file by file, and the launcher of a 0.x
+# desktop install. $1 is the prefix, $2 the new install.
+tidy_previous_install() {
+  old_entry="$1/share/applications/${app_id}.desktop"
+  had_entry=
+  [ ! -f "$old_entry" ] || had_entry=1
+  "$2/rolecall" old-install tidy ||
+    echo "Part of the previous install could not be removed. Run this again."
+  if [ -n "$had_entry" ] && [ ! -e "$old_entry" ]; then
+    retired_entry=1
+    if command -v update-desktop-database >/dev/null 2>&1; then
+      update-desktop-database "$1/share/applications" >/dev/null 2>&1 || true
+    fi
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+      gtk-update-icon-cache -q -t -f "$1/share/icons/hicolor" >/dev/null 2>&1 || true
+    fi
+  fi
 }
 
 # Note what this release puts in its folder, so that the next update knows which files are its.
 list_installed_files() {
   (cd "$1" && find . -type f -exec sha256sum {} +) | sed 's|  \./|  |' >"$tmp/installed-files.txt"
   mv "$tmp/installed-files.txt" "$1/installed-files.txt"
+}
+
+# A system package is in place, from a first install or an update. What must follow both goes here.
+after_linux_package() {
+  remove_old_linux_install
+  warn_legacy_linux_install
 }
 
 install_linux_deb() {
@@ -474,8 +528,7 @@ install_linux_deb() {
   # for its prompts when there is one.
   install_with_sudo apt-get install "$tmp/$archive"
   echo "Installed Rolecall. Run /usr/bin/rolecall to open it."
-  remove_old_linux_install
-  warn_legacy_linux_install
+  after_linux_package
 }
 
 install_linux_arch() {
@@ -485,8 +538,7 @@ install_linux_arch() {
   echo "Installing the Rolecall system package. sudo may ask for your administrator password."
   install_with_sudo pacman -U --needed "$tmp/$archive"
   echo "Installed Rolecall. Run /usr/bin/rolecall to open it."
-  remove_old_linux_install
-  warn_legacy_linux_install
+  after_linux_package
 }
 
 main() {
@@ -521,6 +573,7 @@ main() {
   tmp=$(mktemp -d)
   staged=
   swapping=
+  checked=
   # A signal exits through the EXIT trap, so cleanup runs once and the script stops.
   trap cleanup EXIT
   trap 'exit 130' INT
@@ -606,16 +659,38 @@ main() {
   [ -f "$tmp/extract/rolecall" ] || fail "archive does not contain the rolecall executable"
   [ -d "$tmp/extract/plugin" ] || fail "archive does not contain the bundled plugin"
 
+  # On Linux, a release that lists its files updates by deleting only those. A 0.x release has
+  # no list, and replaces its whole folder as it always did.
+  if [ "$os" = linux ]; then
+    if [ -f "$tmp/extract/old-install-files.txt" ]; then
+      checked=1
+      for dir in "$home_dir" "$bin_dir"; do
+        plain_folder "$dir" || fail "$dir is not a plain folder: it is not a full path, or it has . or .. or a link in it.
+Nothing was changed. Set ROLECALL_PREFIX to a folder without these, then run this again."
+      done
+    else
+      answer=$version
+      # A mirror with no version: ask the program which release it is.
+      [ "$version" != latest ] || answer=$("$tmp/extract/rolecall" --version 2>/dev/null) || answer=
+      case "$answer" in
+        "" | v[1-9]* | "rolecall v"[1-9]*)
+          fail "this release has no list of released files, so an update could not tell your files from its own.
+Nothing was changed. For a 0.x release from a mirror, set ROLECALL_VERSION to its tag." ;;
+      esac
+    fi
+  fi
+
   # Replace a previous install, but never delete a directory rolecall did not create.
   mkdir -p "$prefix/share" "$bin_dir"
   for dir in "$home_dir" "$home_dir.previous" "$home_dir.new"; do
     refuse_user_data "$dir"
   done
-  if [ "$os" = linux ] && [ -f "$tmp/extract/old-install-files.txt" ]; then
+  if [ -n "$checked" ]; then
     check_home_update "$tmp/extract" "$prefix"
     list_installed_files "$tmp/extract"
+  else
+    recover_swap "$home_dir"
   fi
-  recover_swap "$home_dir"
   if [ -e "$home_dir" ] && [ ! -f "$home_dir/rolecall" ]; then
     fail "$home_dir exists and is not a rolecall install; remove it or set ROLECALL_PREFIX"
   fi
@@ -638,11 +713,15 @@ main() {
   if [ "$os" = "linux" ]; then
     if [ -f "$home_abs/${app_id}.desktop" ] || [ -f "$home_abs/${app_id}.svg" ]; then
       install_linux_desktop_assets "$prefix" "$home_abs" "$bin_abs/rolecall"
-    else
+    elif [ -z "$checked" ]; then
       retire_linux_desktop_assets "$prefix" "$home_dir.previous"
     fi
   fi
-  rm -rf "$home_dir.previous"
+  if [ -n "$checked" ]; then
+    tidy_previous_install "$prefix" "$home_abs"
+  else
+    rm -rf "$home_dir.previous"
+  fi
 
   echo "Installed rolecall to $bin_abs/rolecall (Plugin: $home_abs/plugin)"
   if [ "$installed_entry" -eq 1 ]; then

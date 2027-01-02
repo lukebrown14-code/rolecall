@@ -26,28 +26,13 @@ func (r *runner) keepAll(reason string, paths ...string) {
 	}
 }
 
-// owner is the user that path belongs to, or -1.
-func owner(path string) int {
-	var at unix.Stat_t
-	if unix.Stat(path, &at) != nil {
-		return -1
-	}
-	return int(at.Uid)
-}
-
-// notTheOwner says why this run may not be the Owner's, or "".
-func (r *runner) notTheOwner() string {
-	root := r.env.UID == 0 && (r.env.Getenv("SUDO_USER") != "" || owner(r.home) != 0)
-	if root || r.env.UID != 0 && owner(r.home) != r.env.UID {
-		return "an older Rolecall in a home folder can only be removed by its owner. Run this again as yourself, without sudo."
-	}
-	return ""
-}
-
 // prefix is where the 0.x script installed: ROLECALL_PREFIX, or ~/.local.
 func (r *runner) prefix() (string, error) {
 	prefix := r.env.Getenv("ROLECALL_PREFIX")
 	if prefix == "" {
+		if !filepath.IsAbs(r.home) || r.home == "/" {
+			return "", errors.New("HOME is not set to your home folder, so an older Rolecall could not be looked for.")
+		}
 		return filepath.Join(r.home, ".local"), nil
 	}
 	parts := strings.Split(prefix, "/")
@@ -77,7 +62,7 @@ func stagedCommands(command string) []string {
 // whose it was, and is as good as none.
 func (p places) anythingThere() []string {
 	var seen []string
-	for _, path := range append([]string{p.old, p.previous, p.staged, p.command, p.entry, p.icon}, stagedCommands(p.command)...) {
+	for _, path := range p.everything() {
 		info, err := os.Lstat(path)
 		if err == nil && info.IsDir() && slices.Contains(p.folders(), path) && empty(path) {
 			continue
@@ -95,47 +80,34 @@ func empty(path string) bool {
 	return err == nil && len(entries) == 0
 }
 
-// newPackage checks that the Rolecall running this is a whole V1 system package, and returns its
-// folder and its list.
-func (r *runner) newPackage() (string, releases, error) {
-	dir := filepath.Dir(resolve(r.env.Executable))
+// errNotInstalled is for a program that is not the one the system package installed.
+var errNotInstalled = errors.New("not the installed package")
+
+// installedPackage returns the folder and list of the system package that this program is, if it
+// is whole and this user can start it.
+func (r *runner) installedPackage() (string, releases, error) {
+	self := resolve(r.env.Executable)
+	dir := filepath.Dir(self)
+	installed := slices.ContainsFunc([]string{"opt/rolecall", "usr/lib/rolecall"}, func(folder string) bool {
+		return self == resolve(filepath.Join(r.env.Root, folder, program))
+	})
+	if !installed || resolve(filepath.Join(r.env.Root, "usr/bin", program)) != self {
+		return dir, releases{}, errNotInstalled
+	}
 	list, err := loadReleases(filepath.Join(dir, listName))
 	if err != nil {
 		return dir, list, err
 	}
-	if entries, err := os.ReadDir(filepath.Join(dir, "plugin")); err != nil || len(entries) == 0 {
+	if entries, err := os.ReadDir(filepath.Join(dir, pluginDir)); err != nil || len(entries) == 0 {
 		return dir, list, errors.New("no Plugin")
 	}
-	window, err := os.Stat(filepath.Join(dir, program+"-desktop"))
-	if err != nil || !window.Mode().IsRegular() || window.Mode()&0o111 == 0 {
-		return dir, list, errors.New("no window")
-	}
-	return dir, list, nil
-}
-
-// closed is the first path in folder that cannot be read and changed, or "". Nobody can tell what
-// is behind it.
-func closed(folder string) string {
-	if unix.Access(folder, unix.R_OK|unix.W_OK|unix.X_OK) != nil {
-		return folder
-	}
-	entries, err := os.ReadDir(folder)
-	if err != nil {
-		return folder
-	}
-	for _, entry := range entries {
-		path := filepath.Join(folder, entry.Name())
-		switch {
-		case entry.Type()&os.ModeSymlink != 0:
-		case entry.IsDir():
-			if found := closed(path); found != "" {
-				return found
-			}
-		case unix.Access(path, unix.R_OK) != nil:
-			return path
+	for _, name := range []string{program, program + "-desktop"} {
+		path := filepath.Join(dir, name)
+		if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() || unix.Access(path, unix.X_OK) != nil {
+			return dir, list, errors.New(name + " cannot be started")
 		}
 	}
-	return ""
+	return dir, list, nil
 }
 
 // workspaceMarks are the files that say a folder is a Workspace or a backup of one.
@@ -210,79 +182,42 @@ type removal struct {
 	tag string
 	// program is the old program as it was recognised, if it is in its usual folder.
 	program *unix.Stat_t
-	// newPlugin is the Plugin of the system package, and users what leads into each old one.
+	// newPlugin is the Plugin of the system package.
 	newPlugin string
-	users     map[string][]string
+	// searched is set once what uses an old Plugin has been looked for.
+	searched bool
 }
 
 func (r *runner) remove() {
-	if !filepath.IsAbs(r.home) || r.home == "/" {
-		r.keepAll("HOME is not set to your home folder, so an older Rolecall could not be looked for.")
-		return
-	}
 	prefix, err := r.prefix()
 	if err != nil {
 		r.keepAll(err.Error())
 		return
 	}
-	x := &removal{runner: r, places: placesIn(prefix), users: map[string][]string{}}
-	seen := x.anythingThere()
-	if len(seen) == 0 {
-		return
-	}
-	if reason := r.notTheOwner(); reason != "" {
-		r.keepAll(reason)
-		return
-	}
-	if x.check(seen) {
+	x := &removal{runner: r, places: placesIn(prefix)}
+	if seen := x.anythingThere(); len(seen) != 0 && x.check(seen) {
 		x.run()
 	}
 }
 
 // check reports whether the old install may go, and says why if not.
 func (x *removal) check(seen []string) bool {
-	dir, list, err := x.newPackage()
-	if err != nil {
+	if reason := x.forbidden(x.places); reason != "" {
+		x.keepAll(reason)
+		return false
+	}
+	dir, list, err := x.installedPackage()
+	switch {
+	case errors.Is(err, errNotInstalled):
+		x.keepAll(fmt.Sprintf("%s is not the installed Rolecall package. Once it is installed, run /usr/bin/rolecall old-install remove.", show(dir)))
+		return false
+	case err != nil:
 		x.keepAll(fmt.Sprintf("the new package in %s is incomplete.", show(dir)))
 		return false
 	}
-	x.list, x.newPlugin = list, filepath.Join(dir, "plugin")
+	x.list, x.newPlugin = list, filepath.Join(dir, pluginDir)
 
-	// Every folder on the way is a plain one.
-	for _, path := range []string{x.old, x.bin, x.apps, x.icons} {
-		if link := x.firstLink(path); link != "" {
-			x.keepAll(show(link) + " is a link, so it may lead to shared files.")
-			return false
-		}
-	}
-	for _, folder := range x.folders() {
-		if info, err := os.Lstat(folder); err != nil || !info.IsDir() {
-			continue
-		}
-		if real, system := resolve(folder), resolve(dir); within(real, system) || within(system, real) {
-			x.keepAll(show(folder) + " is the system package.")
-			return false
-		}
-	}
-
-	// Everything can be read and changed.
-	for _, path := range []string{x.share, x.bin, x.apps, x.icons} {
-		if info, err := os.Stat(path); err == nil && info.IsDir() && unix.Access(path, unix.R_OK|unix.W_OK|unix.X_OK) != nil {
-			x.keepAll(show(path) + " cannot be changed.")
-			return false
-		}
-	}
-	for _, folder := range x.folders() {
-		if info, err := os.Lstat(folder); err == nil && info.IsDir() {
-			if path := closed(folder); path != "" {
-				x.keepAll(show(path) + " cannot be read or changed.")
-				return false
-			}
-		}
-	}
-
-	found := x.readSettings()
-	if reason := x.ownersData(x.places, found); reason != "" {
+	if reason := x.ownersData(x.places, x.readSettings()); reason != "" {
 		x.keepAll(reason)
 		return false
 	}
@@ -291,7 +226,7 @@ func (x *removal) check(seen []string) bool {
 	}
 
 	// What starts it is what the old script left.
-	if exists(x.command) && !x.accepts(x.command, x.oldLink) {
+	if exists(x.command) && !x.accepts(x.command, x.scriptLink(x.places)) {
 		x.keepAll(show(x.command) + " was not made by the install script.")
 		return false
 	}
@@ -307,10 +242,6 @@ func (x *removal) check(seen []string) bool {
 	case busy:
 		x.keepAll("the older Rolecall is still running. Close Rolecall and your AI client, then run this again.")
 		return false
-	}
-
-	for _, folder := range x.folders() {
-		x.users[folder] = x.pluginUsers(found, folder)
 	}
 	return true
 }
@@ -345,8 +276,8 @@ func (x *removal) recognise(seen []string) bool {
 }
 
 // accepts reports whether check accepts the file or link at path.
-func (x *removal) accepts(path string, check func(folder int, name string) bool) bool {
-	folder, err := x.openFolder(filepath.Dir(path))
+func (r *runner) accepts(path string, check func(folder int, name string) bool) bool {
+	folder, err := r.openFolder(filepath.Dir(path))
 	if err != nil {
 		return false
 	}
@@ -354,10 +285,15 @@ func (x *removal) accepts(path string, check func(folder int, name string) bool)
 	return check(folder, filepath.Base(path))
 }
 
-// oldLink accepts the link that the old script made to its program.
-func (x *removal) oldLink(folder int, name string) bool {
-	target := linkAt(folder, name)
-	return filepath.IsAbs(target) && path.Base(target) == program && resolve(path.Dir(target)) == resolve(x.old)
+// scriptLink accepts the link that an install script makes to the program: with the folder as cd
+// and pwd give it or, up to v0.7.4, with the prefix as the Owner wrote it.
+func (r *runner) scriptLink(p places) func(int, string) bool {
+	written := r.env.Getenv("ROLECALL_PREFIX")
+	if written == "" {
+		written = r.env.Getenv("HOME") + "/.local"
+	}
+	texts := []string{p.old + "/" + program, written + "/share/" + program + "/" + program}
+	return func(folder int, name string) bool { return slices.Contains(texts, linkAt(folder, name)) }
 }
 
 // oldLauncher accepts the launcher of the release, with the Exec line the old script wrote.
@@ -367,7 +303,8 @@ func (x *removal) oldLauncher(folder int, name string) bool {
 		return false
 	}
 	hash, execs := launcherHash(content.String())
-	return len(execs) == 1 && x.list.has(x.tag, appID+".desktop", hash) && execLine(execs[0], x.command)
+	written := func(value string) bool { return len(execs) == 1 && execs[0] == "Exec="+value }
+	return x.list.has(x.tag, appID+".desktop", hash) && slices.ContainsFunc(execValues(x.command), written)
 }
 
 // released accepts a plain file that holds what release tag had at path.
@@ -441,6 +378,19 @@ func (x *removal) take(path, kept string, check func(int, string) bool) bool {
 	return true
 }
 
+// takeCommand removes the old command, and says what a client that starts it by its path must do.
+func (x *removal) takeCommand() bool {
+	there := exists(x.command)
+	if !x.take(x.command, "(changed), so the older Rolecall stays.", x.scriptLink(x.places)) {
+		return false
+	}
+	if there && !exists(x.command) {
+		x.say("If an AI client starts %s by that path, set it to %s with the same arguments, then restart it.",
+			show(x.command), show(filepath.Join(x.env.Root, "usr/bin", program)))
+	}
+	return true
+}
+
 // run removes what starts the old program first, then the rest, and the program last, because it
 // shows that the folder is an old install. Stopped anywhere, what is left still works, and the
 // next run ends it.
@@ -464,20 +414,23 @@ func (x *removal) run() {
 			x.say("Kept: %s (changed)", show(x.icon))
 		}
 	}
-	if !x.take(x.command, "(changed), so the older Rolecall stays.", x.oldLink) {
+	if !x.takeCommand() {
 		return
 	}
 	for _, link := range stagedCommands(x.command) {
-		if !x.accepts(link, x.oldLink) {
+		if !x.accepts(link, x.scriptLink(x.places)) {
 			x.say("Kept: %s (not made by the install script)", show(link))
-		} else if !x.take(link, "(changed)", x.oldLink) {
+		} else if !x.take(link, "(changed)", x.scriptLink(x.places)) {
 			return
 		}
 	}
 	for _, folder := range x.folders() {
 		if !x.programFolder(folder) {
-			return
+			break
 		}
+	}
+	if x.searched {
+		x.say("Project folders other than your Workspace were not searched for uses of the old Plugin. The new Plugin is %s.", show(x.newPlugin))
 	}
 }
 
@@ -500,22 +453,11 @@ func (x *removal) programFolder(folder string) bool {
 		return true
 	}
 
-	files := slices.DeleteFunc(x.list.paths(tag), func(file string) bool { return file == program })
-	users := x.users[folder]
-	if len(users) != 0 {
-		files = slices.DeleteFunc(files, func(file string) bool { return strings.HasPrefix(file, "plugin/") })
-		x.sayPluginStays(folder, users)
-	}
-	var parents []string
-	for _, file := range files {
-		for dir := path.Dir(file); dir != "."; dir = path.Dir(dir) {
-			parents = append(parents, dir)
-		}
-	}
-	// The deepest first.
-	slices.Sort(parents)
-	slices.Reverse(parents)
-	parents = slices.Compact(parents)
+	isPlugin := func(file string) bool { return strings.HasPrefix(file, pluginDir+"/") }
+	files := slices.DeleteFunc(x.list.paths(tag), func(file string) bool { return file == program || isPlugin(file) })
+	plugins := slices.DeleteFunc(x.list.paths(tag), func(file string) bool { return !isPlugin(file) })
+	var held users
+	kept := func() bool { return len(held.used)+len(held.unsure) != 0 }
 
 	removed := false
 	// take removes one thing in folder. A link below folder is the Owner's: what is behind it
@@ -540,7 +482,7 @@ func (x *removal) programFolder(folder string) bool {
 		if removed {
 			x.say("Removed some of the older program in %s. Still there:", show(folder))
 			for _, file := range x.list.paths(tag) {
-				if len(users) != 0 && strings.HasPrefix(file, "plugin/") {
+				if kept() && isPlugin(file) {
 					continue
 				}
 				if full := filepath.Join(folder, file); exists(full) {
@@ -555,9 +497,23 @@ func (x *removal) programFolder(folder string) bool {
 			return stopped()
 		}
 	}
-	for _, dir := range parents {
+	// What uses the Plugin is looked for just before it would go.
+	if plugin := filepath.Join(folder, pluginDir); exists(plugin) {
+		x.searched = true
+		if held = x.pluginUsers(x.readSettings(), folder); kept() {
+			x.sayPluginStays(plugin, held)
+			plugins = nil
+		}
+	}
+	for _, file := range plugins {
+		if !take(filepath.Join(folder, file), 0, x.released(tag, file)) {
+			return stopped()
+		}
+	}
+	// The deepest first.
+	for _, dir := range slices.Backward(parents(append(files, plugins...))) {
 		full := filepath.Join(folder, dir)
-		if x.firstLink(full) == "" && empty(full) && !take(full, unix.AT_REMOVEDIR, isFolder) {
+		if x.firstLink(full) == "" && empty(full) && !take(full, atRemoveDir, isFolder) {
 			return stopped()
 		}
 	}
@@ -577,26 +533,36 @@ func (x *removal) programFolder(folder string) bool {
 	case removed:
 		x.say("Removed the older program in %s. What is left stays, because Rolecall did not put it there, it was changed or it is still in use.", show(folder))
 	}
-	x.sayLeft(folder, tag, len(users) != 0)
+	x.sayLeft(folder, tag, kept())
 	return true
 }
 
 // removeFolder removes the empty program folder itself. The program is gone, so there is nothing
 // left to check it against.
 func (x *removal) removeFolder(folder string) bool {
-	if _, err := x.removeIf(folder, unix.AT_REMOVEDIR, isFolder); err != nil {
+	if _, err := x.removeIf(folder, atRemoveDir, isFolder); err != nil {
 		x.failed(folder, err)
 		return false
 	}
 	return true
 }
 
-func (x *removal) sayPluginStays(folder string, users []string) {
-	plugin := filepath.Join(folder, "plugin")
-	x.say("Kept: %s, the whole folder, because these still lead to it:", show(plugin))
-	for _, user := range users {
-		x.say("  %s", show(user))
+func (x *removal) sayPluginStays(plugin string, held users) {
+	name := func(paths []string) {
+		for _, path := range paths {
+			x.say("  %s", show(path))
+		}
 	}
+	if len(held.used) != 0 {
+		x.say("Kept: %s, the whole folder, because these still lead to it:", show(plugin))
+		name(held.used)
+		if len(held.unsure) != 0 {
+			x.say("  These may use it too, and could not be checked:")
+		}
+	} else {
+		x.say("Kept: %s, the whole folder, because it may still be used. These could not be checked:", show(plugin))
+	}
+	name(held.unsure)
 	x.say("  The new Plugin is %s. Point them at that one.", show(x.newPlugin))
 	x.say("  Once nothing uses %s, you can delete it yourself. Save anything of your own in it first. Running this again will not remove it.", show(plugin))
 }
@@ -604,12 +570,7 @@ func (x *removal) sayPluginStays(folder string, users []string) {
 // sayLeft names what is still in a program folder. A folder that Rolecall never had is named
 // once, with all that is in it.
 func (x *removal) sayLeft(folder, tag string, pluginKept bool) {
-	ours := map[string]bool{}
-	for _, file := range x.list.paths(tag) {
-		for dir := path.Dir(file); dir != "."; dir = path.Dir(dir) {
-			ours[dir] = true
-		}
-	}
+	ours := parents(x.list.paths(tag))
 	var walk func(dir string)
 	walk = func(dir string) {
 		entries, err := os.ReadDir(filepath.Join(folder, dir))
@@ -621,8 +582,8 @@ func (x *removal) sayLeft(folder, tag string, pluginKept bool) {
 			name := path.Join(dir, entry.Name())
 			full := filepath.Join(folder, name)
 			switch {
-			case pluginKept && name == "plugin":
-			case entry.IsDir() && ours[name] && !empty(full):
+			case pluginKept && name == pluginDir:
+			case entry.IsDir() && slices.Contains(ours, name) && !empty(full):
 				walk(name)
 			default:
 				x.say("Kept: %s", show(full))
@@ -630,6 +591,19 @@ func (x *removal) sayLeft(folder, tag string, pluginKept bool) {
 		}
 	}
 	walk("")
+}
+
+// parents are the folders that files are in, each once and in order, so that a folder is before
+// what is in it.
+func parents(files []string) []string {
+	var found []string
+	for _, file := range files {
+		for dir := path.Dir(file); dir != "."; dir = path.Dir(dir) {
+			found = append(found, dir)
+		}
+	}
+	slices.Sort(found)
+	return slices.Compact(found)
 }
 
 // fromHome is a setting's value as a full path, as far as it says one.
