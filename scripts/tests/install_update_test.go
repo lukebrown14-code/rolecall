@@ -154,7 +154,7 @@ func TestFailedUpdateSaysWhatIsInstalled(t *testing.T) {
 			e.stub("sudo", `echo "$*" >> "$HOME/sudo.log"
 				case "$1" in
 					apt-get) echo "half-installed 1.1.0" > "$HOME/installed" ;;
-					pacman) echo "rolecall 1.2.0-1" > "$HOME/installed"; echo "could not open file" > "$HOME/broken" ;;
+					pacman) echo "rolecall 1.2.0-1" > "$HOME/installed"; echo "error: could not open file" > "$HOME/broken" ;;
 				esac; exit 1`)
 			for try := range 2 {
 				out, sudo, err := e.update(kind)

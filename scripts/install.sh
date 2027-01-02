@@ -408,14 +408,15 @@ install_linux_arch() {
 
 # The installed system package as "STATE VERSION", or nothing. Any state but "installed" means that
 # an install stopped partway. dpkg keeps a state. pacman may already give the new version, but its
-# check of the files then finds some missing or has no list of them. An Owner may leave out files
-# under /usr/share with pacman.conf.
+# check of the files then finds some of the program missing or has no list of them.
 installed_package() {
   case "$update" in
     deb) dpkg-query -W -f='${db:Status-Status} ${Version}' rolecall 2>/dev/null || true ;;
     arch)
       state=installed
-      [ -z "$(pacman -Qkq rolecall 2>&1 | grep -v '^rolecall /usr/share/')" ] || state=broken
+      if LC_ALL=C pacman -Qkq rolecall 2>&1 | grep -q -e '^error:' -e '^rolecall /usr/lib/rolecall/'; then
+        state=broken
+      fi
       pacman -Q rolecall 2>/dev/null | awk -v state="$state" '{ print state, $2 }'
       ;;
   esac
