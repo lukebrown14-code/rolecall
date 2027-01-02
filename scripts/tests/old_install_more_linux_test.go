@@ -3,11 +3,14 @@ package scripts_test
 import (
 	"archive/tar"
 	"compress/gzip"
+	"crypto/sha256"
+	"fmt"
 	"io"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -17,41 +20,77 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
-// TestOldInstallArch runs each case again on a computer that installs the Arch package, whose
-// program is in /usr/lib/rolecall and which pacman installs. See newOldMachine.
+// archCases are the cases that TestOldInstallArch runs again on a computer that installs the
+// Arch package, whose program is in /usr/lib/rolecall and which pacman installs.
+var archCases = map[string]func(*testing.T){
+	"IsReplaced":                                  TestOldInstallIsReplaced,
+	"NothingToReplaceSaysNothing":                 TestOldInstallNothingToReplaceSaysNothing,
+	"NoguiV1StaysInTheHomeFolder":                 TestOldInstallNoguiV1StaysInTheHomeFolder,
+	"NoguiKeepsTheOwnersFiles":                    TestOldInstallNoguiKeepsTheOwnersFiles,
+	"NoguiUpgradesFromOneV1ToTheNext":             TestOldInstallNoguiUpgradesFromOneV1ToTheNext,
+	"InACustomPrefix":                             TestOldInstallInACustomPrefix,
+	"HomeOnAnotherDisk":                           TestOldInstallHomeOnAnotherDisk,
+	"LeftoversOfAStoppedInstall":                  TestOldInstallLeftoversOfAStoppedInstall,
+	"StaysUntilV1Works":                           TestOldInstallStaysUntilV1Works,
+	"KeepsTheOwnersFilesInTheProgramFolder":       TestOldInstallKeepsTheOwnersFilesInTheProgramFolder,
+	"StaysWithoutARecognisedProgram":              TestOldInstallStaysWithoutARecognisedProgram,
+	"StopsForAWorkspaceInTheProgramFolder":        TestOldInstallStopsForAWorkspaceInTheProgramFolder,
+	"StaysWhenTheOwnersDataOrSettingsUseIt":       TestOldInstallStaysWhenTheOwnersDataOrSettingsUseIt,
+	"KeepsAPluginInUse":                           TestOldInstallKeepsAPluginInUse,
+	"SaysWhenAKeptPluginCanBeDeleted":             TestOldInstallSaysWhenAKeptPluginCanBeDeleted,
+	"StaysBehindALinkedFolder":                    TestOldInstallStaysBehindALinkedFolder,
+	"DoesNotFollowLinksInTheProgramFolder":        TestOldInstallDoesNotFollowLinksInTheProgramFolder,
+	"StaysWhenTheOwnerChangedHowItStarts":         TestOldInstallStaysWhenTheOwnerChangedHowItStarts,
+	"NeverRemovesTheSystemPackage":                TestOldInstallNeverRemovesTheSystemPackage,
+	"StaysWhenItCannotBeReadOrChanged":            TestOldInstallStaysWhenItCannotBeReadOrChanged,
+	"StoppedPartwayStillWorks":                    TestOldInstallStoppedPartwayStillWorks,
+	"KeepsWhatChangesWhileItRuns":                 TestOldInstallKeepsWhatChangesWhileItRuns,
+	"StaysWhenTheScriptDoesNotRunAsTheOwner":      TestOldInstallStaysWhenTheScriptDoesNotRunAsTheOwner,
+	"StaysWithoutAFullPath":                       TestOldInstallStaysWithoutAFullPath,
+	"StaysWhileItRuns":                            TestOldInstallStaysWhileItRuns,
+	"EveryDeletionIsAStep":                        TestOldInstallEveryDeletionIsAStep,
+	"WithTheRealProgram":                          TestOldInstallWithTheRealProgram,
+	"SaysWhenTheRemovalCannotRun":                 TestOldInstallSaysWhenTheRemovalCannotRun,
+	"ReadsSettingsWithCare":                       TestOldInstallReadsSettingsWithCare,
+	"KeepsAWorkspaceSavedWhileThePackageInstalls": TestOldInstallKeepsAWorkspaceSavedWhileThePackageInstalls,
+	"StaysWithAPartlyDamagedList":                 TestOldInstallStaysWithAPartlyDamagedList,
+	"StopsWhenTheProgramChanges":                  TestOldInstallStopsWhenTheProgramChanges,
+	"NoguiDistrustsAStaleNote":                    TestOldInstallNoguiDistrustsAStaleNote,
+}
+
+// TestOldInstallArch runs each case for the Arch package. See newOldMachine.
 func TestOldInstallArch(t *testing.T) {
 	t.Parallel()
-	for name, test := range map[string]func(*testing.T){
-		"IsReplaced":                             TestOldInstallIsReplaced,
-		"NothingToReplaceSaysNothing":            TestOldInstallNothingToReplaceSaysNothing,
-		"NoguiV1StaysInTheHomeFolder":            TestOldInstallNoguiV1StaysInTheHomeFolder,
-		"NoguiKeepsTheOwnersFiles":               TestOldInstallNoguiKeepsTheOwnersFiles,
-		"NoguiUpgradesFromOneV1ToTheNext":        TestOldInstallNoguiUpgradesFromOneV1ToTheNext,
-		"InACustomPrefix":                        TestOldInstallInACustomPrefix,
-		"HomeOnAnotherDisk":                      TestOldInstallHomeOnAnotherDisk,
-		"LeftoversOfAStoppedInstall":             TestOldInstallLeftoversOfAStoppedInstall,
-		"StaysUntilV1Works":                      TestOldInstallStaysUntilV1Works,
-		"KeepsTheOwnersFilesInTheProgramFolder":  TestOldInstallKeepsTheOwnersFilesInTheProgramFolder,
-		"StaysWithoutARecognisedProgram":         TestOldInstallStaysWithoutARecognisedProgram,
-		"StopsForAWorkspaceInTheProgramFolder":   TestOldInstallStopsForAWorkspaceInTheProgramFolder,
-		"StaysWhenTheOwnersDataOrSettingsUseIt":  TestOldInstallStaysWhenTheOwnersDataOrSettingsUseIt,
-		"KeepsAPluginInUse":                      TestOldInstallKeepsAPluginInUse,
-		"SaysWhenAKeptPluginCanBeDeleted":        TestOldInstallSaysWhenAKeptPluginCanBeDeleted,
-		"StaysBehindALinkedFolder":               TestOldInstallStaysBehindALinkedFolder,
-		"DoesNotFollowLinksInTheProgramFolder":   TestOldInstallDoesNotFollowLinksInTheProgramFolder,
-		"StaysWhenTheOwnerChangedHowItStarts":    TestOldInstallStaysWhenTheOwnerChangedHowItStarts,
-		"NeverRemovesTheSystemPackage":           TestOldInstallNeverRemovesTheSystemPackage,
-		"StaysWhenItCannotBeReadOrChanged":       TestOldInstallStaysWhenItCannotBeReadOrChanged,
-		"StoppedPartwayStillWorks":               TestOldInstallStoppedPartwayStillWorks,
-		"KeepsWhatChangesWhileItRuns":            TestOldInstallKeepsWhatChangesWhileItRuns,
-		"StaysWhenTheScriptDoesNotRunAsTheOwner": TestOldInstallStaysWhenTheScriptDoesNotRunAsTheOwner,
-		"StaysWithoutAFullPath":                  TestOldInstallStaysWithoutAFullPath,
-		"StaysWhileItRuns":                       TestOldInstallStaysWhileItRuns,
-		"EveryDeletionIsAStep":                   TestOldInstallEveryDeletionIsAStep,
-		"WithTheRealProgram":                     TestOldInstallWithTheRealProgram,
-		"SaysWhenTheRemovalCannotRun":            TestOldInstallSaysWhenTheRemovalCannotRun,
-	} {
+	for name, test := range archCases {
 		t.Run(name, test)
+	}
+}
+
+// A case that is written for the .deb and left out of archCases would not be tried on Arch.
+func TestOldInstallArchRunsEveryCase(t *testing.T) {
+	t.Parallel()
+	// These need no old install, or look at a package or at the harness itself.
+	other := []string{
+		"Arch", "ArchRunsEveryCase", "PackageHoldsTheReleasedList", "ArchPackageHoldsTheReleasedList",
+		"NoguiArchiveHoldsTheReleasedList", "PackageCanBeInspected", "ScriptMayNotLeaveTheTemporaryFolder",
+		"PluginSettingsAreValid", "LauncherIsReadWithoutAShell", "FixtureMatchesTheReleases",
+		"ReleasedListIsComplete", "TestsRefuseARealHomeFolder",
+	}
+	files, err := filepath.Glob("old_install_*_test.go")
+	must(t, err)
+	found := 0
+	for _, file := range files {
+		source, err := os.ReadFile(file)
+		must(t, err)
+		for _, part := range regexp.MustCompile(`(?m)^func TestOldInstall(\w+)\(`).FindAllStringSubmatch(string(source), -1) {
+			found++
+			if archCases[part[1]] == nil && !slices.Contains(other, part[1]) {
+				t.Errorf("TestOldInstall%s is not in archCases", part[1])
+			}
+		}
+	}
+	if found < len(archCases) {
+		t.Errorf("found %d tests and %d cases", found, len(archCases))
 	}
 }
 
@@ -396,4 +435,68 @@ func TestOldInstallKeepsAWorkspaceSavedWhileThePackageInstalls(t *testing.T) {
 			m.assertNothingGoes(before, out, filepath.Dir(saved))
 		})
 	}
+}
+
+// One line that is not as it should be, and nothing in the list is trusted.
+func TestOldInstallStaysWithAPartlyDamagedList(t *testing.T) {
+	t.Parallel()
+	for name, line := range map[string]string{
+		"not a line":          "404: Not Found",
+		"a path that goes up": strings.Repeat("0", 64) + "  v0.11.2/../../Documents/cv.md",
+		"a full path":         strings.Repeat("0", 64) + "  v0.11.2//etc/passwd",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newOldMachine(t)
+			m.installOld("v0.11.2", smallRelease...)
+			write(t, m.packaged("opt/rolecall/"+releasedList), oldReleaseList(t)+line+"\n", 0o644)
+			before := m.snapshot()
+			out, err := m.installV1()
+			if err != nil {
+				t.Fatalf("install: %v\n%s", err, out)
+			}
+			m.assertSame(before, out)
+			m.assertToldNothingGoes(out)
+		})
+	}
+}
+
+// A program that changes while the old install is being removed stops the removal, although each
+// file left to remove is still a released one.
+func TestOldInstallStopsWhenTheProgramChanges(t *testing.T) {
+	t.Parallel()
+	m := newSmallOldInstall(t)
+	path := m.program("rolecall")
+	before := m.snapshot()
+	m.meanwhile(`rm -f "`+path+`"; cp -p "$new" "`+path+`"`, "#!/bin/sh\necho rolecall vmine\n")
+	m.stopAt(1, "after") // the launcher is gone, the icon and the command are not
+	out, err := m.installV1()
+	if err != nil {
+		t.Fatalf("install: %v\n%s", err, out)
+	}
+	if steps := m.stepsTaken(); len(steps) != 1 {
+		t.Errorf("%d things were deleted, want only the launcher: %q\n%s", len(steps), steps, out)
+	}
+	maps.Copy(before, m.tree(path, path))
+	delete(before, m.key(m.launcher()))
+	m.assertSame(before, out)
+	m.assertNamed(path, out)
+	m.assertWorkingRolecall(out)
+}
+
+// A note left by another install does not make the Owner's files Rolecall's.
+func TestOldInstallNoguiDistrustsAStaleNote(t *testing.T) {
+	t.Parallel()
+	m := newOldMachine(t)
+	m.installOld("v0.11.2", smallRelease...)
+	write(t, m.program("notes.md"), "mine", 0o644)
+	write(t, m.program("installed-files.txt"), fmt.Sprintf("%x  notes.md\n%x  rolecall\n", sha256.Sum256([]byte("mine")), sha256.Sum256([]byte("another program"))), 0o644)
+	m.publishNogui()
+	before := m.snapshot()
+	out, err := m.installV1("ROLECALL_VARIANT=nogui")
+	if err == nil {
+		t.Errorf("want the update to stop\n%s", out)
+	}
+	m.assertSame(before, out)
+	m.assertNamed(m.program("notes.md"), out)
 }
