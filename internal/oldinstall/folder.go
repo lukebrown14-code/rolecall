@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -46,7 +47,11 @@ func (r *runner) originOf(list releases, folder string) origin {
 	return origin{tag: list.programs[hash], note: note}
 }
 
-// note is what install.sh wrote down that it put in folder, by path, or nil.
+// noteLine is one line of a note: the SHA-256 of a file, and its path below the folder.
+var noteLine = regexp.MustCompile(`^([0-9a-f]{64})  (.+)$`)
+
+// note is what install.sh wrote down that it put in folder, by path. It is nil if any line is not as
+// the script writes it: somebody wrote in it, so it is theirs, and shows nothing.
 func (r *runner) note(folder string) map[string]string {
 	content, err := readPlain(filepath.Join(folder, manifestName))
 	if err != nil {
@@ -54,11 +59,11 @@ func (r *runner) note(folder string) map[string]string {
 	}
 	files := map[string]string{}
 	for _, line := range strings.Split(strings.TrimSuffix(string(content), "\n"), "\n") {
-		hash, name, ok := strings.Cut(line, "  ")
-		if !ok || !eligible(name) {
+		part := noteLine.FindStringSubmatch(line)
+		if part == nil || !eligible(part[2]) {
 			return nil
 		}
-		files[name] = hash
+		files[part[2]] = part[1]
 	}
 	return files
 }
@@ -188,7 +193,8 @@ func (x *removal) clear(folder string) bool {
 	}
 	last := func(name string) bool { return name == program || name == manifestName }
 	done := files(func(name string) bool { return !last(name) && !inPlugin(name) })
-	// What uses the Plugin is looked for just before it would go. An update puts a new one there.
+	// What uses the Plugin is looked for once, just before it would go: a use that starts while its
+	// files go is not seen. An update puts a new one there.
 	if plugin := filepath.Join(folder, pluginDir); done && !x.update && exists(plugin) {
 		x.searched = true
 		if held := x.pluginUsers(x.readSettings(), folder); len(held.used)+len(held.unsure) != 0 {

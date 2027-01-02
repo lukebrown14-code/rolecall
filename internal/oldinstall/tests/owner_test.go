@@ -74,6 +74,28 @@ func TestRootNeverRemoves(t *testing.T) {
 	}
 }
 
+// After a link, ".." is not the folder that the text gives, so the wrong settings would be read.
+func TestAHomeThatGoesUpIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	home := dir + "/link/.."
+	if said, kept := remove(t, os.Getuid(), home); !kept || !strings.Contains(said, "two different folders") {
+		t.Errorf("kept %v:\n%s", kept, said)
+	}
+	for _, command := range []string{"check", "link", "tidy"} {
+		var out bytes.Buffer
+		status := oldinstall.Command([]string{command, dir, dir}, oldinstall.Env{
+			Executable: filepath.Join(dir, "rolecall"), Getenv: func(string) string { return home },
+			UID: os.Getuid(), Out: &out, Err: &out, Root: "/", MountInfo: "/proc/self/mountinfo",
+		})
+		if status != 1 || !strings.Contains(out.String(), "two different folders") {
+			t.Errorf("%s: status %d:\n%s", command, status, out.String())
+		}
+	}
+}
+
 func TestOnlyTheOwnerOfAnInstallRemovesIt(t *testing.T) {
 	if said, kept := remove(t, os.Getuid()+1, t.TempDir()); !kept || !strings.Contains(said, "belongs to another user") {
 		t.Errorf("kept %v:\n%s", kept, said)

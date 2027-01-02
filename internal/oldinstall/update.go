@@ -24,6 +24,9 @@ const stagedName = program + ".install."
 // The script worked out share and bin once. A link in either would let them mean another folder
 // here than there.
 func (r *runner) update(share, bin string) (places, releases, error) {
+	if err := r.unclearHome(); err != nil {
+		return places{}, releases{}, err
+	}
 	for _, folder := range []string{share, bin} {
 		if !filepath.IsAbs(folder) || resolve(folder) != folder {
 			return places{}, releases{}, fmt.Errorf("%s is not the full path of a real folder", show(folder))

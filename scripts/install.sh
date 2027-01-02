@@ -99,12 +99,18 @@ stage() {
   done
   source=$1
   staged=$(mktemp -d "$2.install.XXXXXX") || { staged=; fail "could not stage the new install beside $2"; }
-  cp -R "$source/." "$staged/" || fail "could not stage the new install beside $2"
+  # Neither way writes over a file that somebody saved there meanwhile.
+  if [ "$os" = linux ]; then
+    tar -C "$source" -cf "$tmp/staged.tar" . && tar -C "$staged" -xokf "$tmp/staged.tar"
+  else
+    cp -Rn "$source/." "$staged/" && diff -r "$source" "$staged" >/dev/null
+  fi || fail "could not stage the new install beside $2"
   chmod +rx "$staged" # as open as any new folder, which mktemp's is not
 }
 
 # Take away what stage put in $staged, and only that: a file goes if it holds what its source holds,
-# or the first part of it, as after a copy that was cut short.
+# or the first part of it, as after a copy that was cut short. An edit that leaves exactly such a first
+# part cannot be told from that, and goes.
 discard_staged() {
   [ -d "$staged" ] || return 0
   find "$staged" -type f | while IFS= read -r file; do
@@ -117,33 +123,47 @@ discard_staged() {
   [ ! -d "$staged" ] || echo "Kept: $staged. Something in it was saved or changed while this ran."
 }
 
-# Put $1 (a verified, staged directory) at $2 and keep the old $2 as $2.previous until the
-# new one is in place. Both paths must be on one filesystem, so each step is a rename.
-# A leftover $2.previous means an earlier run died mid-swap; recover_swap puts it back.
+# Rename $1 to exactly $2. Plain mv puts $1 inside a folder that has appeared there.
+rename_to() {
+  if [ "$os" = linux ]; then
+    mv -T "$1" "$2"
+  else
+    [ ! -e "$2" ] && [ ! -L "$2" ] && mv "$1" "$2"
+  fi
+}
+
+# Put $1 (a verified, staged directory) at $2 and keep the old $2 as $2.previous. Both paths must be on
+# one filesystem, so each step is a rename. If this stops in the middle, cleanup calls undo_swap.
 swap_into_place() {
-  new="$1"
-  dest="$2"
-  if [ -e "$dest.previous" ] || [ -L "$dest.previous" ]; then
-    fail "$dest.previous is in the way. Move it somewhere else, then run this again."
+  if [ -e "$2.previous" ] || [ -L "$2.previous" ]; then
+    fail "$2.previous is in the way. Move it somewhere else, then run this again."
   fi
-  swapping="$dest" # cleanup puts $dest.previous back if $dest is missing
-  if [ -e "$dest" ]; then
-    mv "$dest" "$dest.previous" || fail "could not move the existing install aside; it was left in place"
-  fi
-  if ! mv "$new" "$dest"; then
-    [ ! -e "$dest.previous" ] || mv "$dest.previous" "$dest"
+  swapping="$2"
+  if [ -e "$2" ] && ! rename_to "$2" "$2.previous"; then
     swapping=
-    fail "could not move the new install into place; the previous install was restored"
+    fail "could not move the existing install aside; it was left in place"
   fi
+  rename_to "$1" "$2" || fail "could not move the new install into place"
   swapping=
 }
 
+# While $staged is still there, the new install is not in place. Put the previous one back, and keep
+# what appeared where it belongs.
+undo_swap() {
+  [ -d "$staged" ] && [ -d "$swapping.previous" ] || return 0
+  if [ -e "$swapping" ] || [ -L "$swapping" ]; then
+    saved=$(mktemp -d "$swapping.saved.XXXXXX") && mv "$swapping" "$saved/" || return 1
+    echo "Kept: $saved/${swapping##*/}. It appeared while this ran."
+  fi
+  rename_to "$swapping.previous" "$swapping" && echo "The previous install was restored."
+}
+
 # If a previous run was killed between the two renames, $1 is missing and $1.previous is the
-# last working install. Restore it so this run (or a failed one) starts from a working state.
+# last working install. Restore it first of all, so that whatever stops this run leaves it working.
 # $2 is the program in it.
 recover_swap() {
   if [ ! -e "$1" ] && [ ! -L "$1" ] && [ ! -L "$1.previous" ] && [ -f "$1.previous/$2" ]; then
-    mv "$1.previous" "$1" && echo "Restored the previous install at $1 (an earlier install was interrupted)."
+    rename_to "$1.previous" "$1" && echo "Restored the previous install at $1 (an earlier install was interrupted)."
   fi
 }
 
@@ -165,12 +185,18 @@ refuse_user_data() {
 Nothing was changed. Move that folder somewhere else, such as your home folder, then run this again."
 }
 
-# Is there nothing at command $1, or a link that an install script makes?
+# Is there nothing at command $1, or the link that an install script makes there? Its whole text must
+# be one that a script writes: the prefix as given, as cd and pwd give it or, by V1, with links followed.
 may_replace_command() {
   [ -e "$1" ] || [ -L "$1" ] || return 0
-  case "$(readlink "$1" 2>/dev/null)" in
-    */share/rolecall/rolecall | */Rolecall.app/Contents/MacOS/rolecall) return 0 ;;
-  esac
+  leads=$(readlink "$1") || return 1
+  for dir in "$prefix/share" "$(CDPATH= cd -- "$prefix/share" 2>/dev/null && pwd)" "$(CDPATH= cd -- "$prefix/share" 2>/dev/null && pwd -P)"; do
+    [ "$leads" != "$dir/rolecall/rolecall" ] || return 0
+  done
+  [ "$os" = darwin ] || return 1
+  for dir in "${ROLECALL_APP_DIR:-/Applications}" /Applications "$HOME/Applications"; do
+    [ "$leads" != "$(CDPATH= cd -- "$dir" 2>/dev/null && pwd)/Rolecall.app/Contents/MacOS/rolecall" ] || return 0
+  done
   return 1
 }
 
@@ -194,9 +220,7 @@ If it is there, move it somewhere else. Then run this again. Until then, run $2.
 # Exit and signal handler: if we are between the two renames put the previous install back, and
 # remove what was staged and the temp dir.
 cleanup() {
-  if [ -n "${swapping:-}" ] && [ ! -e "$swapping" ] && [ -e "$swapping.previous" ]; then
-    mv "$swapping.previous" "$swapping" 2>/dev/null || true
-  fi
+  [ -z "${swapping:-}" ] || undo_swap >&2 || echo "Your previous install is in $swapping.previous." >&2
   [ -z "${staged:-}" ] || discard_staged >&2
   [ -z "${mounted:-}" ] || hdiutil detach -quiet "$mounted" >/dev/null 2>&1 || true
   [ -z "${tmp:-}" ] || rm -rf "$tmp"
@@ -374,13 +398,13 @@ install_macos_app() {
     fail "$app_path exists and is not a Rolecall app; remove it or set ROLECALL_APP_DIR"
   fi
   mkdir -p "$app_dir" "$bin_dir"
+  recover_swap "$app_path" Contents/MacOS/rolecall
   # Stage beside the destination so the final step is a rename, and prove the new app runs
   # before the old one is touched.
   for dir in "$app_path" "$app_path.previous"; do
     refuse_user_data "$dir"
   done
   refuse_other_command "$bin_dir/rolecall"
-  recover_swap "$app_path" Contents/MacOS/rolecall
   stage "$mount/Rolecall.app" "$app_path"
   [ -d "$staged/Contents/Resources/plugin" ] || fail "the .dmg's Rolecall.app has no bundled Plugin; the existing install was left alone"
   verify_runs "$staged/Contents/MacOS/rolecall" "Rolecall.app"
@@ -393,13 +417,13 @@ install_macos_app() {
   if command -v xattr >/dev/null 2>&1; then
     xattr -dr com.apple.quarantine "$app_path" >/dev/null 2>&1 || true
   fi
-  drop_previous "$app_path"
 
   app_abs=$(CDPATH= cd -- "$app_path" && pwd)
   app_path="$app_abs"
   bin_abs=$(CDPATH= cd -- "$bin_dir" && pwd)
   link_atomically "$app_path/Contents/MacOS/rolecall" "$bin_abs/rolecall" ||
     fail_for_command "$bin_abs/rolecall" "$app_path/Contents/MacOS/rolecall"
+  drop_previous "$app_path"
 }
 
 # Read only the distribution ID and numeric version. ID_LIKE does not make a
@@ -632,8 +656,8 @@ Nothing was changed. For a 0.x release from a mirror, set ROLECALL_VERSION to it
 
 # Note what this release puts in its folder, so that the next update knows which files are its.
 list_installed_files() {
-  (cd "$1" && find . -type f -exec sha256sum {} +) | sed 's|  \./|  |' >"$tmp/installed-files.txt"
-  mv "$tmp/installed-files.txt" "$1/installed-files.txt"
+  (cd "$1" && find . -type f -exec sha256sum {} +) >"$tmp/listed" || fail "could not list the files of the new release"
+  sed 's|  \./|  |' "$tmp/listed" >"$1/installed-files.txt"
 }
 
 # A system package is in place, from a first install or an update. What must follow both goes here.
@@ -1013,11 +1037,12 @@ main() {
   if [ "$os" = linux ] && [ -f "$tmp/extract/old-install-files.txt" ]; then
     checked=1
     find_real_folders "$prefix"
-    list_installed_files "$tmp/extract"
   else
     mkdir -p "$prefix/share" "$bin_dir"
   fi
   refuse_one_folder "$prefix/bin" "$prefix/share"
+  recover_swap "$home_dir" rolecall
+  [ -z "$checked" ] || list_installed_files "$tmp/extract"
   for dir in "$home_dir" "$home_dir.previous" "$home_dir.new"; do
     refuse_user_data "$dir"
   done
@@ -1026,14 +1051,9 @@ main() {
   # Stage on the destination filesystem so the swap is a rename, and prove the new binary
   # runs before the old install is touched.
   stage "$tmp/extract" "$home_dir"
-  # A program that does not run here cannot check. verify_runs stops for it, but only once an
-  # interrupted install is back.
-  if [ -n "$checked" ] && "$staged/rolecall" --version >/dev/null 2>&1; then
-    "$staged/rolecall" old-install check "$share_dir" "$link_dir" || exit 1
-  fi
-  recover_swap "$home_dir" rolecall
   verify_runs "$staged/rolecall" "rolecall"
   if [ -n "$checked" ]; then
+    "$staged/rolecall" old-install check "$share_dir" "$link_dir" || exit 1
     # Clear what an earlier update that was stopped left.
     "$staged/rolecall" old-install tidy "$share_dir" "$link_dir" || exit 1
   elif [ "$os" = linux ]; then
@@ -1049,15 +1069,16 @@ main() {
 
   home_abs=$(CDPATH= cd -- "$home_dir" && pwd)
   bin_abs=$(CDPATH= cd -- "$link_dir" && pwd)
-  linked=1
   # Report only what this run did: an entry left by an earlier install does not count.
   installed_entry=0
   retired_entry=0
   if [ -n "$checked" ]; then
-    "$home_abs/rolecall" old-install link "$share_dir" "$link_dir" || linked=
+    "$home_abs/rolecall" old-install link "$share_dir" "$link_dir" ||
+      fail_for_command "$bin_abs/rolecall" "$home_abs/rolecall"
     tidy_previous_install "$prefix" "$home_abs"
   else
-    link_atomically "$home_abs/rolecall" "$bin_abs/rolecall" || linked=
+    link_atomically "$home_abs/rolecall" "$bin_abs/rolecall" ||
+      fail_for_command "$bin_abs/rolecall" "$home_abs/rolecall"
     if [ "$os" = "linux" ]; then
       if [ -f "$home_abs/${app_id}.desktop" ] || [ -f "$home_abs/${app_id}.svg" ]; then
         install_linux_desktop_assets "$prefix" "$home_abs" "$bin_abs/rolecall" "$home_dir.previous"
@@ -1067,7 +1088,6 @@ main() {
     fi
     drop_previous "$home_dir"
   fi
-  [ -n "$linked" ] || fail_for_command "$bin_abs/rolecall" "$home_abs/rolecall"
 
   echo "Installed rolecall to $bin_abs/rolecall (Plugin: $home_abs/plugin)"
   if [ "$installed_entry" -eq 1 ]; then

@@ -209,7 +209,7 @@ exec `+realTool(t, "find")+` "$@"`)
 			t.Parallel()
 			m := newOldMachine(t)
 			start(m)
-			m.stub("mv", `case "$1" in `+stagedIn+`) echo mine > "$1/notes.md"; exit 1 ;; esac
+			m.stub("mv", moved+`case "$from" in `+stagedIn+`) echo mine > "$from/notes.md"; exit 1 ;; esac
 exec `+realTool(t, "mv")+` "$@"`)
 			before := m.snapshot()
 			out, err := m.upgradeNogui(newVersion)
@@ -232,7 +232,7 @@ exec `+realTool(t, "mv")+` "$@"`)
 			t.Parallel()
 			m := newOldMachine(t)
 			start(m)
-			m.stub("mv", `case "$1" in `+stagedIn+`) echo mine > "$1/LICENSE"; exit 1 ;; esac
+			m.stub("mv", moved+`case "$from" in `+stagedIn+`) echo mine > "$from/LICENSE"; exit 1 ;; esac
 exec `+realTool(t, "mv")+` "$@"`)
 			out, err := m.upgradeNogui(newVersion)
 			if err == nil {
@@ -258,9 +258,9 @@ func TestOldInstallNoguiLeavesNothingWhenTheDiskFills(t *testing.T) {
 			t.Parallel()
 			m := newOldMachine(t)
 			start(m)
-			m.stub("cp", `for to; do :; done
+			m.stub("tar", `to=$2
 case "$to" in */share/rolecall.*) mkdir "$to/plugin"; printf '#!' > "$to/rolecall"; : > "$to/LICENSE"; printf 'The V1 P' > "$to/plugin/README.md"; exit 1 ;; esac
-exec `+realTool(t, "cp")+` "$@"`)
+exec `+realTool(t, "tar")+` "$@"`)
 			before := m.snapshot()
 			out, err := m.upgradeNogui(newVersion)
 			if err == nil {
@@ -347,7 +347,7 @@ func TestOldInstallNoguiKeepsACommandSavedDuringTheSwap(t *testing.T) {
 				start(m)
 				saved := filepath.Join(t.TempDir(), "wrapper")
 				write(t, saved, wrapper, 0o755)
-				m.stub("mv", `case "$2" in */share/rolecall) rm -f '`+m.command()+`'; cp '`+saved+`' '`+m.command()+`' ;; esac
+				m.stub("mv", moved+`case "$to" in */share/rolecall) rm -f '`+m.command()+`'; cp '`+saved+`' '`+m.command()+`' ;; esac
 exec `+realTool(t, "mv")+` "$@"`)
 				version, content := files(m)
 				m.publish("rolecall_nogui_linux_amd64.tar.gz", archive(t, content))
@@ -376,6 +376,10 @@ func TestOldInstallNogui0xKeepsTheOwnersCommand(t *testing.T) {
 		"another link":  func(m *oldMachine) { link(m.t, m.owner("Documents/cv.md"), m.command()) },
 		"a folder":      func(m *oldMachine) { must(m.t, os.Mkdir(m.command(), 0o755)) },
 		"a broken link": func(m *oldMachine) { link(m.t, m.owner("gone"), m.command()) },
+		"a link to a build of their own": func(m *oldMachine) {
+			write(m.t, m.owner("mybuild/share/rolecall/rolecall"), "#!/bin/sh\necho rolecall vmine\n", 0o755)
+			link(m.t, m.owner("mybuild/share/rolecall/rolecall"), m.command())
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -417,7 +421,7 @@ func TestOldInstallNoguiFinishesAStopped0xUpdate(t *testing.T) {
 		m.installOld("v0.10.1", smallRelease...)
 		stepping, err := os.ReadFile(filepath.Join(m.stubs, "mv"))
 		must(t, err)
-		m.stub("mv", `case "$2" in `+pattern+`) `+before+` kill -KILL 0 ;; esac
+		m.stub("mv", moved+`case "$to" in `+pattern+`) `+before+` kill -KILL 0 ;; esac
 exec `+realTool(t, "mv")+` "$@"`)
 		files := map[string]string{}
 		for _, path := range smallRelease {
@@ -455,7 +459,7 @@ exec `+realTool(t, "mv")+` "$@"`)
 	// From another disk, mv copies file by file, so half of a file can be left.
 	t.Run("as it stages", func(t *testing.T) {
 		t.Parallel()
-		m := killedAt(t, "*/share/rolecall.new", `mkdir "$2"; cp "$1/LICENSE" "$2/"; echo '#!/bin' > "$2/rolecall";`)
+		m := killedAt(t, "*/share/rolecall.new", `mkdir "$to"; cp "$from/LICENSE" "$to/"; echo '#!/bin' > "$to/rolecall";`)
 		check(t, m)
 		if !exists(m.program("") + ".new") {
 			t.Error("nothing shows whose the staged folder is, and it is gone")
@@ -486,7 +490,7 @@ func TestOldInstallNoguiNamesAFolderThatAKilledUpdateLeft(t *testing.T) {
 	m.installOld("v0.11.2", smallRelease...)
 	stepping, err := os.ReadFile(filepath.Join(m.stubs, "mv"))
 	must(t, err)
-	m.stub("mv", `case "$2" in */share/rolecall.previous) kill -KILL 0 ;; esac
+	m.stub("mv", moved+`case "$to" in */share/rolecall.previous) kill -KILL 0 ;; esac
 exec `+realTool(t, "mv")+` "$@"`)
 	if out, err := m.upgradeNogui(newVersion); err == nil {
 		t.Fatalf("the update was not stopped\n%s", out)
@@ -643,7 +647,9 @@ func TestOldInstallTellsClientsOfBothPaths(t *testing.T) {
 		at := 1 + slices.IndexFunc(steps, func(step []string) bool { return slices.Contains(step, ".local/bin/rolecall") })
 		m := newSmallOldInstall(t)
 		m.stopAt(at+1, "kill")
-		_, _ = m.installV1()
+		if out, err := m.installV1(); err == nil {
+			t.Fatalf("the first run was not stopped\n%s", out)
+		}
 		m.stopAt(0, "")
 		out, err := m.installV1()
 		if err != nil || !strings.Contains(out, m.program("rolecall")+" by") {
@@ -811,7 +817,7 @@ func TestOldInstallNoguiStoppedBySignalPutsTheOldOneBack(t *testing.T) {
 			m := newOldMachine(t)
 			m.installOld("v0.11.2", smallRelease...)
 			// The script's own process is the parent of this mv. Nothing asks mv to end well.
-			m.stub("mv", `case "$2" in */share/rolecall) [ -e '`+m.steps+`/once' ] || { : > '`+m.steps+`/once'; kill -`+signal+` "$PPID"; exit 1; } ;; esac
+			m.stub("mv", moved+`case "$to" in */share/rolecall) [ -e '`+m.steps+`/once' ] || { : > '`+m.steps+`/once'; kill -`+signal+` "$PPID"; exit 1; } ;; esac
 exec `+realTool(t, "mv")+` "$@"`)
 			before := m.snapshot()
 			out, err := m.upgradeNogui(newVersion)

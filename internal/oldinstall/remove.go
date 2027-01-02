@@ -27,6 +27,9 @@ func (r *runner) keepAll(reason string, paths ...string) {
 
 // prefix is where the 0.x script installed: ROLECALL_PREFIX, or ~/.local.
 func (r *runner) prefix() (string, error) {
+	if err := r.unclearHome(); err != nil {
+		return "", err
+	}
 	prefix := r.env.Getenv("ROLECALL_PREFIX")
 	if prefix == "" {
 		if !filepath.IsAbs(r.home) || r.home == "/" {

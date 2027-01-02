@@ -42,7 +42,7 @@ func TestOldInstallNoguiKeepsAFileSavedDuringTheSwap(t *testing.T) {
 			t.Parallel()
 			m := newOldMachine(t)
 			start(m)
-			m.stub("mv", `case "$2" in */share/rolecall.previous) echo mine > "$1/notes.md" ;; esac
+			m.stub("mv", moved+`case "$to" in */share/rolecall.previous) echo mine > "$from/notes.md" ;; esac
 exec `+realTool(t, "mv")+` "$@"`)
 			out, err := m.upgradeNogui(newVersion)
 			if err != nil {
@@ -800,8 +800,26 @@ func TestOldInstallNoguiStoppedPartwayFinishesNextTime(t *testing.T) {
 				t.Run(fmt.Sprintf("killed at step %d", step), func(t *testing.T) {
 					t.Parallel()
 					m := prepare(t)
+					old, err := m.byName()
+					must(t, err)
 					m.stopAt(step, "kill")
-					stopped, _ := m.upgradeNogui(newVersion)
+					stopped, err := m.upgradeNogui(newVersion)
+					if err == nil || len(m.stepsTaken()) != step {
+						t.Fatalf("not stopped at step %d: %v\n%s", step, err, stopped)
+					}
+					// Until the new folder is in place, the old program works. Between the two renames
+					// it does so only from where the next run finds it.
+					staged, err := filepath.Glob(m.program("") + ".install.*")
+					must(t, err)
+					program, want := m.command(), old
+					if len(staged) == 0 {
+						want = "rolecall " + newVersion
+					} else if !exists(m.program("")) {
+						program = m.program("") + ".previous/rolecall"
+					}
+					if got, err := m.runInside(program, "--version"); err != nil || got != want {
+						t.Fatalf("%s gives %q, %v, want %q\n%s", program, got, err, want, stopped)
+					}
 					m.stopAt(0, "")
 					out, err := m.upgradeNogui(newVersion)
 					if err != nil {
@@ -844,7 +862,7 @@ func TestOldInstallNoguiKeepsAFileSavedInALeftover(t *testing.T) {
 		m := prepare(t)
 		// As a stop between the two renames leaves it.
 		must(t, os.Rename(m.program(""), m.program("")+".previous"))
-		m.stub("mv", `case "$2" in */share/rolecall) echo mine > "$2.new/notes.md" ;; esac
+		m.stub("mv", moved+`case "$to" in */share/rolecall) echo mine > "$to.new/notes.md" ;; esac
 exec `+realTool(t, "mv")+` "$@"`)
 		out, err := m.upgradeNogui(newVersion)
 		if err != nil {

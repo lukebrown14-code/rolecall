@@ -319,6 +319,10 @@ func TestInstallKeepsOldInstallWhenNewBinaryDoesNotRun(t *testing.T) {
 	e.assertNoStagingLeftovers()
 }
 
+// moved begins a stand-in for mv: what is moved, and to where, with or without -T.
+const moved = `from=$1 to=$2; [ "$1" != -T ] || { from=$2 to=$3; }
+`
+
 func TestInstallRecoversAfterBeingKilledBetweenTheTwoRenames(t *testing.T) {
 	e := newInstallEnv(t, "Linux", "x86_64")
 	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo v1", nil)
@@ -329,7 +333,7 @@ func TestInstallRecoversAfterBeingKilledBetweenTheTwoRenames(t *testing.T) {
 	// Kill the installer (SIGKILL, so no trap runs) the moment it moves the new copy into
 	// place: the old install has been renamed aside and the new one is not there yet.
 	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo v2", nil)
-	e.stub("mv", `case "$1" in *share/rolecall.install.*) kill -9 $PPID; exit 1 ;; esac
+	e.stub("mv", moved+`case "$from" in *share/rolecall.install.*) kill -9 $PPID; exit 1 ;; esac
 exec `+realTool(t, "mv")+` "$@"`)
 	if _, err := e.run(); err == nil {
 		t.Fatal("the killed install reported success")
@@ -377,7 +381,7 @@ func TestInstallRestoresOldInstallWhenTheFinalRenameFails(t *testing.T) {
 		t.Fatalf("first install failed: %v\n%s", err, out)
 	}
 	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo v2", nil)
-	e.stub("mv", `case "$1" in *share/rolecall.install.*) exit 1 ;; esac
+	e.stub("mv", moved+`case "$from" in *share/rolecall.install.*) exit 1 ;; esac
 exec `+realTool(t, "mv")+` "$@"`)
 	out, err := e.run()
 	if err == nil || !strings.Contains(out, "previous install was restored") {
@@ -387,6 +391,70 @@ exec `+realTool(t, "mv")+` "$@"`)
 		t.Fatalf("old install = %q, %v; want v1", got, err)
 	}
 	e.assertNoStagingLeftovers()
+}
+
+// Until the command leads to the new app, the previous one is the one to go back to.
+func TestInstallMacKeepsThePreviousAppWhenTheLinkFails(t *testing.T) {
+	e := newInstallEnv(t, "Darwin", "arm64")
+	e.fakeMacApp()
+	e.publish("rolecall_macos_universal.dmg", []byte("dmg"))
+	app := filepath.Join(e.home, "Apps", "Rolecall.app")
+	if out, err := e.run("ROLECALL_APP_DIR=" + filepath.Dir(app)); err != nil {
+		t.Fatalf("first install failed: %v\n%s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(app, "mine.md"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.stub("ln", "echo 'ln: No space left on device' >&2; exit 1")
+	if out, err := e.run("ROLECALL_APP_DIR=" + filepath.Dir(app)); err == nil {
+		t.Errorf("want the install to fail\n%s", out)
+	}
+	if got, err := os.ReadFile(app + ".previous/mine.md"); err != nil || string(got) != "mine" {
+		t.Errorf("the previous app's file is %q, %v", got, err)
+	}
+}
+
+// The command may be one that a script made, for the app or for the build without a window.
+func TestInstallMacReplacesOnlyTheScriptsOwnCommand(t *testing.T) {
+	for name, tc := range map[string]struct {
+		target string // below the home folder
+		stays  bool
+	}{
+		"this app":          {"Apps/Rolecall.app/Contents/MacOS/rolecall", false},
+		"the usual app":     {"Applications/Rolecall.app/Contents/MacOS/rolecall", false},
+		"without a window":  {".local/share/rolecall/rolecall", false},
+		"their own app":     {"mybuild/Rolecall.app/Contents/MacOS/rolecall", true},
+		"their own program": {"mybuild/share/rolecall/rolecall", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newInstallEnv(t, "Darwin", "arm64")
+			e.fakeMacApp()
+			e.publish("rolecall_macos_universal.dmg", []byte("dmg"))
+			command := filepath.Join(e.home, ".local", "bin", "rolecall")
+			target := filepath.Join(e.home, tc.target)
+			for _, dir := range []string{filepath.Dir(command), filepath.Dir(target)} {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if name == "this app" {
+				if err := os.RemoveAll(filepath.Join(e.home, "Apps")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Symlink(target, command); err != nil {
+				t.Fatal(err)
+			}
+			out, err := e.run("ROLECALL_APP_DIR=" + filepath.Join(e.home, "Apps"))
+			if (err != nil) != tc.stays {
+				t.Errorf("install: %v\n%s", err, out)
+			}
+			got, err := os.Readlink(command)
+			if err != nil || tc.stays != (got == target) && name != "this app" {
+				t.Errorf("the command leads to %q, %v\n%s", got, err, out)
+			}
+		})
+	}
 }
 
 func TestInstallMacKeepsOldAppWhenNewAppDoesNotRun(t *testing.T) {

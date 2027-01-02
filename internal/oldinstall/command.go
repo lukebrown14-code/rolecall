@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 )
@@ -82,6 +83,14 @@ type runner struct {
 	// reach is every place where this run may delete something, and realReach the same with links
 	// followed. unfit sets them, and without them nothing can be deleted.
 	reach, realReach []string
+}
+
+// unclearHome refuses a HOME with "..": after a link, that is not the folder its text gives.
+func (r *runner) unclearHome() error {
+	if home := r.env.Getenv("HOME"); slices.Contains(strings.Split(home, "/"), "..") {
+		return fmt.Errorf("HOME %s has .. in it, so it could mean two different folders", show(home))
+	}
+	return nil
 }
 
 func (r *runner) say(format string, args ...any) {
