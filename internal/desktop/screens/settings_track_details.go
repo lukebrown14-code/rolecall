@@ -191,7 +191,7 @@ func (a *app) trackRoleForm(role store.TargetRole, problem string) settingsForm 
 		field{ID: roleTermsField, Name: roleTermsField, Label: "Search terms", Value: strings.Join(role.SearchTerms, "\n"), Kind: kindTextarea, Required: true,
 			Hint: "One per line. The Sweep matches these phrases in job titles."},
 		field{ID: roleEvidenceField, Name: roleEvidenceField, Label: "Evidence", Value: role.Evidence, Required: true},
-		field{ID: roleGapsField, Name: roleGapsField, Label: "Gaps", Value: role.Gaps, Required: true},
+		field{ID: roleGapsField, Name: roleGapsField, Label: wordGaps, Value: role.Gaps, Required: true},
 	)
 	form.Selects = []selectBox{{ID: rolePriorityField, Name: rolePriorityField, Label: "Priority", Selected: role.Priority,
 		Options: []choice{{Value: "primary", Label: "Primary"}, {Value: "secondary", Label: "Secondary"}, {Value: "stretch", Label: "Stretch"}}}}

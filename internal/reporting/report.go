@@ -2,7 +2,6 @@
 package reporting
 
 import (
-	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -60,19 +59,12 @@ type DropOff struct {
 }
 
 // FunnelStep is one rung of the ever-reached funnel (see Reached). Lead and Draft are
-// optional starts, so a rung can be higher than the one before. Through is how many
-// reached the previous rung's Status before this one; Skipped is how many reached this
-// one without the previous rung first. Conversion is Through as a percentage of the
-// previous rung, OK only when that rung is not empty. All are zero on the first rung.
+// optional starts, so a rung can be higher than the one before.
 // Current is how many Applications are at this Status now, so a rung is never below it.
 type FunnelStep struct {
-	Status       string
-	Count        int
-	Current      int
-	Through      int
-	Skipped      int
-	Conversion   int
-	ConversionOK bool
+	Status  string
+	Count   int
+	Current int
 }
 
 // Response is the Response rate. Reached and Applied are the numerator and
@@ -91,28 +83,6 @@ type Response struct {
 type Week struct {
 	Start time.Time
 	Count int
-}
-
-// WeeksSummary is what a weekly chart reads beside its bars: the busiest week's count, the
-// average per week and the total. An empty series reads as zeros, so a caller shows a dash
-// rather than dividing by zero.
-type WeeksSummary struct {
-	Peak    int
-	Total   int
-	Average float64
-}
-
-// SummariseWeeks is the summary of the weekly counts in StatsReport.Weeks.
-func SummariseWeeks(weeks []Week) WeeksSummary {
-	var s WeeksSummary
-	for _, w := range weeks {
-		s.Total += w.Count
-		s.Peak = max(s.Peak, w.Count)
-	}
-	if len(weeks) > 0 {
-		s.Average = float64(s.Total) / float64(len(weeks))
-	}
-	return s
 }
 
 // TrackStats is one row of the per-track table. Applied counts Applications that ever
@@ -273,13 +243,6 @@ func (p path) reached(status string) bool {
 	return ok
 }
 
-// before reports whether earlier was reached before later.
-func (p path) before(earlier, later string) bool {
-	i, ok := p.first[earlier]
-	j, ok2 := p.first[later]
-	return ok && ok2 && i < j
-}
-
 // responded is a Response: the Application reached Interviewing or Offer.
 func (p path) responded() bool {
 	return p.reached(store.StatusInterviewing) || p.reached(store.StatusOffer)
@@ -344,16 +307,7 @@ func Build(apps []store.Application, now time.Time, followUpDays ...int) StatsRe
 			if !p.reached(status) {
 				continue
 			}
-			step := &report.Funnel[i]
-			step.Count++
-			if i == 0 {
-				continue
-			}
-			if p.before(FunnelStatuses[i-1], status) {
-				step.Through++
-			} else {
-				step.Skipped++
-			}
+			report.Funnel[i].Count++
 		}
 		for status, n := range map[string]*int{store.StatusDismissed: &report.Dismissed, store.StatusRejected: &report.Rejected, store.StatusWithdrawn: &report.Withdrawn} {
 			if p.reached(status) {
@@ -370,13 +324,6 @@ func Build(apps []store.Application, now time.Time, followUpDays ...int) StatsRe
 		report.Response.Applied++
 		if p.responded() {
 			report.Response.Reached++
-		}
-	}
-	for i := 1; i < len(report.Funnel); i++ {
-		step, prev := &report.Funnel[i], report.Funnel[i-1]
-		if prev.Count > 0 {
-			step.Conversion = percentOf(step.Through, prev.Count)
-			step.ConversionOK = true
 		}
 	}
 	report.Response.OK = report.Response.Applied > 0
@@ -485,43 +432,6 @@ func tracksOf(apps []store.Application, paths []path, now time.Time, followUpDay
 	return out
 }
 
-// OrderTracks splits the per-track rows for the table: sent is the Tracks with any
-// Applied, busiest first, and idle the rest, which have nothing to show. Within each,
-// Tracks keep order (the workspace.json Tracks), then any other Track in the order the
-// report found it.
-func OrderTracks(rows []TrackStats, order []string) (sent, idle []TrackStats) {
-	rank := make(map[string]int, len(order))
-	for i, t := range order {
-		if _, ok := rank[t]; !ok {
-			rank[t] = i
-		}
-	}
-	pos := func(i int) int {
-		if r, ok := rank[rows[i].Track]; ok {
-			return r
-		}
-		return len(order) + i
-	}
-	idx := make([]int, len(rows))
-	for i := range idx {
-		idx[i] = i
-	}
-	slices.SortStableFunc(idx, func(a, b int) int {
-		if rows[a].Applied != rows[b].Applied {
-			return rows[b].Applied - rows[a].Applied
-		}
-		return pos(a) - pos(b)
-	})
-	for _, i := range idx {
-		if rows[i].Applied > 0 {
-			sent = append(sent, rows[i])
-		} else {
-			idle = append(idle, rows[i])
-		}
-	}
-	return sent, idle
-}
-
 // dropOff tallies the close_reason of every Application now Rejected or Withdrawn, most
 // first and by name among equals. With no reason recorded anywhere it reports nothing, so
 // the screen shows no empty section.
@@ -552,38 +462,4 @@ func dropOff(apps []store.Application) ([]DropOff, int) {
 		return strings.Compare(a.Reason, b.Reason)
 	})
 	return out, unrecorded
-}
-
-// FunnelNote explains a rung against the previous one. Where every Application on the
-// rung came through the previous one, it is the share of that rung: "29% of Applied".
-// Lead and Draft are optional starts, so a rung can hold Applications that never were on
-// the one before; a share of the previous rung would then read as a drop beside a full
-// bar ("0% of Lead" beside 2), so it says how they arrived, as counts: on the rung after
-// the first, "2 from Leads · 1 started at Draft"; later, "3 via Draft · 8 never a Draft", or
-// "11 never a Draft" when none came through. Never a drop-off, which a rising
-// ever-reached count makes a lie, and nothing when the previous rung is empty.
-func FunnelNote(step FunnelStep, prev string, second bool) string {
-	switch {
-	case step.Skipped == 0 && step.ConversionOK:
-		return fmt.Sprintf("%d%% of %s", step.Conversion, prev)
-	case step.Skipped == 0:
-		return ""
-	case second && step.Through == 0:
-		return fmt.Sprintf("%d started at %s", step.Skipped, step.Status)
-	case second:
-		return fmt.Sprintf("%d from %s · %d started at %s", step.Through, statusPlural(prev), step.Skipped, step.Status)
-	case step.Through == 0:
-		return fmt.Sprintf("%d never a %s", step.Skipped, prev)
-	default:
-		return fmt.Sprintf("%d via %s · %d never a %s", step.Through, prev, step.Skipped, prev)
-	}
-}
-
-// statusPlural is a Status as a group of Applications: Leads and Drafts read as nouns,
-// the later Statuses as states ("came from Applied").
-func statusPlural(status string) string {
-	if status == store.StatusLead || status == store.StatusDraft {
-		return status + "s"
-	}
-	return status
 }

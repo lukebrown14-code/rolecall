@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -515,16 +514,6 @@ func TestClosingTheSearchLeavesWhatTheDialogDidNotShow(t *testing.T) {
 	n := moveStart(t, many(1)...)
 	n.postFrom("/today", "/close-search", url.Values{"pick": {"SWE/company-01"}})
 	n.wantHistory("company-01", "Applied")
-}
-
-// Stats counts a follow-up as due when Waiting to hear does.
-func TestStatsAndWaitingAgreeOnFollowUps(t *testing.T) {
-	t.Parallel()
-	m := moveStart(t, many(4)...)
-	due := len(rowsOf(t, m.get("/waiting?silent=due")))
-	says(t, m.get("/stats"), strconv.Itoa(due)+" follow-ups due on Waiting to hear")
-	won := wonSearch(t)
-	silent(t, won.get("/stats"), "follow-up due", "closing within")
 }
 
 // How the rows refresh is theirs alone: a dialog asked for from a row would otherwise be cut down

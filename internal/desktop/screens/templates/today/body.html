@@ -68,11 +68,6 @@
 </div>
 {{- end}}
 
-{{- /* phrases ([]phrase): a computed sentence, its names and counts linked. */}}
-{{- define "phrases"}}
-{{- range .}}{{if .Strong}}<strong>{{end}}{{if .Href}}<a href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{if .Strong}}</strong>{{end}}{{end}}
-{{- end}}
-
 {{- /* today-entry (todayRow): when, what, and the one thing to do about it. */}}
 {{- define "today-entry"}}
 <li id="{{.ID}}" class="entry{{if .Big}} big{{end}}{{if .Done}} done{{else if .Late}} late{{end}}{{if .Fresh}} fresh{{end}}">
@@ -94,25 +89,6 @@
 
 {{- define "today-done"}}<span class="done-text">{{.Done}}</span>
 {{- if .Undo}} <button type="button" id="undo-{{.ID}}" class="text-btn" hx-post="{{.Undo.Href}}" hx-swap="none" aria-label="Undo {{.Undo.Label}}"{{if .Fresh}} autofocus{{end}}>Undo</button>{{end}}
-{{- end}}
-
-{{- /* today-action (todayAction): a link, a dialog's button, a change or something to copy. */}}
-{{- define "today-action"}}
-{{- $class := "button button-outline"}}
-{{- if .Primary}}{{$class = "button button-primary"}}{{else if .Quiet}}{{$class = "button quiet"}}{{end}}
-{{- if .Post}}
-<form hx-post="{{.Post}}" hx-swap="none" hx-disabled-elt="find button">
-{{- range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end -}}
-<button id="{{.ID}}" class="{{$class}}" aria-label="{{.Name}}">{{.Label}}</button></form>
-{{- else if .Get}}
-<button type="button" id="{{.ID}}" class="{{$class}}" {{if .Write}}hx-post{{else}}hx-get{{end}}="{{.Get}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="{{.Name}}">{{.Label}}</button>
-{{- else if .Copy}}
-<button type="button" id="{{.ID}}" class="{{$class}}" data-copy="{{.Copy}}" data-copied="Link copied." aria-label="{{.Name}}">{{.Label}}</button>
-{{- else if .Open}}
-<a id="{{.ID}}" class="{{$class}}" href="{{.Open}}" target="_blank" rel="noopener noreferrer" aria-label="{{.Name}}">{{.Label}}</a>
-{{- else}}
-<a id="{{.ID}}" class="{{$class}}" href="{{.Href}}" aria-label="{{.Name}}">{{.Label}}</a>
-{{- end}}
 {{- end}}
 
 {{- /* today-beside (todayPage): what has no day of its own. */}}

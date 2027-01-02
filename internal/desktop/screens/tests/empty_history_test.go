@@ -18,7 +18,7 @@ func TestAnApplicationWithNoStatusHistoryOpensMovesAndUndoes(t *testing.T) {
 	says(t, m.get("/leads?app=Platform%2Fno-key"), "Engineer no-key", "Read the ad again")
 	says(t, m.get("/today"), "Today")
 	says(t, m.get("/applications"), "Engineer no-key")
-	says(t, m.get("/stats"), "Stats")
+	says(t, m.get("/stats"), "How it’s going")
 	dialog := m.get("/move?app=Platform%2Fno-key")
 	booked := regexp.MustCompile(`name="booked" value="([^"]*)"`).FindStringSubmatch(dialog)
 	if booked == nil {

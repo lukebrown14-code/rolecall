@@ -1,352 +1,285 @@
-/* Stats: the funnel, the Response rate, the weekly chart, By Track, Now, Closure and
-   Insights (DESIGN.md "Secondary workspaces" and "Reports"). Colours come from the tokens
-   in app.css and nowhere else. Layout only: every figure is the page's. */
+/* How it's going: its own rules. Colours and type come from the tokens in app.css. */
 
-.stats-track select {
-  min-height: var(--control);
-  padding-inline: .6rem;
-  border: var(--hair) solid var(--edge);
-  border-radius: var(--radius-control);
-  background: var(--paper);
+.scroll:has(> .review) {
+  container: page / inline-size;
 }
 
-.stats-sheet {
-  padding: clamp(1rem, 3vw, 2.45rem);
-  border-radius: var(--radius-sheet);
-  background: var(--paper);
-  box-shadow: var(--sheet-shadow);
+.review {
+  max-width: calc(var(--page-max) + var(--pad) * 2);
+  padding: 0 var(--pad) var(--s-7);
 }
 
-.stats-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  gap: clamp(1rem, 3vw, 2.5rem);
-  align-items: start;
-}
-
-.stats-grid + .stats-grid,
-.stats-block + .stats-grid {
-  margin-top: 1.65rem;
-}
-
-.stats-wide {
-  margin-top: 1.65rem;
-}
-
-.stats-col {
-  display: grid;
-  gap: 1.65rem;
-  min-width: 0;
-}
-
-/* Keep figures and actions aligned with their section headings. */
-.stats-head {
+.review-head {
   display: flex;
+  flex-wrap: wrap;
+  align-items: end;
   justify-content: space-between;
-  align-items: baseline;
-  gap: 1rem;
-  padding-bottom: .5rem;
-  border-bottom: var(--hair) solid var(--line);
+  gap: var(--s-2) var(--s-5);
+  padding: var(--s-5) 0 var(--s-4);
 }
 
-.stats-head h2 {
-  font: 700 1.1875rem/1.2 var(--sans);
-  letter-spacing: -.015em;
+.review-head h1 {
+  font: var(--type-title);
+  letter-spacing: var(--track-title);
 }
 
-.stats-block > p,
-.stats-block > .funnel,
-.stats-block > .weeks,
-.stats-block > table,
-.stats-block > ul {
-  margin-top: .7rem;
+.review-head .muted {
+  font: var(--type-body);
 }
 
-.stats-caption,
-.stats-note {
-  color: var(--gray);
-  font-size: var(--small);
+.review-head form {
+  position: relative;
 }
 
-.stats-caption {
-  max-width: 61ch;
+.review-head select {
+  min-height: var(--control);
+  padding-inline: var(--s-2);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  background-color: var(--sheet);
 }
 
-.stats-statement a {
+.review-head .visually-hidden {
+  right: 0;
+}
+
+.review .statement {
+  max-width: 36ch;
+  margin: var(--s-2) 0 var(--s-6);
+  font: var(--type-title);
+  font-weight: 400;
+  letter-spacing: var(--track-title);
+  text-wrap: pretty;
+}
+
+.review .statement strong {
   font-weight: 600;
 }
 
-/* The progress bars share one denominator. The two counts have their own columns. */
-.funnel {
-  width: 100%;
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
+.review .led {
+  max-width: 58rem;
 }
 
-.funnel :is(th, td) {
-  padding: .42rem .35rem;
-  border-bottom: var(--hair) solid var(--line);
-  vertical-align: top;
+.review .led:last-of-type {
+  margin-bottom: var(--s-5);
 }
 
-.funnel > thead th {
-  color: var(--gray);
-  font-size: var(--small);
-  text-align: left;
+.review .led p + p, .review .figures + p {
+  margin-top: var(--s-2);
 }
 
-.funnel :is(th, td):first-child {
-  padding-inline-start: 0;
-  text-align: left;
+.say {
+  max-width: 56ch;
+  font: var(--type-statement);
 }
 
-.funnel :is(th, td):last-child {
-  padding-inline-end: 0;
-  text-align: right;
-}
-
-.rung-ever {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 5ch;
-  gap: .55rem;
-  align-items: center;
-}
-
-.rung-ever .strip {
-  --bar: var(--neutral);
-  gap: 2px;
-  height: .65rem;
-  border-radius: var(--radius-small);
-}
-
-.rung-ever .strip[data-status="Draft"] { --bar: var(--preparing); }
-.rung-ever .strip[data-status="Applied"] { --bar: var(--sent); }
-.rung-ever .strip[data-status="Interviewing"] { --bar: var(--interview); }
-.rung-ever .strip[data-status="Offer"] { --bar: var(--offer); }
-
-.rung-ever .strip i {
-  background: var(--bar);
-  transform: none;
-}
-
-.rung-ever .strip .off {
-  border: 0;
-  background: var(--line);
-}
-
-.rung-count {
-  text-align: end;
-}
-
-.rung-now {
-  color: var(--gray);
-}
-
-.rung-note {
-  display: block;
-  margin-top: .15rem;
-  color: var(--gray);
-  font-size: var(--small);
-}
-
-.rate {
-  color: var(--blue);
-  font: 700 1.62rem/1.16 var(--sans);
-  font-variant-numeric: tabular-nums;
-}
-
-/* The weekly chart has twelve equal columns and a shared baseline. */
+/* Bars. A week's height is out of 12, and the chart is only as tall as its tallest needs. */
 .weeks {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: .3rem;
+  max-width: 40rem;
+  margin-top: var(--s-4);
+}
+
+.tall-1 {
+  --tall: 1.875rem;
+}
+
+.tall-2 {
+  --tall: 3.75rem;
+}
+
+.tall-3 {
+  --tall: 5.625rem;
+}
+
+.tall-4 {
+  --tall: 7.5rem;
 }
 
 .week {
   display: grid;
-  grid-template-rows: max-content 5rem 1fr;
-  gap: .25rem;
+  grid-template-rows: minmax(0, 1fr) auto 1.375rem;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   min-width: 0;
-}
-
-.week-count {
-  font-size: var(--small);
+  height: calc(var(--tall) + 2.75rem);
+  color: var(--ink-2);
+  font: var(--type-meta);
   font-variant-numeric: tabular-nums;
 }
 
-.week-bar {
-  display: flex;
-  align-items: end;
-  width: 100%;
-  height: 5rem;
-  border-bottom: var(--hair) solid var(--edge);
+.week b {
+  align-self: end;
+  font-weight: 500;
 }
 
-.week-bar i {
-  display: block;
-  width: 100%;
-  border-radius: .15rem .15rem 0 0;
+.week i {
+  width: 64%;
+  height: max(1px, calc(var(--v) / 12 * var(--tall)));
   background: var(--sent);
 }
 
-.week-date {
-  max-width: 100%;
-  color: var(--gray);
-  font-size: var(--small);
-  text-align: center;
+.week.current i {
+  border: 1.5px solid var(--sent);
+  border-bottom-width: 1px;
+  background: var(--sheet);
 }
 
-.w0 { height: 0; }
-.w1 { height: 12.5%; }
-.w2 { height: 25%; }
-.w3 { height: 37.5%; }
-.w4 { height: 50%; }
-.w5 { height: 62.5%; }
-.w6 { height: 75%; }
-.w7 { height: 87.5%; }
-.w8 { height: 100%; }
+.week span {
+  align-self: end;
+  width: max-content;
+  color: var(--ink-3);
+}
 
-/* By Track */
-.tracks {
+.week.current span {
+  justify-self: end;
+}
+
+.week .v0 {
+  --v: 0;
+}
+
+.week .v1 {
+  --v: 1;
+}
+
+.week .v2 {
+  --v: 2;
+}
+
+.week .v3 {
+  --v: 3;
+}
+
+.week .v4 {
+  --v: 4;
+}
+
+.week .v5 {
+  --v: 5;
+}
+
+.week .v6 {
+  --v: 6;
+}
+
+.week .v7 {
+  --v: 7;
+}
+
+.week .v8 {
+  --v: 8;
+}
+
+.week .v9 {
+  --v: 9;
+}
+
+.week .v10 {
+  --v: 10;
+}
+
+.week .v11 {
+  --v: 11;
+}
+
+.week .v12 {
+  --v: 12;
+}
+
+.figures {
+  margin-top: var(--s-2);
+}
+
+.figures > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-height: 1.5rem;
+  color: var(--act);
+  font: var(--type-label);
+  list-style: none;
+}
+
+.figures > summary::-webkit-details-marker {
+  display: none;
+}
+
+.figures > summary svg {
+  rotate: -90deg;
+}
+
+.figures[open] > summary svg {
+  rotate: none;
+}
+
+.figures > :last-child {
+  max-width: 36rem;
+  margin: var(--s-2) 0 0;
+}
+
+.plain-table {
   width: 100%;
   border-collapse: collapse;
+}
+
+.plain-table :is(th, td) {
+  padding: var(--s-2) var(--s-3) var(--s-2) 0;
+  border-bottom: 1px solid var(--rule);
+  font: var(--type-meta);
   font-variant-numeric: tabular-nums;
-}
-
-.tracks :is(th, td) {
-  padding: .55rem .3rem;
-  border-bottom: var(--hair) solid var(--line);
   text-align: right;
+  white-space: nowrap;
 }
 
-.tracks thead th {
-  font-size: var(--small);
-}
-
-.tracks thead th:first-child,
-.tracks tbody th {
+.plain-table :is(th, td):first-child {
   text-align: left;
+  white-space: normal;
 }
 
-/* Now: the statement, then one row per Application that wants doing today. */
-.now-list {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  column-gap: var(--pad);
-  margin: 0;
+.plain-table thead th {
+  color: var(--ink-3);
+}
+
+.plain-table tbody th {
+  font-weight: 600;
+}
+
+.tally {
   padding: 0;
   list-style: none;
 }
 
-.now-row {
+.tally li {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
-  gap: 1rem;
-  padding: .7rem .2rem;
-  border-bottom: var(--hair) solid var(--line);
-  color: inherit;
-  text-decoration: none;
+  gap: var(--s-4);
+  padding: var(--s-2) 0;
+  border-bottom: 1px solid var(--rule);
 }
 
-.now-row:hover {
-  color: var(--blue);
-  background: var(--hover);
+.tally a {
+  min-height: 1.5rem;
 }
 
-.now-task {
-  color: var(--gray);
-  font-size: var(--small);
-  text-align: end;
-}
-
-/* Closure and Insights */
-.stats-sub {
-  margin-top: 1rem;
-  font-size: 1.1rem;
-}
-
-.insights {
-  display: grid;
-  gap: .2rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.insights li {
-  display: flex;
-  align-items: baseline;
-  gap: .5rem;
-  padding: .45rem 0;
-  border-bottom: var(--hair) solid var(--line);
-}
-
-.insight-count {
-  font-size: var(--small);
+.tally strong {
   font-variant-numeric: tabular-nums;
 }
 
-/* Give the figures enough width to compare and stack them in narrow windows. */
-@media (max-width: 78.5rem) {
-  .stats-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .now-list {
-    grid-template-columns: 1fr;
+@container page (max-width: 54rem) {
+  .review .statement {
+    font: var(--type-heading);
+    font-weight: 400;
   }
 }
 
-/* Through 57rem the workspace keeps its padding and the figures shrink with it. */
-@media (max-width: 64.25rem) {
-  .week {
-    grid-template-rows: max-content 4rem 1fr;
+@container page (max-width: 40rem) {
+  .week .half {
+    visibility: hidden;
   }
 
-  .week-bar {
-    height: 4rem;
-  }
-
-}
-
-@media (max-width: 40.25rem) {
-  .tracks :is(th, td) {
-    padding-inline: .2rem;
-  }
-
-  .rung-ever {
-    gap: .3rem;
-  }
-
-  .now-row {
-    gap: .5rem;
-  }
-}
-
-/* Turn the date labels when twelve horizontal ones would break mid-word. */
-@media (max-width: 31.25rem) {
-  .weeks {
-    column-gap: .2rem;
-  }
-
-  .week-date {
-    line-height: 1.15;
-    writing-mode: vertical-rl;
-    rotate: 180deg;
-    white-space: nowrap;
-  }
-}
-
-@media (forced-colors: active) {
-  .rung-ever .strip i, .week-bar i {
-    background: Highlight;
-    forced-color-adjust: none;
-  }
-
-  .rung-ever .strip .off {
-    background: Canvas;
-    border: 1px solid CanvasText;
+  .review .led {
+    --when: 7rem;
   }
 }

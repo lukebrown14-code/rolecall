@@ -20,7 +20,7 @@ var screenRoutes = []struct{ name, path string }{
 	{"Interviews &amp; offers", "/interviews"},
 	{"All applications", "/applications"},
 	{"Search", "/search"},
-	{"Stats", "/stats"},
+	{"How it’s going", "/stats"},
 	{"Profile", "/profile"},
 	{"Settings", "/settings"},
 }
@@ -94,7 +94,7 @@ func TestEveryScreenHasTheShellAndNoShowcase(t *testing.T) {
 	t.Parallel()
 	r := start(t)
 	for _, s := range screenRoutes {
-		if s.name == "Stats" || s.name == "Settings" {
+		if s.path == "/stats" || s.name == "Settings" {
 			continue
 		}
 		page := r.page(s.path)

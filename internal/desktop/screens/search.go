@@ -210,7 +210,7 @@ func (a *app) pagesFor(words []string) []link {
 		{waitingScreen.Name, a.path(waitingScreen.Path), "follow up applied silence"},
 		{talkingScreen.Name, a.path(talkingScreen.Path), "interview offer"},
 		{"Closed applications", a.address(allScreen, listState{view: toneClosed}), "rejected withdrawn"},
-		{statsScreen.Name, a.path(statsScreen.Path), "statistics response rate tracks gaps"},
+		{statsScreen.Name, a.path(statsScreen.Path), "stats statistics response rate tracks gaps"},
 		{profileScreen.Name, a.path(profileScreen.Path), "experience achievements skills resume facts"},
 		{helpScreen.Name, a.path(helpScreen.Path), "words meaning"},
 	}

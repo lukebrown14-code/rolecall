@@ -43,7 +43,7 @@
 {{- range .Tabs}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}} <span class="count">{{.Count}}</span></a>{{end -}}
 </nav>
 {{- end}}
-{{- with .Round}}{{template "today-action" .}}{{end}}
+{{- with .Aside}}{{template "today-action" .}}{{end}}
 </div>
 {{- with .Sentence}}<p class="list-line">{{template "phrases" .}}</p>{{end}}
 {{- with .Unread}}

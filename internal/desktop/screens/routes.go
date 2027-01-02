@@ -124,7 +124,7 @@ var (
 	talkingScreen   = screen{Name: string(tracker.PlaceTalking), Path: "/interviews"}
 	allScreen       = screen{Name: "All applications", Path: "/applications"}
 	searchScreen    = screen{Name: "Search", Path: "/search"}
-	statsScreen     = screen{Name: "Stats", Path: "/stats"}
+	statsScreen     = screen{Name: "How it’s going", Path: "/stats"}
 	profileScreen   = screen{Name: "Profile", Path: "/profile", Rescan: "Refresh"}
 	settingsScreen  = screen{Name: "Settings", Path: "/settings"}
 	helpScreen      = screen{Name: "Help", Path: "/help"}
@@ -188,7 +188,8 @@ func (a *app) routes() http.Handler {
 	a.handoffRoutes(r)
 	a.todayRoutes(r)
 	a.listRoutes(r, settingsT) // Leads, the lists of work and Search
-	stats := a.parse("templates/stats.html", "templates/stats/*.html")
+	a.compareRoutes(r)
+	stats := a.parse("templates/stats.html", "templates/empty.html")
 	r.get(statsScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.statsPage(w, q, stats) })
 
 	// Profile shares the desk frame with Settings.

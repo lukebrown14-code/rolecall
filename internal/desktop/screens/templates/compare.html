@@ -1,0 +1,64 @@
+{{- /* Compare (comparePage, compare.go). The names stay at the top and the questions at the left,
+   wherever it is scrolled. compare.js says how many are out of sight. */ -}}
+{{define "styles"}}
+<link rel="stylesheet" href="{{path "/static/screens/record.css"}}">
+<link rel="stylesheet" href="{{path "/static/screens/register.css"}}">
+<link rel="stylesheet" href="{{path "/static/screens/compare.css"}}">
+<script src="{{path "/static/screens/compare.js"}}" defer></script>
+{{- end}}
+
+{{define "content"}}
+{{- with .Data}}
+<section id="compare" class="list-page compare-page" aria-labelledby="list-title" hx-get="{{or .URL .Path}}" hx-trigger="rolecall:refresh" hx-select="#compare" hx-swap="outerHTML" hx-disinherit="*" data-rolecall-apps>
+<header class="list-head">
+<a class="back" href="{{.Back}}">{{template "icon-back"}}Interviews &amp; offers</a>
+<div class="list-title"><h1 id="list-title">Compare</h1>
+{{- if .Choices}}
+<div class="compare-do"><span class="more-right" role="status"></span>
+<details class="menu right" id="choose"><summary id="choose-open" class="button button-outline">{{.Showing}}{{template "icon-chevron"}}</summary>
+<form method="get" action="{{.Path}}" hx-get="{{.Path}}" hx-trigger="change" hx-target="#compare" hx-select="#compare" hx-swap="outerHTML" hx-push-url="true"><input type="hidden" name="chosen" value="1">
+<fieldset><legend class="visually-hidden">Which to compare</legend>
+{{- range .Choices}}<label class="pick"><input type="checkbox" id="show-{{.ID}}" name="show" value="{{.ID}}"{{if .On}} checked{{end}}>{{.Label}}</label>{{end}}
+</fieldset></form></details></div>
+{{- end}}
+</div>
+</header>
+<div class="table-wrap">
+{{- with .Empty}}{{template "state" .}}{{end}}
+{{- if .Columns}}
+<table class="compare">
+<caption class="visually-hidden">Live applications side by side</caption>
+<thead>
+{{- with .Groups}}
+<tr class="when-row"><td></td>{{range .}}<th scope="colgroup" colspan="{{.Span}}"{{if .Late}} class="late-side"{{end}}>{{.Title}}</th>{{end}}</tr>
+{{- end}}
+<tr class="names"><td></td>{{range .Columns}}<th scope="col"{{if .Late}} class="late-side"{{end}}><a href="{{.Href}}">{{.Company}}</a><span>{{.Title}}</span></th>{{end}}</tr>
+</thead>
+<tbody>
+<tr><th scope="row">Status</th>{{range .Columns}}<td{{if .Late}} class="late-side"{{end}}><span class="st {{.Stage}}">{{.Status}}</span></td>{{end}}</tr>
+<tr><th scope="row">Next</th>{{range .Columns}}<td{{if .Late}} class="late-side"{{end}}>
+{{- if .What}}<strong{{if .Next.Late}} class="red"{{end}}>{{.When}}</strong><span class="sub-line">{{if .Next.Late}}Overdue: {{end}}{{.What}}</span>{{else}}<span class="muted">Nothing booked</span>{{end}}
+{{- with .Reply}}<span class="cell-do">{{template "today-action" .}}</span>{{end}}</td>{{end}}</tr>
+<tr><th scope="row">Pay a year{{with .Scale}}<span class="sub-line">{{.}}</span>{{end}}</th>{{range .Columns}}<td{{if .Late}} class="late-side"{{end}}>{{template "compare-pay" .Pay}}</td>{{end}}</tr>
+<tr><th scope="row">Where</th>{{range .Columns}}<td{{if .Late}} class="late-side"{{end}}>{{.Where}}{{with .Arrangement}}<span class="sub-line">{{.}}</span>{{end}}</td>{{end}}</tr>
+<tr><th scope="row">Fit</th>{{range .Columns}}<td{{if .Late}} class="late-side"{{end}}>{{with .Fit}}<strong>{{.}}</strong>{{else}}<span class="muted">Not assessed</span>{{end}}</td>{{end}}</tr>
+<tr><th scope="row">Interest</th>{{range .Columns}}<td class="c-interest{{if .Late}} late-side{{end}}">{{template "register-cell" .Interest}}</td>{{end}}</tr>
+<tr><th scope="row">The ad offers</th>{{range .Columns}}<td{{if .Late}} class="late-side"{{end}}>{{with .Offers}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{else}}<span class="muted">Nothing listed</span>{{end}}</td>{{end}}</tr>
+<tr><th scope="row">Gaps</th>{{range .Columns}}<td{{if .Late}} class="late-side"{{end}}>{{with .Gaps}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{else}}<span class="muted">None recorded</span>{{end}}</td>{{end}}</tr>
+<tr class="notes-row"><th scope="row">Your notes</th>{{range .Columns}}<td{{if .Late}} class="late-side"{{end}}>{{with .Notes}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{else}}<span class="muted">None</span>{{end}}</td>{{end}}</tr>
+</tbody>
+</table>
+{{- end}}
+</div>
+</section>
+{{- end}}
+{{end}}
+
+{{define "compare-pay"}}
+{{- if .Figure}}<span class="pay-figure">{{.Figure}}</span>{{else}}<span class="muted">Not stated</span>{{end}}
+{{- with .Scale}}<svg class="pay-scale" aria-hidden="true" viewBox="0 0 1000 12" preserveAspectRatio="none"><path d="M0 6H1000"/><rect x="{{.From}}" y="4.500" width="{{.Width}}" height="3"/>{{if ge .Offer 0}}<path class="offer" d="M{{.Offer}} 0V12"/>{{end}}</svg>{{end}}
+{{- with .Said}}<span class="sub-line">{{.}}</span>{{end}}
+{{- with .Against}}<span class="sub-line">{{.}}</span>{{end}}
+{{- if .Unscaled}}<span class="sub-line">Not on the yearly scale</span>{{end}}
+{{- with .Found}}<span class="cell-do">{{template "today-action" .}}<span class="sub-line">from your note</span></span>{{end}}
+{{- end}}

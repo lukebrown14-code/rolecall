@@ -50,19 +50,24 @@ func FitGaps(text string) []string {
 	return out
 }
 
+// GapsOf is the gaps one Application's fit.md lists, none when it has no fit.md that reads.
+func (s *Store) GapsOf(a Application) []string {
+	if a.Malformed != nil || !a.HasFit {
+		return nil
+	}
+	gaps, err := s.cachedFitGaps(filepath.Join(a.Folder, fitFile))
+	if err != nil {
+		return nil
+	}
+	return gaps
+}
+
 // CommonGaps counts the gaps every given Application's fit.md lists, most named first
 // (then by name). An Application without a fit.md, or one that does not read, adds none.
 func (s *Store) CommonGaps(apps []Application) []GapCount {
 	counts := map[string]*GapCount{}
 	for _, a := range apps {
-		if a.Malformed != nil || !a.HasFit {
-			continue
-		}
-		gaps, err := s.cachedFitGaps(filepath.Join(a.Folder, fitFile))
-		if err != nil {
-			continue
-		}
-		for _, g := range gaps {
+		for _, g := range s.GapsOf(a) {
 			c := counts[g]
 			if c == nil {
 				c = &GapCount{Name: g}

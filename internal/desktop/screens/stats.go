@@ -1,429 +1,368 @@
 package screens
 
 import (
+	"cmp"
 	"fmt"
 	"html/template"
 	"math"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
-	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/reporting"
-	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
-// The Stats screen (docs/reference/spec.md "Stats screen", DESIGN.md "Secondary workspaces" and
-// "Reports"): server-drawn HTML and CSS, with no chart library and no script of its own.
-// Every figure comes from internal/reporting and internal/schedule; this file lays them
-// out and counts nothing itself. The Track filter is kept in the URL as ?track=, and live
-// refresh re-fetches the report when an Application changes.
-//
-// Layout, as the approved design: the funnel and the Response rate on the left, the weekly
-// chart and By Track on the right, Now across the row, then Closure and Insights.
+// How it's going: plain sentences first, with the figures folded behind them. Nothing here is a
+// score. Every figure comes from internal/reporting; this file words them. The Track filter is kept
+// in the URL as ?track=, and live refresh re-fetches the report when an Application changes.
 
-// statsPage draws the Stats screen (GET /stats).
 func (a *app) statsPage(w http.ResponseWriter, q *http.Request, t *template.Template) {
 	// As on the list screens, a page load reads the Workspace again and htmx's requests use
 	// what the watcher vouches for.
 	a.render(w, t, statsScreen, a.statsView(q.URL.Query(), q.Header.Get("HX-Request") == ""))
 }
 
-// statsView is everything the Stats template draws.
+// statsView is everything the template draws.
 type statsView struct {
-	// Problem, when set, is a Workspace the page could not read: the page says so alone.
-	Problem string
-	// Track is the filter's select, TrackName the chosen Track ("" on All).
-	Track     selectBox
-	TrackName string
-	// AddHref is the Add dialog's address (internal/desktop/screens/README.md's dialog pattern).
-	AddHref string
-	// Empty is a Workspace or Track with no Application to report on.
-	Empty     bool
-	EmptyText string
-	// Report is reporting's value for the Applications after the Track filter.
-	Report reporting.StatsReport
-	// ReportHref re-fetches this report, with the Track filter, on live refresh.
-	ReportHref string
-	// FollowUpDays is the Owner's Follow-up period, as the page says it in words.
-	FollowUpDays int
-	// Funnel is the ever-reached rungs, each with the strip it draws.
-	Funnel []statsRung
-	// Weeks is the weekly chart, ThisWeek its current week's count, and WeekSummary the
-	// figures beside it.
-	Weeks       []statsWeek
-	ThisWeek    int
-	WeekSummary reporting.WeeksSummary
-	// ByTrack draws the per-track table; the design hides it on one Track.
-	ByTrack    bool
-	TrackRows  []statsTrackRow
-	IdleTracks string
-	// Now is what wants doing today, from internal/schedule.
-	Now statsNow
-	// Closure is Closed, Dismissed and where closed Applications ended.
-	Closure statsClosure
-	// Insights is the gaps fit.md names most.
-	Insights []statsInsight
-	// Unreadable names the Applications reporting left out, "" when it left out none.
-	Unreadable string
+	Problem    string // a Workspace that could not be read: the page says so alone
+	ReportHref string // re-fetches this report, with the Track filter, on live refresh
+	Track      *selectBox
+	Empty      *emptyState
+	Statement  []phrase
+	Parts      []statsPart
+	Unread     *link
 }
 
-// FunnelSkips reports a rung that holds Applications which skipped the one above it, so
-// a bar can outgrow the bar above it and the caption says that any Status can be a start.
-func (v statsView) FunnelSkips() bool {
-	for i, step := range v.Report.Funnel {
-		if i > 0 && step.Skipped > 0 {
-			return true
-		}
-	}
-	return false
+// statsPart is one thing the record shows: a sentence, then what is behind it.
+type statsPart struct {
+	ID, Title string
+	Says      string
+	Weeks     *statsChart
+	More      string // what opens the figures
+	Note      string // how they are counted
+	Table     *statsTable
+	Tally     []statsTally
+	Link      *link
 }
 
-// statsRung is one rung of the ever-reached funnel: the Status, how many Applications ever
-// reached it, how many are at it now, and the strip's segments. Every rung shares one
-// denominator (the busiest rung), as DESIGN.md's "Reports" asks, so the rungs compare.
-type statsRung struct {
-	Status string
-	Ever   int
-	Now    int
-	// Note says how the rung relates to the one above (reporting.FunnelNote), "" for the
-	// first rung and where there is nothing true to say.
-	Note     string
-	Segments []bool
-}
-
-// statsWeek is one column of the weekly chart: the Monday it starts on, its count, and the
-// bar's height as a level (the Content-Security-Policy allows no inline style).
-type statsWeek struct {
-	Start string // "2 Jan"
-	Count int
-	Level int
-}
-
-// statsTrackRow is one row of the By Track table.
-type statsTrackRow struct {
-	Track     string
-	Applied   int
-	Judged    int
-	Responses int
-	Rate      string // "33%", or "—" when nothing is eligible
-}
-
-// statsNow is what wants doing today (internal/schedule): the counts as a statement, each
-// with the screen that lists it, and one row per item, linking to its Application.
-type statsNow struct {
-	Phrases []statsPhrase
-	Rows    []statsNowRow
-}
-
-// statsPhrase is one count of what wants doing today and the screen that lists it.
-type statsPhrase struct {
-	Text, Href string
-}
-
-// statsNowRow is one Application that wants doing today.
-type statsNowRow struct {
-	Href, Company, Title, Task string
-}
-
-// statsClosure is the closure section: Closed (Rejected and Withdrawn) and Dismissed, then
-// where the closed Applications ended, by close_reason.
-type statsClosure struct {
-	Closed, Rejected, Withdrawn, Dismissed int
-	Reasons                                []statsReason
-	// NoReason is how many closed Applications carry no close_reason.
-	NoReason int
-	// None is a report with nothing closed and nothing dismissed.
-	None bool
-	// Recorded is whether any closed Application has a close_reason, so the page shows the
-	// reasons only when there are some.
-	Recorded bool
-}
-
-// statsReason is one close_reason and how many closed Applications carry it.
-type statsReason struct {
+// statsChart is the applications sent in each week. Heights are classes, because a page may carry no
+// inline style: Tall is the chart's, and a week's Level is out of chartLevels.
+type statsChart struct {
 	Label string
+	Tall  int
+	Weeks []statsWeek
+}
+
+type statsWeek struct {
+	Count, Level int
+	Title        string
+	Day          string // under every other week
+	Half         bool   // left out when there is little room
+	Current      bool
+}
+
+const (
+	chartLevels = 12
+	chartTall   = 4 // from this many in one week on, every chart is as tall
+	fullWeeks   = 8 // what the average is over
+)
+
+type statsTable struct {
+	Heads []string
+	Rows  []statsRow
+}
+
+type statsRow struct {
+	Name  string
+	Cells []link
+}
+
+type statsTally struct {
+	link
 	Count int
 }
 
-// statsInsight is one gap fit.md names most, with how many Applications name it and how
-// many it would unlock.
-type statsInsight struct {
-	Name    string
-	Count   int
-	Unlocks string // "1 Application" or "3 Applications"
-}
+const (
+	// topGaps is how many gaps the page lists.
+	topGaps = 8
+	// trackEnough is how many applications a Track needs before its rate means anything, and
+	// trackApart how many points two rates must differ by.
+	trackEnough = 5
+	trackApart  = 10
 
-// statsTopGaps is how many gaps the Insights panel lists.
-const statsTopGaps = 8
+	pair     = 2 // the fewest that can be compared
+	dayEvery = 4 // weeks between the days named when there is little room
 
-// statsWeekLevels is how many bar heights the weekly chart draws. The count is printed
-// above each bar, so the bar shows the shape; a height is a class because the page may
-// carry no inline style.
-const statsWeekLevels = 8
+	wordGaps = "Gaps"
+)
 
-// statsView builds the page for one set of query values. Nothing here counts or rates
-// anything: it filters the Applications by the URL's Track, asks internal/reporting and
-// internal/schedule for the figures, and formats them.
 func (a *app) statsView(q url.Values, fresh bool) statsView {
-	now := a.clock()
 	apps, err := a.applications(fresh)
 	if err != nil {
-		return statsView{Problem: err.Error(), AddHref: a.path(addPath)}
+		return statsView{Problem: err.Error()}
 	}
-	tracks, err := a.workspace.Tracks()
-	if err != nil {
-		// A workspace.json this build cannot read: the filter still offers every Track a
-		// row is on, so nothing is hidden, and the Settings screen explains the file.
-		tracks = nil
+	if len(apps) == 0 {
+		return statsView{ReportHref: a.path(statsScreen.Path), Empty: &emptyState{Heading: "Nothing to report yet",
+			Text:    "Figures appear once you have sent an application. Rolecall does not score you.",
+			Primary: &emptyAction{Label: wordAddLead, Get: a.path(addPath)}}}
 	}
-
-	options := []choice{{Value: "", Label: wordAllTracks}}
-	for _, track := range tracker.Tracks(apps, tracks) {
-		options = append(options, choice{Value: track, Label: tracker.TrackLabel(track)})
-	}
+	// A workspace.json this build cannot read: the filter still offers every Track a record is on.
+	listed, _ := a.workspace.Tracks()
+	tracks := tracker.Tracks(apps, listed)
 	chosen := q.Get(paramTrack)
-	if !slices.ContainsFunc(options, func(o choice) bool { return o.Value == chosen }) {
+	on := apps
+	if slices.Contains(tracks, chosen) {
+		on = slices.DeleteFunc(slices.Clone(apps), func(x store.Application) bool { return x.Track != chosen })
+	} else {
 		chosen = ""
 	}
-	on := statsApplications(apps, chosen)
-	days := a.followUpPeriod()
-	report := reporting.Build(on, now, days)
-	summary := reporting.SummariseWeeks(report.Weeks)
 
-	view := statsView{
-		Track:        selectBox{ID: paramTrack, Name: paramTrack, Label: wordTrack, Options: options, Selected: chosen, Bare: true},
-		TrackName:    chosen,
-		AddHref:      a.path(addPath),
-		Empty:        report.Counted == 0,
-		EmptyText:    statsEmptyText(chosen),
-		Report:       report,
-		ReportHref:   a.statsReportHref(chosen),
-		FollowUpDays: days,
-		Funnel:       statsFunnel(report),
-		Weeks:        statsWeeks(report, summary),
-		WeekSummary:  summary,
-		ByTrack:      chosen == "",
-		Closure:      statsClosureOf(report),
-		Insights:     a.statsInsights(on),
-		Now:          a.statsNow(apps, on),
-		Unreadable:   statsUnreadable(report.Malformed),
+	box := selectBox{ID: paramTrack, Name: paramTrack, Label: wordTrack, Options: []choice{{Label: wordAllTracks}}, Selected: chosen, Bare: true}
+	for _, track := range tracks {
+		box.Options = append(box.Options, choice{Value: track, Label: tracker.TrackLabel(track)})
 	}
-	view.TrackRows, view.IdleTracks = statsTrackRows(report, tracks)
-	if n := len(report.Weeks); n > 0 {
-		view.ThisWeek = report.Weeks[n-1].Count
+	d := statsDrawing{app: a, track: chosen, days: a.followUpPeriod(), apps: on}
+	d.report = reporting.Build(on, a.clock(), d.days)
+	view := statsView{Track: &box, ReportHref: a.path(statsScreen.Path), Statement: d.statement()}
+	if chosen != "" {
+		view.ReportHref += "?" + url.Values{paramTrack: {chosen}}.Encode()
+	}
+	if d.report.Malformed > 0 {
+		view.Unread = &link{Label: counted(d.report.Malformed, "record", "records") + " can’t be read, so " + isAre(d.report.Malformed, "it is", "they are") + " not counted.", Href: a.path(unreadablePath)}
+	}
+	// With nothing old enough to judge, one honest sentence and no empty charts.
+	if d.report.Response.Applied == 0 {
+		return view
+	}
+	view.Parts = append(view.Parts, d.weeks())
+	if chosen == "" && len(tracks) > 1 {
+		view.Parts = append(view.Parts, d.byTrack(tracks))
+	}
+	view.Parts = append(view.Parts, d.howFar())
+	if d.report.Closed > 0 {
+		view.Parts = append(view.Parts, d.ended())
+	}
+	if gaps := a.workspace.CommonGaps(on); len(gaps) > 0 {
+		view.Parts = append(view.Parts, d.gaps(gaps[:min(len(gaps), topGaps)]))
 	}
 	return view
 }
 
-// statsReportHref is the address the report re-fetches itself from, keeping the Track
-// filter: live refresh asks for the same page and takes #stats-report out of it.
-func (a *app) statsReportHref(chosen string) string {
-	href := a.path(statsScreen.Path)
-	if chosen != "" {
-		href += "?track=" + url.QueryEscape(chosen)
-	}
-	return href
+// statsDrawing words one report.
+type statsDrawing struct {
+	app    *app
+	track  string
+	days   int
+	apps   []store.Application
+	report reporting.StatsReport
 }
 
-// statsApplications is the Applications one Track filter covers, malformed ones included
-// so reporting can say how many it left out. chosen is "" on All.
-func statsApplications(apps []store.Application, chosen string) []store.Application {
-	if chosen == "" {
-		return apps
+// list is All applications, narrowed to what a figure counted.
+func (d statsDrawing) list(view string, asks map[string]string) string {
+	st := listState{view: view, asks: asks}
+	if d.track != "" {
+		st.track = trackPrefix + d.track
 	}
-	var out []store.Application
-	for _, x := range apps {
-		if x.Track == chosen {
-			out = append(out, x)
+	return d.app.address(allScreen, st)
+}
+
+func (d statsDrawing) statement() []phrase {
+	r := d.report.Response
+	switch {
+	case r.Applied == 0 && r.TooNew == 0:
+		return []phrase{words(fmt.Sprintf("Nothing has been sent yet. This page starts %d days after your first application.", d.days))}
+	case r.Applied == 0:
+		return []phrase{words(counted(r.TooNew, "application is", "applications are") + fmt.Sprintf(" too recent to judge. One counts %d days after you send it.", d.days))}
+	}
+	var out []phrase
+	if r.Applied == 1 {
+		did := "has not led"
+		if r.Reached > 0 {
+			did = "led"
 		}
+		out = []phrase{words("The one application old enough to count " + did + " to an interview or offer.")}
+	} else {
+		out = []phrase{{Text: fmt.Sprintf("%d of %d", r.Reached, r.Applied), Strong: true}, words(fmt.Sprintf(" applications led to an interview or offer (%d%%).", r.Rate))}
+	}
+	if r.TooNew > 0 {
+		out = append(out, words(" "+counted(r.TooNew, "more is", "more are")+" too recent to count."))
 	}
 	return out
 }
 
-// statsEmptyText is what the page says when there is nothing to report on.
-func statsEmptyText(chosen string) string {
-	if chosen != "" {
-		return "No Applications in " + tracker.TrackLabel(chosen)
+func isAre(n int, one, many string) string {
+	if n == 1 {
+		return one
 	}
-	return "No Applications yet"
+	return many
 }
 
-// statsFunnel is the ever-reached funnel: one rung per Status, its count and how many are
-// at it now, and a strip scaled to the busiest rung.
-func statsFunnel(report reporting.StatsReport) []statsRung {
-	most := 0
-	for _, step := range report.Funnel {
-		most = max(most, step.Count)
-	}
-	rungs := make([]statsRung, len(report.Funnel))
-	for i, step := range report.Funnel {
-		rungs[i] = statsRung{
-			Status:   step.Status,
-			Ever:     step.Count,
-			Now:      step.Current,
-			Segments: reportRow{Count: step.Count, Total: most}.Segments(),
-		}
-		if i > 0 {
-			rungs[i].Note = reporting.FunnelNote(step, report.Funnel[i-1].Status, i == 1)
+func (d statsDrawing) weeks() statsPart {
+	all := d.report.Weeks
+	last := len(all) - 1
+	peak, sent := 1, 0
+	for i, week := range all {
+		peak = max(peak, week.Count)
+		if i < last && i >= last-fullWeeks {
+			sent += week.Count
 		}
 	}
-	return rungs
-}
-
-// statsWeeks is the weekly chart: every week reporting drew, with its bar's height level.
-func statsWeeks(report reporting.StatsReport, summary reporting.WeeksSummary) []statsWeek {
-	weeks := make([]statsWeek, len(report.Weeks))
-	for i, week := range report.Weeks {
-		weeks[i] = statsWeek{Start: week.Start.Format("2 Jan"), Count: week.Count, Level: statsWeekLevel(week.Count, summary.Peak)}
+	chart := &statsChart{Tall: min(peak, chartTall)}
+	said := make([]string, 0, len(all))
+	for i, week := range all {
+		on := week.Start.Format("2 Jan")
+		said = append(said, on+" "+strconv.Itoa(week.Count))
+		w := statsWeek{Count: week.Count, Level: int(math.Ceil(float64(week.Count*chartLevels) / float64(peak))), Title: "Week of " + on + ": " + strconv.Itoa(week.Count) + " sent"}
+		switch {
+		case i == last:
+			w.Current, w.Day, w.Title = true, "This week", w.Title+" so far"
+		case i%2 == 0 && i < last-1:
+			w.Day, w.Half = on, i%dayEvery != 0
+		}
+		chart.Weeks = append(chart.Weeks, w)
 	}
-	return weeks
+	chart.Label = "Applications sent each week: " + strings.Join(said, ", ")
+	average := strings.TrimSuffix(fmt.Sprintf("%.1f", float64(sent)/fullWeeks), ".0")
+	return statsPart{ID: "weeks", Title: "Each week", Says: "You sent " + average + " a week over the last eight full weeks.", Weeks: chart}
 }
 
-// statsWeekLevel is one week's bar as a height: an empty week draws none, and a week with
-// any Applied is at least the lowest bar, so "some" never reads as none.
-func statsWeekLevel(count, peak int) int {
-	if count <= 0 || peak <= 0 {
-		return 0
+// byTrack compares the two Tracks that do best, and says when there is too little to go on.
+func (d statsDrawing) byTrack(order []string) statsPart {
+	rows := make([]reporting.TrackStats, 0, len(order))
+	for _, track := range order {
+		at := slices.IndexFunc(d.report.Tracks, func(t reporting.TrackStats) bool { return t.Track == track })
+		if at < 0 {
+			rows = append(rows, reporting.TrackStats{Track: track})
+			continue
+		}
+		rows = append(rows, d.report.Tracks[at])
 	}
-	level := int(math.Ceil(float64(count) * statsWeekLevels / float64(peak)))
-	return min(max(level, 1), statsWeekLevels)
-}
-
-// statsTrackRows is the By Track table: the Tracks with anything applied, busiest first
-// (reporting.OrderTracks), and one line naming the rest. The table is hidden on one Track.
-func statsTrackRows(report reporting.StatsReport, tracks []string) (rows []statsTrackRow, idleText string) {
-	sent, idle := reporting.OrderTracks(report.Tracks, tracks)
-	rows = make([]statsTrackRow, 0, len(sent))
-	for _, t := range sent {
-		row := statsTrackRow{Track: tracker.TrackLabel(t.Track), Applied: t.Applied, Judged: t.Judged, Responses: t.Responses, Rate: "—"}
+	table := &statsTable{Heads: []string{wordTrack, "Sent", "Counted", "Responses", "Rate"}}
+	var judged []reporting.TrackStats
+	var thin []string
+	for _, t := range rows {
+		rate := "–"
 		if t.OK {
-			row.Rate = fmt.Sprintf("%d%%", t.Rate)
+			rate = strconv.Itoa(t.Rate) + "%"
 		}
-		rows = append(rows, row)
+		table.Rows = append(table.Rows, statsRow{Name: tracker.TrackLabel(t.Track), Cells: figures(strconv.Itoa(t.Applied), strconv.Itoa(t.Judged), strconv.Itoa(t.Responses), rate)})
+		if t.Judged >= trackEnough {
+			judged = append(judged, t)
+		} else {
+			thin = append(thin, tracker.TrackLabel(t.Track))
+		}
 	}
-	if len(idle) == 0 {
-		return rows, ""
+	part := statsPart{ID: "tracks", Title: "By Track", More: "Show the figures", Table: table,
+		Note: fmt.Sprintf("Counted: sent at least %d days ago, or answered since.", d.days)}
+	if len(judged) < pair {
+		part.Says = "There are not yet two Tracks with enough sent applications to compare."
+		return part
 	}
-	names := make([]string, 0, len(idle))
-	for _, t := range idle {
-		names = append(names, tracker.TrackLabel(t.Track))
+	slices.SortStableFunc(judged, func(x, y reporting.TrackStats) int { return cmp.Compare(y.Rate, x.Rate) })
+	best, next := judged[0], judged[1]
+	of := func(t reporting.TrackStats) string {
+		return fmt.Sprintf("%d of %d (%d%%)", t.Responses, t.Judged, t.Rate)
 	}
-	return rows, "No Applications sent: " + strings.Join(names, ", ")
+	one, two := tracker.TrackLabel(best.Track), tracker.TrackLabel(next.Track)
+	if best.Rate-next.Rate < trackApart {
+		part.Says = one + " and " + two + " are too close to call. " + one + " led to an interview or offer in " + of(best) + ", " + two + " in " + of(next) + "."
+	} else {
+		part.Says = one + " is doing better: " + of(best) + " led to an interview or offer, against " + two + "’s " + of(next) + "."
+	}
+	if len(thin) > 0 {
+		part.Says += " " + strings.Join(thin, ", ") + isAre(len(thin), " has", " have") + " too few to compare."
+	}
+	return part
 }
 
-// statsClosureOf is the closure section from the report.
-func statsClosureOf(report reporting.StatsReport) statsClosure {
-	out := statsClosure{
-		Closed: report.Closed, Rejected: report.Rejected, Withdrawn: report.Withdrawn,
-		Dismissed: report.Dismissed, NoReason: report.Unrecorded,
-		None: report.Closed == 0 && report.Dismissed == 0, Recorded: len(report.DropOff) > 0,
-	}
-	for _, d := range report.DropOff {
-		// In words, lower case mid-line: "no response 4 · after screen 2 · no reason 1".
-		out.Reasons = append(out.Reasons, statsReason{Label: strings.ToLower(tracker.CloseReasonLabel(d.Reason)), Count: d.Count})
+func figures(text ...string) []link {
+	out := make([]link, 0, len(text))
+	for _, t := range text {
+		out = append(out, link{Label: t})
 	}
 	return out
 }
 
-// statsUnreadable names how many Applications reporting left out because they could not
-// be read, so the page's counts reconcile with the lists that show them as rows.
-func statsUnreadable(n int) string {
-	if n == 0 {
-		return ""
+func (d statsDrawing) howFar() statsPart {
+	ever := map[string]int{}
+	table := &statsTable{Heads: []string{wordStatus, "Ever reached", "There now"}}
+	for _, step := range d.report.Funnel {
+		ever[step.Status] = step.Count
+		now := link{Label: strconv.Itoa(step.Current)}
+		if step.Current > 0 {
+			now.Href = d.list("", map[string]string{tracker.AskStatus: step.Status})
+		}
+		table.Rows = append(table.Rows, statsRow{Name: step.Status, Cells: []link{{Label: strconv.Itoa(step.Count)}, now}})
 	}
-	return plural(n, "unreadable Application", "unreadable Applications") + ", listed as Can’t read"
-}
-
-// statsNow is what wants doing today, from internal/schedule: the counts as a statement,
-// each linking to the screen that lists it, and one row per item, linking to its
-// Application.
-func (a *app) statsNow(apps, on []store.Application) statsNow {
-	env, _ := a.env()
-	now := env.Now
-	due := schedule.NowFor(slices.DeleteFunc(slices.Clone(on), tracker.EndingFor(apps, now).Over), now, env.FollowUpDays, schedule.SoonDays)
-	// A follow-up is due here when Waiting to hear says so.
-	due.FollowUps = nil
-	for _, f := range a.today(apps, env).FollowUps {
-		if slices.ContainsFunc(on, func(x store.Application) bool { return x.Folder == f.App.Folder }) {
-			due.FollowUps = append(due.FollowUps, f.App)
+	says := "You saved " + numbered(d.report.Counted) + " and sent " + numbered(ever[store.StatusApplied]) + ". "
+	switch talked, offers := ever[store.StatusInterviewing], ever[store.StatusOffer]; {
+	case talked == 0:
+		says += "None has reached an interview yet."
+	case offers == 0:
+		says += "Of those, " + numbered(talked) + " reached an interview. No offers yet."
+	default:
+		says += "Of those, " + numbered(talked) + " reached an interview, and " + numbered(offers) + " had an offer."
+	}
+	letGo := 0
+	for _, x := range d.apps {
+		if x.Malformed == nil && x.Status == store.StatusDismissed && !x.Filtered() {
+			letGo++
 		}
 	}
-	var out statsNow
-	if n := len(due.FollowUps); n > 0 {
-		out.Phrases = append(out.Phrases, statsPhrase{
-			Text: fmt.Sprintf("%s on %s", plural(n, "follow-up due", "follow-ups due"), waitingScreen.Name),
-			Href: a.address(waitingScreen, listState{asks: map[string]string{tracker.AskSilent: tracker.AnswerDue}}),
-		})
+	if letGo > 0 {
+		says += " You let " + numbered(letGo) + " go before applying."
 	}
-	if n := len(due.NextSteps); n > 0 {
-		out.Phrases = append(out.Phrases, statsPhrase{
-			Text: fmt.Sprintf("%s within %d days on %s", plural(n, "next step", "next steps"), schedule.SoonDays, allScreen.Name),
-			Href: a.path(allScreen.Path),
-		})
-	}
-	if n := len(due.Closing); n > 0 {
-		out.Phrases = append(out.Phrases, statsPhrase{
-			Text: fmt.Sprintf("%d closing within %d days on %s", n, schedule.SoonDays, preparingScreen.Name),
-			Href: a.path(preparingScreen.Path),
-		})
-	}
-	for _, x := range due.FollowUps {
-		out.Rows = append(out.Rows, a.statsNowRow(x, labelChase))
-	}
-	for _, x := range due.NextSteps {
-		out.Rows = append(out.Rows, a.statsNowRow(x, statsNextStep(x.NextStep, now)))
-	}
-	for _, x := range due.Closing {
-		out.Rows = append(out.Rows, a.statsNowRow(x, "Closes "+statsDay(x.Closes, now)))
-	}
-	return out
+	return statsPart{ID: "far", Title: "How far", Says: says, More: "Show each step", Table: table}
 }
 
-// statsNowRow is one Now row: the Application as its link shows it, and what is due.
-func (a *app) statsNowRow(x store.Application, task string) statsNowRow {
-	return statsNowRow{Href: a.applicationHref(x), Company: x.CompanyLabel(), Title: x.Title, Task: task}
+func (d statsDrawing) ended() statsPart {
+	part := statsPart{ID: "ended", Title: "Why they ended", More: "Show every reason",
+		Link: &link{Label: "Read the closed ones", Href: d.list(toneClosed, nil)}}
+	for _, r := range d.report.DropOff {
+		part.Tally = append(part.Tally, statsTally{link{Label: tracker.CloseReasonLabel(r.Reason)}, r.Count})
+	}
+	recorded := len(part.Tally) > 0
+	none := d.report.Unrecorded
+	if !recorded {
+		none = d.report.Closed
+	}
+	if none > 0 {
+		part.Tally = append(part.Tally, statsTally{link{Label: "No reason recorded"}, none})
+	}
+	switch {
+	case d.report.Closed == 1 && recorded:
+		part.Says = "One has closed: " + lowerFirst(part.Tally[0].Label) + "."
+	case d.report.Closed == 1:
+		part.Says = "One has closed, with no reason recorded."
+	case !recorded:
+		part.Says = "So far " + numbered(d.report.Closed) + " have closed, with no reasons recorded."
+	case none > part.Tally[0].Count:
+		part.Says = "So far " + numbered(d.report.Closed) + " have closed. Most often, no reason is recorded."
+	default:
+		part.Says = "So far " + numbered(d.report.Closed) + " have closed. The most common reason was “" + lowerFirst(part.Tally[0].Label) + "”, " + times(part.Tally[0].Count) + "."
+	}
+	return part
 }
 
-// statsNextStep names a next step as its row shows it: what the Owner does next, then when
-// ("Phone screen · 3 Dec · 10am").
-func statsNextStep(ns *store.NextStep, now time.Time) string {
-	what := nextStepName
-	if ns != nil && ns.What != "" {
-		what = ns.What
+func times(n int) string {
+	if n == 1 {
+		return "once"
 	}
-	if ns == nil {
-		return what
-	}
-	when := statsDay(ns.Day(), now)
-	if at := ns.Time(); at != "" {
-		when += " · " + at
-	}
-	return what + " · " + when
+	return numbered(n) + " times"
 }
 
-// statsDay is a date-only field as the page shows it ("3 Dec"), in the Owner's zone.
-func statsDay(date string, now time.Time) string {
-	day, ok := store.LocalDay(date, now.Location())
-	if !ok {
-		return date
-	}
-	return day.Format("2 Jan")
-}
-
-// statsInsights is the gaps fit.md names most, with how many Applications name each and
-// how many not Dismissed it would unlock, read via store's CommonGaps rule.
-func (a *app) statsInsights(apps []store.Application) []statsInsight {
-	gaps := a.workspace.CommonGaps(apps)
-	if len(gaps) > statsTopGaps {
-		gaps = gaps[:statsTopGaps]
-	}
-	out := make([]statsInsight, 0, len(gaps))
+func (d statsDrawing) gaps(gaps []store.GapCount) statsPart {
+	part := statsPart{ID: "gaps", Title: wordGaps, More: "Show the others"}
 	for _, g := range gaps {
-		out = append(out, statsInsight{Name: g.Name, Count: g.Count, Unlocks: plural(g.Unlocks, "Application", "Applications")})
+		part.Tally = append(part.Tally, statsTally{link{Label: upperFirst(g.Name), Href: d.list("", map[string]string{askGap: g.Name})}, g.Count})
 	}
-	return out
+	part.Says = part.Tally[0].Label + " came up most: " + numbered(gaps[0].Count) + " ads asked for it, and your Profile does not cover it."
+	if gaps[0].Count == 1 {
+		part.Says = part.Tally[0].Label + " came up once. Your Profile does not cover it."
+	}
+	return part
 }

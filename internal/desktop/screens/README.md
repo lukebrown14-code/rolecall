@@ -23,7 +23,8 @@ prototype in `design/approved/daybook/`. The prototype is a picture to match, no
 | `templates/application/` | Edit, Change Status and file dialogs |
 | `templates/profile-page/` | Selected part and its editor, boxes for jobs, projects and courses, CV, history and setup |
 | `templates/settings/` | Settings and their controls, dialogs, backup, restore and export |
-| `templates/stats/` | Report sections |
+| `templates/stats.html` | How it's going |
+| `templates/compare.html` | Live Applications side by side |
 | `static/app.css` | Tokens (a checked copy of the design's), the old names still in use, then every shared style |
 | `static/fonts/` | Literata and Schibsted Grotesk, with their licences |
 | `static/shell.js` | The only shell script: dialog, drafts, fields that save in place, errors |
@@ -91,7 +92,7 @@ place, ticked, with its own Undo, until the Owner opens Today again (`todayVisit
 
 **Desk** (`desk.html`). Define `desk`: a `.desk` holding a directory and a `.desk-sheet`, and
 optionally `desk-actions`. `desk-nav` draws a directory with values that folds into a menu in a
-narrow window. Stats defines `content` with `.scroll > .workspace`.
+narrow window. How it's going defines `content` with `.scroll > .review`.
 
 Settings and Profile share `static/screens/controls.css` and `templates/settings/controls.html`.
 Profile keeps Refresh, in `desk-actions`: `{{template "rescan" .Screen.Rescan}}`.

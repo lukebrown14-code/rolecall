@@ -18,7 +18,7 @@ exercise the whole flow.
 | What an AI client may change | [Guardrail checks](mcp/guardrails.go) and [asking the Owner](mcp/approvals.go) | [What the Owner reads](mcp/prompts.go), [the check before asking](store/rehearse.go), [the modes](store/guardrails.go), [Settings page](desktop/screens/settings_guardrails.go) with its [loosening warning and Set all](desktop/screens/settings_guardrails_warning.go) and [what each tool may write](mcp/permissions.go) |
 | PDF output | [Document pipeline](documents/pipeline.go) | [Templates](../plugin/templates/) and [build tests](documents/tests/) |
 | Job search and ad collection | [Sweep](sweep/run.go) | [Sources](sweep/sources.go) and [search settings](desktop/screens/settings_search.go) |
-| Follow-ups and deadlines | [Scheduling](schedule/) | [Today](tracker/today.go) and [Stats](reporting/report.go) |
+| Follow-ups and deadlines | [Scheduling](schedule/) | [Today](tracker/today.go) and [How it's going](reporting/report.go) |
 | Replacing or deleting a file safely | [Confirmed copies](store/replace.go) | [Another program's save at the same moment](store/outside_save.go) |
 | Workspace creation, migration or backup | [Setup](store/workspace_init.go), [migration](store/cutover.go) and [backup](store/backup.go) | [Recovery screen](desktop/screens/recovery.go) |
 | What happens when another program replaces the database or old records | [Database](store/database_file.go) and [old records](store/old_records.go) | [Notices](desktop/screens/templates/shared/replaced-files.html) |

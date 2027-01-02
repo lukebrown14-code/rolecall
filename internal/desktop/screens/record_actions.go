@@ -106,6 +106,10 @@ func (d recordDrawing) headActions() (actions, menu []todayAction) {
 		answer := d.dialog("reply-record", "Record your reply", "Record your reply to "+who, movePath, fieldOpened, modeReply)
 		answer.Primary = reply != nil
 		actions = append(actions, answer)
+		if d.compare != nil {
+			d.compare.Quiet = true
+			actions = append(actions, *d.compare)
+		}
 		if reply != nil && !d.frozen {
 			menu = append(menu, d.dialog("redate-record", "Change the reply date…", "Change the reply date for "+who, recordWhenPath, paramFor, forReply))
 		}

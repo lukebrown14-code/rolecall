@@ -67,7 +67,7 @@ const (
 
 var (
 	comingCols    = []string{tracker.ColNext, tracker.ColRole, tracker.ColStatus, colWhat, tracker.ColPay, tracker.ColFit, tracker.ColInterest}
-	menuAsks      = []string{tracker.AskFit, tracker.AskInterest, tracker.AskPay, tracker.AskArrangement, tracker.AskCloses, tracker.AskSource}
+	menuAsks      = []string{tracker.AskFit, tracker.AskInterest, tracker.AskPay, tracker.AskArrangement, tracker.AskCloses, tracker.AskSource, askGap}
 	preparingRows = register{place: tracker.PlacePreparing, class: keyPreparing, placeholder: findAnything, ticks: true, sort: tracker.ColCloses,
 		cols: []string{tracker.ColCloses, tracker.ColRole, tracker.ColStatus, colResume, colCover, colDo}}
 	waitingRows = register{place: tracker.PlaceWaiting, class: "waiting", placeholder: findAnything, ticks: true, sort: tracker.ColFollow,
@@ -137,7 +137,11 @@ var questions = map[string]question{
 	tracker.AskCloses: {"Closing date", []choice{{Label: "Any closing date"}, {Value: tracker.AnswerWeek, Label: "Within a week"},
 		{Value: tracker.AnswerAhead, Label: "Still ahead"}, {Value: tracker.AnswerGone, Label: "Passed"}, {Value: tracker.AnswerNone, Label: noDate}}},
 	tracker.AskSource: {"Found on", []choice{{Label: "Anywhere"}, {Value: tracker.AnswerNone, Label: notRecorded}}},
+	askGap:            {"Gap", []choice{{Label: "Any gap"}}},
 }
+
+// askGap keeps the records whose fit.md names a gap. internal/store reads it, not internal/tracker.
+const askGap = "gap"
 
 // readState reads what only a list of work has from an address, keeping what the list offers.
 func (g *register) readState(st *listState, q url.Values) {
@@ -152,8 +156,8 @@ func (g *register) readState(st *listState, q url.Values) {
 	}
 	for _, ask := range g.asks {
 		want := q.Get(ask)
-		// A source is the Owner's own word; it is only ever compared.
-		known := ask == tracker.AskSource || slices.ContainsFunc(g.question(ask).choices, func(c choice) bool { return c.Value == want })
+		// A source or a gap is a word from the records; it is only ever compared.
+		known := ask == tracker.AskSource || ask == askGap || slices.ContainsFunc(g.question(ask).choices, func(c choice) bool { return c.Value == want })
 		if want != "" && known {
 			if st.asks == nil {
 				st.asks = map[string]string{}
@@ -201,8 +205,8 @@ type registerPage struct {
 	View, Sort         string // as the filter form carries them
 	Sentence           []phrase
 	Tabs               []registerTab
-	Round              *todayAction
-	Unread             *link // how many records cannot be read, and the page that names them
+	Aside              *todayAction // beside the title
+	Unread             *link        // how many records cannot be read, and the page that names them
 
 	Search  searchField
 	Selects []selectBox
@@ -390,7 +394,7 @@ func textOf(passages []tracker.Passage) string {
 
 func (d *registerDrawing) answers(e tracker.Entry) bool {
 	for ask, want := range d.state.asks {
-		if !e.Answers(ask, want, d.env, d.ws.payFX) {
+		if ask == askGap && !slices.Contains(d.app.workspace.GapsOf(e.App), want) || !e.Answers(ask, want, d.env, d.ws.payFX) {
 			return false
 		}
 	}
@@ -496,7 +500,10 @@ func (d *registerDrawing) page(tracks []string, pages int) *registerPage {
 	}
 	due := d.due()
 	if d.reg.place == tracker.PlaceWaiting && due > 1 {
-		p.Round = &todayAction{ID: "round", Label: "Go through the " + strconv.Itoa(due) + " due", Name: "Go through the " + strconv.Itoa(due) + " follow-ups due", Get: a.path(roundPath)}
+		p.Aside = &todayAction{ID: "round", Label: "Go through the " + strconv.Itoa(due) + " due", Name: "Go through the " + strconv.Itoa(due) + " follow-ups due", Get: a.path(roundPath)}
+	}
+	if d.reg.place == tracker.PlaceTalking {
+		p.Aside = a.compareLink(appsOf(d.entries))
 	}
 	d.toolbar(p, tracks)
 	p.Count = plural(d.still(d.all), d.reg.noun(), d.reg.noun()+"s")
@@ -591,12 +598,18 @@ func (d *registerDrawing) toolbar(p *registerPage, tracks []string) {
 	ask := func(key string) selectBox {
 		q := d.reg.question(key)
 		box := selectBox{ID: "ask-" + key, Name: key, Label: q.label, Selected: d.state.asks[key], Options: q.choices}
-		if key == tracker.AskSource {
+		switch key {
+		case tracker.AskSource:
 			box.Options = d.sources(box)
+		case askGap:
+			box.Options = append(box.Options[:1:1], choice{Value: box.Selected, Label: upperFirst(box.Selected)})
 		}
 		return box
 	}
 	for _, key := range d.reg.asks {
+		if key == askGap && d.state.asks[key] == "" {
+			continue // asked from How it's going, and then shown here so that it can be taken off
+		}
 		if d.reg.decide && key == tracker.AskCloses {
 			p.Week = &toggle{On: d.state.asks[key] != ""}
 			continue

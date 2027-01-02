@@ -159,12 +159,24 @@ func adOpening(text string) (about string, duties []string) {
 
 // points is each line of a text as a point of its own, at most limit of them.
 func points(text string, limit int) []string {
+	const wrapped = 60 // a line this long goes on in the next
 	var out []string
+	before := 0
 	for _, line := range strings.Split(text, "\n") {
-		if line = strings.TrimSpace(line); line == "" || strings.HasPrefix(line, "#") || len(out) == limit {
-			continue
+		on := before >= wrapped && !listPoint.MatchString(line)
+		line = strings.TrimSpace(line)
+		before = len(line)
+		switch {
+		case line == "":
+		case strings.HasPrefix(line, "#"):
+			before = 0
+		case on && len(out) > 0:
+			out[len(out)-1] += " " + plainLine(line)
+		case len(out) == limit:
+			return out
+		default:
+			out = append(out, plainLine(line))
 		}
-		out = append(out, plainLine(line))
 	}
 	return out
 }

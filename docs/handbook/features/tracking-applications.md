@@ -14,7 +14,7 @@ Rolecall organises every saved role from first discovery to final outcome across
 | **All applications** | Every Application across Tracks in one table, with a **Closed** tab (`Rejected`, `Withdrawn`) |
 | **Search** | Search every Application, open and closed: names, people, notes, interviews, gaps, places and ads. Also finds pages of Profile and Settings |
 | **Profile** | Your Contact table, structured Experience/Projects/Education entries, writing rules, and CVs |
-| **Stats** | Historical funnel vs current counts, response rate, 12-week volume, per-Track breakdown, close reasons, and Profile gaps |
+| **How it's going** | What your applications led to, in sentences: each week, by Track, how far they got, why they ended, and the gaps ads name most |
 | **Settings** | Search preferences, job boards, listing limits, Tracks, document limits, and AI guardrails; plus appearance, reminders, folders, and backup/export |
 | **Help** | Glossary terms and status glyphs used across the app |
 
@@ -35,7 +35,7 @@ flowchart TD
 - **Add, edit, and move:** Choose **Add a Lead** (Title and Company required), or paste a job URL and select **Fetch the ad**. Each Application has a page with its dates, notes, Fit, ad, files and People. Its Status opens **Change Status**, which bulk selection also offers, and **Undo** reverses your last change.
 - **Long lists:** Each list shows 20 rows a page. Choose a column heading to sort. **Filters**, on All applications, narrows by Fit, Interest, pay and more. Ticks carry from page to page, so you can close or follow up on several at once.
 - **After you accept a job:** Rolecall stops asking about the rest. **Close the search** withdraws the other sent Applications and dismisses the unsent ones. One **Undo** puts them back.
-- **Sent earlier?** **Record as applied** has an optional **Sent on** day. Follow-ups and Stats count from it.
+- **Sent earlier?** **Record as applied** has an optional **Sent on** day. Follow-ups and How it's going count from it.
 - **Interviews:** An interview's page has a **Briefing**: when, where, who, your notes, questions to rehearse and what you sent. Afterwards, choose **Record how it went**.
 - **Mistakes:** In **Change Status**, choose **Put it back** when a Status was recorded by mistake. The history keeps both, and counts leave the mistake out.
 - **Live refresh:** Open views refresh automatically over Server-Sent Events whenever `rolecall mcp` or your Editor updates Workspace files.

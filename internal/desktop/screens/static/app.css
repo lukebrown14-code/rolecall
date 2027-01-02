@@ -1144,6 +1144,42 @@ main:focus {
 }
 
 /* Secondary workspaces: Stats, Profile and Settings use the whole width. */
+/* The margin: when or what on the left, a double line, and the rest on the right. */
+.led {
+  display: grid;
+  grid-template-columns: var(--when) minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: var(--gutter);
+  background:
+    linear-gradient(var(--margin-rule) 0 0) calc(var(--when) + .5rem) 0 / 1px 100% no-repeat,
+    linear-gradient(var(--margin-rule) 0 0) calc(var(--when) + .5rem + 4px) 0 / 1px 100% no-repeat;
+}
+
+.led > .when {
+  font: var(--type-section);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.led > .what {
+  min-width: 0;
+  padding-bottom: var(--s-6);
+}
+
+/* The way back, over a page's title. */
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: var(--control-s);
+  color: var(--act);
+  font: var(--type-label);
+  text-decoration: none;
+}
+
+.back:hover {
+  text-decoration: underline;
+}
+
 .scroll {
   flex: 1;
   min-width: 0;

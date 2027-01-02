@@ -256,7 +256,7 @@ func (d recordDrawing) ad(open bool) recordAd {
 
 // filePageNames are the Markdown files of an Application in words.
 var filePageNames = map[string]string{
-	fileJD: "The ad", fileFit: "How you fit", fileGaps: "Gaps", fileNotes: "Your notes",
+	fileJD: "The ad", fileFit: "How you fit", fileGaps: wordGaps, fileNotes: "Your notes",
 	fileResume: "Resume, working copy", fileLetter: "Cover letter, working copy",
 	fileFollowUp: "Follow-up, draft", filePrep: "Interview preparation", fileAnswers: "Answers",
 }

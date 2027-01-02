@@ -289,8 +289,8 @@ func TestRecordOffersItsActions(t *testing.T) {
 		{"late", "dismiss-record* date-record edit-record", "add-event record-move"},
 		{"due", "also-record* talk-record edit-record", "date-follow-SWE/due quiet-follow-SWE/due no-record add-event record-move"},
 		{"chased", "also-record talk-record edit-record", "date-follow-SWE/chased quiet-follow-SWE/chased no-record add-event record-move"},
-		{"offer", "do-record* reply-record edit-record", "no-record add-event record-move"},
-		{"answer", "reply-record* edit-record", "redate-record no-record add-event record-move"},
+		{"offer", "do-record* reply-record compare edit-record", "no-record add-event record-move"},
+		{"answer", "reply-record* compare edit-record", "redate-record no-record add-event record-move"},
 		{"closed", "edit-record", "record-move"},
 		{"aside", "do-record* edit-record", "record-move"},
 	} {

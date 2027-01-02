@@ -61,7 +61,7 @@ TMPDIR="$TMPDIR_CHECK" /tmp/rolecall --dir "$WS"
   - Confirm `class: dev.rolecall.Rolecall` (matching `dev.rolecall.Rolecall.desktop` for
     Linux packaging in #384).
 - [ ] **Every screen and navigation**
-  - Switch across Today, Leads, Preparing, Waiting to hear, Interviews & offers, All applications, Search, Profile, Stats, Settings, and Help.
+  - Switch across Today, Leads, Preparing, Waiting to hear, Interviews & offers, All applications, Search, How it's going, Profile, Settings, and Help.
   - Open an Application detail screen and switch tabs (Overview, Description, Fit, Gaps, Notes,
     Activity, Interviews).
 - [ ] **AI guardrails warning**
@@ -150,7 +150,7 @@ TMPDIR="$TMPDIR_CHECK" /tmp/rolecall --dir "$WS"
     Cmd+Z (and Shift+Cmd+Z) all work.
   - Cmd+M minimises the window and Cmd+H hides the app.
 - [ ] **Every screen and navigation**
-  - Switch across Today, Leads, Preparing, Waiting to hear, Interviews & offers, All applications, Search, Profile, Stats, Settings, and Help.
+  - Switch across Today, Leads, Preparing, Waiting to hear, Interviews & offers, All applications, Search, How it's going, Profile, Settings, and Help.
   - Open an Application detail screen and switch tabs (Overview, Description, Fit, Gaps, Notes,
     Activity, Interviews).
 - [ ] **AI guardrails warning**

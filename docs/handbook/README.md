@@ -61,6 +61,6 @@ docs/handbook/
 | How do the loopback security gate, SQLite locking, SSE live refresh, and PDF build gates fit together? | [Architecture overview](architecture/system-overview.md) |
 | What tables, files, and write permissions define a Workspace? | [Workspace schema](../reference/SCHEMA.md) |
 | Which MCP tools, resources, and guardrail rules does `rolecall mcp` expose? | [MCP server contract](../reference/mcp.md) |
-| How are screens, Stats calculations, and all 20 Plugin guides specified? | [Feature specification](../reference/spec.md) |
+| How are screens, the figures on How it's going, and all 20 Plugin guides specified? | [Feature specification](../reference/spec.md) |
 | Where does each feature live in the Go codebase, and how do I run checks or window smoke tests? | [Find code by feature](../../internal/README.md), [Contributing](../../CONTRIBUTING.md), [Coding standards](../reference/CODING_STANDARDS.md), and [Desktop smoke checklist](../reference/desktop-smoke-test.md) |
 | How do I report a security vulnerability? | [Security policy](../../SECURITY.md) |

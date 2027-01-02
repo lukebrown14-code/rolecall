@@ -292,35 +292,6 @@ func TestLiveRefreshKeepsTheRecordThatLeftTheList(t *testing.T) {
 	says(t, record, `data-rolecall-app="SWE/acme"`, "Now Applied", "1 of 2", `aria-label="Next: Beta Example"`)
 }
 
-// Stats links to /<screen>?app=<id>: each of those addresses shows that Application.
-func TestEveryStatsLinkOpensItsApplication(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	add := func(name, status string, lines ...string) {
-		write(t, filepath.Join(root, "jobs", "SWE", name, "meta.yml"), meta(name, status, lines...))
-	}
-	add("first", "Lead")
-	add("closing-lead", "Lead", "closes: 2026-11-03")
-	add("closing-draft", "Draft", "closes: 2026-11-04")
-	add("sent", "Applied")
-	add("booked-lead", "Lead", "next_step: {at: 2026-11-02, what: Call}")
-	add("interviewing", "Interviewing", "next_step: {at: 2026-11-05, what: Panel}")
-	s := startLists(t, root)
-
-	links := regexp.MustCompile(`<a class="now-row" href="([^"]*)"`).FindAllStringSubmatch(s.get("/stats", ""), -1)
-	if len(links) < 5 {
-		t.Fatalf("Stats links %d Applications, want every one that is due", len(links))
-	}
-	for _, m := range links {
-		target := strings.TrimPrefix(html.UnescapeString(m[1]), s.base)
-		id := parse(t, target).Query().Get("app")
-		page := s.get(target, "")
-		if !strings.Contains(page, `data-rolecall-app="`+id+`"`) {
-			t.Errorf("%s does not show %s", target, id)
-		}
-	}
-}
-
 // TestLeadsOmitOnlyRedundantAnnualPay pins that a yearly estimate shows only when it adds something.
 func TestLeadsOmitOnlyRedundantAnnualPay(t *testing.T) {
 	t.Parallel()

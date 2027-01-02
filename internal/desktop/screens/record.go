@@ -114,9 +114,11 @@ type recordDrawing struct {
 	dated   []tracker.Dated
 	// left is what accepting this job left open, and over reports that another job ended the
 	// search this one was part of.
-	left   leftOpen
-	over   bool
-	frozen bool // in the archive, or not imported: nothing but Status and Edit can change
+	left leftOpen
+	over bool
+	// compare puts an offer beside the other jobs still being talked about.
+	compare *todayAction
+	frozen  bool // in the archive, or not imported: nothing but Status and Edit can change
 }
 
 // recordPage draws the Application an address names, or says why it cannot. ids is the list it
@@ -140,7 +142,7 @@ func (a *app) recordPage(spec *listSpec, state listState, apps []store.Applicati
 		return p
 	}
 	d := recordDrawing{todayDrawing: todayDrawing{app: a, env: env, ws: ws}, r: r, id: state.app, who: cmp.Or(r.Company, name(state.app, r)), spec: spec, state: state,
-		frozen: !a.workspace.Imported() || a.workspace.ArchivedApplication(r.Folder)}
+		compare: a.compareLink(apps), frozen: !a.workspace.Imported() || a.workspace.ArchivedApplication(r.Folder)}
 	if a.workspace.Imported() {
 		d.events, _ = a.workspace.ApplicationEvents(d.id)
 	}
@@ -567,17 +569,31 @@ var offerNote = regexp.MustCompile(`(?i)offer[^\n]*?\$\s?(\d{2,3},\d{3})|\$\s?(\
 func (d recordDrawing) pay() recordPay {
 	r := d.r
 	p := recordPay{Offered: offerPay(r), Advertised: queuePay(r.AdFacts, d.ws)}
-	if r.Status != store.StatusOffer || p.Offered != "" || d.frozen {
+	if d.frozen {
 		return p
 	}
-	text, _ := d.app.readingText(r.Folder, fileNotes)
-	if found := offerNote.FindStringSubmatch(string(text)); found != nil {
-		figure := cmp.Or(found[1], found[2])
-		p.Said = "$" + figure + " in your note."
-		p.Found = &todayAction{ID: "use-offer", Label: "Record $" + figure, Name: "Record $" + figure + " as the offer", Post: d.app.path(offerPayPath),
-			Fields: []hiddenField{{Name: fieldApp, Value: d.id}, {Name: string(tracker.KeyOfferPay), Value: strings.ReplaceAll(figure, ",", "")}}}
+	if figure := d.app.offerInNote(r); figure != "" {
+		p.Said, p.Found = "$"+figure+" in your note.", d.app.recordOffer(d.id, figure, "use-offer")
 	}
 	return p
+}
+
+// offerInNote is the pay the notes speak of for an offer that has none recorded, or "".
+func (a *app) offerInNote(r store.Application) string {
+	if r.Status != store.StatusOffer || r.OfferPay != nil {
+		return ""
+	}
+	text, _ := a.readingText(r.Folder, fileNotes)
+	found := offerNote.FindStringSubmatch(string(text))
+	if found == nil {
+		return ""
+	}
+	return cmp.Or(found[1], found[2])
+}
+
+func (a *app) recordOffer(id, figure, button string) *todayAction {
+	return &todayAction{ID: button, Label: "Record $" + figure, Name: "Record $" + figure + " as the offer", Post: a.path(offerPayPath),
+		Fields: []hiddenField{{Name: fieldApp, Value: id}, {Name: string(tracker.KeyOfferPay), Value: strings.ReplaceAll(figure, ",", "")}}}
 }
 
 // The words a closed record and an offer share as a tone, a filter and a count.

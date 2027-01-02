@@ -62,20 +62,6 @@
   height: 1rem;
 }
 
-.back {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-height: var(--control-s);
-  color: var(--act);
-  font: var(--type-label);
-  text-decoration: none;
-}
-
-.back:hover {
-  text-decoration: underline;
-}
-
 .pager {
   display: flex;
   align-items: center;
@@ -812,26 +798,6 @@
 
 .brief .record-nav {
   margin-bottom: var(--s-4);
-}
-
-.led {
-  display: grid;
-  grid-template-columns: var(--when) minmax(0, 1fr);
-  align-items: baseline;
-  column-gap: var(--gutter);
-  background:
-    linear-gradient(var(--margin-rule) 0 0) calc(var(--when) + .5rem) 0 / 1px 100% no-repeat,
-    linear-gradient(var(--margin-rule) 0 0) calc(var(--when) + .5rem + 4px) 0 / 1px 100% no-repeat;
-}
-
-.led > .when {
-  font: var(--type-section);
-  font-variant-numeric: lining-nums tabular-nums;
-}
-
-.led > .what {
-  min-width: 0;
-  padding-bottom: var(--s-6);
 }
 
 .led.first .time {

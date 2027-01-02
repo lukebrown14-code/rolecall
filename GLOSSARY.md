@@ -43,7 +43,7 @@ _Avoid_: changelog, list of pull requests
 
 ### Screens
 
-The Desktop app's screens, as the spine down the left names them: Search, then Today, Leads, Preparing, Waiting to hear, Interviews & offers and All applications, then Stats, Profile, Settings and Help.
+The Desktop app's screens, as the spine down the left names them: Search, then Today, Leads, Preparing, Waiting to hear, Interviews & offers and All applications, then How it's going, Profile, Settings and Help.
 
 **Today**:
 The screen of what needs attention now: what is booked or closes, by day, with Follow-ups due, offers to answer and Leads to decide beside it. Its count is what is due today or late; Follow-ups are counted apart.
@@ -72,20 +72,24 @@ What the Owner can do after accepting a job: withdraw the other sent Application
 **Search**:
 The screen that looks through every Application, open and closed: names, people, notes, interviews, gaps, places and ads. It also finds pages of Profile and Settings.
 
-**Stats**, **Profile**, **Settings**:
-The report on every Application, the Owner's fact set, and the Owner's preferences.
+**How it's going**, **Profile**, **Settings**:
+What the record shows of the whole search, in sentences; the Owner's fact set; and the Owner's preferences.
+_Avoid_: Stats, dashboard (for How it's going)
+
+**Compare**:
+The page that puts Applications at Interviewing and Offer side by side, opened from Interviews & offers or from an offer.
 
 ### Status groups
 
 **Closed**:
-Rejected plus Withdrawn: a sent Application that ended. The Closed tab of All applications and Stats count the same two Statuses. Dismissed is never Closed.
+Rejected plus Withdrawn: a sent Application that ended. The Closed tab of All applications and How it's going count the same two Statuses. Dismissed is never Closed.
 _Avoid_: ended, over (for these)
 
 **Active**:
 Every readable Application that is not Closed, Dismissed or Filtered. The readiness share counts active Applications only.
 
 **Ever reached / currently at**:
-How a count reads a Status. The Stats funnel counts the Applications that ever reached a Status ("Ever reached each Status"); a tab or view counts the Applications at it now. So a funnel rung is never below its tab.
+How a count reads a Status. How it's going counts the Applications that ever reached a Status ("Ever reached"); a tab or view counts the Applications at it now. So the first is never below the second.
 
 ### Profile
 
@@ -201,19 +205,19 @@ _Avoid_: dupe
 The view of every Lead and Draft with a deadline still to come, soonest first: a closing date, or a Lead whose ad is within the expiry warning of the max posting age. Those whose closing date has passed follow, then the ones whose date was unclear.
 _Avoid_: due list
 
-**Insights**:
-The Stats panel that counts the gaps recorded across every Fit write-up, to show which skills would unlock the most roles.
-_Avoid_: analytics
+**Gap**:
+Something an ad asks for that the Profile does not cover, as a Fit write-up names it. How it's going counts them across every Application.
+_Avoid_: Insights, weakness
 
 **Follow-up due**:
 A sent Application (Applied or Interviewing) that has gone the follow-up period (`follow_up_days`, due on the day it ends) without a Status change or a recorded follow-up; a move undone within 15 minutes is no change. It is a reminder, not a Status. It clears when the Status changes or when the Owner records that they followed up, and comes back once the follow-up period passes again. A next step booked for today or later holds it until that day has passed.
 _Avoid_: stale, reminder
 
 **Next step**:
-What the Owner does next on an Application and when (`next_step`: a date, optionally a time, and a few words). Shown on Applied, Interviewing and Offer rows, in the detail and in Stats → Now. Not the card's `NEXT` row, which suggests the key to press.
+What the Owner does next on an Application and when (`next_step`: a date, optionally a time, and a few words). Shown on Applied, Interviewing and Offer rows and in the detail. Not the card's `NEXT` row, which suggests the key to press.
 
 **Close reason**:
-Why a Rejected or Withdrawn Application ended (`close_reason`), asked when it moves there and optional, and changed later from Edit. Stats counts Applications by it, as where they dropped off.
+Why a Rejected or Withdrawn Application ended (`close_reason`), asked when it moves there and optional, and changed later from Edit. How it's going counts Applications by it.
 
 **Response**:
 A sent Application that reached Interviewing or Offer. A rejection without an interview is not a Response. An Application at Interviewing, Offer, Rejected or Withdrawn was sent, whether or not its Applied was recorded. Response rate leaves out Applications sent within the follow-up period, because they are too new to judge. A move the Owner undid never happened.

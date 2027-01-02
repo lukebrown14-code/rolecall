@@ -110,36 +110,37 @@ rolecall/                                      <workspace>/  (private data)
   `~/.config/rolecall/config.toml` (`--dir` overrides `workspace`). Keys and behaviour are
   specified in [`SCHEMA.md`](SCHEMA.md#configtoml-machine-settings-outside-the-workspace).
 
-### Stats screen
+### How it's going
 
-Answers "how is my search going?", filtered by Track (`All` plus each registered Track
-and any off-list Track present in Applications). Counts come from `internal/reporting` and
-`internal/schedule` so the Desktop app and MCP server agree.
+Answers "how is my search going?" in sentences, with the figures folded behind each. Filtered by
+Track (`All` plus each registered Track and any off-list Track present in Applications). Every count
+comes from `internal/reporting`. Nothing is a score.
 
-Stats reads each Application's Status history in order (`approx` entries included;
-malformed Applications are left out of every figure and noted under Insights as unreadable). A
-move and an undo restoring the prior Status within 15 minutes (`reporting.UndoWindow`) cancel
-out. A later Status implies the ones it cannot happen without: Interviewing, Offer, Rejected and
-Withdrawn imply Applied, and Offer implies Interviewing. An empty log is Lead.
+It reads each Application's Status history in order (`approx` entries included; malformed
+Applications are left out of every figure, and the page says how many). A move and an undo restoring
+the prior Status within 15 minutes (`reporting.UndoWindow`) cancel out. A later Status implies the
+ones it cannot happen without: Interviewing, Offer, Rejected and Withdrawn imply Applied, and Offer
+implies Interviewing. An empty log is Lead.
 
-- **Now:** what wants doing today — follow-ups due, next steps within 7 days (on Applications
-  not Rejected, Withdrawn or Dismissed), and Leads/Drafts closing within 7 days — linking to the
-  views that list them. Hidden when nothing is due.
-- **Funnel:** Applications that ever reached each Status (Lead → Draft → Applied → Interviewing
-  → Offer), shown beside how many are at that Status now ("Ever reached each Status; views count
-  where they are now"). Lead and Draft are optional starts, so a rung can outgrow the one above;
-  `reporting.FunnelNote` explains how each rung arrived. Below the funnel: Closed (Rejected +
-  Withdrawn), Dismissed on its own (never counted as Closed), and Close reasons grouped by
-  frequency when any closed Application carries `close_reason`.
-- **Response rate:** Applications that reached Interviewing or Offer ÷ ever Applied, excluding
-  Applications sent within `follow_up_days` as too new to judge (`GLOSSARY.md` → Response).
-- **Applied per week:** last 12 Monday-start weeks in local time by logged Applied date,
-  including empty weeks, with this week's count, peak and 12-week average.
-- **By track:** per-Track Applied, Counted (Response denominator), Responses and Rate, busiest
-  Track first (ties in registered Track order, off-list Tracks after), plus a line naming Tracks
-  with nothing sent. Hidden when filtered to a single Track.
-- **Insights:** the top gaps named in `fit.md`'s `## Gaps` sections (`store.CommonGaps`), with
-  how many Applications name each and how many active roles it would unlock.
+- **The first line:** Applications that reached Interviewing or Offer ÷ ever Applied, excluding
+  Applications sent within `follow_up_days` as too new to judge (`GLOSSARY.md` → Response). With
+  none old enough, this line is all the page shows.
+- **Each week:** Applications sent in each of the last 12 Monday-start weeks, and the average of the
+  last eight full ones.
+- **By Track:** the two Tracks with the best Response rate, compared once each has five counted
+  Applications. Under ten points apart is too close to call. Left out on one Track.
+- **How far:** Applications that ever reached each Status beside how many are there now. Lead and
+  Draft are optional starts. A "there now" count opens the Applications it counted.
+- **Why they ended:** Closed (Rejected and Withdrawn) by `close_reason`, most frequent first.
+- **Gaps:** the gaps `fit.md` names most. Each opens the Applications that name it
+  (`/applications?gap=`).
+
+### Compare
+
+Puts the Applications at Offer and Interviewing side by side (`/compare`), in the order of their
+dates. Where an offer has a reply date, a line divides what the Owner will know before it from what
+comes after. Yearly pay in one currency is drawn on one scale, with the offer marked. `show=` names
+the chosen ones once `chosen=1` is set.
 
 ### Profile screen
 
