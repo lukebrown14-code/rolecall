@@ -19,7 +19,7 @@ const company = () => inPage('document.querySelector("#record-body h1")?.textCon
 
 // Opens a page afresh, with nothing typed in it.
 async function open(page) {
-  await inPage(`void (window.old = true, location.assign(${JSON.stringify(page)}))`);
+  await inPage(`void (window.rolecallUnsaved?.(true), window.old = true, location.assign(${JSON.stringify(page)}))`);
   await ready("!window.old && !!window.htmx", `${page} did not load`);
   // Chromium drops a click on a page that it has not drawn yet.
   await inPage("new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))");
@@ -303,7 +303,7 @@ async function aFetchedAdFillsOnlyWhatIsStillEmpty() {
 // Presses something that leaves what is typed. Rolecall must ask, and Keep editing must keep it.
 async function keepsAfterAsking(leave, kept, what) {
   const before = contents.getURL();
-  await click(leave);
+  await (typeof leave === "function" ? leave() : click(leave));
   await asks(`${what} dropped what was typed without asking`);
   await click('#leave [value="stay"]');
   await delay(200);
@@ -518,6 +518,101 @@ async function aLinkInADialogAsksFirst() {
   await ready('!document.getElementById("dialog").open && location.search.includes("kestrel")', "Discard did not open the saved Application");
 }
 
+// The mouse's own Back and Forward buttons. Electron can send only the other three.
+async function mouse(button) {
+  const cdp = contents.debugger;
+  if (!cdp.isAttached()) cdp.attach();
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await cdp.sendCommand("Input.dispatchMouseEvent", { type, button, x: 640, y: 420, clickCount: 1 });
+  }
+}
+
+// F3
+async function goingBackAsksFirst() {
+  const title = '#application-events > details [name="title"]';
+  const half = { [title]: "Half an event" };
+  const addEvent = async () => {
+    await click("#application-events > details > summary");
+    await type(title, "Half an event");
+  };
+  const overview = 'document.querySelector("#tab-overview")?.getAttribute("aria-pressed") === "true"';
+  await open("leads");
+  await click("#rows .queue-row:not([aria-current])"); // Chromium goes back only to a page that was used
+  await delay(500);
+  await open(address("submitted", "SWE/mallee-robotics-software-engineer-fleet-tools-2026-11-03"));
+  await click("#tab-interviews");
+  await ready(`!!document.querySelector(${JSON.stringify(title)})`, "Interviews did not open");
+
+  // Nothing typed, nothing asked. This Back stays within the page.
+  await mouse("back");
+  await ready(overview, "Back did not open Overview with nothing typed");
+  await click("#tab-interviews");
+  await ready(`!!document.querySelector(${JSON.stringify(title)})`, "Interviews did not open again");
+  await addEvent();
+  await keepsAfterAsking(() => mouse("back"), half, "Back to another tab");
+  await keepsAfterAsking(() => contents.reload(), half, "A reload");
+  await mouse("forward"); // there is nowhere to go
+  await delay(300);
+  assert.ok(!await asked(), "Forward asked, with nowhere to go");
+  await mouse("back");
+  await asks("The second time, nothing was asked");
+  await click('#leave [value="leave"]');
+  await ready(overview, "Discard did not go back to Overview");
+
+  // To another page.
+  await open("leads");
+  await click("#rows .queue-row:not([aria-current])");
+  await delay(500);
+  await open(address("submitted", "SWE/mallee-robotics-software-engineer-fleet-tools-2026-11-03", "interviews"));
+  await addEvent();
+  await keepsAfterAsking(() => mouse("back"), half, "Back to another page");
+  await mouse("back");
+  await asks("The second time, nothing was asked");
+  await click('#leave [value="leave"]');
+  await ready('location.pathname.endsWith("/leads")', "Discard did not go back to Leads");
+}
+
+// F3
+async function switchingTheWorkspaceAsksFirst() {
+  const other = path.join(__dirname, "..", "tasks-workspace-other");
+  cpSync(path.join(__dirname, "..", "untouched"), other, { recursive: true });
+  const editor = "#config-editor-value";
+  const switchButton = '[hx-post$="/settings/workspace/switch"] button';
+  const { showOpenDialog, showMessageBox } = dialog;
+  let picks = 0;
+  const questions = [];
+  dialog.showOpenDialog = async () => {
+    picks++;
+    // Something is typed after all, before the page goes.
+    await contents.insertText("z");
+    return { canceled: false, filePaths: [other] };
+  };
+  dialog.showMessageBox = async (_window, options) => {
+    questions.push(options);
+    return { response: options.buttons.indexOf("Reload Workspace") };
+  };
+  try {
+    await open("settings?page=folders-and-editor");
+    await type(editor, "x");
+    await keepsAfterAsking(switchButton, { [editor]: await valueOf(editor) }, "Switch Workspace");
+    assert.equal(picks, 0, "The folder picker opened before the answer");
+    await click(switchButton);
+    await asks("The second time, nothing was asked");
+    await inPage(`void (window.old = true, document.getElementById("leave").addEventListener("close",
+      () => setTimeout(() => document.querySelector("${editor}").focus())))`);
+    await click('#leave [value="leave"]');
+    await until(() => questions.length, "What was typed since was dropped without asking");
+    assert.match(questions[0].detail, /typed on this page has not been saved/);
+    assert.deepEqual([questions[0].buttons[0], questions[0].defaultId], ["Keep this page", 0]);
+    await ready("!window.old && !!window.htmx", "The other Workspace did not load");
+    await ready(`document.body.textContent.includes(${JSON.stringify(other)})`, "The other Workspace did not open");
+    assert.equal(picks, 1);
+    assert.equal(questions.length, 1, "The reload asked again");
+  } finally {
+    Object.assign(dialog, { showOpenDialog, showMessageBox });
+  }
+}
+
 async function test(window) {
   contents = window.webContents;
   await ready('document.querySelector("h1")?.textContent.trim() === "Today"', "Today did not load");
@@ -528,7 +623,7 @@ async function test(window) {
     aFormSentBeforeItIsReadyIsSentOnce, aDoubleClickChangesOneApplication,
     aFetchedAdFillsOnlyWhatIsStillEmpty, interviewTextIsNotDroppedWithoutAsking,
     aTabWaitsForAnEventBeingSaved, profileTextIsNotDroppedWithoutAsking,
-    aLinkInADialogAsksFirst]) {
+    aLinkInADialogAsksFirst, goingBackAsksFirst, switchingTheWorkspaceAsksFirst]) {
     if (only && !task.name.match(only)) continue;
     try {
       await task();

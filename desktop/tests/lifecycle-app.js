@@ -329,7 +329,12 @@ const commands = {
   },
   send: (window) => inPage(window, "XMLHttpRequest.prototype.send = window.reallySend; void window.heldBack.forEach((send) => send())"),
   prepare: (window) => open(window, track),
-  submitPrepared: (window) => inPage(window, track.send),
+  prepareInterest: (window) => open(window, interest),
+  // From here on the Owner picks the second button of each message.
+  answerSecond: () => void (process.env.ROLECALL_TEST_ANSWER = "1"),
+  // The page's own question, before a link leaves typed text.
+  asksToLeave: (window) => inPage(window, 'document.getElementById("leave").open'),
+  discard: (window) => inPage(window, `void document.querySelector('#leave [value="leave"]').click()`),
   submitAndClose: (window) => submitAndClose(window, track),
   uploadAndClose: (window) => submitAndClose(window, upload),
   // The Owner goes to another screen, or loads this one again.

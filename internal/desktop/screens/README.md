@@ -124,7 +124,7 @@ What `shell.js` does for these forms:
 | `data-list-box` | Holds a `data-list`, a `template` for a new item, and `data-list-add`, `-up` and `-remove` buttons. Nothing is saved until Save |
 | `data-settled` | Waits until the box has no other unsaved text. `rename`: only when the name changes |
 | `data-once` | A `details` that folds away once its form is saved or cancelled |
-| `data-abandon` | A link that may leave unsaved text behind |
+| `data-abandon` | A link that may leave its own form's unsaved text behind |
 | `data-leaves` | A button that redraws the page without the other forms' text, so it asks first as a link does |
 | `data-carry-fields` | A form drawn afresh by each answer. Only its changed fields are carried across, by their `id` |
 | `data-field` | On a refusal: the one field at fault |
@@ -242,6 +242,8 @@ Give an element an `hx-get`, `hx-trigger="rolecall:refresh"` and one of:
   `event-form-12`, and a `data-draft` mark when a refusal draws it again. Then another row, tab
   or page asks first (`#leave`), and an answer that redraws the record carries the form across.
   If the answer brings another record, the one with the text stays.
+- The same forms are asked about when the page or the window goes. `unsaved()` in `shell.js` is the
+  one list of them. A field drawn with `aria-invalid="true"` in a dialog counts as unsaved.
 - Give a `details` element an `id`, and it stays open across swaps.
 
 ## Security rules

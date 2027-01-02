@@ -84,8 +84,9 @@ const watchPage = `(() => {
     if (requestConfig.verb !== "get") stay();
   });
   window.addEventListener("beforeunload", (event) => {
-    leaving = !saving();
-    if (!leaving) event.preventDefault();
+    const held = saving();
+    leaving = !held && !event.defaultPrevented; // the page may have unsaved text to ask about
+    if (held) event.preventDefault();
   });
 })()`;
 
@@ -127,7 +128,10 @@ function guardSaves(window, origin) {
   let agreed = false; // the page's answer may close the window: nothing was held up since it was asked
   let held = false; // a close was held up, so the next one asks the Owner
   let failed = false;
+  let silent = false; // the page did not answer the last check
+  let sessionEnding = false; // nobody may be there to answer a question about typed text
   let answered; // closes the question
+  let textAnswered; // closes the one about typed text
   let question;
 
   // A second window would need these registered once and routed by webContentsId: a session keeps one of each.
@@ -176,12 +180,12 @@ function guardSaves(window, origin) {
   const countsAsSave = (request) => !request.picking && Date.now() >= request.from;
   const seen = () => requests.values().some(countsAsSave);
   // If the next page takes this one's place it is asked instead.
-  async function askPage(closing) {
+  async function askPage(script) {
     let ask;
     const answer = new Promise((resolve) => {
       ask = async () => {
         try {
-          resolve(await contents.mainFrame.executeJavaScript(`Boolean(window.rolecallSaving?.(${closing}, ${JSON.stringify(pickerPaths())}))`));
+          resolve(await contents.mainFrame.executeJavaScript(script()));
         } catch { /* An error is no answer. If the page has crashed, Electron will hear of it. */ }
       };
     });
@@ -193,18 +197,23 @@ function guardSaves(window, origin) {
       contents.off("dom-ready", ask);
     }
   }
+  const askSaving = (closing) => askPage(() =>
+    `Boolean(window.rolecallSaving?.(${closing}, ${JSON.stringify(pickerPaths())}))`);
+  // Whether the page holds typed text that is not saved. Discard drops that text first.
+  const unsavedText = (discard = false) => askPage(() => `Boolean(window.rolecallUnsaved?.(${discard}))`);
   // A page that has not answered in time counts as having no save that Electron has not seen.
   async function unansweredSave(closing) {
     const start = Date.now();
     for (;;) {
       if (closing && seen()) return true;
       const last = Date.now() - start >= slowRead; // before asking, so that a read that old has counted
-      const answer = await askPage(closing);
+      const answer = await askSaving(closing);
+      silent = answer === undefined;
       if (answer) return true;
       // Before a close, a read that has just begun has a second to end, or to count as a save.
       // After one was held, Electron can hear a little later than the page that a request ended.
       const unsure = closing ? requests.values().some((request) => !request.picking) : seen();
-      if (answer === undefined || !unsure || last) return seen();
+      if (silent || !unsure || last) return seen();
       await delay(20);
     }
   }
@@ -225,8 +234,12 @@ function guardSaves(window, origin) {
   window.on("page-title-updated", (event) => {
     if (waiting) event.preventDefault();
   });
-  // A refused navigation also cancels an agreed close and releases held-back saves.
-  contents.on("will-prevent-unload", wait);
+  // A refused navigation also cancels an agreed close and releases held-back saves. If the page
+  // refused only because of typed text, it asks about that itself.
+  contents.on("will-prevent-unload", async () => {
+    agreed = false;
+    if (await unansweredSave(false)) wait();
+  });
 
   async function ask() {
     const { signal } = answered;
@@ -244,8 +257,30 @@ function guardSaves(window, origin) {
     if (response === 1 && !signal.aborted && !window.isDestroyed()) window.destroy();
   }
 
-  async function holdForSave() {
+  // True once the Owner agrees to lose what they typed.
+  async function askAboutText() {
+    textAnswered = new AbortController();
+    const { signal } = textAnswered;
+    const { response } = await askAboutSave(window, {
+      type: "question",
+      title: "Rolecall",
+      message: "Close without saving?",
+      detail: "What you typed has not been saved.",
+      buttons: ["Keep editing", "Discard"],
+      defaultId: 0,
+      cancelId: 0,
+      signal,
+    });
+    return response === 1 && !signal.aborted;
+  }
+
+  // ending: the session ends, or something outside Rolecall stops it.
+  async function holdForSave(ending = false) {
     again = true;
+    if (ending) {
+      sessionEnding = true;
+      textAnswered?.abort();
+    }
     if (checking) return;
     checking = true;
     while (again && !failed && !window.isDestroyed()) {
@@ -255,10 +290,22 @@ function guardSaves(window, origin) {
       const saving = await unansweredSave(agreed);
       if (failed || window.isDestroyed()) break;
       if (agreed && !saving) {
-        window.destroy();
-        break;
+        // A page that did not answer cannot be asked about its text, and must still close.
+        let leave = sessionEnding || silent || !await unsavedText();
+        if (failed || window.isDestroyed()) break;
+        if (!leave && agreed) {
+          question = askAboutText().catch(() => false);
+          leave = await question;
+          again = sessionEnding; // the question answered every close until now
+          if (failed || window.isDestroyed()) break;
+        }
+        if (leave && agreed && !seen()) {
+          window.destroy();
+          break;
+        }
+        again ||= leave && agreed; // a read has come to count as a save meanwhile
       }
-      askPage(false); // the window stays, so the page sends what it held back
+      askSaving(false); // the window stays, so the page sends what it held back
       if (!saving) continue;
       if (held) {
         question = ask().catch(() => {});
@@ -269,18 +316,20 @@ function guardSaves(window, origin) {
         wait();
       }
     }
-    checking = false;
+    checking = sessionEnding = false;
   }
 
   // Something else went wrong: its message takes the place of the question.
   function giveUp() {
     failed = true;
     answered?.abort();
+    textAnswered?.abort();
     return question;
   }
   return {
     saving: () => waiting || seen(),
     holdForSave,
+    unsavedText,
     giveUp,
     writeSequence: () => writeSequence,
     overlapped: (id) => requests.get(id)?.overlapped ||
@@ -288,7 +337,7 @@ function guardSaves(window, origin) {
     async readyToReload() {
       if (failed || checking || waiting || seen()) return false;
       // The window is staying. Send any save the page was holding back before navigating.
-      return await askPage(false) === false && !failed && !checking && !waiting && !seen();
+      return await askSaving(false) === false && !failed && !checking && !waiting && !seen();
     },
     setPicking(id, picking) {
       const request = requests.get(id);
@@ -501,7 +550,7 @@ function openWindow(origin, hold, sessionEnded, linkSignal) {
   window.on("close", hold);
   // Windows sends these, and no before-quit, at shutdown, restart and logout.
   window.on("query-session-end", (event) => {
-    if (window.saving()) hold(event);
+    if (window.saving()) hold(event, true);
   });
   window.on("session-end", sessionEnded);
   window.once("ready-to-show", () => window.show());
@@ -630,10 +679,10 @@ function startDesktop() {
   app.on("window-all-closed", () => app.quit());
   // Every close, quit and held end of the session comes here. A Go program that was told to stop
   // can no longer be waited for.
-  function hold(event) {
+  function hold(event, ending = false) {
     if (stopping) return;
-    event.preventDefault();
-    for (const window of BrowserWindow.getAllWindows()) window.holdForSave?.();
+    event?.preventDefault();
+    for (const window of BrowserWindow.getAllWindows()) window.holdForSave?.(ending);
   }
   // Ends Go, which finishes what it is writing and exits.
   function finish() {
@@ -644,6 +693,14 @@ function startDesktop() {
     if (open(window)) hold(event); // closing the last one quits again
     else finish();
   });
+  // Linux ends programs with these at logout and shutdown. Electron would call it a quit, which
+  // asks about typed text, and nobody may be there to answer.
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
+    process.on(signal, () => {
+      if (open(window)) hold(undefined, true);
+      else finish();
+    });
+  }
   app.on("render-process-gone", (_event, _contents, { reason }) => {
     if (!stopping && reason !== "clean-exit") fail("The Rolecall window stopped working.", checkSaved);
   });
@@ -694,13 +751,14 @@ function startDesktop() {
     });
   }
 
-  async function confirmReload(reload) {
+  async function confirmReload(reload, typed) {
     try {
       const { response } = await askAboutSave(window, {
         type: "question",
         title: "Rolecall",
         message: "Your Workspace has changed.",
-        detail: "Check the result of your other save before reloading. " +
+        detail: (reload.overlapped ? "Check the result of your other save before reloading. " : "") +
+          (typed ? "What you typed on this page has not been saved, and reloading drops it. " : "") +
           "If you keep this page to review it, reopen Rolecall before making another change.",
         buttons: ["Keep this page", "Reload Workspace"],
         defaultId: 0,
@@ -723,11 +781,12 @@ function startDesktop() {
         await delay(50);
         continue;
       }
+      const typed = await saves.unsavedText(reload.confirmed);
       if (!current()) return;
       // A write can start and finish while the page is answering the reload check.
       reload.overlapped ||= saves.writeSequence() !== reload.sequence;
-      if (reload.overlapped && !reload.confirmed) {
-        await confirmReload(reload);
+      if ((reload.overlapped || typed) && !reload.confirmed) {
+        await confirmReload(reload, typed);
         continue;
       }
       try {

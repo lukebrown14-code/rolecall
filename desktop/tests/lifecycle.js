@@ -212,6 +212,96 @@ async function assertSavedThenCloses(workspace, run) {
   await assertEnded(run);
 }
 
+// What was typed is still in its form, so a close asks about it. The Owner discards it.
+async function discardAndClose(run, command = "close") {
+  const before = run.all("DIALOG ").length;
+  await run.do("answerSecond");
+  await run.do(command);
+  await assertEnded(run);
+  const asked = run.all("DIALOG ").slice(before);
+  assert.equal(asked.length, 1, "Closing did not ask once");
+  assert.match(asked[0], /Close without saving\?/);
+}
+
+// The Owner keeps what they typed, then discards it.
+async function typedTextIsAskedAbout(command) {
+  const workspace = newWorkspace();
+  const run = await startWorking();
+  await run.do("prepare");
+  for (const times of [1, 2]) {
+    await run.do(command);
+    await until(() => run.all("DIALOG-CLOSED").length === times, "Closing did not ask about typed text");
+    const { title, value } = await run.do("state");
+    assert.equal(value, "Robotics", "Keep editing lost the typed text");
+    assert.doesNotMatch(title, /^Saving/);
+  }
+  const asked = await run.dialog();
+  assert.equal(asked.message, "Close without saving?");
+  assert.deepEqual([asked.buttons, asked.defaultId, asked.cancelId], [["Keep editing", "Discard"], 0, 0]);
+  await discardAndClose(run, command);
+  assert.ok(!hasTrack(workspace), "The discarded text was saved");
+}
+
+const closingWithTypedTextAsks = () => typedTextIsAskedAbout("close");
+const quittingWithTypedTextAsks = () => typedTextIsAskedAbout("quit");
+
+// Two quick closes are one question.
+async function twoQuickClosesAskAboutTextOnce() {
+  newWorkspace();
+  const run = await startWorking();
+  await run.do("prepare");
+  await run.do("closeTwice");
+  await run.line("DIALOG-CLOSED");
+  await delay(1_500);
+  assert.equal(run.all("DIALOG ").length, 1);
+  await discardAndClose(run);
+}
+
+// Nobody may be there to answer when the computer shuts down, even if the question is open.
+async function endingTheSessionDoesNotWaitForTypedText() {
+  for (const reading of [false, true]) {
+    newWorkspace();
+    const run = await startWorking(reading ? { ROLECALL_TEST_READING: "1" } : {});
+    await run.do("prepare");
+    assert.ok(!(await run.do("logoff")).held, "Typed text held up the end of the session");
+    if (reading) {
+      await run.do("close");
+      await run.line("DIALOG ");
+    }
+    process.kill(run.pid, "SIGTERM");
+    await assertEnded(run);
+    assert.equal(run.all("DIALOG ").length, reading ? 1 : 0, "The end of the session asked a question");
+  }
+}
+
+// A page that is stuck cannot say what was typed in it.
+async function aStuckPageWithTypedTextDoesNotTrapTheWindow() {
+  newWorkspace();
+  const run = await startWorking();
+  await run.do("prepare");
+  await run.do("hang");
+  const asked = Date.now();
+  await run.do("close");
+  await assertEnded(run);
+  assert.ok(Date.now() - asked < 6_000, "A stuck page held up closing");
+}
+
+async function aCrashReplacesTheQuestionAboutText() {
+  newWorkspace();
+  const run = await startWorking({ ROLECALL_TEST_READING: "1" });
+  await run.do("prepare");
+  await run.do("close");
+  await run.dialog();
+  await run.do("crash");
+  await until(() => run.all("DIALOG").length >= 3, "The crash was not told");
+  const [question, closed, failure] = run.all("DIALOG");
+  assert.match(question, /Close without saving/);
+  assert.equal(closed, "DIALOG-CLOSED", "The message opened on top of the question");
+  assert.match(failure, /window stopped working/);
+  process.kill(run.pid, "SIGKILL"); // the Owner is still reading
+  await nothingRunning();
+}
+
 async function anIdleCloseIsInstant() {
   newWorkspace();
   const run = await startWorking();
@@ -244,8 +334,7 @@ async function aFailedSaveKeepsTheFormOpen() {
     release();
   }
   assert.ok(!hasTrack(workspace), "The failed change was saved");
-  await run.do("close");
-  await assertEnded(run);
+  await discardAndClose(run);
 }
 
 // The Owner closes again, or quits again, while the save is still unanswered.
@@ -339,13 +428,10 @@ async function aDroppedRequestDoesNotTrapTheWindow() {
   try {
     await run.do("abort");
     await delay(500);
-    await run.do("close");
-    assert.ok((await run.do("state")).gone, "The window could not be closed");
-    assert.ok(!run.has("DIALOG "), "Closing asked a question");
+    await discardAndClose(run);
   } finally {
     release();
   }
-  await assertEnded(run);
 }
 
 // Only hello has a time limit: a first import can take minutes to be ready.
@@ -409,6 +495,9 @@ async function leavingWaitsForASave(...commands) {
   }
   assert.ok(!hasTrack(workspace), "The failed change was saved");
   await run.do("leave");
+  await delay(300);
+  assert.ok(await run.do("asksToLeave"), "The text of the failed save was dropped without asking");
+  await run.do("discard");
   await delay(1_000);
   assert.equal((await run.do("state")).page, "today", "The page could not be left after the answer");
   await run.do("close");
@@ -483,11 +572,10 @@ async function closingAsTheAnswerComesKeepsTheWindow() {
     await run.do("abortAndClose");
     await assertTitlePutBack(run);
     assert.ok(!run.has("DIALOG "), "Closing asked about a save that was answered");
-    await run.do("close");
+    await discardAndClose(run);
   } finally {
     release();
   }
-  await assertEnded(run);
 }
 
 // The page gets stuck after its save held up a close.
@@ -504,17 +592,18 @@ async function gettingStuckWhileHeldDoesNotTrapTheWindow() {
 async function aSaveWhileLeavingKeepsThePage() {
   const workspace = newWorkspace();
   const run = await startWorking();
-  await run.do("prepare");
+  await run.do("prepareInterest"); // nothing typed, so leaving asks nothing
   const go = goProcess();
   process.kill(go, "SIGSTOP");
   const release = await holdLock(workspace);
   try {
     await run.do("leave");
     await delay(300);
-    await run.do("submitPrepared");
+    await run.do("submitInterestNow");
     await run.line("SENT");
     process.kill(go, "SIGCONT");
-    await assertFailureShown(run);
+    await until(async () => /Owner Interest could not be saved/.test(await run.do("text")), "The refusal was lost");
+    assert.equal((await run.do("state")).page, "leads", "The page was left before the save was answered");
     await run.line("FOLLOWING"); // live refresh goes on
   } finally {
     process.kill(go, "SIGCONT");
@@ -546,7 +635,7 @@ async function twoQuickIdleClosesClose() {
 // Once the page agrees to close it starts no save, so none is cut off by the window going.
 async function noSaveStartsOnceThePageAgreesToClose() {
   const workspace = newWorkspace();
-  const run = await startWorking();
+  const run = await startWorking({ ROLECALL_TEST_ANSWER: "1" }); // discard what was typed
   await run.do("closeThenSubmit");
   await assertEnded(run);
   assert.ok(!run.has("SENT"), "A save was sent from a window that was closing");
@@ -655,12 +744,11 @@ async function theTitleIsPutBackAfterADroppedRequest() {
     assert.match((await run.do("state")).title, /^Saving…/);
     await run.do("abort");
     await assertTitlePutBack(run);
-    await run.do("close");
-    assert.ok(!run.has("DIALOG "), "Closing asked a question");
+    assert.ok(!run.has("DIALOG "), "The dropped save asked a question");
+    await discardAndClose(run);
   } finally {
     release();
   }
-  await assertEnded(run);
 }
 
 // Opening a Document's history writes, though it is a GET.
@@ -1411,6 +1499,8 @@ async function main() {
     closingWithTheEditorQuestionOpenEndsItsWait, aLinkQuestionWaitsForTheEditorQuestion, closingWithThePickerOpenEndsItsWait, pickerDoesNotHideAnotherSaveFromClose,
     theChosenFolderIsASaveAgain, aCloseQuestionKeepsOtherDialogsOut, anImmediateClickAfterCloseDoesNotApprove,
     uncoveringTheEditorDoesNotApprove, aFinishedLateWriteStillGetsReloadReview, theRolecallCommandOpensTheApp,
+    closingWithTypedTextAsks, quittingWithTypedTextAsks, twoQuickClosesAskAboutTextOnce, endingTheSessionDoesNotWaitForTypedText,
+    aStuckPageWithTypedTextDoesNotTrapTheWindow, aCrashReplacesTheQuestionAboutText,
     theFirstRunCreatesAWorkspace, aMissingWorkspaceIsReplaced, openingTwiceShowsTheFirstWindow,
     openingAgainWhileStartingSaysSo, closingTheStartingNoticeEndsRolecall,
     openingAgainAsksNothingOfASaveQuestion, openingAgainBehindAMessageStartsNothing,

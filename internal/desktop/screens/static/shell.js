@@ -19,7 +19,7 @@
      form[data-settled]     waits until its article holds no other unsaved text; with "rename",
                             only when it changes the name
      details[data-once]     a form that folds away once it is saved or cancelled
-     a[data-abandon]        a link that means to leave unsaved text behind
+     a[data-abandon]        a link that means to leave its own form's text behind
      button[data-leaves]    a button that redraws the page without the other forms' text
      form[data-carry-fields] only its chosen fields are carried across a redraw, by their id
      [data-setting]         a row; focus lost to a redraw goes back to it */
@@ -80,8 +80,9 @@
     return fresh.value;
   }
 
+  // A dialog form that was refused holds what was typed, as if the server had drawn it.
   function hasDraft(root) {
-    return edited(root) || root.querySelector("[data-draft]") !== null;
+    return edited(root) || root.querySelector('[data-draft], #dialog-body [aria-invalid="true"]') !== null;
   }
 
   // The forms on the page whose text is not saved. A form is one of them by having an id: on a
@@ -203,7 +204,10 @@
   function drop(form) {
     form.reset();
     all(form, "[data-list][data-draft]").forEach(function (list) { list.innerHTML = list.drawn; });
-    all(form, "[data-draft]").forEach(function (part) { part.removeAttribute("data-draft"); });
+    all(form, "[data-draft], [aria-invalid]").forEach(function (part) {
+      part.removeAttribute("data-draft");
+      part.removeAttribute("aria-invalid");
+    });
     showSave(form);
   }
 
@@ -211,7 +215,6 @@
   function cancel(form) {
     drop(form);
     fieldsOf(form).forEach(function (field) {
-      field.removeAttribute("aria-invalid");
       var status = byId(field.getAttribute("aria-describedby"));
       if (status) {
         all(status, ".error-text, .setting-conflict").forEach(function (note) { note.remove(); });
@@ -336,6 +339,9 @@
   // Asks before these forms lose their text. Discard drops it, then goes on.
   function ask(forms, go) {
     var question = byId("leave");
+    if (question.open) {
+      return;
+    }
     question.returnValue = "";
     question.onclose = function () {
       if (question.returnValue === "leave") {
@@ -361,6 +367,10 @@
     return Boolean(form.xhr) && form.xhr.readyState > 0 && form.xhr.readyState < 4;
   }
 
+  function notSending(form) {
+    return !sending(form);
+  }
+
   // What was pressed while a save was under way waits for the answer. The last press wins.
   var waiting = null;
   function pressOnceAnswered(control, form) {
@@ -379,12 +389,15 @@
   document.addEventListener("click", function (event) {
     var control = event.target.closest("a[href], button[hx-get], button[data-leaves]");
     if (!control || event.button || event.ctrlKey || event.metaKey || event.shiftKey || control.target ||
-        control.matches('[download], [data-abandon], [data-clear-filters], [href^="#"]')) {
+        control.matches('[download], [data-clear-filters], [href^="#"]')) {
       return;
+    }
+    if (control.matches("[data-abandon]")) {
+      drop(control.closest("form"));
     }
     var forms = atStake(control);
     var sent = forms.filter(sending);
-    forms = forms.filter(function (form) { return !sending(form); });
+    forms = forms.filter(notSending);
     var typed = sent.find(function (form) { return form.querySelector("textarea, input:not([type=hidden])"); });
     if (forms.length) {
       ask(forms, press.bind(null, control));
@@ -396,6 +409,42 @@
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
+
+  // So do the mouse's Back and Forward buttons.
+  document.addEventListener("mouseup", function (event) {
+    var back = event.button === 3;
+    var steps = window.navigation;
+    if (!back && event.button !== 4 || steps && !(back ? steps.canGoBack : steps.canGoForward)) {
+      return;
+    }
+    var forms = unsaved().filter(notSending);
+    if (forms.length) {
+      event.preventDefault();
+      ask(forms, function () { history.go(back ? -1 : 1); });
+    }
+  }, true);
+
+  // Anything else that takes the page away, such as a reload. A browser asks in its own words.
+  // Electron asks nothing, and its window has no address bar to leave by, so the page asks.
+  window.addEventListener("beforeunload", function (event) {
+    if (!unsaved().length) {
+      return;
+    }
+    event.preventDefault();
+    var forms = unsaved().filter(notSending);
+    if (window.rolecallSaving && forms.length) {
+      setTimeout(function () { ask(forms, function () { location.reload(); }); });
+    }
+  });
+
+  // Electron's only question about the page's text: is any of it unsaved? It asks before the
+  // window closes. Once the Owner has chosen Discard, it says so.
+  window.rolecallUnsaved = function (discard) {
+    if (discard) {
+      unsaved().forEach(drop);
+    }
+    return unsaved().length > 0;
+  };
 
   // Removing or renaming an entry leaves unsaved text in its other menus nowhere to go.
   document.addEventListener("submit", function (event) {

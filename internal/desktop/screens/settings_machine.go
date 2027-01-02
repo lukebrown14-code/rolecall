@@ -309,7 +309,7 @@ func (a *app) filesPage(page *settingsPage, read *settingsRead) error {
 func (a *app) workspaceSetting() setting {
 	row := setting{ID: "workspace", Label: labelWorkspace, Why: "All your applications live here.", Controls: []control{{Note: a.workspace.Root()}}}
 	if a.hasHost() {
-		row.Controls[0].Actions = []rowAction{{Label: labelSwitchWorkspace, Href: a.path(settingsWorkspaceSwitchPath), Post: true}}
+		row.Controls[0].Actions = []rowAction{{Label: labelSwitchWorkspace, Href: a.path(settingsWorkspaceSwitchPath), Post: true, Leaves: true}}
 	} else {
 		row.Why += " To open another, start Rolecall with --dir and its path."
 	}

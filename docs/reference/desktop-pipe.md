@@ -214,7 +214,7 @@ Closed means that the window goes and stdin closes.
 | What happens | Open | Checking: the page has been asked | Agreed: the page said yes, the parent is still deciding | Move blocked: "Saving…" | Close blocked: "Saving…" | Question open | Failed: error message open |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Close or Quit | Checking, or straight to Close blocked if the parent already sees an unanswered request | Remembered, then checked again | Remembered, then checked again if the window stays | Close blocked, no question. If just answered, stays until the title goes back | The page is asked again. Question if still unanswered, otherwise stays until the title goes back | Nothing, the question is already there | Not checked. The app ends once the message is closed |
-| Page: nothing unanswered | – | Agreed | – | Open, title put back | Open, title put back | Question goes, Open | – |
+| Page: nothing unanswered | – | Agreed, then asked about [typed text](#typed-text) before the window closes | – | Open, title put back | Open, title put back | Question goes, Open | – |
 | Page: a save is unanswered | – | Close blocked | – | Move blocked | Close blocked | Question | – |
 | Page does not answer in 3 seconds | – | Closed, unless the parent has seen an unanswered request: then Close blocked | – | The same rule: Open or Move blocked | The same rule: Open or Close blocked | The same rule: Open or Question | – |
 | The parent decides | – | – | **Closed**, or Close blocked if a `GET` has now taken over a second. The page is asked again while a `GET` is younger than that | – | – | – | – |
@@ -223,6 +223,7 @@ Closed means that the window goes and stdin closes.
 | Link to another page, reload or Back. Links in an application list are not among these: they swap in place | Leaves, or Move blocked if a save is unanswered. A save started before the next page comes stops the leaving | The same | Leaves, or Move blocked if a save is held back. The close is then off | Page stays | Page stays | Page stays | – |
 | Wait / Close anyway | – | – | – | – | – | Close blocked / Closed | – |
 | Page crashes, or the child ends | Failed | Failed | Failed | Failed | Failed | Question goes first, then Failed | Ignored, one message is enough |
+| `SIGTERM`, `SIGINT` or `SIGHUP` | As a close, but typed text is not asked about | The same | The same | The same | The same | The same | The same |
 | Windows session end | Close blocked if the parent has seen an unanswered request, otherwise the session ends | The same | The same | Held off, and counts as a close | Held off, and counts as a close | Held off | Session ends |
 
 **Close anyway** closes the window and stdin. The child still makes a save it had read, but the save
@@ -235,6 +236,26 @@ macOS and Linux ask the parent to quit. Windows instead sends `query-session-end
 which holds the session only while a save is unanswered, then `session-end`, which closes stdin.
 Windows wants the answer to the first at once, so there the parent goes by what it has seen, without
 asking the page.
+
+#### Typed text
+
+Once nothing is unanswered, the parent asks the page one more thing before a close or Quit: does it
+hold typed text that is not saved? `window.rolecallUnsaved()` in `shell.js` answers only yes or no. No
+text leaves the page, and the page gains no way to call the parent.
+
+- **Yes** opens a native question, "Close without saving?", with **Keep editing** first and
+  **Discard**. Keep editing leaves the window and the text as they were.
+- **A page that is stuck** is not asked. It closes after the three seconds it had to answer.
+- **The end of the session** is not asked about, because nobody may be there to answer. This covers
+  Windows session end and, on Linux, `SIGTERM`, `SIGINT` and `SIGHUP`. If the question is already
+  open, it goes away and the window closes. An unanswered save is still waited for.
+- **A crash, or the child ending,** takes the question away before it shows its message.
+- **Leaving the page inside the window** is the page's own business. `shell.js` asks "Leave without
+  saving?" for a link, a tab, Back, Forward, a reload and **Switch Workspace**. In a browser, closing
+  the tab, its Back button and a reload show the browser's own warning instead.
+- **A queued reload,** after Switch Workspace, asks first if something was typed meanwhile. Once the
+  Owner agrees, the parent calls `rolecallUnsaved(true)`, which drops the text so that the page lets
+  itself be replaced.
 
 **Ctrl+C in a terminal is different.** It reaches the child as well as the parent, so the child can
 stop while the page still has a save to send. This affects only someone who starts the app from a

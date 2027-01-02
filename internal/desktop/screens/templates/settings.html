@@ -41,7 +41,7 @@
 <input type="hidden" name="page" value="job-boards">
 {{template "select" .How}}
 {{template "select" .Kind}}
-<button type="submit" class="button-outline">Apply filters</button>
+<button type="submit" class="button-outline" data-leaves>Apply filters</button>
 {{- with .Clear}}<a class="link" href="{{.}}">Clear filters</a>{{end}}
 </form>
 <p class="muted" role="status">{{.Count}}</p>

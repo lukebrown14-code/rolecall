@@ -222,7 +222,7 @@ const dialog = element({ open: false, showModal() { this.open = true; said.push(
   close() { this.open = false; said.push("close"); }, addEventListener: () => {} });
 const details = element({ id: "more-people", open: false });
 const ids = { dialog, "dialog-body": dialogBody, "more-people": details };
-global.window = { matchMedia: () => ({ matches: false }) };
+global.window = { matchMedia: () => ({ matches: false }), addEventListener: () => {} };
 global.document = { addEventListener: on, getElementById: (id) => ids[id] || null, querySelectorAll: () => [], querySelector: () => null, activeElement: element({}) };
 require(process.argv[1]);
 
