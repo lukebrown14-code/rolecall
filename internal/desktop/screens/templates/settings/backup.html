@@ -58,7 +58,8 @@
 {{end}}
 
 {{define "backup-pick-reply"}}
-{{with .Field}}{{template "backup-path-input" .}}{{end}}
+{{with .Field}}{{template "backup-path-input" .}}
+<div id="{{if eq .ID "backup-destination"}}backup-result{{else}}restore-result{{end}}" role="status" hx-swap-oob="true"></div>{{end}}
 <span{{if not .Field}} class="error-text"{{end}}>{{.Message}}</span>
 {{end}}
 

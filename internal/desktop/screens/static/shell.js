@@ -55,6 +55,11 @@
     }
   }, true);
 
+  // Half a date or time: the browser says that its value is empty.
+  function halfTyped(field) {
+    return Boolean(field.validity) && field.validity.badInput;
+  }
+
   // Whether anyone has typed or chosen something in root that the server did not draw.
   function edited(root) {
     return all(root, "input, textarea, select").some(function (field) {
@@ -63,6 +68,9 @@
       }
       if (field.type === "checkbox") {
         return field.checked !== field.defaultChecked;
+      }
+      if (halfTyped(field)) {
+        return true;
       }
       if (field.options) {
         var drawn = all(field, "option").findIndex(function (o) { return o.defaultSelected; });
@@ -116,11 +124,14 @@
   // drawn with, so saving it later still notices a change made meanwhile. False means the
   // swap would still take one of them away.
   function keepDrafts(detail, sender) {
+    var under = recordUnderDialog(detail);
     var kept = drafts().concat(all(document, "form[id][data-answered]")).filter(function (form) { return form !== sender; });
-    if (!kept.length) {
+    if (!kept.length && !under) {
       return true;
     }
     var answer = new DOMParser().parseFromString(detail.serverResponse, "text/html");
+    var next = under && answer.getElementById("record-body");
+    var another = Boolean(next) && next.getAttribute("data-rolecall-app") !== under.getAttribute("data-rolecall-app");
     var homeless = kept.filter(function (form) {
       var drawn = answer.getElementById(form.id);
       if (!drawn || appOf(drawn) !== appOf(form)) {
@@ -134,7 +145,7 @@
       }
       return false;
     });
-    if (homeless.some(function (form) { return form.closest("#record-body"); })) {
+    if (another || homeless.some(function (form) { return form.closest("#record-body"); })) {
       keepRecord(answer);
     }
     // What goes elsewhere on the page can be wider than the form that was sent.
@@ -146,7 +157,19 @@
       }
     });
     detail.serverResponse = answer.body.innerHTML;
+    if (another && detail.target.contains(under)) {
+      var row = detail.requestConfig.elt; // it opens once the dialog has closed
+      byId("dialog").addEventListener("close", function () { setTimeout(press, 0, row); }, { once: true });
+      return false;
+    }
     return !homeless.some(function (form) { return detail.target.contains(form); });
+  }
+
+  // The record a dialog lies over, which a row chosen before must not replace meanwhile. What the
+  // dialog itself changes can bring another.
+  function recordUnderDialog(detail) {
+    var dialog = byId("dialog");
+    return dialog && dialog.open && detail.requestConfig.verb === "get" ? byId("record-body") : null;
   }
 
   function unfold(element) {
@@ -220,6 +243,7 @@
   // Puts a form back to what was drawn. Nothing in it is unsaved then.
   function drop(form) {
     form.reset();
+    all(form, "input").filter(halfTyped).forEach(function (field) { field.value = ""; }); // a reset leaves it
     all(form, "[data-list][data-draft]").forEach(function (list) { list.innerHTML = list.drawn; });
     all(form, "[data-draft], [aria-invalid]").forEach(function (part) {
       part.removeAttribute("data-draft");
@@ -291,6 +315,12 @@
     var form = event.target.closest("form[data-typed]");
     if (form) {
       showSave(form);
+    }
+    // What a saved form said was about the values it was saved with.
+    var answered = event.target.closest("form[data-answered]");
+    if (answered) {
+      answered.removeAttribute("data-answered");
+      document.querySelector(answered.getAttribute("hx-target")).replaceChildren();
     }
   });
 
@@ -403,14 +433,33 @@
   // The answer to a save draws its form again, so nothing in it can change until then. Its
   // text fields are read-only, which leaves the focus where it is. The rest have no such state.
   function lock(form, xhr) {
-    form.xhr = xhr;
+    form.lockedBy = xhr;
     form.locked = form.locked || all(form, "input, textarea").filter(function (field) { return !field.readOnly; });
     form.locked.forEach(function (field) { field.readOnly = true; });
     xhr.addEventListener("loadend", function () {
-      if (form.xhr === xhr) { // else it has been sent again
+      if (form.lockedBy === xhr) { // else it has been sent again
         form.locked.forEach(function (field) { field.readOnly = false; });
         form.locked = null;
       }
+    });
+  }
+
+  // A live refresh would draw a form that is being sent again, without its lock. It is asked for
+  // again once the form is answered.
+  function refreshOnceAnswered(target, form) {
+    if (target.refreshHeld) {
+      return;
+    }
+    target.refreshHeld = true;
+    form.xhr.addEventListener("loadend", function () {
+      setTimeout(function () {
+        target.refreshHeld = false;
+        var now = byId(target.id);
+        if (now) {
+          window.htmx.process(now); // it can have been drawn just now
+          window.htmx.trigger(now, REFRESH);
+        }
+      });
     });
   }
 
@@ -488,6 +537,28 @@
     if (window.rolecallSaving && forms.length) {
       setTimeout(function () { ask(forms, function () { location.reload(); }); });
     }
+  });
+
+  // The next page can take a while to come. What is typed meanwhile keeps this one.
+  var leaving = null; // the event, as what is asked after this can still refuse
+  window.addEventListener("beforeunload", function (event) { leaving = event; });
+  function stay() {
+    var left = leaving !== null && !leaving.defaultPrevented;
+    leaving = null;
+    if (left) {
+      window.stop();
+      if (window.rolecallStayed) {
+        window.rolecallStayed(); // Electron began this one, so Electron stops it
+      }
+    }
+    return left;
+  }
+  ["input", "change", "keyup", "click"].forEach(function (type) { // half a date is no input yet
+    document.addEventListener(type, function () {
+      if (leaving && unsaved().length && stay()) {
+        tell("This page stayed open, because you typed in it. Save that, then open the other page again.");
+      }
+    });
   });
 
   // Electron's only question about the page's text: is any of it unsaved? It asks before the
@@ -663,12 +734,18 @@
       var row = document.activeElement.closest("[data-setting]");
       request.settingRow = row && row.getAttribute("data-setting");
     }
+    var refresh = cause && cause.type === REFRESH;
+    var busy = refresh && all(target, "form").find(sending);
+    if (busy) {
+      refreshOnceAnswered(target, busy);
+      event.detail.shouldSwap = false;
+      return;
+    }
     var kept = keepDrafts(event.detail, request.elt);
     // Live refresh never takes away what someone is writing.
-    var refresh = cause && cause.type === REFRESH;
     if (refresh ? target === page ? !kept : hasDraft(target) : !kept) {
       event.detail.shouldSwap = false;
-      if (!refresh) {
+      if (!refresh && !recordUnderDialog(event.detail)) {
         tell("The page was not redrawn, because it holds text you have not saved.");
       }
       return;
@@ -941,10 +1018,19 @@
     var change = event.detail.requestConfig.verb !== "get";
     var place = event.detail.target;
     form.xhr = xhr;
-    if (change && form.localName === "form") {
-      (form.hasAttribute("data-settled") ? all(form.closest("[data-settled-box]"), "form") : [form]).forEach(function (one) {
+    if (change) {
+      stay();
+    }
+    // In a dialog a button can draw the whole form again, or save it. Fetch the ad may take long,
+    // and has its own way to keep what is typed.
+    var whole = place.id === "dialog-body" && form.id !== "add-fetch" ? form.closest("#dialog-body form") : null;
+    if (change && (whole || form.localName === "form")) {
+      (form.hasAttribute("data-settled") ? all(form.closest("[data-settled-box]"), "form") : [whole || form]).forEach(function (one) {
+        one.xhr = xhr;
         lock(one, xhr);
       });
+    } else if (whole) {
+      lock(whole, xhr);
     }
     var from = change && sender(form);
     var gone = false;

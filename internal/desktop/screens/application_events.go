@@ -14,6 +14,8 @@ import (
 
 const applicationEventsPath = "/record/interviews"
 
+const eventNotSaved = "Could not save the event. Try again."
+
 type eventForm struct {
 	AppID        string
 	ID, Revision int64
@@ -114,6 +116,10 @@ func (a *app) saveApplicationEvent(t *template.Template) http.HandlerFunc {
 		form.AppID, form.Refused = id, true // in every view that draws it again
 		_, err = a.workspace.SaveApplicationEvent(id, form.ID, form.Revision, form.Details)
 		view := a.applicationEvents(id)
+		if !view.Loaded && err != nil && !store.Made(err) {
+			http.Error(w, eventNotSaved, http.StatusInternalServerError) // the page keeps the form
+			return
+		}
 		if view.Loaded {
 			var input *store.EventInputError
 			switch {
@@ -127,7 +133,7 @@ func (a *app) saveApplicationEvent(t *template.Template) http.HandlerFunc {
 				// The form keeps the revision it was read at, so sending it again is refused again.
 				view.Problem, view.Draft = err.Error(), &form
 			default:
-				view.Problem, view.Draft = "Could not save the event. Try again.", &form
+				view.Problem, view.Draft = eventNotSaved, &form
 			}
 		}
 		draw(w, t, "application-events", view)

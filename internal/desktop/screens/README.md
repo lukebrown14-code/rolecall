@@ -134,7 +134,8 @@ A form that stays on the page once it has worked, such as Save backup, answers w
 
 While a form is being saved, `shell.js` lets nobody change it, because the answer draws it again.
 Text fields are read-only and keep the focus. A button that only reads, such as Fetch the ad, is
-outside this rule.
+outside this rule. In a dialog, a button that redraws the whole dialog, such as Add person, locks
+it too. A live refresh that would draw a form being saved runs once the form is answered.
 
 A form of a record that holds a draft needs an `id` and a hidden `app` field with its Application's
 id. `shell.js` carries the form across a redraw only for that Application, and keeps the old record
@@ -253,6 +254,9 @@ Give an element an `hx-get`, `hx-trigger="rolecall:refresh"` and one of:
   If the answer brings another record, the one with the text stays.
 - The same forms are asked about when the page or the window goes. `unsaved()` in `shell.js` is the
   one list of them. A field drawn with `aria-invalid="true"` in a dialog counts as unsaved.
+  So does half a date, though the browser gives its value as empty.
+- Typing while the next page loads stops the load, and the page says so. A row whose answer comes
+  after a dialog has opened waits until the dialog closes.
 - Give a `details` element an `id`, and it stays open across swaps.
 
 ## Security rules

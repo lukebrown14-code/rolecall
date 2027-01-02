@@ -792,15 +792,25 @@ function startDesktop() {
         await confirmReload(reload, typed);
         continue;
       }
+      let stayed = false;
       try {
+        // The page cannot stop a load that began here. It says when something is typed meanwhile.
+        void window.webContents.mainFrame.executeJavaScript(
+          "new Promise((stay) => { window.rolecallStayed = () => stay(); })",
+        ).then(() => {
+          if (!current()) return;
+          stayed = true;
+          window.webContents.stop();
+        }, () => {});
         await window.loadURL(reload.address);
         if (current()) queuedReload = undefined;
         return;
       } catch (error) {
-        if (error.code !== "ERR_ABORTED") {
+        if (!stayed && error.code !== "ERR_ABORTED") {
           if (current()) stopped();
           return;
         }
+        reload.confirmed = false; // that answer was not about what has been typed since
         await delay(50);
       }
     }

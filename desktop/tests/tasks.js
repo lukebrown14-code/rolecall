@@ -97,6 +97,19 @@ const type = (selector, text) => until(async () => {
   return inPage(`${field}?.value.includes(${JSON.stringify(text)})`);
 }, `${selector} could not be typed in`);
 
+// Draws a part of the page again, as a live refresh does. htmx hears nothing of one for a part
+// that it has not read yet, which it does just after drawing it.
+async function refresh(selector, message) {
+  await askForRefresh(selector);
+  await ready("!window.old.isConnected", message);
+}
+const askForRefresh = (selector) => ready(`(() => {
+  window.old = document.querySelector(${JSON.stringify(selector)});
+  if (!window.old?.["htmx-internal-data"]?.initHash) return false;
+  htmx.trigger(window.old, "rolecall:refresh");
+  return true;
+})()`, `${selector} is not there to be refreshed`);
+
 const scrolled = (selector) => inPage(`document.querySelector(${JSON.stringify(selector)}).scrollTop`);
 
 // Another program changes an Application, and the page hears of it.
@@ -155,8 +168,7 @@ async function aReadingTabOpensNearItsTop() {
   assert.ok(await scrolled("#record") <= before + 10, `The record went from ${before} to ${await scrolled("#record")}`);
   // Nor does a live refresh of what is being read lose the place.
   await inPage('void (document.getElementById("record").scrollTop = 900)');
-  await inPage('void (window.old = document.getElementById("record-body"), htmx.trigger(window.old, "rolecall:refresh"))');
-  await ready("!window.old.isConnected", "The record was not refreshed");
+  await refresh("#record-body", "The record was not refreshed");
   await delay(300);
   assert.equal(await scrolled("#record"), 900, "A live refresh lost the place in the record");
 }
@@ -190,8 +202,7 @@ async function aSavedBackupIsNotAnUnsavedEdit() {
     await ready('document.getElementById("backup-result").textContent.includes("Backup saved")', "The backup was not saved");
     assert.ok(existsSync(await valueOf(folder)), "The page no longer says where the backup is");
     // What the backup said outlives a live refresh.
-    await inPage('void (window.old = document.querySelector("[data-keep-drafts]"), htmx.trigger(window.old, "rolecall:refresh"))');
-    await ready("!window.old.isConnected", "Settings was not refreshed");
+    await refresh("[data-keep-drafts]", "Settings was not refreshed");
     assert.match(await textOf("#backup-result"), /Backup saved/);
     await click('.masthead-link[href*="/leads"]');
     await ready('!!document.querySelector("#rows .queue-row") || document.getElementById("leave")?.open', "Leads did not open");
@@ -275,7 +286,7 @@ async function aFormSentBeforeItIsReadyIsSentOnce() {
 
 // Holds the next request for a path. What it gives back says when the request is here, and
 // answers it with a page of the test's own. Nothing leaves the computer.
-async function hold(ending) {
+async function hold(ending, resourceType = "XHR") {
   const cdp = contents.debugger;
   if (!cdp.isAttached()) cdp.attach();
   let paused;
@@ -283,7 +294,7 @@ async function hold(ending) {
     if (method === "Fetch.requestPaused") paused ||= params.requestId;
   };
   cdp.on("message", heard);
-  await cdp.sendCommand("Fetch.enable", { patterns: [{ urlPattern: `*${ending}`, resourceType: "XHR" }] });
+  await cdp.sendCommand("Fetch.enable", { patterns: [{ urlPattern: `*${ending}`, resourceType }] });
   const done = async (command, params) => {
     await cdp.sendCommand(command, { requestId: paused, ...params });
     cdp.off("message", heard);
@@ -292,6 +303,7 @@ async function hold(ending) {
   return {
     sent: () => until(() => paused, `Nothing was sent to ${ending}`),
     release: () => done("Fetch.continueRequest"),
+    givenUp: () => done("Fetch.continueRequest").catch(() => cdp.sendCommand("Fetch.disable")), // by the page
     answer: (html) => done("Fetch.fulfillRequest", {
       responseCode: 200, body: Buffer.from(html).toString("base64"),
       responseHeaders: [{ name: "Content-Type", value: "text/html; charset=utf-8" }],
@@ -487,8 +499,7 @@ async function aTabOpensThoughTheRecordIsRedrawn() {
   const pressed = (tab) => `document.querySelector("#tab-${tab}").getAttribute("aria-pressed") === "true"`;
   await open(address("submitted", paperbark, "interviews"));
   const redraw = async () => {
-    await inPage('void (window.old = document.getElementById("record-body"), htmx.trigger(window.old, "rolecall:refresh"))');
-    await ready("!window.old.isConnected", "The record was not refreshed");
+    await refresh("#record-body", "The record was not refreshed");
   };
   const opening = await hold("*tab=activity*");
   await click("#tab-activity");
@@ -541,8 +552,7 @@ async function profileTextIsNotDroppedWithoutAsking() {
     await click(summary);
     await asks(`${view} lost the text before it`);
     // A live refresh draws the link again while the question is open. Discard still follows it.
-    await inPage('void (window.old = document.querySelector("[data-keep-drafts]"), htmx.trigger(window.old, "rolecall:refresh"))');
-    await ready("!window.old.isConnected", "The page was not refreshed");
+    await refresh("[data-keep-drafts]", "The page was not refreshed");
     await click('#leave [value="leave"]');
     await ready(onSummary, "Discard did not open Summary");
     await open(`profile?view=${view}`);
@@ -680,14 +690,21 @@ async function switchingTheWorkspaceAsksFirst() {
     await click(switchButton);
     await asks("The second time, nothing was asked");
     await inPage("void (window.old = true)");
+    const next = await hold("*", "Document");
     await click('#leave [value="leave"]');
     await until(() => questions.length, "What was typed since was dropped without asking");
     assert.match(questions[0].detail, /typed on this page has not been saved/);
     assert.deepEqual([questions[0].buttons[0], questions[0].defaultId], ["Keep this page", 0]);
+    // Yes was about the text there was. What is typed while the other Workspace loads is asked about.
+    await next.sent();
+    await whileLoading(`document.querySelector("${editor}").focus()`);
+    await contents.insertText("y");
+    await until(() => questions.length > 1, "What was typed after the answer was dropped without asking");
+    await next.givenUp();
     await ready("!window.old && !!window.htmx", "The other Workspace did not load");
     await ready(`document.body.textContent.includes(${JSON.stringify(other)})`, "The other Workspace did not open");
     assert.equal(picks, 1);
-    assert.equal(questions.length, 1, "The reload asked again");
+    assert.equal(questions.length, 2, "The reload asked again");
   } finally {
     Object.assign(dialog, { showOpenDialog, showMessageBox });
   }
@@ -972,6 +989,7 @@ async function aBackupFolderStaysWhileItIsSaved() {
     assert.ok(existsSync(chosen), "The page names a folder without the backup");
     await click(choose); // and now it can be
     await ready(`document.querySelector("${folder}").value !== ${JSON.stringify(chosen)}`, "No other folder could be chosen after the save");
+    assert.equal(await textOf("#backup-result"), "", "The new folder is said to hold the backup");
   } finally {
     dialog.showOpenDialog = pick;
   }
@@ -991,8 +1009,7 @@ async function aLateDialogDoesNotOpen() {
       await click("#rows .queue-row:not([aria-current])");
       await ready(`document.querySelector("#record-body h1").textContent !== ${JSON.stringify(from)}`, "Another Application did not open");
     } else { // a live refresh draws the same one again
-      await inPage('void (window.old = document.getElementById("record-body"), htmx.trigger(window.old, "rolecall:refresh"))');
-      await ready("!window.old.isConnected", "The record was not refreshed");
+      await refresh("#record-body", "The record was not refreshed");
     }
     await asking.release();
     await delay(500);
@@ -1018,6 +1035,156 @@ async function aClearedLinkOpensNothing() {
   assert.ok(!await isOpen(), "The ad opened the closed dialog again");
 }
 
+// Types or chooses while the next page is on its way. Electron answers no script of its own then.
+const whileLoading = (script) => contents.mainFrame.executeJavaScript(script, true);
+const key = (keyCode) => { for (const type of ["keyDown", "char", "keyUp"]) contents.sendInputEvent({ type, keyCode }); };
+
+// Types with real keys, and again if a live refresh has just folded the form away. This works while
+// a page is held back too.
+const typeUntil = (field, typed, done, message) => until(async () => {
+  await whileLoading(`(() => {
+    const field = document.querySelector('${field}');
+    field.closest("details")?.setAttribute("open", "");
+    field.focus();
+  })()`);
+  await typed();
+  await delay(200);
+  return whileLoading(done);
+}, message);
+
+// F2, F4. The next page can take a while. What is typed before it comes keeps this one open, and
+// pressing again asks. Nobody is kept: Discard goes on.
+async function typingWhileAPageLoadsKeepsThisOne() {
+  const leads = '.masthead-link[href*="/leads"]';
+  for (const [show, field, typed] of [
+    [openQuestions, "#f-answer textarea", () => contents.insertText("Typed while Leads loads")],
+    [() => open(address("submitted", paperbark, "interviews")), newEvent("date"), () => key("2")],
+  ]) {
+    await show();
+    const loading = await hold("/leads*", "Document");
+    clickAt(await middle(leads)); // click would ask the page, and get no answer now
+    await loading.sent();
+    await typeUntil(field, typed, 'document.getElementById("feedback").textContent.includes("stayed open")', "The next page was not stopped");
+    await loading.givenUp();
+    await delay(500);
+    assert.ok(!contents.getURL().includes("/leads"), "Leads opened over what was typed");
+    await keepsAfterAsking(leads, {}, "Leads");
+    await click(leads);
+    await asks("The second time, nothing was asked");
+    await click('#leave [value="leave"]');
+    await ready('location.pathname.endsWith("/leads")', "Discard did not open Leads");
+  }
+}
+
+// F4. A live refresh draws nothing again that is being saved, as the lock would go. It comes after.
+async function aRefreshWaitsForWhatIsBeingSaved() {
+  const answer = "#f-answer textarea";
+  await openQuestions();
+  await inPage(`void (() => {
+    const files = new DataTransfer();
+    files.items.add(new File(["Fictional facts."], "fictional-three.md", { type: "text/markdown" }));
+    document.getElementById("import-file").files = files.files;
+  })()`);
+  const importing = await hold("/profile/onboarding/import*");
+  await click("#f-import button");
+  await importing.sent();
+  await askForRefresh("#profile-desk");
+  await delay(500);
+  await inPage(`document.querySelector("${answer}").focus()`);
+  await contents.insertText("Typed during the import");
+  await delay(100);
+  assert.equal(await valueOf(answer), "", "A live refresh took the lock off the answer");
+  await importing.answer(""); // refused, so what comes now is the refresh that waited
+  await ready("!window.old.isConnected", "The live refresh that waited never came");
+  await type(answer, "Typed after it");
+  await click('#f-answer button[value="answer"]');
+  await ready(`!document.querySelector("${answer}")?.value`, "The answer could not be saved after the live refresh"); // or that was the last question
+
+  // The same for a form in a record, which has nothing typed in it to hold a refresh off.
+  await open(address("submitted", paperbark, "interviews"));
+  await type(newEvent("title"), "Sent unchanged");
+  await click("#event-form-0 .button-primary");
+  await ready(hasEvent("Sent unchanged"), "The event was not saved");
+  const edit = 'article.application-event form[id^="event-form-"]';
+  const saving = await hold("/record/interviews");
+  await ready(`(() => {
+    const form = document.querySelector('${edit}');
+    if (!form["htmx-internal-data"]?.initHash) return false; // a live refresh has just drawn it
+    form.requestSubmit();
+    return true;
+  })()`, "The event could not be sent again");
+  await saving.sent();
+  await askForRefresh("#record-body");
+  await delay(500);
+  assert.ok(await inPage(`window.old.isConnected && document.querySelector('${edit} [name="title"]').readOnly`),
+    "A live refresh took the lock off an event");
+  await saving.release();
+  await ready("!window.old.isConnected", "The live refresh of the record never came"); // so the save was answered
+}
+
+// F2. The browser says that half a date is an empty one.
+async function halfADateIsTyping() {
+  const date = newEvent("date");
+  const half = `document.querySelector('${date}').validity.badInput`;
+  await open(address("submitted", paperbark, "interviews"));
+  await typeUntil(date, () => key("2"), half, "Half a date was not typed");
+  await keepsAfterAsking("#tab-overview", {}, "A tab");
+  assert.ok(await inPage(half), "Keep editing lost half a date");
+  await type("#q", "zzzz");
+  await ready('!document.querySelector("#rows .queue-row")', "The filter did nothing");
+  assert.ok(await inPage(half), "A filter dropped half a date");
+  await click("[data-clear-filters]");
+  await ready('!!document.querySelector("#rows .queue-row")', "The filter was not cleared");
+  assert.ok(await inPage("window.rolecallUnsaved()"), "Closing the window would not ask about half a date");
+  await click("#tab-overview");
+  await asks("The second time, nothing was asked");
+  await click('#leave [value="leave"]');
+  await ready('document.querySelector("#tab-overview").getAttribute("aria-pressed") === "true"', "Discard did not open the tab");
+}
+
+// A row chosen just before a dialog opens waits until the dialog has closed.
+async function aRowWaitsForTheDialog() {
+  await open(address("submitted", mallee, "notes"));
+  const from = await company();
+  const row = await inPage('document.querySelector("#rows .queue-row:not([aria-current])").id');
+  const opening = await hold(`*app=${encodeURIComponent(row.replace("row-", ""))}*`);
+  await ready(`(() => {
+    const row = document.getElementById("${row}");
+    if (!row?.["htmx-internal-data"]?.boosted) return false; // a live refresh has just drawn it
+    row.click();
+    return true;
+  })()`, "The next Application could not be chosen");
+  await opening.sent();
+  await click("#add-note");
+  await ready('document.getElementById("dialog").open', "Add note did not open");
+  await opening.release();
+  await delay(500);
+  assert.equal(await company(), from, "Another Application came under the dialog");
+  await click('.dialog-head [form="dialog-close"]');
+  await ready(`document.querySelector("#record-body h1").textContent !== ${JSON.stringify(from)}`, "The row did not open after the dialog");
+}
+
+// A button in a dialog can draw its form again. Nothing typed meanwhile is lost to that.
+async function aDialogBeingRedrawnCannotBeChanged() {
+  await open(address("submitted", mallee));
+  await click("#edit-record");
+  await ready('!!document.querySelector(".edit-form")', "Edit did not open");
+  const field = '.edit-form input[type="text"]';
+  const before = await valueOf(field);
+  const adding = await hold("/edit*");
+  await click("#person-add");
+  await adding.sent();
+  await inPage(`document.querySelector('${field}').focus()`);
+  await contents.insertText("Lost");
+  await delay(100);
+  assert.equal(await valueOf(field), before, "Text typed while the dialog is drawn again would be lost");
+  await adding.release();
+  await ready(`!document.querySelector('${field}').readOnly && document.querySelectorAll(".edit-person").length > 0`, "No person was added");
+  await type(field, "Kept");
+  await click('.dialog-head [form="dialog-close"]');
+  await click("#dialog [data-discard-confirm]");
+}
+
 async function test(window) {
   contents = window.webContents;
   await ready('document.querySelector("h1")?.textContent.trim() === "Today"', "Today did not load");
@@ -1032,7 +1199,8 @@ async function test(window) {
     aChoicePressedEarlyIsTheOneSaved, aFormBeingSavedCannotBeChanged, skippingAQuestionAsksFirst,
     aLateAnswerLeavesTheDialogAlone, anImportLosesNoAnswer, aWiderRedrawLosesNoText, aModifiedPressStillAsks,
     aBackupFolderStaysWhileItIsSaved, aLateDialogDoesNotOpen, aClearedLinkOpensNothing,
-    switchingTheWorkspaceAsksFirst]) {
+    typingWhileAPageLoadsKeepsThisOne, aRefreshWaitsForWhatIsBeingSaved, halfADateIsTyping,
+    aRowWaitsForTheDialog, aDialogBeingRedrawnCannotBeChanged, switchingTheWorkspaceAsksFirst]) {
     if (only && !task.name.match(only)) continue;
     try {
       await task();

@@ -3,6 +3,7 @@ package screens_test
 import (
 	"database/sql"
 	"encoding/json"
+	"net/http"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -80,6 +81,35 @@ func TestApplicationEvents(t *testing.T) {
 		says(t, desktop.get("/leads?app=SWE%2Ffern&tab=interviews"), "Previous revisions", "Bring a portfolio",
 			"Bring a revised portfolio", "2026-12-24T14:30", "2026-12-22T10:00")
 	})
+}
+
+// Drawing the events again without what was typed would lose it. An error leaves the form alone.
+func TestEventsThatCannotBeSavedOrReadKeepTheForm(t *testing.T) {
+	t.Parallel()
+	root := restartWorkspace(t)
+	importWorkspace(t, root)
+	desktop := signedInMover(t, startWithStore(t, migratedStore(t, root)), root)
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec("ALTER TABLE application_events RENAME TO events_out_of_reach")
+	if closeErr := db.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, values := range map[string][]string{
+		"/record/interviews": {"kind", "interview", "title", "Phone screen"},
+		"/record/interviews/preparation": {"event_id", "1", "revision", "1", "question", "Why here?",
+			"gap", "No evidence for this."},
+	} {
+		response := desktop.request(path, "", desktop.token, form("fern", values...))
+		if response.Code != http.StatusInternalServerError || !strings.Contains(response.Body.String(), "Could not save") {
+			t.Errorf("POST %s: got %d %q, want an error that leaves the form on the page", path, response.Code, response.Body)
+		}
+	}
 }
 
 func eventOutput[T any](t *testing.T, content any) T {

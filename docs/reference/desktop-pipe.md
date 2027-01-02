@@ -252,10 +252,12 @@ text leaves the page, and the page gains no way to call the parent.
 - **A crash, or the child ending,** takes the question away before it shows its message.
 - **Leaving the page inside the window** is the page's own business. `shell.js` asks "Leave without
   saving?" for a link, a tab, Back, Forward, a reload and **Switch Workspace**. In a browser, closing
-  the tab, its Back button and a reload show the browser's own warning instead.
+  the tab, its Back button and a reload show the browser's own warning instead. If something is typed
+  while the next page loads, the page stops the load and stays.
 - **A queued reload,** after Switch Workspace, asks first if something was typed meanwhile. Once the
   Owner agrees, the parent calls `rolecallUnsaved(true)`, which drops the text so that the page lets
-  itself be replaced.
+  itself be replaced. If something is typed while the other Workspace loads, the page calls
+  `window.rolecallStayed()`. The parent stops the load, which the page cannot do itself, and asks again.
 
 **Ctrl+C in a terminal is different.** It reaches the child as well as the parent, so the child can
 stop while the page still has a save to send. This affects only someone who starts the app from a
