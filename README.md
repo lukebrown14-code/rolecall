@@ -48,6 +48,8 @@ The app and an AI client can run at the same time. Each locks the Workspace whil
 
 Rolecall 1.0 runs on Linux. **Macs stay on 0.x until v1.1**: the same command installs the newest 0.x release there, with its security and data fixes. On Windows, use WSL.
 
+Arch Linux and Arch Linux ARM users can [build from a checkout](docs/handbook/setup/install.md#linux) until the first signed Arch packages are published.
+
 For the Rolecall 1.0 desktop on Ubuntu 24.04 or later, Debian 13, Arch Linux, or Arch Linux ARM, [install Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) first. Run `cosign version` to check that it’s on your `PATH`. The installer verifies the signed checksums and system package before asking for administrator access.
 
 **Linux or macOS:**

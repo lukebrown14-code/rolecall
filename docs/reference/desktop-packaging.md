@@ -72,8 +72,9 @@ Pacman installs Electron's runtime libraries, including GTK 3 and `libcups`.
 Rolecall uses `xdg-utils` to open documents and links. It does not require a print server.
 
 Keep Electron's Chromium sandbox enabled. The package removes the setuid sandbox helper, so
-Chromium uses the Linux user namespace sandbox. On a disposable Arch VM or container, install
-the locked fuse checker from the repository root as a regular user with
+Chromium uses the Linux user namespace sandbox. Use a disposable Arch VM with Node.js, npm, Python,
+`xorg-server-xvfb` and `xorg-xauth`. Containers may restrict user namespaces or access to
+`/proc`, which the sandbox test needs. Install the locked fuse checker from the repository root as a regular user with
 `npm ci --prefix desktop --ignore-scripts`. Then run
 `desktop/tests/installed-arch.sh OLD.pkg.tar.zst NEW.pkg.tar.zst` as root. It checks package
 install, upgrade, removal, Electron fuse settings, and renderer isolation under Xvfb using the
