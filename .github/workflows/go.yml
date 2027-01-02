@@ -290,7 +290,7 @@ jobs:
         shell: bash
         run: |
           packages=$(scripts/ci-packages.sh ${{ matrix.group }} -tags nogui)
-          go test -count=1 -timeout 30m -tags nogui $packages
+          go test -count=1 -timeout 20m -tags nogui $packages
       - name: Save the Go modules and build objects
         if: steps.go-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
