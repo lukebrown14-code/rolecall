@@ -303,7 +303,8 @@ func TestAFolderTakenForABackupSaysWhatToDoInEitherCase(t *testing.T) {
 		_ = s.Close()
 		t.Fatal("opened")
 	}
-	for _, want := range []string{"rolecall-backup.sha256", "restore this backup to a new Workspace", "file of your own, rename it"} {
+	for _, want := range []string{"rolecall-backup.sha256", "restore this backup to a new Workspace", "Create new Workspace",
+		"Settings → Backup and export → Restore a copy", "Settings → Folders and editor → Switch Workspace", "file of your own, rename it"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("err = %v, want %q", err, want)
 		}

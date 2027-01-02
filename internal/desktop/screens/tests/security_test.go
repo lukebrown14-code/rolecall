@@ -731,6 +731,23 @@ func TestHtmxSettings(t *testing.T) {
 	}
 }
 
+// A form can be sent while the page still loads, before htmx would take it. The script that
+// holds it back must be in place first, so it is not deferred.
+func TestEveryPageHoldsBackAnEarlySubmit(t *testing.T) {
+	t.Parallel()
+	r := start(t)
+	cookie := r.signIn()
+	app := body(t, r.send(http.MethodGet, "/leads", func(q *http.Request) { q.AddCookie(cookie) }))
+	rec := startRecovery(t, screens.Recovery{Kind: screens.RecoveryDefaultConflict, Home: t.TempDir(), Path: t.TempDir()})
+	_, _, recovery := rec.signedRecovery(t)
+	for name, page := range map[string]string{"app": app, "recovery": recovery} {
+		head, _, _ := strings.Cut(page, "</head>")
+		if !regexp.MustCompile(`<script src="[^"]*/static/submit-guard\.js"></script>`).MatchString(head) {
+			t.Errorf("the head of the %s page does not load submit-guard.js at once", name)
+		}
+	}
+}
+
 // Text from the Workspace is text on the page, whatever it holds.
 func TestWorkspaceTextIsEscaped(t *testing.T) {
 	testenv.SkipOnWindows(t, "Windows allows no file name holding a quote or angle bracket")

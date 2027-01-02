@@ -69,6 +69,8 @@ type addView struct {
 	FetchErr      string
 	Signals       []string
 	Warning       *addWarning
+	// Override keeps "This is a different role" ticked when something else was refused.
+	Override bool
 	// Draft is set on every redraw that holds the Owner's text (a refusal, a duplicate
 	// warning, a fetch): the typed values come back as the form's defaults, so the browser
 	// cannot tell they were typed, and Escape and Cancel must still ask first.
@@ -114,6 +116,7 @@ type addInput struct {
 	fetchErr string
 	signals  []string
 	warning  *addWarning
+	override bool
 }
 
 // addAnswer is a successful write: feedback always, and the Leads list re-drawn with the
@@ -160,7 +163,7 @@ func (a *app) buildAddView(in addInput, nonce, from string) addView {
 		CoverLetter: addWebSelect(fieldByKey(fields, tracker.KeyCoverLetterRequirement), in.errs[tracker.KeyCoverLetterRequirement]),
 		Ad:          field{ID: addFieldPrefix + adField, Name: adField, Label: "Job description", Kind: kindTextarea, Value: in.ad, Placeholder: "Paste the job ad here"},
 		AdOpen:      strings.TrimSpace(in.ad) != "",
-		Signals:     in.signals, Warning: in.warning,
+		Signals:     in.signals, Warning: in.warning, Override: in.override,
 		FetchErr: in.fetchErr,
 		Actions:  dialogActions{Commit: "Add Lead", Error: in.dialog},
 		Draft:    in.typed != nil && addDrafted(fields, a.addFieldsFrom(nil), in.ad),
@@ -253,6 +256,9 @@ func addWebSelect(f tracker.Field, errMsg string) selectBox {
 	for i, c := range f.Choices {
 		options[i] = choice{Value: c.Value, Label: c.Label}
 	}
+	if f.Value != "" {
+		options = withChoice(options, f.Value) // such as a Track removed since
+	}
 	return selectBox{ID: addFieldPrefix + string(f.Key), Name: string(f.Key), Label: f.Label,
 		Options: options, Selected: f.Value, Error: errMsg}
 }
@@ -294,20 +300,23 @@ func addFieldErrors(fields []tracker.Field, value func(tracker.FieldKey) string)
 // internal/tracker's Go fetcher and fills only empty fields, so nothing typed is overwritten. A
 // failure is shown in plain words and the form goes on by hand.
 func (a *app) fetchAdd(w http.ResponseWriter, r *http.Request, t *template.Template) {
+	if tooMuchText(w, r) {
+		return
+	}
 	typed := addTypedValues(r)
-	ad := r.FormValue(adField)
+	ad, override := r.FormValue(adField), r.FormValue(addOverride) != ""
 	nonce, from := r.FormValue(addNonce), r.FormValue(addFrom)
 	fields := a.addFieldsFrom(typed)
 	if err := fieldByKey(fields, tracker.KeyURL).Check(typed[tracker.KeyURL]); err != nil {
-		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, errs: map[tracker.FieldKey]string{tracker.KeyURL: err.Error()}}, nonce, from))
+		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, override: override, errs: map[tracker.FieldKey]string{tracker.KeyURL: err.Error()}}, nonce, from))
 		return
 	}
 	// A saved URL warns before any request is made; ticking "This is
 	// a different role" fetches it anyway.
-	if r.FormValue(addOverride) == "" {
+	if !override {
 		saved, err := a.workspace.FindByURL(strings.TrimSpace(typed[tracker.KeyURL]))
 		if err != nil {
-			draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, dialog: err.Error()}, nonce, from))
+			draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, override: override, dialog: err.Error()}, nonce, from))
 			return
 		}
 		if len(saved) > 0 {
@@ -319,7 +328,7 @@ func (a *app) fetchAdd(w http.ResponseWriter, r *http.Request, t *template.Templ
 	defer cancel()
 	done := tracker.FetchAd(ctx, a.fetcher, a.workspace, strings.TrimSpace(typed[tracker.KeyURL]))
 	if done.Failed != "" {
-		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, fetchErr: done.Failed}, nonce, from))
+		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, override: override, fetchErr: done.Failed}, nonce, from))
 		return
 	}
 	filled := map[tracker.FieldKey]string{}
@@ -338,7 +347,7 @@ func (a *app) fetchAdd(w http.ResponseWriter, r *http.Request, t *template.Templ
 	if strings.TrimSpace(ad) == "" {
 		ad = done.JD
 	}
-	draw(w, t, "add-lead", a.buildAddView(addInput{typed: filled, ad: ad, signals: done.Signals}, nonce, from))
+	draw(w, t, "add-lead", a.buildAddView(addInput{typed: filled, ad: ad, override: override, signals: done.Signals}, nonce, from))
 }
 
 // createAdd is POST /leads/add: it checks the fields, warns on a Likely duplicate, adds a
@@ -346,21 +355,24 @@ func (a *app) fetchAdd(w http.ResponseWriter, r *http.Request, t *template.Templ
 // form comes back with every typed value; a success closes the dialog with feedback and,
 // from Leads, selects the new Lead.
 func (a *app) createAdd(w http.ResponseWriter, r *http.Request, t *template.Template, submits *addSubmits) {
+	if tooMuchText(w, r) {
+		return
+	}
 	typed := addTypedValues(r)
-	ad := r.FormValue(adField)
+	ad, override := r.FormValue(adField), r.FormValue(addOverride) != ""
 	nonce, from := r.FormValue(addNonce), r.FormValue(addFrom)
 	fields := a.addFieldsFrom(typed)
 	value := addValue(r)
 	if errs := addFieldErrors(fields, value); len(errs) > 0 {
-		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, errs: errs}, nonce, from))
+		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, override: override, errs: errs}, nonce, from))
 		return
 	}
 	answers := tracker.ReadAnswers(value, a.clock())
 	create := answers.CreateFields()
-	if r.FormValue(addOverride) == "" {
+	if !override {
 		matches, err := a.workspace.LikelyDuplicates(create.Company, "", create.Title, ad, create.URL)
 		if err != nil {
-			draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, dialog: err.Error()}, nonce, from))
+			draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, override: override, dialog: err.Error()}, nonce, from))
 			return
 		}
 		if len(matches) > 0 {
@@ -376,7 +388,7 @@ func (a *app) createAdd(w http.ResponseWriter, r *http.Request, t *template.Temp
 	folder, err := a.createLead(create)
 	if err != nil && !store.Made(err) {
 		submits.release(nonce)
-		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, dialog: err.Error()}, nonce, from))
+		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, override: override, dialog: err.Error()}, nonce, from))
 		return
 	}
 	// The folder exists now, so a jd.md failure is said in the feedback rather than

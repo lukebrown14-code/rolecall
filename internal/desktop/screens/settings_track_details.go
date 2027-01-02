@@ -200,6 +200,9 @@ func (a *app) trackRoleForm(role store.TargetRole, problem string) settingsForm 
 
 func (a *app) saveTrackRole(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if tooMuchText(w, r) {
+			return
+		}
 		lines := func(name string) []string {
 			return slices.DeleteFunc(strings.Split(r.FormValue(name), "\n"), func(line string) bool {
 				return strings.TrimSpace(line) == ""
@@ -210,7 +213,7 @@ func (a *app) saveTrackRole(t *template.Template) http.HandlerFunc {
 			Titles: lines(roleTitlesField), SearchTerms: lines(roleTermsField),
 			Evidence: r.FormValue(roleEvidenceField), Gaps: r.FormValue(roleGapsField), Revision: store.Revision(r.FormValue(hiddenRevision))}
 		if err := a.workspace.SaveTargetRole(role); err != nil {
-			draw(w, t, "settings-form", a.trackRoleForm(role, err.Error()))
+			draw(w, t, "settings-form", asTyped(a.trackRoleForm(role, err.Error()), r))
 			return
 		}
 		a.answerSettings(w, r, t, settingsView{Page: pageTracks, Track: role.Track}, feedback{Message: "Saved role " + strings.TrimSpace(role.ID)})
@@ -249,6 +252,9 @@ func (a *app) positioningForm(name string, p store.TrackPositioning, problem str
 
 func (a *app) saveTrackPositioning(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if tooMuchText(w, r) {
+			return
+		}
 		name := r.FormValue(fieldName)
 		revision, err := strconv.ParseInt(r.FormValue(hiddenRevision), 10, 64)
 		if err != nil {
@@ -257,7 +263,7 @@ func (a *app) saveTrackPositioning(t *template.Template) http.HandlerFunc {
 		}
 		p := store.TrackPositioning{Emphasis: r.FormValue("emphasis"), Tone: r.FormValue("tone"), Restrictions: r.FormValue("restrictions"), Revision: revision}
 		if err := a.workspace.SaveTrackPositioning(name, p); err != nil {
-			draw(w, t, "settings-form", a.positioningForm(name, p, err.Error()))
+			draw(w, t, "settings-form", asTyped(a.positioningForm(name, p, err.Error()), r))
 			return
 		}
 		a.answerSettings(w, r, t, settingsView{Page: pageTracks, Track: name}, feedback{Message: "Saved how to present you for " + name})

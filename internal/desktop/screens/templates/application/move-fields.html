@@ -12,10 +12,10 @@
 {{- end}}
 
 {{- /* move-force (moveForm): the yes to a move that isn't Ready. Never ticked for the
-   Owner. */}}
+   Owner, only left ticked when something else was refused. */}}
 {{define "move-force"}}
 <p class="warning">Its Documents are not Ready: a current PDF is missing.</p>
-<label class="pick"><input type="checkbox" name="force" value="1"{{if eq .Focus "force"}} autofocus{{end}}>Mark as Applied anyway</label>
+<label class="pick"><input type="checkbox" name="force" value="1"{{if .Force}} checked{{end}}{{if eq .Focus "force"}} autofocus{{end}}>Mark as Applied anyway</label>
 {{- end}}
 
 {{- /* move-reason (closeReasonInput): why it ended, one of the suggested words or the

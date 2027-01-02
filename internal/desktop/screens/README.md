@@ -24,6 +24,7 @@ is a picture to match, not code to copy.
 | `static/app.css` | Tokens, then every shared style |
 | `static/shell.js` | The only shell script: More, panes, dialog, drafts, fields that save in place, errors |
 | `static/live-refresh.js` | Live refresh |
+| `static/submit-guard.js` | Holds back a form sent before htmx is ready, then sends it once |
 
 The top-level templates compose named components. Register each screen’s template
 patterns in `routes.go` or `listTemplates` in `lists.go`. Parse the frame before
@@ -121,12 +122,27 @@ What `shell.js` does for these forms:
 |---|---|
 | `data-typed` | Shows `data-save` once edited. Empty: Escape cancels. `keep`: Escape does not, as there is more than one field to lose |
 | `data-list-box` | Holds a `data-list`, a `template` for a new item, and `data-list-add`, `-up` and `-remove` buttons. Nothing is saved until Save |
-| `data-settled` | Waits until the box has no other unsaved text. `rename`: only when the name changes |
+| `data-settled` | For a form whose answer may leave no place for the others in its `data-settled-box`. It waits until they have no unsaved text, and locks them while it is sent. `rename`: waits only when the name changes |
 | `data-once` | A `details` that folds away once its form is saved or cancelled |
-| `data-abandon` | A link that may leave unsaved text behind |
+| `data-abandon` | A link that may leave its own form's unsaved text behind |
+| `data-leaves` | A button that redraws the page without the other forms' text, so it asks first as a link does. `own`: it drops its own form's text, as Skip question does |
+| `data-carry-fields` | A form drawn afresh by each answer. Only its changed fields are carried across, by their `id` |
 | `data-field` | On a refusal: the one field at fault |
 
-A live refresh with no place for a draft (its job was removed elsewhere) waits.
+A form that stays on the page once it has worked, such as Save backup, answers with
+`answersDraft`, so what it sent no longer counts as unsaved.
+
+While a form is being saved, `shell.js` lets nobody change it, because the answer draws it again.
+Text fields are read-only and keep the focus. A button that only reads, such as Fetch the ad, is
+outside this rule. In a dialog, a button that redraws the whole dialog, such as Add person, locks
+it too. A live refresh that would draw a form being saved runs once the form is answered.
+
+A form of a record that holds a draft needs an `id` and a hidden `app` field with its Application's
+id. `shell.js` carries the form across a redraw only for that Application, and keeps the old record
+open otherwise. The server saves to the posted `app`.
+
+A live refresh with no place for a draft (its job was removed elsewhere) waits. So does the part of
+an answer, such as an Undo's, that would redraw a region with such a draft in it.
 
 ## Fragments
 
@@ -188,6 +204,12 @@ One native `<dialog>` serves every screen. Swap a form into `#dialog-body` and i
 
 - htmx does not swap a 4xx or 5xx: shell.js shows the response's text instead, so keep
   that text short, plain and free of file contents. A 204 swaps nothing.
+- Draw each field of a refused form from what was sent, never from a parsed value: a time with no
+  date, an unknown date or a removed Track must come back as typed. `asTyped` does this for Settings.
+- When the form cannot be drawn again, such as when its Application has gone, answer with `keepForm`.
+  It is a 409, so the dialog stays as typed. `feedback` alone would close it.
+- Call `tooMuchText` before reading a form that a refusal draws again.
+- Start a `<textarea>` with a line break before its value. HTML drops the first one.
 - Ids inside a dialog must differ from the ids on the page behind it.
 - An Undo button posts with `hx-swap="none"`; answer it with `feedback` too.
 - `feedback` without `Undo` leaves the slot under More as it is.
@@ -232,8 +254,18 @@ Give an element an `hx-get`, `hx-trigger="rolecall:refresh"` and one of:
 - A swap is skipped while its target holds typed text or `data-draft`. Mark a refused
   draft with `data-draft`. Under `data-keep-drafts` the swap goes ahead and the forms with
   unsaved text are carried across it.
-- Choosing another row or tab does replace an unsaved inline edit. A screen with one must
-  keep the draft (DESIGN.md).
+- A form in the record with text to lose needs an `id` that names what it changes, such as
+  `event-form-12`, and a `data-draft` mark when a refusal draws it again. Then another row, tab
+  or page asks first (`#leave`), and an answer that redraws the record carries the form across.
+  If the answer brings another record, the one with the text stays.
+- The same forms are asked about when the page or the window goes. `unsaved()` in `shell.js` is the
+  one list of them. A field drawn with `aria-invalid="true"` in a dialog counts as unsaved.
+  So does half a date, though the browser gives its value as empty.
+- Typing while the next page loads stops the load, and the page says so.
+- No answer brings another Application under an open dialog, except one to the dialog's own form.
+  Once the dialog closes, a row chosen earlier opens. After a change, the record is read again and
+  the change is not sent again.
+- A refresh that typed text turned down runs once that text is saved or cleared.
 - Give a `details` element an `id`, and it stays open across swaps.
 
 ## Security rules

@@ -171,6 +171,7 @@ type rowAction struct {
 	AccessibleName string
 	Post, Link     bool
 	Quiet          bool // a text link rather than a button
+	Leaves         bool // a POST that loads the page again, so unsaved text is asked about first
 	Field, Value   string
 	Indicator      string
 	Progress       string
@@ -193,6 +194,21 @@ type settingsForm struct {
 	// Note is a quiet line under the title, for a dialog that must say something before it
 	// commits, such as a Track rename's affected count.
 	Note string
+}
+
+// asTyped is a refused form with every field exactly as it was sent: the values it was read
+// into are trimmed, split and joined.
+func asTyped(form settingsForm, r *http.Request) settingsForm {
+	for i := range form.Fields {
+		form.Fields[i].Value = r.PostForm.Get(form.Fields[i].Name)
+	}
+	for i := range form.Selects {
+		box := &form.Selects[i]
+		if box.Selected = r.PostForm.Get(box.Name); box.Selected != "" {
+			box.Options = withChoice(box.Options, box.Selected)
+		}
+	}
+	return form
 }
 
 // hiddenField is a form value the Owner never sees.

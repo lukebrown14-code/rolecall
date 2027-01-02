@@ -188,6 +188,7 @@ type moveForm struct {
 	Seen, ReasonSeen string
 	Targets          moveTargets
 	Sent             *sentPlan
+	Force            bool // ticked by the Owner, and something else was refused
 	ApplicationID    *field
 	Reason           *closeReasonInput
 	Appointment      *appointmentInput
@@ -267,11 +268,17 @@ func (a *app) moveFormFor(now store.Application, values url.Values, refusal stri
 			f.Carried = append(f.Carried, hiddenField{Name: typed.name, Value: value})
 		}
 	}
-	if schedule.NextStepBooked(now, a.clock()) {
-		step := now.NextStep
+	// One no longer booked is still asked about while a new date for it is being typed.
+	if booked := schedule.NextStepBooked(now, a.clock()); booked || values.Get(fieldPlan) == planReschedule {
+		step := &store.NextStep{}
 		env, _ := a.env()
+		label, seen := "No longer booked", ""
+		if booked {
+			step = now.NextStep
+			label, seen = join([]string{day(step.Day(), env.Now), step.Time(), step.What}), seenStep(step)
+		}
 		in := &appointmentInput{
-			Label: join([]string{day(step.Day(), env.Now), step.Time(), step.What}), Seen: seenStep(step), Plan: values.Get(fieldPlan),
+			Label: label, Seen: seen, Plan: values.Get(fieldPlan),
 			At:   field{ID: "move-new-at", Name: fieldNewAt, Label: "New date and time", Value: values.Get(fieldNewAt), Hint: tracker.DateHint},
 			What: field{ID: "move-new-what", Name: fieldNewWhat, Label: "What", Value: values.Get(fieldNewWhat)},
 		}
@@ -396,25 +403,36 @@ func (a *app) bookingChoice(now store.Application, r *http.Request) (change *tra
 // is left as it is and named, as a bulk move leaves it: the Session is given the Status the
 // dialog showed, so a change made after this read is refused too.
 func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template) {
+	if tooMuchText(w, r) {
+		return
+	}
 	before := a.viewing(r)
+	// A move with nothing left to do here closes the dialog, unless text would go with it.
+	stop := func(message string) {
+		if typedInMove(r.PostForm) {
+			keepForm(w, message)
+			return
+		}
+		a.answerChange(w, t, before, feedback{Message: message})
+	}
 	now, problem := a.current(r.PostFormValue(fieldApp))
 	if problem != "" {
-		a.answerChange(w, t, before, feedback{Message: problem})
+		stop(problem)
 		return
 	}
 	id := a.id(now.Folder)
 	company, to := name(id, now), r.PostFormValue(fieldTo)
 	shown, seen := shownAt(now, id, seenStatuses(r.PostFormValue(fieldSeen)))
-	already := feedback{Message: company + " · Already " + now.Status + ". Nothing more was written."}
+	already := company + " · Already " + now.Status + ". Nothing more was written."
 	switch {
 	case to == now.Status:
-		a.answerChange(w, t, before, already)
+		stop(already)
 		return
 	case !seen:
-		a.answerChange(w, t, before, feedback{Message: unseen})
+		stop(unseen)
 		return
 	case shown.Status != now.Status:
-		a.answerChange(w, t, before, feedback{Message: changedElsewhere("Not moved", now.Status, company)})
+		stop(changedElsewhere("Not moved", now.Status, company))
 		return
 	}
 	refuse := func(why, focus string) {
@@ -425,7 +443,7 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 		if focus == fieldNewAt && f.Appointment != nil {
 			f.Appointment.At.Error = why
 		}
-		f.Focus = focus
+		f.Focus, f.Force = focus, r.PostFormValue(fieldForce) != ""
 		draw(w, t, "move-dialog", f)
 	}
 	if likely, other := offered(now); !slices.Contains(likely, to) && !slices.Contains(other, to) {
@@ -480,16 +498,16 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 		refuse(notReady.Error()+". Tick the box to mark it Applied anyway.", focusForce)
 		return
 	case errors.As(err, &changed) && changed.Status == to:
-		a.answerChange(w, t, before, feedback{Message: company + " · Already " + to + ". Nothing more was written."})
+		stop(company + " · Already " + to + ". Nothing more was written.")
 		return
 	case errors.As(err, &changed):
-		a.answerChange(w, t, before, feedback{Message: changedElsewhere("Not moved", changed.Status, company)})
+		stop(changedElsewhere("Not moved", changed.Status, company))
 		return
 	case err != nil:
 		refuse("Not moved · "+a.problem(err), focusTarget)
 		return
 	default:
-		a.answerChange(w, t, before, already)
+		stop(already)
 		return
 	}
 
@@ -513,6 +531,12 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 	}
 	message += cmp.Or(a.warning(reasonErr), a.warning(err))
 	a.answerChange(w, t, before, feedback{Message: message, Undo: undo, moved: id})
+}
+
+// typedInMove reports whether the Move dialog sent text that closing it would lose.
+func typedInMove(form url.Values) bool {
+	return form.Get(fieldApplicationID) != "" || form.Get(fieldCloseReason) != form.Get(fieldReasonSeen) ||
+		form.Get(fieldPlan) == planReschedule
 }
 
 // changedElsewhere is the answer to a change refused because another program changed the

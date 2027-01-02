@@ -13,7 +13,10 @@ const maxPreparationFormBytes = 512 * 1024
 
 const interviewPreparationPath = "/record/interviews/preparation"
 
+const preparationNotSaved = "Could not save preparation. Try again."
+
 type eventPreparationView struct {
+	AppID        string
 	ID, Revision int64
 	CanPrepare   bool
 	Latest       *store.InterviewPreparationVersion
@@ -63,20 +66,25 @@ func (a *app) saveInterviewPreparation(t *template.Template) http.HandlerFunc {
 			view.PreparationSaved, view.Problem = true, a.problem(err)
 		} else if err == nil {
 			view.PreparationSaved = true
-		} else if view.Loaded {
+		} else if !view.Loaded {
+			http.Error(w, preparationNotSaved, http.StatusInternalServerError) // the page keeps the form
+			return
+		} else {
 			var input *store.EventInputError
+			p := view.Preparations[event.ID]
 			switch {
 			case errors.Is(err, store.ErrApplicationEventConflict), errors.Is(err, store.ErrApplicationEventMissing):
 				view.Problem = err.Error()
+			case errors.As(err, &input):
+				p.Problem = input.Reason
 			default:
-				p := view.Preparations[event.ID]
-				p.Problem = "Could not save preparation. Try again."
-				if errors.As(err, &input) {
-					p.Problem = input.Reason
-				}
-				p.Draft, p.Questions = &item, questions
-				view.Preparations[event.ID] = p
+				p.Problem = preparationNotSaved
 			}
+			if p.ID == 0 { // the event is no longer there
+				p.AppID, p.ID, p.Revision = id, event.ID, event.Revision
+			}
+			p.Draft, p.Questions = &item, questions
+			view.Preparations[event.ID] = p
 		}
 		draw(w, t, "application-events", view)
 	}

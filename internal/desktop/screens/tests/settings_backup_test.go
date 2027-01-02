@@ -233,7 +233,8 @@ func TestWorkspaceRestoreSaysWhenAnAllowWasSetToAsk(t *testing.T) {
 		t.Fatal(err)
 	}
 	dest, got := restore(backUp())
-	says(t, got, "Restored", "Guardrails at Allow were set to Ask each time")
+	// A browser cannot switch Workspace: there is no folder picker.
+	says(t, got, "Restored", "Guardrails at Allow were set to Ask each time", "Start Rolecall with --dir")
 	modes, err := another(t, dest).GuardrailModes()
 	if err != nil || modes[store.GuardrailProfile] != store.GuardrailAsk || modes[store.GuardrailTracks] != store.GuardrailBlock {
 		t.Errorf("restored modes = %v, %v", modes, err)
@@ -432,7 +433,9 @@ func TestDesktopBackupRequiresMatchingPicks(t *testing.T) {
 	says(t, restore(dest), "Choose")
 	says(t, pick("restore-source"), backup)
 	says(t, restore(dest+"-changed"), "Choose")
-	says(t, restore(dest), "Restored")
+	restored := restore(dest)
+	says(t, restored, "Restored", "Settings → Folders and editor → Switch Workspace")
+	silent(t, restored, "--dir")
 }
 
 func TestBrowserBackupRejectsNetworkPaths(t *testing.T) {

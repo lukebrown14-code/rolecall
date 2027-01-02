@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
-	"golang.org/x/net/html"
 )
 
 // editMeta is an Application with what a save must keep: a booked step, a plain contact
@@ -67,67 +66,10 @@ func (m *mover) edit(slug string) *editing {
 // readForm is the dialog's form in page, with what the browser would send from it.
 func (m *mover) readForm(page string) *editing {
 	m.t.Helper()
-	doc, err := html.Parse(strings.NewReader(page))
-	if err != nil {
-		m.t.Fatal(err)
-	}
-	e := &editing{m: m, page: page, form: url.Values{}}
-	var walk func(n *html.Node, inForm bool)
-	attr := func(n *html.Node, key string) (string, bool) {
-		for _, a := range n.Attr {
-			if a.Key == key {
-				return a.Val, true
-			}
-		}
-		return "", false
-	}
-	text := func(n *html.Node) string {
-		var b strings.Builder
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			b.WriteString(c.Data)
-		}
-		return b.String()
-	}
-	walk = func(n *html.Node, inForm bool) {
-		if class, _ := attr(n, "class"); n.Data == "form" && class == "edit-form" {
-			inForm = true
-			action, _ := attr(n, "hx-post")
-			e.action = strings.TrimPrefix(action, m.base)
-		}
-		name, named := attr(n, "name")
-		if inForm && named {
-			switch n.Data {
-			case "input":
-				kind, _ := attr(n, "type")
-				_, checked := attr(n, "checked")
-				value, _ := attr(n, "value")
-				if kind != "checkbox" || checked {
-					e.form.Add(name, value)
-				}
-			case "textarea":
-				e.form.Add(name, text(n))
-			case "select":
-				chosen, first := "", true
-				for c := n.FirstChild; c != nil; c = c.NextSibling {
-					if c.Data != "option" {
-						continue
-					}
-					value, _ := attr(c, "value")
-					if _, ok := attr(c, "selected"); ok || first {
-						chosen, first = value, false
-					}
-				}
-				e.form.Add(name, chosen)
-			}
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c, inForm)
-		}
-	}
-	walk(doc, false)
-	if e.action == "" {
-		m.t.Fatalf("no Edit form in:\n%s", page)
-	}
+	e := &editing{m: m, page: page}
+	var action string
+	e.form, action = formIn(m.t, page, "/edit?")
+	e.action = strings.TrimPrefix(action, m.base)
 	return e
 }
 
@@ -428,6 +370,75 @@ func TestEditJobDescription(t *testing.T) {
 	says(t, out, "Saved")
 	if strings.Contains(out, "judged on the earlier ad") {
 		t.Errorf("a save that sets the Fit warns about the earlier ad")
+	}
+}
+
+// An ad that came while the form was open, and cannot be shown, is a changed one. What was typed
+// stays in the form and never goes over it.
+func TestEditNeverReplacesAnAdItCannotCompare(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("A long ad.\n", 22_000)
+	for name, c := range map[string]struct {
+		opened, typed, says string
+		link                bool
+	}{
+		"too large":             {typed: "Short ad.", says: "too large to edit here"},
+		"too large and cleared": {opened: "Old ad.", says: "too large to edit here"},
+		"a link":                {typed: "Short ad.", says: "can’t be read", link: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := editStart(t, editMeta)
+			jd := filepath.Join(m.folder("acme"), "jd.md")
+			if c.opened != "" {
+				put(t, jd, c.opened)
+			}
+			e := m.edit("acme").set("jd", c.typed, "title", "Staff Engineer")
+			if c.link {
+				elsewhere := filepath.Join(t.TempDir(), "ad.md")
+				put(t, elsewhere, long)
+				if err := os.Symlink(elsewhere, jd); err != nil {
+					t.Skip(err)
+				}
+			} else {
+				put(t, jd, long)
+			}
+			for range 2 { // sending it again does not get past it
+				out := e.save()
+				says(t, out, "jd.md changed since you opened this", c.says)
+				if strings.Contains(out, "Save anyway") {
+					t.Error("Save anyway is offered over an ad that cannot be compared")
+				}
+				e = m.readForm(out)
+				if got := e.form.Get("jd"); got != c.typed {
+					t.Errorf("the typed ad came back as %q, want %q", got, c.typed)
+				}
+			}
+			m.wantMeta(m.opened)
+			if b, err := os.ReadFile(jd); err != nil || string(b) != long {
+				t.Errorf("jd.md holds %d bytes, %v, want the newer %d", len(b), err, len(long))
+			}
+		})
+	}
+}
+
+func TestEditLeavesAnOversizedAdAlone(t *testing.T) {
+	t.Parallel()
+	m := editStart(t, editMeta)
+	jd := filepath.Join(m.folder("acme"), "jd.md")
+	long := strings.Repeat("A long ad.\n", 22_000)
+
+	// It came while the form was open, and the Owner typed no ad.
+	e := m.edit("acme").set("title", "Staff Engineer")
+	put(t, jd, long)
+	out := e.save()
+	says(t, out, "Application changed since you opened this", "Job description")
+	says(t, m.post(strings.TrimPrefix(address(t, out, "hx-post", "anyway="), m.base), m.readForm(out).form), "Saved")
+	// It was there when the form opened.
+	says(t, m.edit("acme").set("title", "Principal Engineer").save(), "Saved")
+	m.wantMeta(replaced(t, m.opened, `title: "Engineer"`, `title: "Principal Engineer"`))
+	if b, err := os.ReadFile(jd); err != nil || string(b) != long {
+		t.Errorf("jd.md holds %d bytes, %v, want %d", len(b), err, len(long))
 	}
 }
 

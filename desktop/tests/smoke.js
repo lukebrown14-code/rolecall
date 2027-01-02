@@ -1,13 +1,12 @@
 const assert = require("node:assert/strict");
-const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { cp, readFile, writeFile } = require("node:fs/promises");
 const { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } = require("node:fs");
 const path = require("node:path");
-const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
 const { createServer } = require("node:http");
 const { app, crashReporter, dialog, nativeTheme, shell, session } = require("electron");
+const { asClient, until, waitFor } = require("./page");
 
 const lead = "Observatory Systems Engineer <b>Lead</b>";
 const company = "Example Observatory <img src=x onerror=window.adRan=true>";
@@ -22,42 +21,13 @@ app.disableHardwareAcceleration = () => {
   accelerationDisabled = true;
 };
 
-async function captureLead() {
-  const client = spawn(path.join(path.dirname(process.execPath), "rolecall"), ["mcp"]);
-  const closed = once(client, "close");
-  client.stderr.resume();
-  const lines = createInterface({ input: client.stdout })[Symbol.asyncIterator]();
-  const send = (method, params, id) => {
-    client.stdin.write(JSON.stringify({ jsonrpc: "2.0", method, params, id }) + "\n");
-  };
-  async function response(id) {
-    for (;;) {
-      const { value, done } = await lines.next();
-      assert.ok(!done, "MCP ended before replying");
-      const message = JSON.parse(value);
-      if (message.id === id) {
-        assert.ok(!message.error, "MCP returned a protocol error");
-        return message.result;
-      }
-    }
-  }
-
-  try {
-    send("initialize", {
-      protocolVersion: "2025-11-25",
-      capabilities: {},
-      clientInfo: { name: "desktop-smoke", version: "1" },
-    }, 1);
-    await response(1);
-    send("notifications/initialized", {});
-    const capture = {
-      name: "capture_lead",
-      arguments: {
-        title: lead,
-        company,
-        track: "SWE",
-        url: "https://example.test/jobs/observatory",
-        jd_markdown: `# Observatory Systems Engineer
+const captureLead = () => asClient(async (call) => {
+  const capture = {
+    title: lead,
+    company,
+    track: "SWE",
+    url: "https://example.test/jobs/observatory",
+    jd_markdown: `# Observatory Systems Engineer
 
 <script>window.adRan = true; window.open("https://example.test/ad")</script>
 <img src=x onerror="window.adRan = true">
@@ -70,37 +40,13 @@ async function captureLead() {
 [Insecure](http://example.test/job) [Mail](mailto:jobs@example.test)
 
 EndOfFictionalAd508`,
-        jd_completeness: "full",
-      },
-    };
-    let id = 2;
-    for (const url of ["javascript:alert(1)", "file:///fictional"]) {
-      send("tools/call", { ...capture, arguments: { ...capture.arguments, url } }, id);
-      assert.ok((await response(id++)).isError, "MCP accepted an unsafe ad address");
-    }
-    send("tools/call", capture, id);
-    const result = await response(id);
-    assert.ok(!result.isError, "MCP refused the fictional Lead");
-  } finally {
-    client.stdin.end();
-    const [code] = await closed;
-    assert.equal(code, 0, "MCP process exit status");
+    jd_completeness: "full",
+  };
+  for (const url of ["javascript:alert(1)", "file:///fictional"]) {
+    assert.ok((await call("capture_lead", { ...capture, url })).isError, "MCP accepted an unsafe ad address");
   }
-}
-
-async function waitFor(contents, expression, message) {
-  const deadline = Date.now() + 15_000;
-  do {
-    if (!contents.isLoadingMainFrame()) {
-      // Deferred scripts bind the initial controls, and HTMX binds replacement controls at settle.
-      const result = await contents.executeJavaScript(
-        `document.readyState === "complete" && !document.querySelector(".htmx-added, .htmx-settling") && (${expression})`);
-      if (result) return result;
-    }
-    await delay(100);
-  } while (Date.now() < deadline);
-  assert.fail(message);
-}
+  assert.ok(!(await call("capture_lead", capture)).isError, "MCP refused the fictional Lead");
+});
 
 // Clicks in the same step as the check, so that a live refresh cannot replace the button between them.
 const clickWhenReady = (contents, selector) => waitFor(contents, `(() => {
@@ -108,15 +54,6 @@ const clickWhenReady = (contents, selector) => waitFor(contents, `(() => {
   button?.click();
   return Boolean(button);
 })()`, `${selector} did not appear`);
-
-async function until(check, message, limit = 15_000) {
-  const deadline = Date.now() + limit;
-  do {
-    if (await check()) return;
-    await delay(100);
-  } while (Date.now() < deadline);
-  assert.fail(message);
-}
 
 async function switchWorkspace(window) {
   const contents = window.webContents;

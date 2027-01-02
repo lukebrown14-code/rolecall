@@ -226,6 +226,7 @@ func (a *app) saveBackup(t *template.Template) http.HandlerFunc {
 			return
 		}
 		note, err := a.workspace.BackupReport(dest)
+		answersDraft(w, err)
 		backupResult(w, t, err, saidOf("Backup saved.", note.Rest), note.Lists, "")
 	}
 }
@@ -242,9 +243,22 @@ func (a *app) restoreBackup(t *template.Template) http.HandlerFunc {
 			backupResult(w, t, err, "", nil, "")
 			return
 		}
+		next := "Start Rolecall with --dir and the new path to switch."
+		if a.hasHost() {
+			next = "To open the new folder, use Settings → Folders and editor → Switch Workspace."
+		}
 		report, err := store.RestoreBackupReport(source, dest, a.workspace.Root())
+		answersDraft(w, err)
 		backupResult(w, t, err, "Restored to a new folder. "+report.Rest(), report.Lists(),
-			"Your current Workspace is still open. Start Rolecall with --dir and the new path to switch.")
+			"Your current Workspace is still open. "+next)
+	}
+}
+
+// answersDraft tells the page that what this form sent is no longer an unsaved edit. The page
+// draws only the result below the form, so nothing else would.
+func answersDraft(w http.ResponseWriter, err error) {
+	if err == nil {
+		w.Header().Set("HX-Trigger", "rolecall:kept")
 	}
 }
 

@@ -121,6 +121,9 @@ func TestSettingsSwitchWorkspaceVisibleOnlyWithHost(t *testing.T) {
 	if !strings.Contains(row, "Switch Workspace…") {
 		t.Errorf("Workspace row missing Switch Workspace… button:\n%s", row)
 	}
+	if !strings.Contains(row, "data-leaves") {
+		t.Errorf("Switch Workspace… does not ask about typed text first:\n%s", row)
+	}
 	if strings.Contains(row, "--dir") {
 		t.Errorf("Workspace row still says how to switch without a host:\n%s", row)
 	}

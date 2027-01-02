@@ -289,7 +289,7 @@ func TestEditTrackRolesFromDesktop(t *testing.T) {
 	role.Set("titles", "Data Engineer")
 	role.Set("terms", "data engineer")
 	says(t, d.post("/settings/track/role", role), "Saved role engineering")
-	says(t, d.post("/settings/track/role", role), "use another Role ID")
+	says(t, d.post("/settings/track/role", role), "use another Role ID", "data-draft")
 	reader := migratedSettings(t, root)
 	migratedResource(t, reader, "rolecall://search/roles", "Insights Analyst", "data analyst", "Data Engineer")
 	page := d.get("/settings/track/role?name=Data&role_id=engineering")

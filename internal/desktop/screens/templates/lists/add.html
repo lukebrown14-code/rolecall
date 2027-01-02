@@ -9,7 +9,7 @@
 {{- define "queue-add"}}<span class="queue-add" hx-disinherit="*"><button type="button" class="button-solid" hx-get="{{path "/leads/add"}}" hx-target="#dialog-body">＋ Add</button></span>{{end}}
 
 {{- /* add-lead (addView): the Add form. A fetch fills empty fields only, so text typed by
-   hand is never overwritten. */}}
+   hand is never overwritten. shell.js sees to what was typed while it was fetched. */}}
 {{define "add-lead"}}
 <form class="add-form" hx-post="{{.Action}}" hx-target="#dialog-body" hx-disabled-elt="find .button-primary" hx-disinherit="hx-disabled-elt">
 {{template "dialog-head" "Add a Lead"}}
@@ -34,9 +34,11 @@
 {{- with .Warning}}
 <div class="warning" role="alert">
 <p>{{.Intro}} {{range $i, $l := .Links}}{{if $i}}, {{end}}<a class="link" href="{{$l.Href}}">{{$l.Label}}</a>{{end}}</p>
-<label class="pick"><input type="checkbox" name="override" value="1" autofocus>This is a different role</label>
+<label class="pick"><input type="checkbox" id="add-override" name="override" value="1" autofocus>This is a different role</label>
 </div>
-{{- end}}
+{{- else}}{{if .Override}}
+<label class="pick"><input type="checkbox" id="add-override" name="override" value="1" checked>This is a different role</label>
+{{- end}}{{end}}
 {{template "select" .CoverLetter}}
 <details id="add-description"{{if .AdOpen}} open{{end}}>
 <summary>Job description</summary>

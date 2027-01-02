@@ -122,12 +122,13 @@ func TestFitAndInterestStayIndependentAcrossDesktopAndMCP(t *testing.T) {
 		`"predicted_interest":"Low"`, `"effective_interest":"Low"`)
 
 	action := address(t, page, "hx-post", "/record/interest")
+	says(t, between(t, page, `id="interest-form"`, "</form>"), `name="app" value="SWE/fern"`)
 	// Posted as the page holds it, so a first Interest can be saved.
 	_, was, _ := strings.Cut(page, `name="was" value="`)
 	was, _, _ = strings.Cut(was, `"`)
-	desktop.form(action, url.Values{"owner_interest": {"Medium"}, "was": {was}})
+	desktop.form(action, url.Values{"app": {"SWE/fern"}, "owner_interest": {"Medium"}, "was": {was}})
 	expectAssessmentText(t, desktop.get(fitTab, ""), "Owner Interest · Medium", "Predicted Interest · Low")
-	stale := desktop.form(action, url.Values{"owner_interest": {"Low"}, "was": {""}})
+	stale := desktop.form(action, url.Values{"app": {"SWE/fern"}, "owner_interest": {"Low"}, "was": {""}})
 	expectAssessmentText(t, stale, "Owner Interest changed", "Owner Interest · Medium")
 	expectAssessmentText(t, assessmentCall(t, client, "get_application", id),
 		`"predicted_interest":"Low"`, `"owner_interest":"Medium"`, `"effective_interest":"Medium"`)
@@ -137,7 +138,7 @@ func TestFitAndInterestStayIndependentAcrossDesktopAndMCP(t *testing.T) {
 		"predicted_interest": "High",
 	})
 	expectAssessmentText(t, desktop.get(fitTab, ""), "Owner Interest · Medium", "Predicted Interest · High")
-	desktop.form(action, url.Values{"owner_interest": {""}, "was": {"Medium"}})
+	desktop.form(action, url.Values{"app": {"SWE/fern"}, "owner_interest": {""}, "was": {"Medium"}})
 	expectAssessmentText(t, assessmentCall(t, client, "get_application", id),
 		`"owner_interest":"Unassessed"`, `"effective_interest":"High"`)
 }

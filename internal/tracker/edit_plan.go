@@ -213,6 +213,9 @@ type EditForm struct {
 	// Revision of the AdText it opened with.
 	HasAd     bool
 	Ad, AdWas string
+	// AdUnread is set when jd.md holds text that cannot be read or shown now. It could be when
+	// the form opened, so it has changed.
+	AdUnread bool
 }
 
 // changed reports that the Owner changed k in the form. Line breaks a browser drops or
@@ -362,8 +365,8 @@ func (f EditForm) Plan(now store.Application, ad string, tracks []string, clock 
 	if f.HasAd {
 		text := AdText(f.Ad)
 		switch typed := Revision(text); {
-		case typed == f.AdWas, typed == Revision(AdText(ad)):
-		case Revision(AdText(ad)) != f.AdWas:
+		case typed == f.AdWas, !f.AdUnread && typed == Revision(AdText(ad)):
+		case f.AdUnread || Revision(AdText(ad)) != f.AdWas:
 			refuse(KeyAd, -1, ErrAdChanged.Error())
 		default:
 			plan.Ad = &AdSave{Text: text, Completeness: now.JDCompleteness}

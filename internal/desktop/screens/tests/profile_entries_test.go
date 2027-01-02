@@ -58,7 +58,7 @@ func (f entryForms) page() string {
 }
 
 var (
-	entryArticle = regexp.MustCompile(`(?s)<article class="entry-box" aria-label="([^"]*)">.*?</article>`)
+	entryArticle = regexp.MustCompile(`(?s)<article class="entry-box" data-settled-box aria-label="([^"]*)">.*?</article>`)
 	entryPost    = regexp.MustCompile(`(?s)<form [^>]*/profile/entry.*?</form>`)
 )
 

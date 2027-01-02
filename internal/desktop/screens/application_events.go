@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -13,13 +14,33 @@ import (
 
 const applicationEventsPath = "/record/interviews"
 
+const eventNotSaved = "Could not save the event. Try again."
+
 type eventForm struct {
+	AppID        string
 	ID, Revision int64
 	Details      store.EventDetails
+	// The times as their fields hold them. Details joins each, which a time with no date does
+	// not survive.
+	Schedule, Deadline eventTime
+	Refused            bool // typed, and not saved
 }
 
-func (f eventForm) Schedule() store.NextStep { return store.NextStep{At: f.Details.At} }
-func (f eventForm) Deadline() store.NextStep { return store.NextStep{At: f.Details.Deadline} }
+// eventTime is the date field and the time field of one moment.
+type eventTime struct{ Day, Time string }
+
+func eventTimeOf(at string) eventTime {
+	step := store.NextStep{At: at}
+	return eventTime{Day: step.Day(), Time: step.Time()}
+}
+
+// at is the moment as the store keeps it.
+func (t eventTime) at() string {
+	if t.Time == "" {
+		return t.Day
+	}
+	return t.Day + "T" + t.Time
+}
 
 type applicationEventsView struct {
 	AppID            string
@@ -36,11 +57,33 @@ func (v applicationEventsView) Form(event store.ApplicationEvent) eventForm {
 	if v.Draft != nil && v.Draft.ID == event.ID {
 		return *v.Draft
 	}
-	return eventForm{ID: event.ID, Revision: event.Revision, Details: event.EventDetails}
+	return eventForm{AppID: v.AppID, ID: event.ID, Revision: event.Revision, Details: event.EventDetails,
+		Schedule: eventTimeOf(event.At), Deadline: eventTimeOf(event.Deadline)}
 }
 
 func (v applicationEventsView) NewForm() eventForm {
 	return v.Form(store.ApplicationEvent{})
+}
+
+// lostDraft is what was typed about an event that is no longer there. It is still drawn.
+type lostDraft struct {
+	Event       *eventForm
+	Preparation *eventPreparationView
+}
+
+func (v applicationEventsView) Lost() *lostDraft {
+	isEvent := func(id int64) bool {
+		return slices.ContainsFunc(v.Events, func(event store.ApplicationEvent) bool { return event.ID == id })
+	}
+	if v.Draft != nil && v.Draft.ID != 0 && !isEvent(v.Draft.ID) {
+		return &lostDraft{Event: v.Draft}
+	}
+	for id, preparation := range v.Preparations {
+		if !isEvent(id) {
+			return &lostDraft{Preparation: &preparation}
+		}
+	}
+	return nil
 }
 
 func (a *app) applicationEvents(id string) applicationEventsView {
@@ -54,7 +97,7 @@ func (a *app) applicationEvents(id string) applicationEventsView {
 	view.Preparations = make(map[int64]eventPreparationView, len(events))
 	now := time.Now()
 	for _, event := range events {
-		preparation := eventPreparationView{ID: event.ID, Revision: event.Revision, CanPrepare: event.CanPrepare(now)}
+		preparation := eventPreparationView{AppID: id, ID: event.ID, Revision: event.Revision, CanPrepare: event.CanPrepare(now)}
 		versions, err := a.workspace.InterviewPreparations(id, event.ID)
 		switch {
 		case err != nil:
@@ -87,8 +130,13 @@ func (a *app) saveApplicationEvent(t *template.Template) http.HandlerFunc {
 			http.Error(w, "Could not read the event revision.", http.StatusBadRequest)
 			return
 		}
+		form.AppID, form.Refused = id, true // in every view that draws it again
 		_, err = a.workspace.SaveApplicationEvent(id, form.ID, form.Revision, form.Details)
 		view := a.applicationEvents(id)
+		if !view.Loaded && err != nil && !store.Made(err) {
+			http.Error(w, eventNotSaved, http.StatusInternalServerError) // the page keeps the form
+			return
+		}
 		if view.Loaded {
 			var input *store.EventInputError
 			switch {
@@ -99,9 +147,10 @@ func (a *app) saveApplicationEvent(t *template.Template) http.HandlerFunc {
 			case errors.As(err, &input):
 				view.Problem, view.Draft = input.Reason, &form
 			case errors.Is(err, store.ErrApplicationEventConflict), errors.Is(err, store.ErrApplicationEventMissing):
-				view.Problem = err.Error()
+				// The form keeps the revision it was read at, so sending it again is refused again.
+				view.Problem, view.Draft = err.Error(), &form
 			default:
-				view.Problem, view.Draft = "Could not save the event. Try again.", &form
+				view.Problem, view.Draft = eventNotSaved, &form
 			}
 		}
 		draw(w, t, "application-events", view)
@@ -123,19 +172,12 @@ func readEventForm(values url.Values) (eventForm, error) {
 			return form, err
 		}
 	}
+	form.Schedule = eventTime{Day: values.Get("date"), Time: values.Get("time")}
+	form.Deadline = eventTime{Day: values.Get("deadline_date"), Time: values.Get("deadline_time")}
 	form.Details = store.EventDetails{
-		Kind: values.Get("kind"), Title: values.Get("title"),
-		At: eventDateTime(values.Get("date"), values.Get("time")), Place: values.Get("place"),
-		Contacts: values.Get("contacts"), Notes: values.Get("notes"),
-		Deadline: eventDateTime(values.Get("deadline_date"), values.Get("deadline_time")),
-		Outcome:  values.Get("outcome"), NextStep: values.Get("next_step"),
+		Kind: values.Get("kind"), Title: values.Get("title"), At: form.Schedule.at(), Place: values.Get("place"),
+		Contacts: values.Get("contacts"), Notes: values.Get("notes"), Deadline: form.Deadline.at(),
+		Outcome: values.Get("outcome"), NextStep: values.Get("next_step"),
 	}
 	return form, nil
-}
-
-func eventDateTime(date, clock string) string {
-	if clock == "" {
-		return date
-	}
-	return date + "T" + clock
 }

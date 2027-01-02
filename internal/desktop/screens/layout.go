@@ -180,6 +180,22 @@ var htmlBufPool = sync.Pool{
 	New: func() any { return new(bytes.Buffer) },
 }
 
+// keepForm refuses a form without drawing it again, so that the page leaves every field as it
+// was typed and says message beside it (sayFailure in shell.js).
+func keepForm(w http.ResponseWriter, message string) {
+	http.Error(w, message, http.StatusConflict)
+}
+
+// tooMuchText answers a form that is too large to read, or cannot be. Its fields would all read
+// as empty, so it must not be drawn again.
+func tooMuchText(w http.ResponseWriter, r *http.Request) bool {
+	if r.ParseForm() == nil {
+		return false
+	}
+	http.Error(w, "That is too much text to save at once.", http.StatusRequestEntityTooLarge)
+	return true
+}
+
 // draw writes one template of t: a whole page, or a fragment htmx swaps in, such as a
 // dialog's form or "feedback". It draws into memory first, so a template that fails gives
 // an error rather than half of one.

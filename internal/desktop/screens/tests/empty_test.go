@@ -176,7 +176,7 @@ func TestUnreadableRecordShowsPathAndLineOnly(t *testing.T) {
 	for _, want := range []string{
 		"Can’t read SWE/fern",
 		"jobs/SWE/fern",
-		`<button type="button" class="button-outline" hx-post="` + s.base + `/rescan" hx-swap="none">Rescan</button>`,
+		`<button type="button" class="button-outline" data-leaves hx-post="` + s.base + `/rescan" hx-swap="none">Rescan</button>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the unreadable record lacks %q", want)

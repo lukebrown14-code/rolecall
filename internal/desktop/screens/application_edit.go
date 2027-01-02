@@ -220,7 +220,13 @@ func (a *app) editViewOf(now store.Application, s editState) editView {
 	}
 
 	tracks, _ := a.workspace.Tracks()
-	for _, f := range tracker.EditFields(now, tracks, a.clock) {
+	fieldsOf := now
+	if s.form != nil && !store.ClosedStatus(now.Status) {
+		if _, had := s.form.Opened[tracker.KeyCloseReason]; had {
+			fieldsOf.Status = s.status // reopened since: what was typed for the close reason stays
+		}
+	}
+	for _, f := range tracker.EditFields(fieldsOf, tracks, a.clock) {
 		out := editFieldOf(f)
 		out.Error = errs[f.Key]
 		out.Focus = focus == out.Name && out.Error == ""
@@ -234,9 +240,9 @@ func (a *app) editViewOf(now store.Application, s editState) editView {
 		if f.Echo != nil {
 			out.Echo, out.Echoed = a.path(editWhenPath), f.Echo(out.Value)
 		}
-		// A Track the form opened with, or a value a refusal sends back, stays in its select, so
-		// what was typed is shown rather than dropped for the first choice.
-		if out.Value != "" && len(out.Options) > 0 && (f.Key == tracker.KeyTrack || out.Error != "") {
+		// A Track the form opened with, or a value sent back, stays in its select, so what was
+		// chosen is shown rather than dropped for the first choice.
+		if out.Value != "" && len(out.Options) > 0 && (f.Key == tracker.KeyTrack || s.form != nil) {
 			out.Options = withChoice(out.Options, out.Value)
 		}
 		inMore := out.Error != "" || out.Focus
@@ -276,9 +282,10 @@ func (a *app) editViewOf(now store.Application, s editState) editView {
 
 	ad, note := a.editAdOf(now.Folder)
 	v.AdNote = note
-	if note == "" {
+	typedAd := s.form != nil && s.form.HasAd
+	if note == "" || typedAd {
 		text, was := ad, tracker.Revision(ad)
-		if s.form != nil && s.form.HasAd {
+		if typedAd {
 			text, was = s.form.Ad, s.form.AdWas
 		}
 		v.AdWas = was
@@ -287,8 +294,6 @@ func (a *app) editViewOf(now store.Application, s editState) editView {
 		if v.Ad.Error != "" {
 			v.MoreOpen, v.AdMoved, v.AdNow = true, true, ad
 		}
-	} else if s.form != nil && s.form.HasAd {
-		v.AdNote += " What you typed for it was not saved."
 	}
 
 	v.People, v.FocusAdd = a.editPeopleOf(now, id, s, rowErrs, focus == focusPeople)
@@ -511,14 +516,14 @@ func (a *app) saveEditIn(tx *store.Store, w http.ResponseWriter, r *http.Request
 	now, broken, problem := a.editTarget(id)
 	switch {
 	case broken != nil:
-		broken.Rescan = false
-		return editSave{respond: func() { draw(w, t, "edit-unreadable", editView{Title: "Edit application", ID: id, Broken: broken}) }}
+		return editSave{respond: func() { keepForm(w, "Not saved · "+broken.Heading+". "+broken.Problem) }}
 	case problem != "":
-		return editSave{respond: func() { a.answerChange(w, t, before, feedback{Message: problem}) }}
+		return editSave{respond: func() { keepForm(w, problem) }}
 	}
 
 	tracks, _ := tx.Tracks()
-	ad, _ := a.editAdOf(now.Folder)
+	ad, unread := a.editAdOf(now.Folder)
+	form.AdUnread = unread != ""
 	plan, refused := form.Plan(now, ad, tracks, a.clock)
 	company := name(id, now)
 	switch {
@@ -577,7 +582,7 @@ func (a *app) editChanges(now store.Application, form tracker.EditForm, status, 
 		}
 		out = append(out, editDiff{Label: "People", Was: was, Now: current})
 	}
-	if form.HasAd && form.AdWas != tracker.Revision(ad) {
+	if form.HasAd && (form.AdUnread || form.AdWas != tracker.Revision(ad)) {
 		out = append(out, editDiff{Label: "Job description", Was: "the text you opened", Now: "a newer text", Yours: tracker.Revision(tracker.AdText(form.Ad)) != form.AdWas})
 	}
 	return out

@@ -891,6 +891,15 @@ main:focus {
   font-size: .875rem;
 }
 
+/* A swap puts the new rows or record in before it takes the old ones out. Scroll anchoring would
+   follow the old ones down, and leave the Owner far from their place. shell.js marks the rows
+   while it swaps them. At other times they need the anchoring, as a row off screen has only a
+   guessed height. */
+.queue-rows[data-swapping],
+.record {
+  overflow-anchor: none;
+}
+
 .queue-rows {
   flex: 1;
   min-height: 0;

@@ -353,7 +353,7 @@ func TestAddNoteKeepsWhatWasThere(t *testing.T) {
 	// Someone else writes while the form is open: nothing is overwritten, the draft stays.
 	writeFile(t, notes, "Changed elsewhere.\n")
 	refused := s.form(action, url.Values{"was": {was}, "note": {"Ask about on-call."}})
-	if read() != "Changed elsewhere.\n" || !strings.Contains(refused, "changed since you opened this") || !strings.Contains(refused, ">Ask about on-call.</textarea>") {
+	if read() != "Changed elsewhere.\n" || !strings.Contains(refused, "changed since you opened this") || !strings.Contains(refused, ">\nAsk about on-call.</textarea>") {
 		t.Fatalf("a changed file: notes %q, form %s", read(), refused)
 	}
 	saved := s.form(action, url.Values{"was": {between(t, refused, `name="was" value="`, `"`)}, "note": {"Ask about on-call."}})

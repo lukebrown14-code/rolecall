@@ -222,7 +222,7 @@ const dialog = element({ open: false, showModal() { this.open = true; said.push(
   close() { this.open = false; said.push("close"); }, addEventListener: () => {} });
 const details = element({ id: "more-people", open: false });
 const ids = { dialog, "dialog-body": dialogBody, "more-people": details };
-global.window = { matchMedia: () => ({ matches: false }) };
+global.window = { matchMedia: () => ({ matches: false }), addEventListener: () => {} };
 global.document = { addEventListener: on, getElementById: (id) => ids[id] || null, querySelectorAll: () => [], querySelector: () => null, activeElement: element({}) };
 require(process.argv[1]);
 
@@ -304,12 +304,13 @@ console.log(split.getAttribute("data-pane"), record.focused);
 const typing = element({ id: "f-age", querySelectorAll: () => [text("30")] });
 const other = element({ id: "f-warn", querySelectorAll: () => [text("6")] });
 const idle = element({ id: "f-cap", querySelectorAll: () => [text("drawn")] });
-const page = element({ querySelectorAll: (s) => s === "form[id]" ? [typing, other, idle] : [] });
+const page = element({ contains: () => true });
+global.document.querySelectorAll = (s) => s.includes("[data-keep-drafts] form[id]") ? [typing, other, idle] : [];
 global.document.querySelector = (s) => s === "[data-keep-drafts]" ? page : null;
 global.document.activeElement = element({});
 const drawn = {};
 global.DOMParser = function () {
-  this.parseFromString = () => ({ getElementById: (id) => drawn[id] = element({}), body: { innerHTML: "redrawn" } });
+  this.parseFromString = () => ({ getElementById: (id) => drawn[id] = element({}), querySelectorAll: () => [], body: { innerHTML: "redrawn" } });
 };
 const saved = { target: page, serverResponse: "", shouldSwap: true, requestConfig: { elt: Object.assign(typing, { closest: () => null }) } };
 listeners["htmx:beforeSwap"]({ detail: saved });
@@ -318,7 +319,7 @@ console.log("kept", Object.keys(drawn).join(), saved.serverResponse, saved.shoul
 // A live refresh with no place for a form's unsaved text waits.
 const homeless = { target: page, serverResponse: "", shouldSwap: true, requestConfig: { elt: page, triggeringEvent: { type: "rolecall:refresh" } } };
 global.DOMParser = function () {
-  this.parseFromString = () => ({ getElementById: (id) => id === "f-age" ? element({}) : null, body: { innerHTML: "" } });
+  this.parseFromString = () => ({ getElementById: (id) => id === "f-age" ? element({}) : null, querySelectorAll: () => [], body: { innerHTML: "" } });
 };
 listeners["htmx:beforeSwap"]({ detail: homeless });
 console.log("homeless", homeless.shouldSwap);

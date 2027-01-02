@@ -17,7 +17,7 @@
 {{else if eq .View "evidence"}}<p>These facts are available for Documents. Keep private advice and preferences separate.</p>{{end}}
 {{if and (ne .View "document") (ne .View "answers")}}
 <details><summary>Add {{if eq .View "private"}}private context{{else}}evidence{{end}}</summary>
-<form hx-post="{{path "/profile/history"}}">
+<form id="f-fact-new" hx-post="{{path "/profile/history"}}">
 <input type="hidden" name="kind" value="{{.View}}">
 {{template "profile-fields" ""}}
 <button class="button-outline" name="action" value="add">Save</button>
@@ -29,12 +29,12 @@
 {{template "profile-version" .Current}}
 {{if and (ne $.View "document") (ne $.View "answers") (not .Current.Removed)}}
 <details><summary>Edit or remove</summary>
-<form hx-post="{{path "/profile/history"}}">
+<form id="f-fact-{{.Current.Record}}" hx-post="{{path "/profile/history"}}">
 <input type="hidden" name="kind" value="{{$.View}}">
 <input type="hidden" name="was" value="{{.Current.ID}}">
 {{template "profile-fields" .Current}}
 <button class="button-outline" name="action" value="edit">Save changes</button>
-<button class="button-outline" name="action" value="remove" formnovalidate>Remove</button>
+<button class="button-outline" name="action" value="remove" formnovalidate data-leaves="own">Remove</button>
 </form></details>{{end}}
 {{range .Prior}}
 <details><summary>Compare version {{.ID}} · {{.Created}}</summary>
@@ -55,7 +55,8 @@
 {{end}}
 
 {{define "profile-fields"}}
-<label>Text<textarea name="text" required maxlength="16000">{{with .}}{{.Text}}{{end}}</textarea></label>
+<label>Text<textarea name="text" required maxlength="16000">
+{{with .}}{{.Text}}{{end}}</textarea></label>
 <label>Source<input name="source" required maxlength="1000" value="{{with .}}{{.Source}}{{end}}"></label>
 <label>Related Application (optional)<input name="application" placeholder="Track/folder" value="{{with .}}{{.Application}}{{end}}"></label>
 <label>Reason (optional)<input name="reason" maxlength="1000"></label>
