@@ -133,14 +133,34 @@ type TrackStats struct {
 // move it undid are both dropped. Undoing an Application's first move back to Lead
 // (an empty log reads as Lead) empties the log. Date-only entries, which only an agent or
 // a hand edit writes, never read as an undo.
+//
+// An entry marked Corrects takes out the one before it, however old that is, and stays only when
+// it goes to another Status than the entry left at the top. A correction that is itself corrected
+// puts back what it took out, with its own date.
 func EffectiveLog(log []store.StatusEntry) []store.StatusEntry {
 	if !hasUndo(log) {
 		return log
 	}
 	out := make([]store.StatusEntry, 0, len(log))
+	var mistake *store.StatusEntry // what the entry before this one took out
+	var stayed bool                // and whether that entry was kept in its place
 	for _, e := range log {
 		n := len(out)
+		was := mistake
+		mistake = nil
 		switch {
+		case e.Corrects != "" && was != nil && was.Status == e.Status:
+			if stayed {
+				out = out[:n-1]
+			}
+			out = append(out, *was)
+		case e.Corrects != "" && n > 0 && out[n-1].Status == e.Corrects:
+			taken := out[n-1]
+			out = out[:n-1]
+			mistake, stayed = &taken, n == 1 || out[n-2].Status != e.Status
+			if stayed {
+				out = append(out, e)
+			}
 		case n >= 2 && out[n-2].Status == e.Status && undoes(out[n-1], e):
 			out = out[:n-1]
 		case n == 1 && e.Status == store.StatusLead && out[0].Status != store.StatusLead && undoes(out[0], e):
@@ -152,9 +172,12 @@ func EffectiveLog(log []store.StatusEntry) []store.StatusEntry {
 	return out
 }
 
-// hasUndo reports whether any entry in log could undo the preceding move.
+// hasUndo reports whether any entry in log could undo or correct the one before it.
 func hasUndo(log []store.StatusEntry) bool {
 	for i := 1; i < len(log); i++ {
+		if log[i].Corrects != "" {
+			return true
+		}
 		if i == 1 && log[1].Status == store.StatusLead && log[0].Status != store.StatusLead && undoes(log[0], log[1]) {
 			return true
 		}

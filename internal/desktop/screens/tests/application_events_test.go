@@ -102,7 +102,7 @@ func TestApplicationEventsOnPreviouslyMigratedWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Recreate the pre-events SQLite schema (version 1) on a disposable fixture.
-	_, err = db.Exec("DROP TABLE application_event_revisions; DROP TABLE application_events; PRAGMA user_version=1")
+	_, err = db.Exec("DROP TABLE application_event_revisions; DROP TABLE application_events; ALTER TABLE applications DROP COLUMN offer_pay; ALTER TABLE status_history DROP COLUMN corrects; PRAGMA user_version=1")
 	if closeErr := db.Close(); closeErr != nil {
 		t.Fatal(closeErr)
 	}
@@ -120,7 +120,7 @@ func TestApplicationEventsOnPreviouslyMigratedWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec("DROP TABLE application_assessments; PRAGMA user_version=1")
+	_, err = db.Exec("DROP TABLE application_assessments; ALTER TABLE applications DROP COLUMN offer_pay; ALTER TABLE status_history DROP COLUMN corrects; PRAGMA user_version=1")
 	if closeErr := db.Close(); closeErr != nil {
 		t.Fatal(closeErr)
 	}

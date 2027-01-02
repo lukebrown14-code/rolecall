@@ -129,7 +129,7 @@ func TestEveryPriorShapeUpgrades(t *testing.T) {
 			if _, err := s.Onboarding(); err != nil {
 				t.Errorf("onboarding: %v", err)
 			}
-			if _, err := s.db.Exec("INSERT INTO status_history SELECT application_id,2,'Shortlisted','2026-09-25',0 FROM status_history"); err != nil {
+			if _, err := s.db.Exec("INSERT INTO status_history SELECT application_id,2,'Shortlisted','2026-09-25',0,NULL FROM status_history"); err != nil {
 				t.Errorf("Shortlisted refused after upgrade: %v", err)
 			}
 			if _, err := s.db.Exec("UPDATE status_history SET status='Accepted'"); err == nil {

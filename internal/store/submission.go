@@ -585,7 +585,7 @@ func (s *Store) publishedForm(folder string, entries []manifestEntry) ([]byte, e
 // recordAttemptApplied appends Applied, closes the attempt and indexes sent/, all or nothing.
 func (s *Store) recordAttemptApplied(folder, attempt string, at time.Time) error {
 	_, err := s.editRecord(folder, attempt, func(r *applicationColumnsRow, _ Application) error {
-		r.appendStatus(StatusApplied, at)
+		r.appendStatus(StatusApplied, "", at)
 		return nil
 	})
 	return err

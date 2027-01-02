@@ -107,8 +107,8 @@ func BackupAsFound(root string) error {
 func Unopen(root string, version int) error {
 	statements := []string{"DELETE FROM preferences WHERE name LIKE 'first_open_backup%'", "PRAGMA application_id=0"}
 	if version == 2 {
-		// What the step from 2 to 3 adds.
-		statements = append(statements, "DROP TABLE deleted_items", "PRAGMA user_version=2")
+		// What the steps from 2 to 3 and from 5 to 6 add.
+		statements = append(append(statements, newColumns...), "DROP TABLE deleted_items", "PRAGMA user_version=2")
 	}
 	db, err := workspaceDB(root)
 	if err != nil {

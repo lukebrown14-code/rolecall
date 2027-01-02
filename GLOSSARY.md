@@ -147,6 +147,14 @@ _Avoid_: job, draft (as a noun for the whole thing)
 The single value saying where an Application is: Lead, Shortlisted, Draft, Applied, Interviewing, Offer, Accepted, Rejected, Withdrawn, Dismissed. The Owner sets it. Building Documents advances a Lead or Shortlisted Application to Draft. The latest entry in the append-only SQLite history determines Status (ADR-0016).
 _Avoid_: stage, lane, section (for these)
 
+**Recorded by mistake**:
+A Status the Owner put back because it never happened. The history keeps it and says so; counts and dates leave it out.
+_Avoid_: undone (that is a move taken back with Undo)
+
+**Offered pay**:
+The pay an employer offered the Owner, apart from the pay the ad states and the salary the Owner asked for.
+_Avoid_: salary (for this)
+
 **Lead**:
 The Status of an Application saved as worth a look that the Owner has not committed to. From a Sweep or added by hand.
 _Avoid_: shortlist row, candidate (once saved)

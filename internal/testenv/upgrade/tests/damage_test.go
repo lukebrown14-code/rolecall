@@ -170,7 +170,7 @@ func TestComparisonNamesADamagedRecord(t *testing.T) {
 	for name, damage := range map[string]struct {
 		statement, want string
 	}{
-		"a Status added":    {"INSERT INTO status_history VALUES(1,99,'Offer','2030-01-01T00:00:00Z',0)", "table status_history [application_id=int64 1 seq=int64 99]: row added"},
+		"a Status added":    {"INSERT INTO status_history VALUES(1,99,'Offer','2030-01-01T00:00:00Z',0,NULL)", "table status_history [application_id=int64 1 seq=int64 99]: row added"},
 		"a second notice":   {`INSERT INTO preferences VALUES('first_open_backup-9','{}')`, `row added`},
 		"a column dropped":  {"ALTER TABLE onboarding DROP COLUMN draft", "table onboarding [id=int64 1] draft"},
 		"the version moved": {"PRAGMA user_version=2", "schema version 2, was 3"},

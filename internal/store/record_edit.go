@@ -76,9 +76,10 @@ func (r *applicationColumnsRow) replaceWith(next *applicationColumnsRow) error {
 	return nil
 }
 
-// appendStatus adds an entry to the end of the Status history, at in UTC.
-func (r *applicationColumnsRow) appendStatus(status string, at time.Time) {
-	r.history = append(r.history, StatusEntry{Status: status, At: at.UTC().Format(time.RFC3339)})
+// appendStatus adds an entry to the end of the Status history, at in UTC. corrects is the Status
+// it takes back as recorded by mistake, or "".
+func (r *applicationColumnsRow) appendStatus(status, corrects string, at time.Time) {
+	r.history = append(r.history, StatusEntry{Status: status, At: at.UTC().Format(time.RFC3339), Corrects: corrects})
 }
 
 // editable is a copy of r that an edit can change without changing r.
@@ -225,7 +226,7 @@ func (s *Store) recordSubmitted(tx *sql.Tx, folder, attempt string, id int64) er
 type fieldChange struct {
 	set                  map[string]string
 	overrule, clearClose bool
-	status               string
+	status, corrects     string
 	at                   time.Time
 }
 
@@ -247,7 +248,7 @@ func changeFields(decide func(Application) fieldChange) recordEdit {
 			r.values[column(keyCloseReason)] = nil
 		}
 		if change.status != "" {
-			r.appendStatus(change.status, change.at)
+			r.appendStatus(change.status, change.corrects, change.at)
 		}
 		return nil
 	}

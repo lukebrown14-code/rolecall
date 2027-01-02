@@ -1,7 +1,7 @@
 # Workspace schema
 
 Desktop and MCP share `rolecall.sqlite`. Its schema version is SQLite's
-`user_version`, currently 5. [ADR 0018](../adr/0018-schema-version-ladder.md)
+`user_version`, currently 6. [ADR 0018](../adr/0018-schema-version-ladder.md)
 describes the upgrade steps and what an older or newer build does with it.
 It owns Applications, append-only Status history, sent-file references,
 Tracks, settings, Profile records and reusable answers. Managed Documents,
@@ -574,6 +574,7 @@ status_log:
 | `salary_expected` | number ≥ 0 | — | the expected salary the Owner gave this employer, as one figure in plain digits (`160000`). Left out when they gave only a range or words |
 | `salary_basis` | enum | — | what that salary covers: `base` · `incl_super` (including superannuation) |
 | `salary_stated_as` | string | — | exactly what was typed or picked on the form (`$150k - $160k`) |
+| `offer_pay` | number > 0 | — | the pay the employer offered, in plain digits (`165000`), per `pay_unit` and in `currency`, or a year when the ad gives no unit |
 | `status_log` | list | ✅ | append-only history (below). The current Status is the last entry |
 
 Readers estimate an annual AUD pay figure as pay × the unit's multiplier (hour 1976, day
@@ -643,6 +644,9 @@ Every writer must preserve unknown keys, byte for byte. Legacy keys from the das
 (`applied`, `applied_approx`, `followup`, `contact`, `salary`, `outcome`, `outcome_date`,
 `rejection_reason`) fall under this rule. No writer adds them. The legacy `followup` is unrelated to `followed_up` and is never read.
 
+`offer_pay` is what they offered, apart from the ad's `pay_*` and what the Owner asked. 0 and words
+make the file malformed. Version 6 of the database added it.
+
 The three `salary_*` keys are the Owner's own answer, apart from the ad's `pay_*`. Each is
 optional on its own, no writer works one out or suggests one, and the detail card shows what
 is recorded as `YOU ASKED`. An invalid `salary_expected` or `salary_basis` makes the file
@@ -669,6 +673,7 @@ Each entry is a flow map on one line:
 ```yaml
   - {status: <Status>, at: <RFC 3339 UTC, Z suffix>}
   - {status: <Status>, at: <date or timestamp>, approx: true}   # migration only
+  - {status: <Status>, at: <RFC 3339 UTC>, corrects: <Status>}  # the entry before was a mistake
 ```
 
 - Status values: `Lead` · `Shortlisted` · `Draft` · `Applied` · `Interviewing` · `Offer` · `Accepted` · `Rejected` ·
@@ -692,6 +697,12 @@ Each entry is a flow map on one line:
   timestamp's day is its date in the Owner's time zone; a date-only entry and `followed_up`
   keep the day written. It is due `follow_up_days` after that day and on every day after,
   for Applied and Interviewing only, except while `next_step` is on or after today.
+- `corrects` marks an entry that puts the Application back because the Status before it, the one
+  it names, was recorded by mistake (`recorded by mistake` in the app; database version 6). Counts,
+  dates and follow-ups leave the mistake out, however old it is: an entry with `corrects` takes out
+  the entry before it, and stays itself only when it goes to another Status than the entry then
+  last. A correction right after another that goes back to the corrected Status puts that entry
+  back, with its own date. The history shows both.
 - `approx: true` marks a date rebuilt by migration. Readers show it with a `~` prefix.
 
 ### Who may change what
@@ -1430,7 +1441,7 @@ tests both load it. Any change to this file updates the fixtures in the same com
 
 `fixtures/v0.11-workspace/` is a SQLite Workspace (version 3) exactly as v0.11.2 left it: two example
 Applications with stand-in PDFs, a Profile and a CV, imported by that release's `rolecall mcp`. It
-tests the upgrade to version 5. `fixtures/v0.12-workspace/` is the same Workspace after `main` at
+tests the upgrade to version 6. `fixtures/v0.12-workspace/` is the same Workspace after `main` at
 `2041f6e4`, just before v0.12, opened it: the last format before V1. It tests what V1 does with a
 current Workspace it has never opened. Never open either in place or remake it with a newer Rolecall.
 

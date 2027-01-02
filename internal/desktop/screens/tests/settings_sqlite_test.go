@@ -252,7 +252,7 @@ func TestSharedTracksAcrossMigrations(t *testing.T) {
 				t.Fatal(err)
 			}
 			// Stamp it as the import does, so a writer opens it.
-			if _, err := db.Exec("PRAGMA user_version=2"); err != nil {
+			if _, err := db.Exec("ALTER TABLE applications DROP COLUMN offer_pay; ALTER TABLE status_history DROP COLUMN corrects; PRAGMA user_version=2"); err != nil {
 				t.Fatal(err)
 			}
 			settings := migratedSettings(t, root)
@@ -383,7 +383,7 @@ func TestCombinedWorkspaceUpgradesHistory(t *testing.T) {
 	// A version-1 database from before the ladder may lack any of these (ADR-0018).
 	if _, err := db.Exec(`DROP TABLE document_versions; DROP TABLE application_assessments;
  DROP TABLE application_event_revisions; DROP TABLE application_events;
- ALTER TABLE applications DROP COLUMN cover_letter_requirement; PRAGMA user_version=1`); err != nil {
+ ALTER TABLE applications DROP COLUMN cover_letter_requirement; ALTER TABLE applications DROP COLUMN offer_pay; ALTER TABLE status_history DROP COLUMN corrects; PRAGMA user_version=1`); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {

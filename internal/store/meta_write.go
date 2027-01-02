@@ -81,13 +81,17 @@ func (s *Store) AppendStatus(folder, status string, at time.Time) (bool, error) 
 }
 
 // statusChange is the edit AppendStatus makes.
-func statusChange(status string, at time.Time) recordEdit {
+func statusChange(status string, at time.Time) recordEdit { return correction(status, "", at) }
+
+// correction is statusChange that also marks the entry as putting right corrects, which must be
+// the Status it leaves.
+func correction(status, corrects string, at time.Time) recordEdit {
 	return changeFields(func(was Application) fieldChange {
 		if was.Status == status {
 			return fieldChange{}
 		}
 		return fieldChange{
-			status: status, at: at,
+			status: status, corrects: corrects, at: at,
 			overrule:   was.Status == StatusDismissed && was.FilterReason != "",
 			clearClose: !ClosedStatus(status),
 		}

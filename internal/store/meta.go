@@ -13,7 +13,7 @@ import (
 )
 
 var keyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
-var entryPattern = regexp.MustCompile(`^  - \{status: ([A-Za-z]+), at: ([^,}]+)(, approx: (true|false))?\}([ \t]+#.*)?$`)
+var entryPattern = regexp.MustCompile(`^  - \{status: ([A-Za-z]+), at: ([^,}]+)(, approx: (true|false))?(, corrects: ([A-Za-z]+))?\}([ \t]+#.*)?$`)
 
 // The meta.yml keys a Sweep writes about where a Lead came from and which Search rule,
 // if any, dismissed it.
@@ -157,13 +157,13 @@ func (r *metaReader) entry(line string) error {
 	if !r.inLog || m == nil {
 		return fmt.Errorf("invalid status_log entry or unexpected nesting")
 	}
-	if !validStatus(m[1]) {
+	if !validStatus(m[1]) || m[6] != "" && !validStatus(m[6]) {
 		return errUnknownStatus
 	}
 	if !validTimestamp(m[2]) {
 		return errStatusTimestamp
 	}
-	r.a.appendHistory(StatusEntry{Status: m[1], At: m[2], Approx: m[4] == "true"})
+	r.a.appendHistory(StatusEntry{Status: m[1], At: m[2], Approx: m[4] == "true", Corrects: m[6]})
 	return nil
 }
 

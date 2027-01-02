@@ -47,7 +47,7 @@ CREATE TABLE application_contacts (
  position INTEGER NOT NULL CHECK(position>=0), name TEXT NOT NULL, role TEXT NOT NULL,
  email TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY(application_id,position)
 ) STRICT;
-` + applicationHistorySchema + applicationEventSchema + interviewPreparationSchema + assessmentSchema + documentSchema + submissionSchema + formRecordSchema
+` + applicationHistorySchema + applicationEventSchema + interviewPreparationSchema + assessmentSchema + documentSchema + submissionSchema + formRecordSchema + offerSchema
 
 // Only these fixed identifiers enter SQL. The existing edit operations work on
 // a transient schema 1 projection, never on the retired metadata file.
@@ -55,10 +55,10 @@ var applicationColumns = strings.Fields(`title company url aggregator_url closes
  applicants source filter_reason filter_note filter_overruled followed_up close_reason resume_only cover_letter_requirement
  location work_arrangement recruiter employment_type term_months extension sponsorship pay_min pay_max
  pay_unit currency closes_unclear jd_completeness added_by search_query listing listing_checked
- salary_expected salary_basis salary_stated_as`)
+ salary_expected salary_basis salary_stated_as offer_pay`)
 
 // applicationHistorySchema is the append-only Status history: triggers refuse an update or
-// delete of an entry.
+// delete of an entry. offerSchema adds its last column, here and to an upgraded database alike.
 const applicationHistorySchema = `CREATE TABLE status_history (
  application_id INTEGER NOT NULL REFERENCES applications(id),
  seq INTEGER NOT NULL CHECK(seq>=1),
@@ -69,6 +69,12 @@ const applicationHistorySchema = `CREATE TABLE status_history (
 ) STRICT;
 CREATE TRIGGER immutable_update BEFORE UPDATE ON status_history BEGIN SELECT RAISE(ABORT,'immutable history'); END;
 CREATE TRIGGER immutable_delete BEFORE DELETE ON status_history BEGIN SELECT RAISE(ABORT,'immutable history'); END;
+`
+
+// offerSchema is the step to version 6: the pay an employer offered, and the Status that an entry
+// of the history corrects.
+const offerSchema = `ALTER TABLE applications ADD COLUMN offer_pay REAL CHECK(offer_pay>0);
+ALTER TABLE status_history ADD COLUMN corrects TEXT CHECK(corrects IN ('Lead','Shortlisted','Draft','Applied','Interviewing','Offer','Accepted','Rejected','Withdrawn','Dismissed'));
 `
 
 // rollbackJournal is the option that a connection which writes the database has.
@@ -480,6 +486,9 @@ func (r *applicationColumnsRow) lines() []string {
 		if e.Approx {
 			line += ", approx: true"
 		}
+		if e.Corrects != "" {
+			line += ", corrects: " + e.Corrects
+		}
 		lines = append(lines, line+"}")
 	}
 	return lines
@@ -537,7 +546,7 @@ func (r *applicationColumnsRow) typed(folder string) (Application, error) {
 		a.Contacts = append(a.Contacts, c)
 	}
 	for _, e := range r.history {
-		if !validStatus(e.Status) {
+		if !validStatus(e.Status) || e.Corrects != "" && !validStatus(e.Corrects) {
 			return a, errUnknownStatus
 		}
 		if !validTimestamp(e.At) {
@@ -586,7 +595,7 @@ var errBrokenHistory = errors.New("Status history")
 var errLostHistory = fmt.Errorf("missing %w, but the Application has submitted files in sent/", errBrokenHistory)
 
 const contactsSelect = "SELECT application_id,name,role,email,url FROM application_contacts"
-const historySelect = "SELECT application_id,seq,status,at,approx FROM status_history"
+const historySelect = "SELECT application_id,seq,status,at,approx,COALESCE(corrects,'') FROM status_history"
 
 func (r *applicationColumnsRow) loadChildren(tx *sql.Tx) error {
 	if err := loadChildren(tx, " WHERE application_id=?", []any{r.id}, func(int64) *applicationColumnsRow { return r }); err != nil {
@@ -640,7 +649,7 @@ func loadChildren(tx *sql.Tx, where string, args []any, find func(int64) *applic
 		var id int64
 		var seq int
 		var e StatusEntry
-		if err = history.Scan(&id, &seq, &e.Status, &e.At, &e.Approx); err != nil {
+		if err = history.Scan(&id, &seq, &e.Status, &e.At, &e.Approx, &e.Corrects); err != nil {
 			return err
 		}
 		if r := find(id); r != nil {
@@ -783,7 +792,7 @@ func saveChildren(tx *sql.Tx, id int64, a Application, previous int) error {
 	}
 	for i := previous; i < len(a.StatusLog); i++ {
 		e := a.StatusLog[i]
-		if _, err := tx.Exec("INSERT INTO status_history VALUES(?,?,?,?,?)", id, i+1, e.Status, e.At, e.Approx); err != nil {
+		if _, err := tx.Exec("INSERT INTO status_history VALUES(?,?,?,?,?,NULLIF(?,''))", id, i+1, e.Status, e.At, e.Approx, e.Corrects); err != nil {
 			return err
 		}
 	}

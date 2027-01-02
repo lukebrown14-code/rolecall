@@ -101,9 +101,13 @@ func (r *reader) applications() {
 	const fields = "title company url aggregator_url closes fit posted posted_label applicants source filter_reason filter_note " +
 		"filter_overruled followed_up close_reason cover_letter_requirement location work_arrangement recruiter employment_type " +
 		"term_months extension sponsorship pay_min pay_max pay_unit currency closes_unclear jd_completeness added_by search_query " +
-		"listing listing_checked salary_expected salary_basis salary_stated_as resume_only"
+		"listing listing_checked salary_expected salary_basis salary_stated_as offer_pay resume_only"
 	names := strings.Fields(fields)
-	r.each("SELECT a.folder,t.name,a.next_at,a.next_what,a."+strings.Join(names, ",a.")+
+	columns, corrects := "a."+strings.Join(names, ",a."), "h.corrects"
+	if r.version < offerVersion {
+		columns, corrects = strings.Replace(columns, "a.offer_pay", "NULL", 1), "NULL"
+	}
+	r.each("SELECT a.folder,t.name,a.next_at,a.next_what,"+columns+
 		" FROM applications a JOIN tracks t ON t.id=a.track_id", func(v []string) {
 		rel := v[0]
 		set := func(field, value string) { r.facts.set(value, "application", rel, field) }
@@ -143,8 +147,8 @@ func (r *reader) applications() {
 	r.each("SELECT a.folder,c.name,c.role,c.email,c.url FROM application_contacts c JOIN applications a ON a.id=c.application_id ORDER BY c.application_id,c.position", func(v []string) {
 		r.facts.add(entry(v[1], v[2], v[3], v[4]), "application", v[0], "contacts")
 	})
-	r.each("SELECT a.folder,h.status,h.at,h.approx FROM status_history h JOIN applications a ON a.id=h.application_id ORDER BY h.application_id,h.seq", func(v []string) {
-		r.facts.add(entry(v[1], v[2], v[3] == "1" || v[3] == "true"), "application", v[0], "statuses")
+	r.each("SELECT a.folder,h.status,h.at,h.approx,"+corrects+" FROM status_history h JOIN applications a ON a.id=h.application_id ORDER BY h.application_id,h.seq", func(v []string) {
+		r.facts.add(entry(v[1], v[2], v[3] == "1" || v[3] == "true", v[4]), "application", v[0], "statuses")
 	})
 	r.each("SELECT a.folder,fit_level,fit_evidence,transferable_skills,gaps,uncertainty,predicted_interest,interest_reasoning,owner_interest FROM application_assessments s JOIN applications a ON a.id=s.application_id", func(v []string) {
 		r.facts.set(assessment(v[1], v[2], v[3], v[4], v[5], v[6], v[7]), "assessment", v[0])

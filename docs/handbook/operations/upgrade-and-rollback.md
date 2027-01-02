@@ -30,11 +30,14 @@ of another that had the same name: check what is in it before you go back to it.
 
 Some disks, such as some network and removable ones, cannot confirm that a backup was saved. Rolecall
 still opens the Workspace there and says so in the notice; keep a copy of the backup on another disk.
-It does not change the database format there. Copy the Workspace folder to this computer's own disk
-and open it there.
+It does not open a Workspace from v0.11 or earlier there, because that upgrade changes the records.
+Copy the Workspace folder to this computer's own disk and open it there.
 
 The number after `-backup-v` is the Workspace version, and `-v0-` is from before the database
 (v0.7.4 and earlier). Restore any of them with `rolecall restore`.
+
+**To go back to v0.12, restore the `-backup-v5-` copy.** V1 adds two empty columns for offered pay and
+corrected Statuses, so v0.12 refuses a Workspace that V1 has opened.
 
 The first backup holds the whole Workspace folder as it was found, your own files included, and
 `rolecall-backup-files.txt` in it lists every one. The notice names what needs your attention:

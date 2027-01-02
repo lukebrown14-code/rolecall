@@ -225,6 +225,10 @@ var writers = map[string]func(s *Store, folder string) error{
 	"Move":           func(s *Store, f string) error { return only(s.Move(f, "Draft", lockDay)) },
 	"MoveWithID":     func(s *Store, f string) error { return only(s.MoveWithID(f, "Applied", lockDay, "REQ-1")) },
 	"RecordSent":     func(s *Store, f string) error { return s.RecordSent(sibling(f, "sent")) },
+	"CorrectStatus": func(s *Store, f string) error {
+		wrote, _, err := s.CorrectStatus(f, "Draft", "Lead", lockDay, false)
+		return only(wrote, err)
+	},
 	"UndoMove": func(s *Store, f string) error {
 		return only(s.UndoMove(f, "Draft", lockDay, SentUndo{}))
 	},

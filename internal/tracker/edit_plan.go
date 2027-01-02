@@ -28,6 +28,7 @@ const (
 	KeySalaryExpected FieldKey = "salary_expected"
 	KeySalaryBasis    FieldKey = "salary_basis"
 	KeySalaryStatedAs FieldKey = "salary_stated_as"
+	KeyOfferPay       FieldKey = "offer_pay"
 	KeyJDCompleteness FieldKey = "jd_completeness"
 	KeyAd             FieldKey = "jd"
 )
@@ -40,7 +41,7 @@ const (
 
 // factKeys are the fields written as plain meta.yml scalars.
 var factKeys = []FieldKey{KeyCoverLetterRequirement, KeyLocation, KeyWorkArrangement, KeySource, KeyRecruiter, KeyEmploymentType, KeyTermMonths, KeyExtension, KeySponsorship,
-	KeyPayMin, KeyPayMax, KeyPayUnit, KeyCurrency, KeySalaryExpected, KeySalaryBasis, KeySalaryStatedAs, KeyJDCompleteness}
+	KeyPayMin, KeyPayMax, KeyPayUnit, KeyCurrency, KeySalaryExpected, KeySalaryBasis, KeySalaryStatedAs, KeyOfferPay, KeyJDCompleteness}
 
 // EditFields builds the Edit form. People are handled separately as repeatable rows.
 func EditFields(a store.Application, tracks []string, now func() time.Time) []Field {
@@ -84,6 +85,7 @@ func EditFields(a store.Application, tracks []string, now func() time.Time) []Fi
 		text(KeySalaryExpected, fieldGroupAsked, "Salary expected", numberText(a.SalaryExpected), "e.g. 160000"),
 		basis,
 		text(KeySalaryStatedAs, fieldGroupAsked, "As you put it", a.SalaryStatedAs, "e.g. $150k - $160k"),
+		text(KeyOfferPay, fieldGroupPay, "Offered", numberText(a.OfferPay), "what they offered you"),
 		completeness,
 	)
 }
@@ -107,6 +109,7 @@ var factHelp = map[FieldKey]string{
 	KeyTermMonths:     "Enter a whole number of months, such as 12",
 	KeyPayMin:         "Enter a figure in digits only, such as 95 or 95.50",
 	KeyPayMax:         "Enter a figure in digits only, such as 95 or 95.50",
+	KeyOfferPay:       "Enter one figure above 0 in digits only, such as 160000",
 	KeySalaryExpected: "Enter one figure in digits only, such as 160000",
 	KeyCurrency:       "Enter a three-letter currency code, such as AUD",
 }

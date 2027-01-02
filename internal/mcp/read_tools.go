@@ -140,6 +140,8 @@ type statusLogEntry struct {
 	Status string `json:"status"`
 	At     string `json:"at"`
 	Approx bool   `json:"approx,omitempty"`
+	// Corrects is set on an entry that put back a Status recorded by mistake.
+	Corrects string `json:"corrects,omitempty" jsonschema:"the entry before recorded this Status by mistake, so leave it out of counts"`
 }
 
 // applicationMeta is every meta.yml key the store parses, under SCHEMA.md's names.
@@ -183,6 +185,7 @@ type applicationMeta struct {
 	SalaryExpected         *float64     `json:"salary_expected,omitempty"`
 	SalaryBasis            string       `json:"salary_basis,omitempty"`
 	SalaryStatedAs         string       `json:"salary_stated_as,omitempty"`
+	OfferPay               *float64     `json:"offer_pay,omitempty" jsonschema:"what the employer offered, in pay_unit, or a year without one"`
 	NextStep               *stepOut     `json:"next_step,omitempty"`
 	Contacts               []contactOut `json:"contacts,omitempty"`
 }
@@ -286,7 +289,7 @@ func metaOf(a store.Application) applicationMeta {
 		AddedBy: a.AddedBy, SearchQuery: a.SearchQuery, Listing: a.Listing,
 		ListingChecked: a.ListingChecked, FilterReason: a.FilterReason, FilterNote: a.FilterNote,
 		FilterOverruled: a.FilterOverruled, FollowedUp: a.FollowedUp, CloseReason: a.CloseReason,
-		SalaryExpected: a.SalaryExpected, SalaryBasis: a.SalaryBasis, SalaryStatedAs: a.SalaryStatedAs,
+		SalaryExpected: a.SalaryExpected, SalaryBasis: a.SalaryBasis, SalaryStatedAs: a.SalaryStatedAs, OfferPay: a.OfferPay,
 	}
 	if a.NextStep != nil {
 		m.NextStep = &stepOut{At: a.NextStep.At, What: a.NextStep.What}
@@ -301,7 +304,7 @@ func metaOf(a store.Application) applicationMeta {
 func statusLogOf(a store.Application) []statusLogEntry {
 	out := []statusLogEntry{}
 	for _, e := range a.StatusLog {
-		out = append(out, statusLogEntry{Status: e.Status, At: e.At, Approx: e.Approx})
+		out = append(out, statusLogEntry{Status: e.Status, At: e.At, Approx: e.Approx, Corrects: e.Corrects})
 	}
 	return out
 }

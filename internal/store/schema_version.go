@@ -18,6 +18,12 @@ const legacyVersion = 1
 // schemaVersion is the version this build writes and reads.
 var schemaVersion = legacyVersion + len(migrations)
 
+// additiveVersion is the version from which each step only adds empty tables or columns. Such a
+// step leaves every record as it was, so a Workspace whose files have drifted from its records
+// still opens, as it did in the release that wrote it. A step to a later version that changes
+// what is there must raise this.
+const additiveVersion = 5
+
 // ErrNewerWorkspace reports a database a newer Rolecall has upgraded. This build cannot
 // read it safely, so it neither reads nor writes it.
 var ErrNewerWorkspace = errors.New("rolecall.sqlite was written by a newer Rolecall")
@@ -34,6 +40,7 @@ var migrations = []func(*Store, *sql.Tx) error{
 	(*Store).createDeletedItems, // 2 → 3
 	(*Store).upgradeSkippedAds,  // 3 → 4
 	(*Store).createFormRecords,  // 4 → 5
+	(*Store).addOffer,           // 5 → 6
 }
 
 // ErrUpgradedWhileOpen refuses a write from a Rolecall that was already running when a newer
@@ -143,4 +150,10 @@ func (s *Store) upgradeLegacyShape(tx *sql.Tx) error {
 		return err
 	}
 	return createOnboarding(tx)
+}
+
+// addOffer is the step to version 6. It only adds two empty columns.
+func (s *Store) addOffer(tx *sql.Tx) error {
+	_, err := tx.Exec(offerSchema)
+	return err
 }

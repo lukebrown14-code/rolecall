@@ -320,9 +320,10 @@ func (e openingLocked) Error() string {
 
 func (e openingLocked) Unwrap() error { return e.err }
 
-// errUnconfirmedBackup stops an upgrade: it changes the database that holds the records, and the
-// backup is then the only copy of them as they were. An import leaves the files it read, and an
-// open without an upgrade replaces no record, so there the Workspace itself is the other copy.
+// errUnconfirmedBackup stops an upgrade that changes the database's records: the backup is then the
+// only copy of them as they were. A step that only adds to the database (additiveVersion) leaves them,
+// an import leaves the files it read, and an open without an upgrade replaces no record, so there the
+// Workspace itself is the other copy.
 var errUnconfirmedBackup = errors.New("this disk cannot confirm that the backup was saved, and an update of the Workspace's format needs one that is. Copy the Workspace folder to a disk that can, such as this computer's own, and open it there")
 
 // backupBeforeOpening saves a restorable copy beside the Workspace before this Rolecall
@@ -339,18 +340,25 @@ func (s *Store) backupBeforeOpening(watch *databaseWatch) (first *savedBackup, e
 	if err != nil {
 		return nil, nil, err
 	}
-	upgrading := version < schemaVersion
+	rewrites := version < additiveVersion
 	if !opened {
-		if first, err = s.backupWhole(version, upgrading, watch); err != nil {
+		if first, err = s.backupWhole(version, rewrites, watch); err != nil {
 			return nil, nil, err
 		}
-		if upgrading && first.unconfirmed {
+		if rewrites && first.unconfirmed {
 			return nil, nil, errUnconfirmedBackup
 		}
 		return first, first.exposed, nil
 	}
-	if !upgrading {
+	if version == schemaVersion {
 		return nil, nil, nil
+	}
+	if !rewrites {
+		saved, err := s.backupWhole(version, false, watch)
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, saved.exposed, nil
 	}
 	dest, err := s.nameBackup(version)
 	if err != nil {

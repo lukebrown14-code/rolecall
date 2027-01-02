@@ -222,7 +222,7 @@ func (r *reader) matches(rel, pattern string) []string {
 const metaKeys = "schema title company track url aggregator_url closes fit cover_letter_requirement resume_only posted " +
 	"posted_label applicants source filter_reason filter_note filter_overruled location work_arrangement recruiter " +
 	"employment_type term_months extension sponsorship pay_min pay_max pay_unit currency closes_unclear jd_completeness " +
-	"added_by search_query listing listing_checked followed_up close_reason salary_expected salary_basis salary_stated_as contact"
+	"added_by search_query listing listing_checked followed_up close_reason salary_expected salary_basis salary_stated_as offer_pay contact"
 
 // meta reads one meta.yml: `key: value` lines, next_step, and the status_log and contacts
 // lists.
@@ -243,10 +243,10 @@ func (r *reader) meta(rel string, data []byte) error {
 			}
 			switch list {
 			case "status_log":
-				if err := only(line.fields, "status at approx"); err != nil {
+				if err := only(line.fields, "status at approx corrects"); err != nil {
 					return err
 				}
-				r.facts.add(entry(line.fields["status"], line.fields["at"], line.fields["approx"] == "true"), "application", rel, "statuses")
+				r.facts.add(entry(line.fields["status"], line.fields["at"], line.fields["approx"] == "true", line.fields["corrects"]), "application", rel, "statuses")
 			case "contacts":
 				if err := only(line.fields, "name role email url"); err != nil {
 					return err
@@ -314,7 +314,7 @@ func (r *reader) meta(rel string, data []byte) error {
 	keys["cover_letter_requirement"] = requirement
 	for key, value := range keys {
 		switch key {
-		case "applicants", "term_months", "pay_min", "pay_max", "salary_expected":
+		case "applicants", "term_months", "pay_min", "pay_max", "salary_expected", "offer_pay":
 			value = number(value)
 		case "filter_overruled", "closes_unclear":
 			if value != "true" {

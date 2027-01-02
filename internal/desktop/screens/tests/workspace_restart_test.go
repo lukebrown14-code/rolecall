@@ -168,7 +168,7 @@ func TestOpeningAnOlderWorkspaceAddsCoverLetterRequirement(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec("ALTER TABLE applications DROP COLUMN cover_letter_requirement; PRAGMA user_version=1"); err != nil {
+	if _, err := db.Exec("ALTER TABLE applications DROP COLUMN cover_letter_requirement; ALTER TABLE applications DROP COLUMN offer_pay; ALTER TABLE status_history DROP COLUMN corrects; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	put(t, meta, "retired metadata\n")

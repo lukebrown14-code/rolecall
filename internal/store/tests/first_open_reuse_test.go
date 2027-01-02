@@ -116,9 +116,7 @@ func modesOf(t *testing.T, root string) map[string]fs.FileMode {
 func TestReusingABackupChangesNothingInIt(t *testing.T) {
 	root := copyOf(t, lastRelease)
 	path := filepath.Join(root, database)
-	if err := os.Chmod(path, 0o400); err != nil { // so that each open is a first one
-		t.Fatal(err)
-	}
+	unopened := fileText(t, path)
 	openAndClose(t, root)
 	backup := onlyBackup(t, root)
 	names := func() []string {
@@ -133,7 +131,11 @@ func TestReusingABackupChangesNothingInIt(t *testing.T) {
 		return found
 	}
 	was := names()
+	putText(t, path, unopened) // so that the next open is a first one too
 	openAndClose(t, root)
+	if onlyBackup(t, root) != backup {
+		t.Error("saved another backup")
+	}
 	if now := names(); !slices.Equal(was, now) {
 		t.Errorf("the backup held %q, and now %q", was, now)
 	}

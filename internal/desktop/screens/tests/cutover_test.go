@@ -265,7 +265,7 @@ func TestProductionWorkspaceCapabilities(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				_, err = db.Exec("ALTER TABLE applications DROP COLUMN cover_letter_requirement; DROP TABLE application_event_revisions; DROP TABLE application_events; DROP TABLE application_assessments; DROP TABLE paused_tracks; DROP TABLE track_positioning; DROP TABLE document_versions; DROP TABLE IF EXISTS interview_answers; DROP TABLE IF EXISTS onboarding; DROP TABLE IF EXISTS resume_sources; PRAGMA user_version=1")
+				_, err = db.Exec("ALTER TABLE applications DROP COLUMN cover_letter_requirement; DROP TABLE application_event_revisions; DROP TABLE application_events; DROP TABLE application_assessments; DROP TABLE paused_tracks; DROP TABLE track_positioning; DROP TABLE document_versions; DROP TABLE IF EXISTS interview_answers; DROP TABLE IF EXISTS onboarding; DROP TABLE IF EXISTS resume_sources; ALTER TABLE applications DROP COLUMN offer_pay; ALTER TABLE status_history DROP COLUMN corrects; PRAGMA user_version=1")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -387,7 +387,7 @@ func downgradeWorkspace(t *testing.T, root string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec("DROP TABLE interview_preparation; DROP TABLE search_preferences; DROP TABLE skipped_ads; DROP TABLE discovery_thresholds; DROP TABLE browser_submissions; PRAGMA user_version=1")
+	_, err = db.Exec("DROP TABLE interview_preparation; DROP TABLE search_preferences; DROP TABLE skipped_ads; DROP TABLE discovery_thresholds; DROP TABLE browser_submissions; ALTER TABLE applications DROP COLUMN offer_pay; ALTER TABLE status_history DROP COLUMN corrects; PRAGMA user_version=1")
 	if closeErr := db.Close(); closeErr != nil {
 		t.Fatal(closeErr)
 	}

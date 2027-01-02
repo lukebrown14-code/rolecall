@@ -388,6 +388,7 @@ var editRules = func() map[string]keyRule {
 	rules["followed_up"] = keyRule{want: wantDate, read: readDate}
 	rules[keyCloseReason] = keyRule{want: wantText, read: readText}
 	rules[keyFilterReason] = choiceRule(store.FilterReasons)
+	rules["offer_pay"] = keyRule{want: "a number above 0", read: readAmount}
 	rules["filter_note"] = keyRule{want: wantText, read: readText}
 	return rules
 }()

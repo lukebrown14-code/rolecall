@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -92,7 +93,7 @@ func TestEveryBackupHoldsAndChecksALeftJournal(t *testing.T) {
 			return saved.path
 		}},
 		{"first open", freed, func(t *testing.T, root string) string {
-			execAll(t, root, oldSkipShape, "PRAGMA user_version=3")
+			execAll(t, root, append(slices.Clone(newColumns), oldSkipShape, "PRAGMA user_version=3")...)
 			if err := Unopen(root, 3); err != nil {
 				t.Fatal(err)
 			}

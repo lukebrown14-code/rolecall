@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/reporting"
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -49,6 +50,9 @@ func NewSession(s *store.Store, now func() time.Time) *Session {
 
 // ErrNotDismissable reports a Dismiss of an Application that is no longer a Lead or Draft.
 var ErrNotDismissable = errors.New("only Leads and Drafts can be dismissed")
+
+// ErrNothingToCorrect reports a Correct of an Application that has only ever been a Lead.
+var ErrNothingToCorrect = errors.New("there is no earlier Status to go back to")
 
 // ErrNoFollowUp reports a follow-up on an Application that is not waiting for an answer.
 var ErrNoFollowUp = errors.New("only Applied and Interviewing Applications take a follow-up")
@@ -226,6 +230,65 @@ func (s *Session) Move(a store.Application, status string, o MoveOptions) (store
 	return r, err
 }
 
+// CorrectTo is the Status a goes back to when the one it is at was recorded by mistake: the one
+// before it that was no mistake, or Lead. ok is false for one that has only ever been a Lead.
+func CorrectTo(a store.Application) (status string, ok bool) {
+	status, _, ok = correctTo(a)
+	return status, ok
+}
+
+// correctTo is CorrectTo, and whether the Application was sent once the mistake is left out.
+func correctTo(a store.Application) (status string, sent, ok bool) {
+	log := reporting.EffectiveLog(a.StatusLog)
+	for len(log) > 0 && log[len(log)-1].Status == a.Status {
+		log = log[:len(log)-1]
+	}
+	status = store.StatusLead
+	if len(log) > 0 {
+		status = log[len(log)-1].Status
+	}
+	sent = slices.ContainsFunc(log, func(e store.StatusEntry) bool { return store.SentStatus(e.Status) })
+	return status, sent, status != a.Status
+}
+
+// Correct puts a back to CorrectTo, because its Status was recorded by mistake, and returns where
+// it went. The history keeps the mistake and says so, and counts and dates leave it out, however
+// old it is. Without that Status the Application may never have been sent: its sent/ is then set
+// aside. Undo takes it back, like a move.
+func (s *Session) Correct(a store.Application) (to string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	err = s.exclusively(func(tx *store.Store) error {
+		now, err := s.current(a)
+		if err != nil {
+			return err
+		}
+		status, sent, ok := correctTo(now)
+		if !ok {
+			return ErrNothingToCorrect
+		}
+		wrote, undo, err := tx.CorrectStatus(now.Folder, status, now.Status, s.now(), !sent)
+		if wrote {
+			to = status
+			s.undo = append(s.undo, undoneBy(now, status, undo))
+		}
+		return err
+	})
+	return to, err
+}
+
+// undoneBy is the entry that undoes a change of now, as it was before, to status.
+func undoneBy(now store.Application, status string, sent store.SentUndo) undoEntry {
+	u := undoEntry{folder: now.Folder, status: now.Status, before: len(now.StatusLog), after: len(now.StatusLog) + 1, sent: sent}
+	if now.Filtered() && status != store.StatusDismissed {
+		u.filterReason, u.filterNote = now.FilterReason, now.FilterNote
+	}
+	if store.ClosedStatus(now.Status) {
+		u.closeReason = now.CloseReason
+	}
+	return u
+}
+
 // Dismiss moves a Lead or Draft to Dismissed, and refuses any other with ErrNotDismissable.
 // Looking at the caller's Status is enough: Move refuses one that is elsewhere on disk.
 func (s *Session) Dismiss(a store.Application) (store.MoveResult, error) {
@@ -266,14 +329,8 @@ func (s *Session) moveIn(tx *store.Store, a store.Application, status string, o 
 	if err != nil || !r.Wrote {
 		return r, undoEntry{}, err
 	}
-	u := undoEntry{folder: now.Folder, status: now.Status, before: len(now.StatusLog), after: len(now.StatusLog) + 1,
-		madeSent: r.MadeSent, sent: tx.SentAfter(now.Folder, r)}
-	if now.Filtered() && status != store.StatusDismissed {
-		u.filterReason, u.filterNote = now.FilterReason, now.FilterNote
-	}
-	if store.ClosedStatus(now.Status) {
-		u.closeReason = now.CloseReason
-	}
+	u := undoneBy(now, status, tx.SentAfter(now.Folder, r))
+	u.madeSent = r.MadeSent
 	if o.NextStep != nil {
 		if err := tx.SetNextStep(now.Folder, o.NextStep.To); err != nil {
 			return r, u, err

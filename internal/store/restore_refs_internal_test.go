@@ -19,7 +19,7 @@ func application(track, folder string) []string {
 	return []string{
 		fmt.Sprintf("INSERT OR IGNORE INTO tracks(name,position) VALUES('%s',(SELECT count(*) FROM tracks))", track),
 		fmt.Sprintf("INSERT INTO applications(folder,track_id,title,company) SELECT '%s',id,'Engineer','Acme' FROM tracks WHERE name='%s'", folder, track),
-		fmt.Sprintf("INSERT INTO status_history SELECT id,1,'Lead','2026-01-01',0 FROM applications WHERE folder='%s'", folder),
+		fmt.Sprintf("INSERT INTO status_history SELECT id,1,'Lead','2026-01-01',0,NULL FROM applications WHERE folder='%s'", folder),
 	}
 }
 
