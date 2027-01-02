@@ -80,7 +80,7 @@ type runner struct {
 	// often reached through a link, which is no reason to distrust what is below it.
 	home, realHome string
 	// reach is every place where this run may delete something, and realReach the same with links
-	// followed. forbid sets them, and without them nothing can be deleted.
+	// followed. unfit sets them, and without them nothing can be deleted.
 	reach, realReach []string
 }
 

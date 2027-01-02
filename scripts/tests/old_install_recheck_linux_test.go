@@ -115,6 +115,7 @@ func TestOldInstallStaysWhenTheMountTableIsNotAsExpected(t *testing.T) {
 		"not a full path":     rootMount + "30 20 8:1 /shared some/where rw - ext4 /dev/root rw\n",
 		"not a number":        rootMount + "x 20 8:1 /shared /some/where rw - ext4 /dev/root rw\n",
 		"a short escape":      rootMount + `30 20 8:1 /shared /some\04 rw - ext4 /dev/root rw` + "\n",
+		"more at the end":     rootMount + "30 20 8:1 /shared /some/where rw - ext4 /dev/root rw 30 20 8:1 / /else rw\n",
 		"an unknown escape":   rootMount + `30 20 8:1 /shared /some\x20where rw - ext4 /dev/root rw` + "\n",
 		"an escape too large": rootMount + `30 20 8:1 /shared /some\777where rw - ext4 /dev/root rw` + "\n",
 		"another table":       "/dev/root / ext4 rw,relatime 0 0\n",
@@ -787,6 +788,9 @@ func TestOldInstallNoguiReplacesAnOldKindOfCommandLink(t *testing.T) {
 			if got, err := m.byName(); err != nil || got != "rolecall "+newVersion {
 				t.Errorf("rolecall by name gives %q, %v\n%s", got, err, first)
 			}
+			if left, err := filepath.Glob(m.command() + ".new.[0-9]*"); how == "fail" && (err != nil || len(left) != 0) {
+				t.Errorf("a link that it made for itself stays: %q %v\n%s", left, err, first)
+			}
 			m.stopAt(0, "")
 			if out, err := m.upgradeNogui(newVersion); err != nil {
 				t.Errorf("second run: %v\n%s", err, out)
@@ -812,6 +816,30 @@ exec `+realTool(t, "mv")+` "$@"`)
 				t.Errorf("want the install to stop\n%s", out)
 			}
 			m.assertSame(before, out)
+		})
+	}
+}
+
+// The parts of an update work only for the program that the script puts in place. From a copy of it
+// somewhere else, they change nothing.
+func TestOldInstallNoguiStaysWhenRunFromACopy(t *testing.T) {
+	t.Parallel()
+	for _, part := range []string{"tidy", "link"} {
+		t.Run(part, func(t *testing.T) {
+			t.Parallel()
+			m := newOldMachine(t)
+			m.installOld("v0.11.2", smallRelease...)
+			m.leave("rolecall.previous", "v0.11.2", smallRelease...)
+			must(t, os.Remove(m.command()))
+			copied := filepath.Join(m.dir, "copied")
+			write(t, filepath.Join(copied, "rolecall"), m.noguiFiles(newVersion)["rolecall"], 0o755)
+			write(t, filepath.Join(copied, releasedList), oldReleaseList(t), 0o644)
+			before := m.snapshot()
+			out, err := m.runInside(filepath.Join(copied, "rolecall"), "old-install", part, m.prefix+"/share", m.prefix+"/bin")
+			if err == nil || !strings.Contains(out, "only the install script runs this") {
+				t.Errorf("want to be told why it does nothing: %v\n%s", err, out)
+			}
+			m.compare(before, m.snapshot(), out)
 		})
 	}
 }
