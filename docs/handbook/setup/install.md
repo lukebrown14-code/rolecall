@@ -66,6 +66,7 @@ It removes only files that are unchanged from a 0.x release, and it says what it
 | --- | --- | --- |
 | `Removed: …` | That part of the old program is gone | Nothing |
 | `Kept: …` | You added or changed that file | Keep it, move it or delete it yourself |
+| `If an AI client starts …` | The old program is gone from both of its paths | If a client has one of them, set it to `/usr/bin/rolecall` |
 | `Kept: …/plugin, the whole folder, because these still lead to it:` | A setting or AI client uses the old Plugin | Point what is listed at the new Plugin, then delete the old folder yourself |
 | `Kept: …/plugin, the whole folder, because it may still be used.` | A listed file or folder could not be read | Check it, then delete the old folder yourself |
 | `Nothing was removed: …` | The message says why | Fix that, then run the command again |
@@ -74,7 +75,7 @@ The new Plugin is in `/opt/rolecall/plugin` on Ubuntu and Debian, and in `/usr/l
 
 To decide about the Plugin, Rolecall reads your settings, your AI clients' settings and skill folders, and those in your Workspace. It does not search your other project folders.
 
-If an AI client starts Rolecall by a full path such as `~/.local/bin/rolecall`, set it to `/usr/bin/rolecall` with the same arguments, then restart the client.
+If an AI client starts Rolecall by the full path `~/.local/bin/rolecall` or `~/.local/share/rolecall/rolecall`, set it to `/usr/bin/rolecall` with the same arguments, then restart the client.
 
 Nothing is removed if any of these is true:
 
@@ -93,10 +94,17 @@ With `ROLECALL_VARIANT=nogui`, the new version goes into the same folder as the 
 - `ROLECALL_PREFIX` has `..` after a link, so it could mean two folders
 - the program folder, `share/rolecall`, is a link, or something is mounted inside it
 - the install belongs to another user, or you run it with `sudo` over your own install
+- `bin/rolecall` is not the link that the script made
+- `bin` and `share` lead to the same folder
+- a mirror's release has no list of its files and is not a 0.x release
 
 `bin` and `share` may be links, for example into a dotfiles folder. `root` can update an install that `root` made for itself.
 
-The previous files are then deleted one by one. Anything saved there while the script ran stays, in `rolecall.previous`, and the script names it.
+The new version is first put in a new folder, `share/rolecall.install.` and six characters. The previous files are then deleted one by one. Anything saved in either folder while the script ran stays, and the script names it. So does a `bin/rolecall` that you changed while it ran.
+
+If the script is killed, run it again. It puts the previous version back and finishes. It only names a `rolecall.install.` folder that the killed run left, because another install may still use it. You can delete that folder.
+
+An install of a 0.x release still replaces the whole program folder, with everything in it.
 
 ## PDF build tools
 

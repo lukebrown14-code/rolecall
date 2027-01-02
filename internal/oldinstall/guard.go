@@ -6,9 +6,12 @@ package oldinstall
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -28,7 +31,7 @@ func (r *runner) forbidden(p places) string {
 // forbiddenUpdate says why an update without a window may not go on at p, or "". Its share and bin
 // folders are real ones, so only a link at a program folder leaves open what would be deleted.
 func (r *runner) forbiddenUpdate(p places) string {
-	for _, folder := range p.folders() {
+	for _, folder := range p.replaced() {
 		if link := r.firstLink(folder); link != "" {
 			return linkReason(link)
 		}
@@ -83,11 +86,15 @@ func (r *runner) builder(folder string) int {
 }
 
 // unfit is what stops any deletion at p: a mount, a folder that cannot be changed, or a thing that
-// is not this user's.
+// is not this user's. It puts p in reach.
 func (r *runner) unfit(p places, folders ...string) string {
-	switch at, err := r.mounted(p); {
+	r.reach, r.realReach = p.everything(), nil
+	for _, path := range r.reach {
+		r.realReach = append(r.realReach, filepath.Join(resolve(filepath.Dir(path)), filepath.Base(path)))
+	}
+	switch at, err := r.mounted(); {
 	case err != nil:
-		return "it could not be checked what is mounted in the older Rolecall."
+		return fmt.Sprintf("it could not be checked what is mounted in the older Rolecall (%s).", show(err.Error()))
 	case at != "":
 		return "something is mounted at " + show(at) + "."
 	}
@@ -123,31 +130,55 @@ func (p places) everything() []string {
 	return append(append(p.folders(), p.command, p.entry, p.icon), stagedCommands(p.command)...)
 }
 
-// mounted is the first place at or in the old install where something is mounted, or "". A mount
-// of the same disk counts too: it shows files that are somewhere else.
-func (r *runner) mounted(p places) (string, error) {
+// mounted is the first place in reach where something is mounted, or "". A mount of the same disk
+// counts too: it shows files that are somewhere else.
+func (r *runner) mounted() (string, error) {
 	table, err := readPlain(r.env.MountInfo)
 	if err != nil {
 		return "", err
 	}
-	var paths []string
-	for _, path := range p.everything() {
-		paths = append(paths, filepath.Join(resolve(filepath.Dir(path)), filepath.Base(path)))
+	points, err := mountPoints(string(table))
+	if err != nil {
+		return "", err
 	}
-	// The table writes a space, tab, line break or backslash in a path as a number.
-	plain := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
-	for _, line := range strings.Split(strings.TrimSpace(string(table)), "\n") {
-		fields := strings.Fields(line)
-		const point = 4
-		if len(fields) <= point {
-			return "", errors.New("the mount table is not as expected")
-		}
-		at := plain.Replace(fields[point])
-		if slices.ContainsFunc(paths, func(path string) bool { return within(at, path) }) {
+	for _, at := range points {
+		if slices.ContainsFunc(r.realReach, func(path string) bool { return within(at, path) }) {
 			return at, nil
 		}
 	}
 	return "", nil
+}
+
+// mountLine is one line of /proc/PID/mountinfo, as proc_pid_mountinfo(5) gives it: numbers of the
+// mount, its parent and its device, the root in that file system, the place where it is mounted,
+// options, any number of tags, a "-", the type, the source, which can be empty, and more options.
+// One space parts them. Nothing else does, such as a no-break space, which a path can hold.
+var mountLine = regexp.MustCompile(`^[0-9]+ [0-9]+ [0-9]+:[0-9]+ [^ ]+ (/[^ ]*) [^ ]+ (?:[^ ]+ )*?- [^ ]+ [^ ]* [^ ]+$`)
+
+// numbered is a byte that the table writes as three octal digits, or a backslash that is not.
+var numbered = regexp.MustCompile(`\\(?:[0-3][0-7][0-7])?`)
+
+// mountPoints are the places in a mount table where something is mounted. If any line is not as
+// the kernel writes it, none of it is trusted.
+func mountPoints(table string) ([]string, error) {
+	var points []string
+	for _, line := range strings.Split(strings.TrimSuffix(table, "\n"), "\n") {
+		part := mountLine.FindStringSubmatch(line)
+		if part == nil {
+			return nil, errors.New("the mount table is not as expected")
+		}
+		odd := false
+		points = append(points, numbered.ReplaceAllStringFunc(part[1], func(found string) string {
+			const octal, bits = 8, 8
+			code, err := strconv.ParseUint(found[1:], octal, bits)
+			odd = odd || err != nil
+			return string([]byte{byte(code)})
+		}))
+		if odd {
+			return nil, errors.New("the mount table has a path that cannot be read")
+		}
+	}
+	return points, nil
 }
 
 // notMine says why path, or something in it, is not for this user to remove: it is another

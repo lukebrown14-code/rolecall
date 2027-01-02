@@ -621,7 +621,7 @@ func TestOldInstallStaysWhenThePersonCannotStartTheWindow(t *testing.T) {
 	if err == nil {
 		t.Errorf("the window cannot be started, and the install reports success\n%s", out)
 	}
-	m.assertNothingGoes(before, out, `did not install`)
+	m.assertNothingGoes(before, out, `clean-up .* was skipped`)
 	// Run by hand, the clean-up has its own check.
 	out, err = m.runInside(m.system("usr/bin/rolecall"), "old-install", "remove")
 	if err != nil {
@@ -749,24 +749,6 @@ func TestOldInstallKeepsAPluginThatMayBeUsed(t *testing.T) {
 	})
 }
 
-func TestOldInstallTellsFullPathClientsWhatToDo(t *testing.T) {
-	t.Parallel()
-	m := newOldMachine(t)
-	m.installOld("v0.11.2", smallRelease...)
-	out, err := m.installV1()
-	if err != nil {
-		t.Fatalf("install: %v\n%s", err, out)
-	}
-	want := "If an AI client starts " + m.command() + " by that path, set it to " + m.system("usr/bin/rolecall") +
-		" with the same arguments, then restart it."
-	if strings.Count(out, want) != 1 {
-		t.Errorf("want once: %q\n%s", want, out)
-	}
-	if out, _ = m.installV1(); strings.Contains(out, "by that path") {
-		t.Errorf("nothing was removed this time\n%s", out)
-	}
-}
-
 // A program started through another name of the same file is still running.
 func TestOldInstallStaysWhileAHardLinkRuns(t *testing.T) {
 	t.Parallel()
@@ -837,45 +819,63 @@ func TestOldInstallNoguiStoppedPartwayFinishesNextTime(t *testing.T) {
 	}
 }
 
-// A file saved in a folder that the update is about to clear is the Owner's.
+// A file saved in a folder that the update is about to clear, or needs the name of, is the Owner's.
 func TestOldInstallNoguiKeepsAFileSavedInALeftover(t *testing.T) {
 	t.Parallel()
-	keeps := func(t *testing.T, m *oldMachine, saved, out string, err error) {
-		t.Helper()
-		if err == nil {
-			t.Errorf("want the update to stop\n%s", out)
-		}
-		if got, err := os.ReadFile(saved); err != nil || string(got) != "mine\n" {
-			t.Fatalf("the saved file is gone: %q %v\n%s", got, err, out)
-		}
-		m.assertNamed(filepath.Dir(saved), out)
-		if got, err := m.byName(); err != nil || got != "rolecall v0.11.2" {
-			t.Errorf("rolecall by name gives %q, %v\n%s", got, err, out)
-		}
-	}
-	onMove := func(m *oldMachine, to, script string) {
-		m.stub("mv", `case "$2" in `+to+`) `+script+` ;; esac
-exec `+realTool(m.t, "mv")+` "$@"`)
-	}
-	t.Run("the staged folder, as the program is put back", func(t *testing.T) {
-		t.Parallel()
+	prepare := func(t *testing.T) *oldMachine {
 		m := newOldMachine(t)
 		m.installOld("v0.11.2", smallRelease...)
 		m.leave("rolecall.new", "v0.11.2", smallRelease...)
+		m.stopAt(0, "")
+		return m
+	}
+	keeps := func(t *testing.T, m *oldMachine, saved, named, out, version string) {
+		t.Helper()
+		if got, err := os.ReadFile(saved); err != nil || string(got) != "mine\n" {
+			t.Fatalf("the saved file is gone: %q %v\n%s", got, err, out)
+		}
+		m.assertNamed(named, out)
+		if got, err := m.byName(); err != nil || got != "rolecall "+version {
+			t.Errorf("rolecall by name gives %q, %v\n%s", got, err, out)
+		}
+	}
+	t.Run("the staged folder of an older script, as the program is put back", func(t *testing.T) {
+		t.Parallel()
+		m := prepare(t)
 		// As a stop between the two renames leaves it.
 		must(t, os.Rename(m.program(""), m.program("")+".previous"))
-		onMove(m, "*/share/rolecall", `echo mine > "$2.new/notes.md"`)
+		m.stub("mv", `case "$2" in */share/rolecall) echo mine > "$2.new/notes.md" ;; esac
+exec `+realTool(t, "mv")+` "$@"`)
 		out, err := m.upgradeNogui(newVersion)
-		keeps(t, m, m.program("")+".new/notes.md", out, err)
+		if err != nil {
+			t.Errorf("install: %v\n%s", err, out)
+		}
+		saved := m.program("") + ".new/notes.md"
+		keeps(t, m, saved, saved, out, newVersion)
 	})
 	t.Run("a previous folder that appears before the swap", func(t *testing.T) {
 		t.Parallel()
-		m := newOldMachine(t)
-		m.installOld("v0.11.2", smallRelease...)
+		// The last thing that goes before the swap is the staged folder itself.
+		last := func(m *oldMachine) int {
+			return 1 + slices.IndexFunc(m.stepsTaken(), func(step []string) bool { return slices.Contains(step, m.program("")+".new") })
+		}
+		m := prepare(t)
+		if out, err := m.upgradeNogui(newVersion); err != nil {
+			t.Fatalf("install: %v\n%s", err, out)
+		}
+		at := last(m)
+		if at == 0 {
+			t.Fatalf("no step deletes the staged folder: %q", m.stepsTaken())
+		}
+		m = prepare(t)
 		previous := m.program("") + ".previous"
-		onMove(m, "*/installed-files.txt", `mkdir -p '`+previous+`' && echo mine > '`+previous+`/notes.md'`)
+		m.meanwhile(`mkdir -p '`+previous+`'; cp "$new" '`+previous+`/notes.md'`, "mine\n")
+		m.stopAt(at, "after")
 		out, err := m.upgradeNogui(newVersion)
-		keeps(t, m, previous+"/notes.md", out, err)
+		if err == nil {
+			t.Errorf("want the update to stop\n%s", out)
+		}
+		keeps(t, m, previous+"/notes.md", previous, out, "v0.11.2")
 	})
 }
 

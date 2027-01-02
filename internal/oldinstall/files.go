@@ -3,12 +3,14 @@
 package oldinstall
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -171,9 +173,18 @@ func linkAt(folder int, name string) string {
 // atRemoveDir makes a removal one of an empty folder.
 const atRemoveDir = unix.AT_REMOVEDIR
 
+// step runs do, which takes path away or replaces it.
+func (r *runner) step(path string, do func() error) error {
+	if r.env.Delete != nil {
+		return r.env.Delete(path, do)
+	}
+	return do()
+}
+
 // removeIf deletes the file, link or empty folder (flags atRemoveDir) at path, if check
 // still accepts it just before. It reports whether it did: not what was gone already or is no
-// longer what check wants. Every deletion of this package is here.
+// longer what check wants. Every deletion of this package is here, and nothing else decides that
+// path may go: it must be in reach, with no link or mount on the way.
 func (r *runner) removeIf(path string, flags int, check func(folder int, name string) bool) (bool, error) {
 	folder, err := r.openFolder(filepath.Dir(path))
 	if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENOTDIR) {
@@ -186,12 +197,13 @@ func (r *runner) removeIf(path string, flags int, check func(folder int, name st
 	if !check(folder, name) {
 		return false, nil
 	}
-	remove := func() error { return unix.Unlinkat(folder, name, flags) }
-	if r.env.Delete != nil {
-		err = r.env.Delete(path, remove)
-	} else {
-		err = remove()
+	if !slices.ContainsFunc(r.reach, func(place string) bool { return within(path, place) }) {
+		return false, errors.New("this is not part of an older Rolecall")
 	}
+	if at, err := r.mounted(); err != nil || at != "" {
+		return false, cmp.Or(err, fmt.Errorf("something is mounted at %s", at))
+	}
+	err = r.step(path, func() error { return unix.Unlinkat(folder, name, flags) })
 	// A folder that a file was just saved in stays.
 	if errors.Is(err, unix.ENOENT) || flags == atRemoveDir && (errors.Is(err, unix.ENOTEMPTY) || errors.Is(err, unix.EEXIST)) {
 		return false, nil

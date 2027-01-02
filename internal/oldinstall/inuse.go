@@ -152,8 +152,12 @@ func (r *runner) pluginUsers(found settings, folder string) users {
 		}
 	}
 	files, skills := r.clients(found)
+	look := search{runner: r, held: &held, plugin: resolve(plugin), seen: map[[2]uint64]bool{}, left: skillEntries}
+	if info, err := os.Stat(plugin); err == nil {
+		look.folder = info
+	}
 	for _, dir := range skills {
-		r.links(&held, dir, plugin, skillDepth)
+		look.in(dir, skillDepth)
 	}
 	for _, file := range files {
 		if !exists(file) {
@@ -171,43 +175,71 @@ func (r *runner) pluginUsers(found settings, folder string) users {
 	return users{slices.Compact(held.used), slices.Compact(held.unsure)}
 }
 
-// skillDepth is how far into a skill folder a link is looked for.
-const skillDepth = 3
+// A skill folder is small. One that is deeper than skillDepth, or all of them together when they hold
+// more than skillEntries, is not searched to its end, and then it is not known what it uses.
+const (
+	skillDepth   = 12
+	skillEntries = 50_000
+)
 
 // nowhere reports whether err says that there is nothing at a path, and not that it is closed.
 func nowhere(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 }
 
-// links adds path, and what is in it, if it is a link that leads into plugin. Only the skills
-// folder itself is followed elsewhere; below it, only plain folders are looked in.
-func (r *runner) links(held *users, path, plugin string, depth int) {
+// search looks through skill folders, and through every link in them, for what leads into a Plugin.
+type search struct {
+	*runner
+	held   *users
+	plugin string      // the Plugin with its links followed
+	folder os.FileInfo // the same as a folder, however it is reached
+	seen   map[[2]uint64]bool
+	left   int // how many more things are looked at
+}
+
+// in adds path, or what is below it, if it leads into the Plugin, and if that cannot be told.
+func (s *search) in(path string, depth int) {
+	if s.left--; s.left < 0 {
+		if s.left == -1 {
+			s.held.unsure = append(s.held.unsure, path)
+		}
+		return
+	}
 	info, err := os.Lstat(path)
 	if err == nil && info.Mode()&fs.ModeSymlink != 0 {
-		if within(resolve(path), resolve(plugin)) {
-			held.used = append(held.used, path)
+		if within(resolve(path), s.plugin) {
+			s.held.used = append(s.held.used, path)
 			return
 		}
-		if info, err = os.Stat(path); err == nil && depth != skillDepth {
-			return
-		}
+		info, err = os.Stat(path)
 	}
 	switch {
 	case nowhere(err):
 		return
 	case err != nil:
-		held.unsure = append(held.unsure, path)
+		s.held.unsure = append(s.held.unsure, path)
 		return
-	case !info.IsDir() || depth == 0:
+	case !info.IsDir():
+		return
+	case s.folder != nil && os.SameFile(info, s.folder):
+		s.held.used = append(s.held.used, path)
 		return
 	}
+	// Links can lead round in a circle, or to one folder twice.
+	if at, ok := info.Sys().(*syscall.Stat_t); ok {
+		id := [2]uint64{at.Dev, at.Ino}
+		if s.seen[id] {
+			return
+		}
+		s.seen[id] = true
+	}
 	entries, err := os.ReadDir(path)
-	if err != nil {
-		held.unsure = append(held.unsure, path)
+	if err != nil || depth == 0 && len(entries) != 0 {
+		s.held.unsure = append(s.held.unsure, path)
 		return
 	}
 	for _, entry := range entries {
-		r.links(held, filepath.Join(path, entry.Name()), plugin, depth-1)
+		s.in(filepath.Join(path, entry.Name()), depth-1)
 	}
 }
 

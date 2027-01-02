@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -184,8 +183,11 @@ type removal struct {
 	program *unix.Stat_t
 	// newPlugin is the Plugin of the system package.
 	newPlugin string
-	// searched is set once what uses an old Plugin has been looked for.
-	searched bool
+	// searched is set once what uses an old Plugin has been looked for, and told once what an AI
+	// client must do has been said.
+	searched, told bool
+	// update is set for an update without a window, which put a new program in the old one's place.
+	update bool
 }
 
 func (r *runner) remove() {
@@ -265,7 +267,7 @@ func (x *removal) recognise(seen []string) bool {
 	// A stop between the two renames of an update leaves only what is beside the program.
 	for _, folder := range []string{x.staged, x.previous} {
 		if info, err := os.Lstat(folder); x.tag == "" && err == nil && info.IsDir() {
-			x.tag = x.releaseOf(x.list, folder)
+			x.tag = x.originOf(x.list, folder).tag
 		}
 	}
 	if x.tag == "" {
@@ -370,195 +372,68 @@ func (x *removal) stillOld() bool {
 }
 
 // take removes what is at path, outside the program folders, if check still accepts it, and says
-// so. It returns false when the work must stop: kept names what else to say if it changed.
-func (x *removal) take(path, kept string, check func(int, string) bool) bool {
+// so. It returns false when the work must stop: that failed, or what starts the old program stays,
+// which needed says that it is.
+func (x *removal) take(path string, needed bool, check func(int, string) bool) bool {
 	if !exists(path) {
 		return true
 	}
 	if !x.stillOld() {
 		return false
 	}
-	removed, err := x.removeIf(path, 0, check)
-	switch {
+	switch removed, err := x.removeIf(path, 0, check); {
 	case err != nil:
 		x.failed(path, err)
 		return false
 	case removed:
 		x.say("Removed: %s", show(path))
-	case exists(path):
-		x.say("Kept: %s %s", show(path), kept)
+	case exists(path) && needed:
+		x.say("Kept: %s (changed), so the older Rolecall stays.", show(path))
 		return false
+	case exists(path):
+		x.say("Kept: %s (not as the install script left it)", show(path))
 	}
 	return true
 }
 
-// takeCommand removes the old command, and says what a client that starts it by its path must do.
-func (x *removal) takeCommand() bool {
-	there := exists(x.command)
-	if !x.take(x.command, "(changed), so the older Rolecall stays.", x.scriptLink(x.places)) {
-		return false
+// tellClients says what a client that starts the old program by its path must do. Either path can
+// be the one it has, and one run may only see the last of them go.
+func (x *removal) tellClients() {
+	if !x.told {
+		x.say("If an AI client starts %s or %s by that path, set it to %s with the same arguments, then restart it.",
+			show(x.command), show(filepath.Join(x.old, program)), show(filepath.Join(x.env.Root, "usr/bin", program)))
 	}
-	if there && !exists(x.command) {
-		x.say("If an AI client starts %s by that path, set it to %s with the same arguments, then restart it.",
-			show(x.command), show(filepath.Join(x.env.Root, "usr/bin", program)))
-	}
-	return true
+	x.told = true
 }
 
 // run removes what starts the old program first, then the rest, and the program last, because it
 // shows that the folder is an old install. Stopped anywhere, what is left still works, and the
 // next run ends it.
 func (x *removal) run() {
-	if !x.take(x.entry, "(changed), so the older Rolecall stays.", x.oldLauncher) {
-		return
-	}
 	// Nothing depends on the icon, so a changed one only stays.
-	if exists(x.icon) {
-		if !x.stillOld() {
-			return
-		}
-		removed, err := x.removeIf(x.icon, 0, x.released(x.tag, appID+".svg"))
-		switch {
-		case err != nil:
-			x.failed(x.icon, err)
-			return
-		case removed:
-			x.say("Removed: %s", show(x.icon))
-		default:
-			x.say("Kept: %s (changed)", show(x.icon))
-		}
-	}
-	if !x.takeCommand() {
+	if !x.take(x.entry, true, x.oldLauncher) || !x.take(x.icon, false, x.released(x.tag, appID+".svg")) {
 		return
+	}
+	commanded := exists(x.command)
+	if !x.take(x.command, true, x.scriptLink(x.places)) {
+		return
+	}
+	if commanded {
+		x.tellClients()
 	}
 	for _, link := range stagedCommands(x.command) {
-		if !x.accepts(link, x.scriptLink(x.places)) {
-			x.say("Kept: %s (not made by the install script)", show(link))
-		} else if !x.take(link, "(changed)", x.scriptLink(x.places)) {
+		if !x.take(link, false, x.scriptLink(x.places)) {
 			return
 		}
 	}
 	for _, folder := range x.folders() {
-		if !x.programFolder(folder) {
+		if !x.clear(folder) {
 			break
 		}
 	}
 	if x.searched {
 		x.say("Project folders other than your Workspace were not searched for uses of the old Plugin. The new Plugin is %s.", show(x.newPlugin))
 	}
-}
-
-// programFolder removes the released files in folder, and the folder if nothing is then in it. It
-// returns false when the work must stop.
-func (x *removal) programFolder(folder string) bool {
-	info, err := os.Lstat(folder)
-	if err != nil {
-		return true
-	}
-	tag := ""
-	if info.IsDir() {
-		if empty(folder) {
-			return true
-		}
-		tag = x.releaseOf(x.list, folder)
-	}
-	if tag == "" {
-		x.say("Kept: %s (it has no program that Rolecall released)", show(folder))
-		return true
-	}
-
-	isPlugin := func(file string) bool { return strings.HasPrefix(file, pluginDir+"/") }
-	files := slices.DeleteFunc(x.list.paths(tag), func(file string) bool { return file == program || isPlugin(file) })
-	plugins := slices.DeleteFunc(x.list.paths(tag), func(file string) bool { return !isPlugin(file) })
-	var held users
-	kept := func() bool { return len(held.used)+len(held.unsure) != 0 }
-
-	removed := false
-	// take removes one thing in folder. A link below folder is the Owner's: what is behind it
-	// is left alone. A link at folder or above stops everything.
-	take := func(target string, flags int, check func(int, string) bool) bool {
-		if !x.stillOld() {
-			return false
-		}
-		done, err := x.removeIf(target, flags, check)
-		var link *linkError
-		if errors.As(err, &link) && link.path != folder && within(link.path, folder) {
-			return true
-		}
-		if err != nil {
-			x.failed(target, err)
-			return false
-		}
-		removed = removed || done
-		return true
-	}
-	stopped := func() bool {
-		if removed {
-			x.say("Removed some of the older program in %s. Still there:", show(folder))
-			for _, file := range x.list.paths(tag) {
-				if kept() && isPlugin(file) {
-					continue
-				}
-				if full := filepath.Join(folder, file); exists(full) {
-					x.say("  %s", show(full))
-				}
-			}
-		}
-		return false
-	}
-	for _, file := range files {
-		if !take(filepath.Join(folder, file), 0, x.released(tag, file)) {
-			return stopped()
-		}
-	}
-	// What uses the Plugin is looked for just before it would go.
-	if plugin := filepath.Join(folder, pluginDir); exists(plugin) {
-		x.searched = true
-		if held = x.pluginUsers(x.readSettings(), folder); kept() {
-			x.sayPluginStays(plugin, held)
-			plugins = nil
-		}
-	}
-	for _, file := range plugins {
-		if !take(filepath.Join(folder, file), 0, x.released(tag, file)) {
-			return stopped()
-		}
-	}
-	// The deepest first.
-	for _, dir := range slices.Backward(parents(append(files, plugins...))) {
-		full := filepath.Join(folder, dir)
-		if x.firstLink(full) == "" && empty(full) && !take(full, atRemoveDir, isFolder) {
-			return stopped()
-		}
-	}
-	// Last, because it is what shows that the folder is an old install.
-	if !take(filepath.Join(folder, program), 0, x.released(tag, program)) {
-		return stopped()
-	}
-	if empty(folder) {
-		if !x.removeFolder(folder) {
-			return stopped()
-		}
-	}
-	switch {
-	case !exists(folder):
-		x.say("Removed: %s", show(folder))
-		return true
-	case removed:
-		x.say("Removed the older program in %s. What is left stays, because Rolecall did not put it there, it was changed or it is still in use.", show(folder))
-	}
-	x.sayLeft(folder, tag, kept())
-	return true
-}
-
-// removeFolder removes the empty program folder itself. The program is gone, so there is nothing
-// left to check it against.
-func (x *removal) removeFolder(folder string) bool {
-	if _, err := x.removeIf(folder, atRemoveDir, isFolder); err != nil {
-		x.failed(folder, err)
-		return false
-	}
-	return true
 }
 
 func (x *removal) sayPluginStays(plugin string, held users) {
@@ -581,43 +456,13 @@ func (x *removal) sayPluginStays(plugin string, held users) {
 	x.say("  Once nothing uses %s, you can delete it yourself. Save anything of your own in it first. Running this again will not remove it.", show(plugin))
 }
 
-// sayLeft names what is still in a program folder. A folder that Rolecall never had is named
-// once, with all that is in it.
-func (x *removal) sayLeft(folder, tag string, pluginKept bool) {
-	ours := parents(x.list.paths(tag))
-	var walk func(dir string)
-	walk = func(dir string) {
-		entries, err := os.ReadDir(filepath.Join(folder, dir))
-		if err != nil {
-			x.say("Kept: %s", show(filepath.Join(folder, dir)))
-			return
-		}
-		for _, entry := range entries {
-			name := path.Join(dir, entry.Name())
-			full := filepath.Join(folder, name)
-			switch {
-			case pluginKept && name == pluginDir:
-			case entry.IsDir() && slices.Contains(ours, name) && !empty(full):
-				walk(name)
-			default:
-				x.sayKept(full)
-			}
-		}
+// sayKept names one thing that stays.
+func (r *runner) sayKept(path string) {
+	if pythonCache(path) {
+		r.say("Kept: %s (Python made this folder; you can delete it)", show(path))
+		return
 	}
-	walk("")
-}
-
-// parents are the folders that files are in, each once and in order, so that a folder is before
-// what is in it.
-func parents(files []string) []string {
-	var found []string
-	for _, file := range files {
-		for dir := path.Dir(file); dir != "."; dir = path.Dir(dir) {
-			found = append(found, dir)
-		}
-	}
-	slices.Sort(found)
-	return slices.Compact(found)
+	r.say("Kept: %s", show(path))
 }
 
 // fromHome is a setting's value as a full path, as far as it says one.

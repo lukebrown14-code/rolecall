@@ -192,7 +192,7 @@ func TestInstallMacRejectsChecksumMismatch(t *testing.T) {
 // tarball builds a release archive holding a fake rolecall and plugin/.
 func (e *installEnv) tarball(name string) {
 	e.t.Helper()
-	e.tarballWith(name, "echo rolecall fake", nil)
+	e.tarballWith(name, "echo rolecall 0.99.9", nil)
 }
 
 // tarballWith builds a release archive whose rolecall runs body and whose extra files
@@ -265,9 +265,14 @@ func (e *installEnv) runInstalled() (string, error) {
 // assertNoStagingLeftovers fails if an install left a staged or previous copy behind.
 func (e *installEnv) assertNoStagingLeftovers() {
 	e.t.Helper()
-	for _, name := range []string{"rolecall.new", "rolecall.previous"} {
-		if _, err := os.Stat(filepath.Join(e.home, ".local", "share", name)); err == nil {
-			e.t.Errorf("%s left behind", name)
+	e.assertNoneLeft(".new", ".previous", ".install.*")
+}
+
+func (e *installEnv) assertNoneLeft(names ...string) {
+	e.t.Helper()
+	for _, name := range names {
+		if left, err := filepath.Glob(filepath.Join(e.home, ".local", "share", "rolecall") + name); err != nil || len(left) != 0 {
+			e.t.Errorf("left behind: %q, %v", left, err)
 		}
 	}
 }
@@ -324,7 +329,7 @@ func TestInstallRecoversAfterBeingKilledBetweenTheTwoRenames(t *testing.T) {
 	// Kill the installer (SIGKILL, so no trap runs) the moment it moves the new copy into
 	// place: the old install has been renamed aside and the new one is not there yet.
 	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo v2", nil)
-	e.stub("mv", `case "$1" in *share/rolecall.new) kill -9 $PPID; exit 1 ;; esac
+	e.stub("mv", `case "$1" in *share/rolecall.install.*) kill -9 $PPID; exit 1 ;; esac
 exec `+realTool(t, "mv")+` "$@"`)
 	if _, err := e.run(); err == nil {
 		t.Fatal("the killed install reported success")
@@ -344,12 +349,20 @@ exec `+realTool(t, "mv")+` "$@"`)
 	if got, err := e.runInstalled(); err != nil || got != "v1" {
 		t.Fatalf("after recovery rolecall = %q, %v; want v1", got, err)
 	}
-	e.assertNoStagingLeftovers()
+	// Only the killed install's own folder is left. Nothing but that install may delete it.
+	e.assertNoneLeft(".new", ".previous")
+	left, err := filepath.Glob(filepath.Join(e.home, ".local", "share", "rolecall.install.*"))
+	if err != nil || len(left) != 1 {
+		t.Fatalf("want the folder of the killed install, got %q, %v", left, err)
+	}
 
 	// And a good release then installs normally.
 	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo v3", nil)
-	if out, err := e.run(); err != nil {
-		t.Fatalf("install after recovery failed: %v\n%s", err, out)
+	if out, err := e.run(); err != nil || !strings.Contains(out, "Kept: "+left[0]) {
+		t.Fatalf("install after recovery failed, or does not name %s: %v\n%s", left[0], err, out)
+	}
+	if err := os.RemoveAll(left[0]); err != nil {
+		t.Fatal(err)
 	}
 	if got, _ := e.runInstalled(); got != "v3" {
 		t.Fatalf("rolecall = %q, want v3", got)
@@ -364,7 +377,7 @@ func TestInstallRestoresOldInstallWhenTheFinalRenameFails(t *testing.T) {
 		t.Fatalf("first install failed: %v\n%s", err, out)
 	}
 	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo v2", nil)
-	e.stub("mv", `case "$1" in *share/rolecall.new) exit 1 ;; esac
+	e.stub("mv", `case "$1" in *share/rolecall.install.*) exit 1 ;; esac
 exec `+realTool(t, "mv")+` "$@"`)
 	out, err := e.run()
 	if err == nil || !strings.Contains(out, "previous install was restored") {
@@ -421,10 +434,8 @@ esac`)
 	if err != nil || strings.TrimSpace(string(got)) != "old app" {
 		t.Fatalf("old app = %q, %v; want it intact", got, err)
 	}
-	for _, name := range []string{"Rolecall.app.new", "Rolecall.app.previous"} {
-		if _, err := os.Stat(filepath.Join(appDir, name)); err == nil {
-			t.Errorf("%s left behind", name)
-		}
+	if left, err := filepath.Glob(filepath.Join(appDir, "Rolecall.app.*")); err != nil || len(left) != 0 {
+		t.Errorf("left behind: %q, %v", left, err)
 	}
 }
 

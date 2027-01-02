@@ -86,15 +86,6 @@ func loadReleases(path string) (releases, error) {
 	return list, nil
 }
 
-// releaseOf is the release that the program in folder belongs to, or "".
-func (r *runner) releaseOf(list releases, folder string) string {
-	hash, _, err := r.hashFile(filepath.Join(folder, program))
-	if err != nil {
-		return ""
-	}
-	return list.programs[hash]
-}
-
 // paths are the files of a release, in a fixed order.
 func (list releases) paths(tag string) []string {
 	return keys(list.files[tag])

@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 )
@@ -43,34 +42,36 @@ type Env struct {
 	// MountInfo is the file that lists what is mounted, /proc/self/mountinfo.
 	MountInfo string
 	Out, Err  io.Writer
-	// Delete runs one deletion: remove takes path away. Nil calls remove at once. Only tests set
-	// it, to stop or disturb the work at each thing that is deleted. Every deletion goes through it.
-	Delete func(path string, remove func() error) error
+	// Delete runs one step that takes path away or replaces it. Nil runs it at once. Only tests set
+	// it, to stop or disturb the work at each such step. Every one goes through it.
+	Delete func(path string, step func() error) error
 }
 
-const usage = "usage: rolecall old-install remove | check SHARE BIN | tidy SHARE BIN"
+const usage = "usage: rolecall old-install remove | check SHARE BIN | link SHARE BIN | tidy SHARE BIN"
+
+// updates are the parts of an update without a window.
+var updates = map[string]func(r *runner, share, bin string) int{
+	"check": (*runner).check, "link": (*runner).link, "tidy": (*runner).tidy,
+}
 
 // Command runs `rolecall old-install` and returns the exit status. SHARE and BIN are the folders
 // that an update without a window installs into, as full paths with no link in them.
 func Command(args []string, env Env) int {
-	known := len(args) == 1 && args[0] == "remove" || len(args) == 3 && slices.Contains([]string{"check", "tidy"}, args[0])
-	if !known {
-		_, _ = fmt.Fprintln(env.Err, usage)
-		return usageError
-	}
 	run := &runner{env: env, home: env.Getenv("HOME")}
 	if filepath.IsAbs(run.home) {
 		run.home = filepath.Clean(run.home)
 		run.realHome = resolve(run.home)
 	}
-	switch args[0] {
-	case "check":
-		return run.check(args[1], args[2])
-	case "tidy":
-		return run.tidy(args[1], args[2])
+	if len(args) == 1 && args[0] == "remove" {
+		run.remove()
+		return 0
 	}
-	run.remove()
-	return 0
+	const updateArgs = 3
+	if len(args) != updateArgs || updates[args[0]] == nil {
+		_, _ = fmt.Fprintln(env.Err, usage)
+		return usageError
+	}
+	return updates[args[0]](run, args[1], args[2])
 }
 
 type runner struct {
@@ -78,6 +79,9 @@ type runner struct {
 	// home is HOME as it is named, and realHome with its links followed. The Owner's home is
 	// often reached through a link, which is no reason to distrust what is below it.
 	home, realHome string
+	// reach is every place where this run may delete something, and realReach the same with links
+	// followed. forbid sets them, and without them nothing can be deleted.
+	reach, realReach []string
 }
 
 func (r *runner) say(format string, args ...any) {
@@ -112,6 +116,9 @@ func placesAt(share, bin string) places {
 
 // folders are the program folder and what a stopped install can leave beside it.
 func (p places) folders() []string { return []string{p.previous, p.staged, p.old} }
+
+// replaced are the folders whose names an update without a window needs for itself.
+func (p places) replaced() []string { return []string{p.previous, p.old} }
 
 // show makes a path safe to print. A name with a line break goes on in a line that starts with
 // a mark, so no file name can pass for a line of its own, and no name can control the terminal.
