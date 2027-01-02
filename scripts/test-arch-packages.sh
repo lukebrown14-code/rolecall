@@ -1,5 +1,6 @@
 #!/bin/sh
-# Build and test two Arch preview packages in a fresh native Arch filesystem.
+# Build an old package, a preview for testers and a finished version in a fresh native Arch
+# filesystem. Test installing the preview, and the update command from the old to the finished one.
 set -eu
 
 fail() { echo "test-arch-packages: $*" >&2; exit 1; }
@@ -17,7 +18,7 @@ esac
 
 command -v pacman >/dev/null 2>&1 || fail "pacman is required"
 command -v makepkg >/dev/null 2>&1 || fail "base-devel must be installed"
-pacman -S --needed --noconfirm go nodejs npm python xorg-server-xvfb xorg-xauth \
+pacman -S --needed --noconfirm go nodejs npm python xorg-server-xvfb xorg-xauth curl openssl sudo wget \
     alsa-lib libcups gtk3 libxcomposite libxdamage libxrandr mesa nss xdg-utils
 npm ci --prefix desktop --ignore-scripts --no-fund --no-audit
 
@@ -27,14 +28,18 @@ useradd --user-group --create-home "$build_user"
 chown "$build_user:$build_user" "$build_root"
 
 pkgbuild_source=packaging/arch/PKGBUILD
-old_version="1.0.0_preview.${PREVIEW_NUMBER}.0"
+# Rolecall cannot compare pacman's spelling of a preview, so the update test starts from 0.99.0.
+old_version=0.99.0
 new_version="1.0.0_preview.${PREVIEW_NUMBER}.1"
+release_version=1.0.0
 old_build="$build_root/old"
 new_build="$build_root/new"
-mkdir -p "$old_build" "$new_build"
+release_build="$build_root/release"
+mkdir -p "$old_build" "$new_build" "$release_build"
 sed "s/^pkgver=1.0.0$/pkgver=$old_version/" "$pkgbuild_source" > "$old_build/PKGBUILD"
 sed "s/^pkgver=1.0.0$/pkgver=$new_version/" "$pkgbuild_source" > "$new_build/PKGBUILD"
-chown -R "$build_user:$build_user" "$old_build" "$new_build"
+sed "s/^pkgver=1.0.0$/pkgver=$release_version/" "$pkgbuild_source" > "$release_build/PKGBUILD"
+chown -R "$build_user:$build_user" "$old_build" "$new_build" "$release_build"
 
 build_package() {
     directory=$1
@@ -52,9 +57,11 @@ build_package() {
 
 old_package=$(build_package "$old_build" "$old_version")
 new_package=$(build_package "$new_build" "$new_version")
-test "$(vercmp "$old_version-1" "$new_version-1")" -lt 0 || fail "preview versions are not ascending"
+release_package=$(build_package "$release_build" "$release_version")
+test "$(vercmp "$old_version-1" "$new_version-1")" -lt 0 || fail "test versions are not ascending"
 
 desktop/tests/installed-arch.sh "$old_package" "$new_package"
+python3 desktop/tests/update-command.py "$old_package" "$release_package"
 tester_dir=/work/tester
 [ ! -e "$tester_dir" ] || fail "$tester_dir already exists; refusing to overwrite it"
 mkdir "$tester_dir"

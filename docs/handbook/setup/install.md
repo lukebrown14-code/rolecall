@@ -22,6 +22,7 @@ Confirm the install with `rolecall --version` and `rolecall doctor`. Run the sam
 | `ROLECALL_VERSION` | latest release; on macOS, the newest with a Mac download | Pin an exact release tag, such as `v0.11.2` |
 | `ROLECALL_PREFIX` | `~/.local` | Install prefix for archives. System packages ignore this setting. |
 | `ROLECALL_APP_DIR` | `/Applications` (or `~/Applications`) | Target folder for `Rolecall.app` on macOS desktop installs |
+| `ROLECALL_UPDATE` | unset | `deb` or `arch`: update that system package to `ROLECALL_VERSION`, or change nothing. The app's [update command](../operations/upgrade-and-rollback.md#update-a-linux-package) sets it. |
 
 ## macOS
 

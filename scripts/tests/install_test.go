@@ -546,7 +546,7 @@ func TestInstallVerifiesTheSignatureWhenCosignIsPresent(t *testing.T) {
 		t.Fatalf("output should say the signature was verified\n%s", out)
 	}
 	args, _ := os.ReadFile(log)
-	for _, want := range []string{"verify-blob", "--bundle", "release\\.yml@refs/tags/v", "https://token.actions.githubusercontent.com"} {
+	for _, want := range []string{"verify-blob", "--bundle", "release.yml@refs/tags/v0.99.9", "https://token.actions.githubusercontent.com"} {
 		if !strings.Contains(string(args), want) {
 			t.Errorf("cosign was not called with %q: %s", want, args)
 		}

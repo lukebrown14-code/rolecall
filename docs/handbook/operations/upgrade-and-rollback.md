@@ -10,6 +10,44 @@ Never place a Workspace inside `Rolecall.app` or `~/.local/share/rolecall`; Role
 2. Save a manual backup ([Save a backup](backup-and-restore.md#save-a-backup)) and keep that folder untouched.
 3. If your Workspace predates SQLite (`workspace.json` present, no `rolecall.sqlite`), also copy the raw folder with hidden files (`cp -a ~/rolecall ~/rolecall-before-v1`) before launching a SQLite release for the first time. The first launch saves a copy and imports it once.
 
+## Update a Linux package
+
+When a newer version exists, **Update** shows its Release notes and a command to copy. On an Ubuntu,
+Debian or Arch Linux package, the command installs exactly that version and keeps the same kind of
+package. Follow the steps above it: save a backup, close Rolecall and close any AI client. Then paste
+it into a terminal.
+
+The command needs [Cosign](https://docs.sigstore.dev/cosign/system_config/installation/). Before it
+asks for your administrator password, it checks that:
+
+- Rolecall is installed as that kind of package, and is older than the new version
+- Rolecall and every AI client that uses it are closed
+- the download matches the release's checksum, and this project's release workflow signed that version
+
+If a check fails, or you cancel, the old version stays. The command says why. Two causes need a step
+from you:
+
+- **Another program is installing software.** Wait for it to finish, then run the command again.
+- **A system package is missing or too old.** Update your whole system, with `sudo pacman -Syu` on
+  Arch Linux, then run the command again. Arch Linux does not support updating only some packages.
+
+If the install stops partway, for example in a power cut, Rolecall may not open. Your Workspace is not
+part of the package, so it is safe.
+
+- **Ubuntu and Debian:** run the command again. If apt asks for `sudo dpkg --configure -a` first, do that.
+- **Arch Linux:** pacman cannot finish an update that was cut off. Check that no other package manager is
+  running, remove what is left of the program, then [install Rolecall again](../setup/install.md):
+
+  ```sh
+  sudo rm -f /var/lib/pacman/db.lck
+  sudo rm -rf /var/lib/pacman/local/rolecall-* /usr/lib/rolecall /usr/bin/rolecall \
+    /usr/share/licenses/rolecall /usr/share/applications/dev.rolecall.Rolecall.desktop \
+    /usr/share/icons/hicolor/scalable/apps/dev.rolecall.Rolecall.svg
+  ```
+
+If Rolecall cannot tell how it was installed, **Update** gives a command that opens the release page
+instead.
+
 ## Automatic backups and version rules
 
 An update replaces the program, not your Workspace. Rolecall saves a full backup beside the
