@@ -10,6 +10,77 @@ Never place a Workspace inside `Rolecall.app` or `~/.local/share/rolecall`; Role
 2. Save a manual backup ([Save a backup](backup-and-restore.md#save-a-backup)) and keep that folder untouched.
 3. If your Workspace predates SQLite (`workspace.json` present, no `rolecall.sqlite`), also copy the raw folder with hidden files (`cp -a ~/rolecall ~/rolecall-before-v1`) before launching a SQLite release for the first time. The first launch saves a copy and imports it once.
 
+## Update a Linux package
+
+When a newer version exists, **Update** shows its Release notes and a command to copy. On an Ubuntu,
+Debian or Arch Linux package, the command installs exactly that version and keeps the same kind of
+package. Follow the steps above it: save a backup, close Rolecall and close any AI client. Then paste
+it into a terminal.
+
+The command needs [Cosign](https://docs.sigstore.dev/cosign/system_config/installation/). Before it
+asks for your administrator password, it checks that:
+
+- Rolecall is installed as that kind of package, and is not newer than the version shown
+- Rolecall and every AI client of yours that uses it are closed
+- the download matches the release's checksum, and this project's release workflow signed that version
+
+With your password, it copies the download to a private folder and checks it again. It also checks
+that the installed package has not changed, and that nobody else on this computer has Rolecall or an
+AI client open. It then starts apt or pacman. Do not start another install of Rolecall, or open it, in
+the moment between: nothing can check then. Afterwards the command reports success only if every file
+is right and Rolecall runs and gives the new version.
+
+If a check fails, or you cancel, the old version stays. The command says why, and what is installed
+now. Two causes need a step from you:
+
+- **Another program is installing software.** Wait for it to finish, then run the command again.
+- **A system package is missing or too old.** Update your whole system, with `sudo pacman -Syu` on
+  Arch Linux, then run the command again. Arch Linux does not support updating only some packages.
+
+If the install stops partway, for example in a power cut or on a full disk, Rolecall may not open.
+Your Workspace is not part of the package, so it is safe. Free some disk space if it is full, then
+**run the same command again**. It installs a damaged copy again. Two cases need a step first:
+
+- **Ubuntu and Debian:** apt may ask for `sudo dpkg --configure -a`.
+- **Arch Linux:** after a power cut, pacman may say that it cannot lock its database. Check that no other
+  package manager is running, then remove the lock: `sudo rm /var/lib/pacman/db.lck`.
+
+If Rolecall cannot tell how it was installed, **Update** gives a command that opens the release page
+instead.
+
+### Repair an unfinished record on Arch Linux
+
+A power cut can also leave pacman with an unfinished record of Rolecall, which it cannot update. The
+command then stops and says so. First see what is there:
+
+```sh
+pacman -Dk
+pacman -Qo /usr/bin/rolecall /usr/lib/rolecall /usr/share/licenses/rolecall \
+  /usr/share/applications/dev.rolecall.Rolecall.desktop \
+  /usr/share/icons/hicolor/scalable/apps/dev.rolecall.Rolecall.svg
+```
+
+The first command names the unfinished record, such as `'rolecall-1.2.0-1'`. The second says who owns
+each file that the install left. Go on only if:
+
+- the record is `rolecall-` and the version, and not another package, such as `rolecall-git`
+- each path has no owner or does not exist. If a package owns one, stop: that file is not a leftover.
+
+Then remove that one record, and move the files aside. pacman asks before it removes the record. An
+error for a path that does not exist is fine.
+
+```sh
+sudo pacman -R rolecall
+sudo mkdir /root/rolecall-unfinished
+sudo mv /usr/bin/rolecall /root/rolecall-unfinished/command
+sudo mv /usr/lib/rolecall /root/rolecall-unfinished/program
+sudo mv /usr/share/licenses/rolecall /root/rolecall-unfinished/licenses
+sudo mv /usr/share/applications/dev.rolecall.Rolecall.desktop /root/rolecall-unfinished/
+sudo mv /usr/share/icons/hicolor/scalable/apps/dev.rolecall.Rolecall.svg /root/rolecall-unfinished/
+```
+
+[Install Rolecall](../setup/install.md) again. Once it opens, you can delete `/root/rolecall-unfinished`.
+
 ## Automatic backups and version rules
 
 An update replaces the program, not your Workspace. Rolecall saves a full backup beside the
@@ -100,7 +171,7 @@ flowchart TD
 Installing an older binary does not downgrade `rolecall.sqlite`. Leave your current Workspace folder intact—it holds your latest edits—and restore into a new folder:
 
 1. Quit Rolecall and stop any AI client running `rolecall mcp`.
-2. Pin and install the older release (`curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | ROLECALL_VERSION=v0.11.1 sh`) and check `rolecall --version`.
+2. Pin and install the older release (`curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | ROLECALL_VERSION=v0.11.1 sh`) and check `rolecall --version`. The installer does not replace a 1.x Linux package with an older one, so remove it first with `sudo apt remove rolecall` or `sudo pacman -R rolecall`.
 3. Restore data that release can read into a fresh folder:
    - **Back to a SQLite release:** run `rolecall restore ~/backups/before-upgrade ~/rolecall-rollback` with the release that created that backup.
    - **Back to `v0.7.4` or earlier:** copy `~/rolecall-before-v1` (or the Workspace's `.rolecall-original/` contents) into `~/rolecall-rollback`.
