@@ -210,6 +210,44 @@ ship the new public key in the second slot first, then change the environment se
 Check the release in a fresh shell:
 `curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh`.
 
+### Updating the Cosign that install.sh downloads
+
+`fetch_cosign` in `scripts/install.sh` holds one version of Cosign, and the SHA-256 of its `amd64` and
+`arm64` files. People without Cosign run exactly that file. **Move to a newer one when:**
+
+- a [Cosign security advisory](https://github.com/sigstore/cosign/security/advisories) affects `verify-blob`
+- `cosign-release` in `release.yml` moves to a new major version, which may sign in a new format
+- the real check in the [update command test](docs/reference/desktop-packaging.md#update-command-test) fails
+  because Sigstore changed
+
+Otherwise leave it. A published `install.sh` keeps its version, so an old tag is not fixed by this.
+
+1. Check the new files with a Cosign that does not come from that release. Debian packages its own. Copy
+   the `--certificate-identity` that [Cosign's documentation](https://docs.sigstore.dev/cosign/system_config/installation/#verifying-cosign-releases)
+   gives for its releases, and put it in place of `IDENTITY`. This must print `Verified OK` twice, then
+   the two checksums:
+
+   ```sh
+   docker run --rm -i debian:13 sh -eu -s 3.1.7 IDENTITY <<'CHECK'
+   apt-get update -qq && apt-get install -y -qq ca-certificates cosign curl >/dev/null 2>&1
+   for file in "cosign_$1_x86_64.apk" "cosign_$1_aarch64.apk"; do
+     for part in "$file" "$file.sigstore.json"; do
+       curl -fsSLO "https://github.com/sigstore/cosign/releases/download/v$1/$part"
+     done
+     cosign verify-blob "$file" --bundle "$file.sigstore.json" --new-bundle-format \
+       --certificate-identity "$2" \
+       --certificate-oidc-issuer https://accounts.google.com
+   done
+   sha256sum ./*.apk
+   CHECK
+   ```
+2. Put the version, both checksums and the sizes in `fetch_cosign`. Put the version and the `amd64` size in
+   `scripts/tests/install_cosign_test.go`.
+3. Run `go test -tags nogui ./scripts/tests -run Cosign`. CI then runs the real file on both processors.
+
+The `.apk` files are Alpine packages. `tar` alone can unpack them, and they are less than half the size of
+the plain programs.
+
 ### Releasing a 0.x fix for Macs
 
 v1.0 releases have no Mac files, so Macs stay on 0.x until v1.1. Once `v1` is merged into `main`, a 0.x
