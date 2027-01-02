@@ -6,7 +6,7 @@ Rolecall organises every saved role from first discovery to final outcome across
 
 | Screen | What it shows |
 | --- | --- |
-| **Today** | Urgent items: closing dates, booked interviews or next steps, and overdue follow-ups |
+| **Today** | What is booked or closes today, tomorrow and this week, what you missed, and the follow-ups, offers and Leads waiting on you |
 | **Leads** | Unsent Leads, plus **Dismissed** and rule-removed **Filtered** views |
 | **Drafts** | Applications in preparation, plus a **Deadlines** view ordered by closing date |
 | **Submitted** | Sent Applications by Status (`Applied`, `Interviewing`, `Offer`, `Accepted`), with `Closed` (`Rejected`, `Withdrawn`) folded |

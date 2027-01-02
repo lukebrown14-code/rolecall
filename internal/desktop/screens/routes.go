@@ -36,6 +36,7 @@ type app struct {
 	now      func() time.Time
 	snapshot snapshot
 	lists    listMemory
+	visit    todayVisit
 	// setup and lookup are what the first-run summary checks (internal/doctor): the
 	// Workspace's Plugin, Harness and Editor settings, and how a command is resolved.
 	setup  doctor.Setup
@@ -193,7 +194,8 @@ func (a *app) routes() http.Handler {
 
 	a.reminderRoutes(r)
 	a.handoffRoutes(r)
-	a.listRoutes(r, settingsT) // Today, Leads, Drafts, Submitted, Pipeline and Search all
+	a.todayRoutes(r)
+	a.listRoutes(r, settingsT) // Leads, Drafts, Submitted, Pipeline and Search all
 	stats := a.parse("templates/stats.html", "templates/stats/*.html")
 	r.get(statsScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.statsPage(w, q, stats) })
 

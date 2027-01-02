@@ -638,6 +638,61 @@ button:disabled {
   width: 100%;
 }
 
+/* A small menu on a <details class="menu">: shell.js closes it. */
+.menu {
+  position: relative;
+  display: inline-flex;
+  margin: 0;
+}
+
+.menu > summary {
+  list-style: none;
+}
+
+.menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.menu[open] > summary {
+  background: var(--act-wash);
+}
+
+.menu-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: grid;
+  min-width: 12rem;
+  padding: var(--s-1);
+  border-radius: var(--r);
+  background: var(--sheet);
+  box-shadow: var(--float);
+}
+
+.menu.right > .menu-list {
+  right: 0;
+  left: auto;
+}
+
+.menu-list :is(button, .button) {
+  justify-content: start;
+  width: 100%;
+  min-height: 2rem;
+  padding: 0 var(--s-3);
+  border: 0;
+  border-radius: 3px;
+  color: inherit;
+  background: none;
+  font: var(--type-body);
+  white-space: nowrap;
+}
+
+.menu-list :is(button, .button):focus-visible {
+  outline-offset: -2px;
+  background: var(--act-wash);
+}
+
 /* A text link, on an <a> or a <button>. */
 .link {
   min-width: var(--target);
@@ -2156,14 +2211,6 @@ input:is([type="radio"], [type="checkbox"]) {
   .split:not([data-screen="pipeline"]) .queue-head {
     padding-block: 1.25rem 1.3125rem;
   }
-
-  .split[data-screen="today"] .queue-head:has(+ .queue-rows .today-queue-group) {
-    padding-bottom: .8125rem;
-  }
-
-  .queue .today-queue-group:first-child h2 {
-    padding-top: 0;
-  }
 }
 
 /* A short, narrow window gives the height to the content. */
@@ -2541,7 +2588,7 @@ input:is([type="radio"], [type="checkbox"]) {
   background: var(--neutral);
 }
 
-.queue-closed > summary::after, .today-queue-group h2::after {
+.queue-closed > summary::after {
   content: "";
   flex: 1;
   height: var(--hair);
@@ -2558,7 +2605,7 @@ input:is([type="radio"], [type="checkbox"]) {
   transform: rotate(90deg);
 }
 
-.queue-closed > summary, .today-queue-group h2 {
+.queue-closed > summary {
   display: flex;
   align-items: center;
   gap: .65rem;

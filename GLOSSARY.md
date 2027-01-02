@@ -46,7 +46,7 @@ _Avoid_: changelog, list of pull requests
 The Desktop app's screens, as the spine down the left names them: Search all, then Today, Leads, Drafts, Submitted and Pipeline, then Stats, Profile, Settings and Help.
 
 **Today**:
-The screen of what needs attention now: Applications with a Follow-up due, a deadline close by, or a Next step booked.
+The screen of what needs attention now: what is booked or closes, by day, with Follow-ups due, offers to answer and Leads to decide beside it. Its count is what is due today or late; Follow-ups are counted apart.
 
 **Leads**:
 The screen of Leads, with views for Dismissed and Filtered Applications.

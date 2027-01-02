@@ -6,7 +6,7 @@
      #chosen, #chosen-auto  what the filter form carries of the chosen Application
      [data-focus-entry]     put the cursor in the search when the page opens
      [data-clear-filters]   restore the default list and focus the search
-     #expired, #more-today, #closed  queue disclosures */
+     #closed                the queue's disclosure */
 (function () {
   "use strict";
 
@@ -70,7 +70,6 @@
     if (choice) {
       params.app = choice.get("app");
       params.tab = choice.get("tab") || "";
-      params.packet = choice.get("packet") || "";
       delete params.list;
     }
   });
@@ -82,8 +81,6 @@
     }
   }
 
-  // Changing rows also replaces the queue out of band. Preserve its disclosures
-  // per request, without closing an expired group opened by a search.
   document.addEventListener("htmx:beforeSwap", function (event) {
     var request = event.detail.requestConfig;
     // An in-flight refresh can still name the previous employer after Undo
@@ -96,11 +93,6 @@
       // has to be done with this answer first.
       setTimeout(window.htmx.trigger, 0, request.elt, "rolecall:refresh");
       return;
-    }
-    if (request.elt.closest(".queue-row, #record-body")) {
-      request.todayOpen = ["expired", "more-today"].filter(function (id) {
-        return byId(id) && byId(id).open;
-      });
     }
     if (request.elt.id !== "list-form") {
       request.closedOpen = byId("closed") && byId("closed").open;
@@ -138,11 +130,6 @@
 
   document.addEventListener("htmx:afterSettle", function (event) {
     var request = event.detail.requestConfig;
-    (request.todayOpen || []).forEach(function (id) {
-      if (byId(id)) {
-        byId(id).open = true;
-      }
-    });
     var closed = byId("closed");
     if (request.elt.id === "list-form" && event.target.id === "row-list") {
       if (request.foldedClosed) {
@@ -186,13 +173,6 @@
       foldingClosed = false;
     }
   }, true);
-
-  document.addEventListener("rolecall:follow-up-restored", function () {
-    var button = byId("record-followed-up");
-    if (button) {
-      button.focus();
-    }
-  });
 
   // Holding Enter to open a row must not also record a follow-up or undo it.
   document.addEventListener("keydown", function (event) {

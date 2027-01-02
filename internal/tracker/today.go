@@ -3,104 +3,215 @@ package tracker
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// TodayThrough is the last day after today whose dated work Today lists: day six, so that
-// with today it covers one week.
-const TodayThrough = 6
-
-// TodayKind is why an Application is on Today.
-type TodayKind int
-
 const (
-	TodayFollowUp TodayKind = iota + 1 // Follow-up due
-	TodayStep                          // a booked next step
-	TodayClosing                       // a Lead or Draft's deadline
-	TodayExpired                       // a Lead or Draft whose deadline has passed
+	// WeekAhead is the last day after today that Today lists in full: day six, so that with
+	// today it covers one week.
+	WeekAhead = 6
+	// lateFor is how many days booked work that was never written up stays on Today.
+	lateFor = 14
+	// underwayFor is how long after its start an interview is still taken to be going.
+	underwayFor = 90 * time.Minute
 )
 
-// TodayItem is one Application on Today and the day that put it there: the day the
-// Follow-up fell due, the next step's, or the deadline.
-type TodayItem struct {
-	App  store.Application
-	Kind TodayKind
-	Day  time.Time
+// DatedKind is what falls on a day.
+type DatedKind int
+
+const (
+	DatedInterview DatedKind = iota + 1
+	DatedAssessment
+	DatedStep   // any other booked next step or event
+	DatedReply  // an offer's answer
+	DatedCloses // a Lead or Draft's close date
+	DatedExpiry // a Lead's ad reaching the Owner's age limit
+)
+
+// Dated is one thing that falls on a day for one Application. Time is its clock time, or ""
+// for a whole day. Event is the event it comes from, or nil.
+type Dated struct {
+	App          store.Application
+	Kind         DatedKind
+	Day          time.Time
+	Time         string
+	Title, Place string
+	Event        *store.ApplicationEvent
 }
 
-// Today is the Desktop app's landing list. Due holds the Follow-ups due, most overdue
-// first, then the dated work through day six, soonest first. Expired holds the unsent
-// Applications whose deadline has passed and that have nothing else coming, the latest
-// first. Each Application is in at most one, and a malformed one in neither.
-type Today struct{ Due, Expired []TodayItem }
+// Underway reports an interview that started in the last 90 minutes.
+func (d Dated) Underway(now time.Time) bool {
+	start, ok := d.start(now)
+	return ok && d.Kind == DatedInterview && !now.Before(start) && now.Before(start.Add(underwayFor))
+}
 
-// TodayFor works out Today from the Applications as of env.Now.
-func TodayFor(apps []store.Application, env Env) Today {
+// Passed reports that its moment has gone by. A whole day passes at midnight.
+func (d Dated) Passed(now time.Time) bool {
+	if start, ok := d.start(now); ok {
+		return !now.Before(start) && !d.Underway(now)
+	}
+	return d.Day.Before(store.Today(now))
+}
+
+// Until is how long there is to go until its time, and whether that is still ahead.
+func (d Dated) Until(now time.Time) (time.Duration, bool) {
+	start, ok := d.start(now)
+	return start.Sub(now), ok && now.Before(start)
+}
+
+func (d Dated) start(now time.Time) (time.Time, bool) {
+	if d.Time == "" {
+		return time.Time{}, false
+	}
+	at, err := time.ParseInLocation(store.NextStepDateTimeLayout, d.Day.Format(time.DateOnly)+"T"+d.Time, now.Location())
+	return at, err == nil
+}
+
+// FollowUp is one Application whose follow-up is due. Since is the day the count runs from.
+type FollowUp struct {
+	App        store.Application
+	Since, Due time.Time
+}
+
+// Today is everything Today is drawn from.
+type Today struct {
+	Dated     []Dated             // booked work and closing dates, soonest first, recent late work included
+	Missed    []Dated             // Leads and Drafts that closed before they were sent, the latest first
+	FollowUps []FollowUp          // the longest overdue first
+	Offers    []store.Application // offers with no answer date, or one that is not today
+	Ready     []store.Application // Drafts with every file, whose close date is not today or past
+	Leads     []store.Application // undecided and still open
+}
+
+// Due is how many of the dated things are for today or late: the spine's count.
+func (t Today) Due(now time.Time) int {
+	today := store.Today(now)
+	return len(slices.DeleteFunc(slices.Clone(t.Dated), func(d Dated) bool { return d.Day.After(today) }))
+}
+
+// TodayFor works out Today as of env.Now. events holds each Application's events by its folder.
+func TodayFor(apps []store.Application, events map[string][]store.ApplicationEvent, env Env) Today {
 	var t Today
+	today := store.Today(env.Now)
+	oldest := today.AddDate(0, 0, -lateFor)
 	for _, a := range apps {
-		if a.Malformed != nil {
+		if a.Malformed != nil || !schedule.OpenStatus(a.Status) {
 			continue
 		}
-		item, ok := todayItem(a, env)
+		missed, closesToday := false, false
+		if a.Unsent() {
+			if day, ok := schedule.Deadline(a, env.Rules); ok {
+				d := Dated{App: a, Kind: DatedExpiry, Day: day, Title: a.Title}
+				if a.Closes == day.Format(time.DateOnly) {
+					d.Kind = DatedCloses
+				}
+				closesToday = day.Equal(today)
+				if missed = day.Before(today); missed {
+					t.Missed = append(t.Missed, d)
+				} else {
+					t.Dated = append(t.Dated, d)
+				}
+			}
+		}
+		for _, d := range booked(a, events[a.Folder], env.Now) {
+			if !d.Day.Before(oldest) {
+				t.Dated = append(t.Dated, d)
+			}
+		}
+		if env.FollowUpDays > 0 && schedule.FollowUpDue(a, env.Now, env.FollowUpDays) {
+			f := FollowUp{App: a}
+			f.Due, _ = schedule.FollowUpDueOn(a, env.Now, env.FollowUpDays)
+			f.Since, _ = schedule.FollowUpFrom(a, env.Now.Location())
+			t.FollowUps = append(t.FollowUps, f)
+		}
 		switch {
-		case !ok:
-		case item.Kind == TodayExpired:
-			t.Expired = append(t.Expired, item)
-		default:
-			t.Due = append(t.Due, item)
+		case a.Status == store.StatusOffer:
+			if a.NextStep == nil || a.NextStep.Day() != today.Format(time.DateOnly) {
+				t.Offers = append(t.Offers, a)
+			}
+		case missed:
+		case a.Status == store.StatusLead:
+			t.Leads = append(t.Leads, a)
+		case Stage(a) == string(ViewReady) && !closesToday:
+			t.Ready = append(t.Ready, a)
 		}
 	}
-	rank := func(i TodayItem) int {
-		if i.Kind == TodayFollowUp {
-			return 0
-		}
-		return 1
-	}
-	stepTime := func(i TodayItem) string {
-		if i.Kind == TodayStep {
-			return i.App.NextStep.Time()
-		}
-		return "99:99" // after the day's timed and untimed steps
-	}
-	tie := func(a, b TodayItem) int {
-		return cmp.Or(cmp.Compare(fitRank(a.App.Fit), fitRank(b.App.Fit)), cmp.Compare(a.App.Folder, b.App.Folder))
-	}
-	slices.SortFunc(t.Due, func(a, b TodayItem) int {
-		return cmp.Or(cmp.Compare(rank(a), rank(b)), a.Day.Compare(b.Day), cmp.Compare(stepTime(a), stepTime(b)), tie(a, b))
+	slices.SortStableFunc(t.Dated, func(a, b Dated) int {
+		return cmp.Or(a.Day.Compare(b.Day), cmp.Compare(clockOrder(a.Time), clockOrder(b.Time)), byCompany(a.App, b.App))
 	})
-	slices.SortFunc(t.Expired, func(a, b TodayItem) int { return cmp.Or(b.Day.Compare(a.Day), tie(a, b)) })
+	slices.SortStableFunc(t.Missed, func(a, b Dated) int { return cmp.Or(b.Day.Compare(a.Day), byCompany(a.App, b.App)) })
+	slices.SortStableFunc(t.FollowUps, func(a, b FollowUp) int { return cmp.Or(a.Due.Compare(b.Due), byCompany(a.App, b.App)) })
+	slices.SortStableFunc(t.Offers, func(a, b store.Application) int {
+		return cmp.Or(cmp.Compare(offerOrder(a), offerOrder(b)), byCompany(a, b))
+	})
 	return t
 }
 
-// todayItem is what puts an Application on Today, if anything. A booked next step counts
-// for any Application not Dismissed, a closed one included: a kept booking stays findable.
-func todayItem(a store.Application, env Env) (TodayItem, bool) {
-	if env.FollowUpDays > 0 && schedule.FollowUpDue(a, env.Now, env.FollowUpDays) {
-		on, _ := schedule.FollowUpDueOn(a, env.Now, env.FollowUpDays)
-		return TodayItem{App: a, Kind: TodayFollowUp, Day: on}, true
-	}
-	if a.Status == store.StatusDismissed {
-		return TodayItem{}, false
-	}
-	var found TodayItem
-	if a.NextStep != nil {
-		if day, days, ok := schedule.DaysFrom(a.NextStep.Day(), env.Now); ok && days >= 0 && days <= TodayThrough {
-			found = TodayItem{App: a, Kind: TodayStep, Day: day}
+// booked is an Application's events with no outcome, then its next step unless an event holds
+// the same appointment.
+func booked(a store.Application, events []store.ApplicationEvent, now time.Time) []Dated {
+	var out []Dated
+	add := func(d Dated, at string) {
+		day, ok := store.LocalDay(at, now.Location())
+		if !ok {
+			return
 		}
+		d.App, d.Day, d.Time = a, day, store.NextStep{At: at}.Time()
+		out = append(out, d)
 	}
-	if a.Unsent() {
-		if deadline, ok := schedule.Deadline(a, env.Rules); ok {
-			day, days, _ := schedule.DaysFrom(deadline.Format(time.DateOnly), env.Now)
-			switch {
-			case days >= 0 && days <= TodayThrough && (found.Kind == 0 || day.Before(found.Day)):
-				found = TodayItem{App: a, Kind: TodayClosing, Day: day}
-			case days < 0 && found.Kind == 0:
-				found = TodayItem{App: a, Kind: TodayExpired, Day: day}
+	for i := range events {
+		e := &events[i]
+		if strings.TrimSpace(e.Outcome) != "" {
+			continue
+		}
+		d := Dated{Kind: DatedStep, Title: e.Title, Place: e.Place, Event: e}
+		switch e.Kind {
+		case "interview":
+			d.Kind = DatedInterview
+		case "assessment":
+			d.Kind = DatedAssessment
+		}
+		add(d, e.At)
+		if e.Deadline != e.At {
+			d.Place = ""
+			if d.Kind == DatedInterview {
+				d.Kind, d.Title = DatedStep, "Due for "+e.Title
 			}
+			add(d, e.Deadline)
 		}
 	}
-	return found, found.Kind != 0
+	step := a.NextStep
+	if step == nil || slices.ContainsFunc(out, func(d Dated) bool {
+		return d.Day.Format(time.DateOnly) == step.Day() && (d.Time == step.Time() || step.Time() == "")
+	}) {
+		return out
+	}
+	d := Dated{Kind: DatedStep, Title: step.What}
+	switch {
+	case a.Status == store.StatusOffer:
+		d.Kind = DatedReply
+	case a.Status == store.StatusInterviewing && step.Time() != "":
+		d.Kind = DatedInterview
+	}
+	add(d, step.At)
+	return out
+}
+
+// clockOrder puts a whole day after the day's timed work.
+func clockOrder(clock string) string { return cmp.Or(clock, "99:99") }
+
+// offerOrder puts an offer with no answer date last.
+func offerOrder(a store.Application) string {
+	if a.NextStep == nil {
+		return "9"
+	}
+	return a.NextStep.At
+}
+
+func byCompany(a, b store.Application) int {
+	return cmp.Or(strings.Compare(strings.ToLower(a.CompanyLabel()), strings.ToLower(b.CompanyLabel())), strings.Compare(a.Folder, b.Folder))
 }

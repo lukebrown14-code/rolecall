@@ -52,10 +52,6 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env tracker.Env, ws wor
 		row.Task, row.When = pipelineTask(r, row.Tag, env)
 		return row
 	}
-	if e.today != nil {
-		row.Task = task(*e.today, env)
-		return row
-	}
 	screen, view := tracker.Location(r)
 	switch spec {
 	case submittedList:
@@ -76,7 +72,7 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env tracker.Env, ws wor
 		} else if screen == tracker.Pipeline {
 			row.Detail = pipelineDetail(r, env)
 		}
-	case draftsList, todayList:
+	case draftsList:
 		c := tracker.CoverageOf(r)
 		row.Meter = &meter{Done: c.Have, Total: c.Need(), Label: strconv.Itoa(c.Have) + " of " + plural(c.Need(), "file", "files") + " available"}
 		row.Note, row.Detail = missingDocuments(c), closing(r, env)
@@ -299,34 +295,6 @@ func stepName(status string) string {
 		return "Decision"
 	}
 	return nextStepName
-}
-
-// task is what a Today row asks for.
-func task(item tracker.TodayItem, env tracker.Env) string {
-	a := item.App
-	date := tracker.ShortDate(item.Day, env.Now)
-	switch item.Kind {
-	case tracker.TodayFollowUp:
-		return "Follow-up · " + date
-	case tracker.TodayStep:
-		name := stepName(a.Status)
-		what := ""
-		if name == nextStepName {
-			what = a.NextStep.What
-		}
-		return join([]string{name, date, a.NextStep.Time(), what})
-	}
-	// A deadline is the ad's close date, or the day a Lead's ad passes its age limit.
-	closes := a.Closes != "" && day(a.Closes, env.Now) == date
-	switch {
-	case item.Kind == tracker.TodayClosing && closes:
-		return "Closes " + date
-	case item.Kind == tracker.TodayClosing:
-		return "Ad expires " + date
-	case closes:
-		return "Closed " + date
-	}
-	return "Past the age limit " + date
 }
 
 // unreadableAt is the file a malformed Application failed on, from the Workspace folder,

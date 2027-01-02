@@ -249,7 +249,7 @@ func (a *app) cachedDueToday() int {
 	}
 	settings := a.cachedSettings()
 	env := tracker.Env{Root: a.workspace.Root(), Rules: settings.Rules, Now: now, FollowUpDays: followUp}
-	n := len(tracker.TodayFor(apps, env).Due)
+	n := a.today(apps, env).Due(now)
 	if watching {
 		s.mu.Lock()
 		s.dueCount = n

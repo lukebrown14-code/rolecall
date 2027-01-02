@@ -61,5 +61,6 @@
 {{- template "queue-selects" .}}
 {{- template "submitted-summary" .Data.Head}}
 {{- end}}
+{{- with .Today}}{{template "today" .}}{{end}}
 {{- if .Feedback.Message}}{{template "feedback" .Feedback}}{{else}}<div hx-swap-oob="innerHTML:#feedback"></div>{{end}}
 {{- end}}

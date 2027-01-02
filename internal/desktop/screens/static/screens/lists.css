@@ -1,7 +1,7 @@
 /* The list screens' own rules. Colours come from the tokens in app.css. */
 
 /* Compact rows (config.toml's compact_rows): the root element carries "dense", and every
-   list row on Today, Leads, Drafts, Pipeline and Search draws tighter. */
+   list row on Leads, Drafts, Pipeline and Search draws tighter. */
 .dense .queue-row {
   padding-block: var(--row-compact);
   row-gap: 0;
@@ -15,17 +15,6 @@
 
 .queue-back {
   margin-bottom: .6rem;
-}
-
-.queue-expired, #more-today {
-  margin-top: .45rem;
-  border-top: 1px solid var(--line);
-}
-
-.queue-expired > summary, #more-today > summary {
-  padding: .8rem .9rem;
-  color: var(--gray);
-  font: 600 .875rem/1.35 var(--sans);
 }
 
 /* Filter recovery stays beside the query. Other empty states use the record on wide screens. */
@@ -599,47 +588,6 @@
   vertical-align: middle;
 }
 
-.today-dashboard section {
-  padding-block: .65rem;
-  border-top: 1px solid var(--line);
-}
-
-.today-dashboard h2 {
-  margin: 0 0 .25rem;
-  padding-inline: .9rem;
-  color: var(--gray);
-  font: 600 .9375rem/1.25 var(--sans);
-}
-
-/* The packet detail includes a closing date. Keep it visible on narrow rows. */
-.today-dashboard .queue-title {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.today-dashboard .queue-list > li:first-child {
-  border-top: 0;
-}
-
-.today-dashboard .queue-tag, .today-dashboard time {
-  color: var(--gray);
-  font-weight: normal;
-}
-
-.today-dashboard time {
-  grid-column: 1 / -1;
-  font-size: var(--small);
-}
-
-.today-counts {
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  list-style: none;
-  padding: 0;
-}
-
 .pipeline-board {
   display: flex;
   align-items: flex-start;
@@ -748,18 +696,6 @@
 .queue.bulk .pipeline-card .queue-pick {
   display: inline-block;
   grid-column: 1 / -1;
-}
-
-.today-queue-group h2 {
-  margin: 0;
-  padding: .7rem .9rem .25rem;
-  color: var(--gray);
-  font: 600 .875rem var(--sans);
-  font-variant-numeric: tabular-nums;
-}
-
-.today-queue-group + .today-queue-group {
-  margin-top: .25rem;
 }
 
 @media (max-width: 64.25rem) {

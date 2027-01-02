@@ -237,7 +237,7 @@ async function switchWorkspace(window) {
   } finally {
     releaseLate();
   }
-  await waitFor(contents, 'document.querySelector("h1")?.textContent.trim() === "Today"',
+  await waitFor(contents, '(document.querySelector("#today") ? "Today" : document.querySelector("h1")?.textContent.trim()) === "Today"',
     "Today did not load after switching Workspace");
   contents.off("did-start-navigation", record);
   assert.ok(signedIn, "Reload did not use a sign-in link");
@@ -738,7 +738,8 @@ async function test(window) {
   assert.equal(app.commandLine.getSwitchValue("host-resolver-rules"), "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1");
   assert.equal(accelerationDisabled, !compareAccelerationOn, "Hardware acceleration must default to off");
   const contents = window.webContents;
-  const screen = (name) => `document.querySelector("h1")?.textContent.trim() === ${JSON.stringify(name)}`;
+  // Today's own heading is the date.
+  const screen = (name) => `(document.querySelector("#today") ? "Today" : document.querySelector("h1")?.textContent.trim()) === ${JSON.stringify(name)}`;
   await waitFor(contents, screen("Today"), "Today did not load");
   assert.equal(nativeTheme.themeSource, "dark", "The saved theme was not set before the window opened");
   assert.equal(window.getBackgroundColor().toLowerCase(), "#1d211f", "The dark window background flashed light");

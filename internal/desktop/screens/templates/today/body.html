@@ -1,0 +1,182 @@
+{{- /* Today (todayPage, today.go): the date, the day in a sentence, then the dated work in the
+   ledger's margin with the undated lists beside it. It is drawn whole for the page, for a live
+   refresh and, out of band (OOB), for the answer to a change made here (application_move.go). */}}
+{{- define "today"}}
+<div id="today" class="today" hx-get="{{path "/today"}}" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-swap="outerHTML" hx-disinherit="hx-target hx-swap"{{if .OOB}} hx-swap-oob="true"{{end}}>
+{{- with .Data}}
+<header class="day-title">
+<h1>{{.Date}}</h1>
+{{- with .Sentence}}
+<p class="day-line">{{template "phrases" .}}</p>
+{{- end}}
+</header>
+{{- if .Empty}}{{template "state" .Empty}}{{else}}
+<div class="today-body">
+<div class="days">
+{{- if .Dated}}
+<div class="agenda">
+{{- range .Groups}}
+<section class="day-group" id="{{.ID}}" tabindex="-1" aria-labelledby="{{.ID}}-heading">
+<h2 id="{{.ID}}-heading">{{.Heading}}{{with .Note}} <span class="muted">{{.}}</span>{{end}}</h2>
+<ol class="entries">{{range .Rows}}{{template "today-entry" .}}{{end}}</ol>
+</section>
+{{- end}}
+{{- if .Week}}
+<section class="day-group" id="week" tabindex="-1" aria-labelledby="week-heading">
+<h2 id="week-heading">This week <span class="muted">{{.WeekNote}}</span></h2>
+{{- range $day := .Week}}
+<ol class="dated">
+{{- range $i, $row := $day.Rows}}
+<li><div class="when"><strong{{if $i}} class="visually-hidden"{{end}}>{{$day.Label}}</strong><span>{{$row.When}}</span></div>
+<div class="what"><a id="open-{{$row.ID}}" href="{{$row.Href}}">{{$row.Company}}</a><span class="muted">{{$row.Title}}</span></div></li>
+{{- end}}
+</ol>
+{{- end}}
+</section>
+{{- end}}
+{{- with .Later}}
+<p class="later"><a href="{{.Href}}">{{.Label}}</a></p>
+{{- end}}
+{{- with .Missed}}
+<details class="day-group gone" id="missed" tabindex="-1"{{if .Open}} open{{end}}>
+<summary id="missed-heading"><span>{{.Heading}}</span><span class="muted">{{.Note}}</span></summary>
+<ol class="entries">{{range .Rows}}{{template "today-entry" .}}{{end}}</ol>
+{{- if $.Data.More}}
+<p class="later">{{$.Data.More}} more. Dismiss some to see them.</p>
+{{- end}}
+</details>
+{{- end}}
+{{- if .Done}}
+<section class="day-group" id="done" aria-labelledby="done-heading">
+<h2 id="done-heading">Done today</h2>
+<ul class="done-list">
+{{- range .Done}}
+<li>{{template "icon-tick"}}<a id="name-{{.ID}}" href="{{.Href}}">{{.Company}}</a> <span class="muted">{{.Done}}</span></li>
+{{- end}}
+</ul>
+</section>
+{{- end}}
+</div>
+{{- else}}
+<p class="muted no-dates">Nothing is dated. A closing date or an interview shows here.</p>
+{{- end}}
+</div>
+{{template "today-beside" .}}
+</div>
+{{- end}}
+{{- end}}
+</div>
+{{- end}}
+
+{{- /* phrases ([]phrase): a computed sentence, its names and counts linked. */}}
+{{- define "phrases"}}
+{{- range .}}{{if .Strong}}<strong>{{end}}{{if .Href}}<a href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{if .Strong}}</strong>{{end}}{{end}}
+{{- end}}
+
+{{- /* today-entry (todayRow): when, what, and the one thing to do about it. */}}
+{{- define "today-entry"}}
+<li id="{{.ID}}" class="entry{{if .Big}} big{{end}}{{if .Done}} done{{else if .Late}} late{{end}}{{if .Fresh}} fresh{{end}}">
+{{- if .Done}}
+<div class="when">{{template "icon-tick"}}</div>
+<div class="what"><h3><a id="name-{{.ID}}" href="{{.Href}}"{{if and .Fresh (not .Undo)}} autofocus{{end}}>{{.Company}}</a></h3>
+<p class="meta">{{template "today-done" .}}</p></div>
+{{- else}}
+<div class="when"><strong{{if .Now}} class="stroke"{{end}}>{{.When}}</strong>{{with .Sub}}<span>{{.}}</span>{{end}}</div>
+<div class="what"><h3><a id="name-{{.ID}}" href="{{.Href}}"{{if .Fresh}} autofocus{{end}}>{{.Company}}</a></h3>
+<p class="title">{{.Title}}</p>
+{{- with .Details}}
+<p class="meta">{{range .}}<span>{{.}}</span>{{end}}</p>
+{{- end}}</div>
+<div class="do">{{range .Actions}}{{template "today-action" .}}{{end}}</div>
+{{- end}}
+</li>
+{{- end}}
+
+{{- define "today-done"}}<span class="done-text">{{.Done}}</span>
+{{- if .Undo}} <button type="button" id="undo-{{.ID}}" class="text-btn" hx-post="{{.Undo.Href}}" hx-swap="none" aria-label="Undo {{.Undo.Label}}"{{if .Fresh}} autofocus{{end}}>Undo</button>{{end}}
+{{- end}}
+
+{{- /* today-action (todayAction): a link, a dialog's button or a change. */}}
+{{- define "today-action"}}
+{{- $class := "button button-outline"}}
+{{- if .Primary}}{{$class = "button button-primary"}}{{else if .Quiet}}{{$class = "button quiet"}}{{end}}
+{{- if .Post}}
+<form hx-post="{{.Post}}" hx-swap="none" hx-disabled-elt="find button">
+{{- range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end -}}
+<button id="{{.ID}}" class="{{$class}}" aria-label="{{.Name}}">{{.Label}}</button></form>
+{{- else if .Get}}
+<button type="button" id="{{.ID}}" class="{{$class}}" hx-get="{{.Get}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="{{.Name}}">{{.Label}}</button>
+{{- else}}
+<a id="{{.ID}}" class="{{$class}}" href="{{.Href}}" aria-label="{{.Name}}">{{.Label}}</a>
+{{- end}}
+{{- end}}
+
+{{- /* today-beside (todayPage): what has no day of its own. */}}
+{{- define "today-beside"}}
+<aside class="beside" aria-label="When you have a moment">
+{{- if .Offers}}
+<section aria-labelledby="offers-heading">
+<h2 id="offers-heading">{{if eq (len .Offers) 1}}Offer{{else}}Offers{{end}} to answer</h2>
+<ul class="follow">{{range .Offers}}{{template "today-beside-row" .}}{{end}}</ul>
+</section>
+{{- end}}
+<section id="follow-ups" tabindex="-1" aria-labelledby="follow-ups-heading">
+<h2 id="follow-ups-heading">Follow-ups due{{with .FollowUpsDue}} <span class="count">{{.}}</span>{{end}}</h2>
+{{- if .FollowUps}}
+<ol class="follow">{{range .FollowUps}}{{template "today-beside-row" .}}{{end}}</ol>
+{{- with .AllFollowUps}}
+<p class="see-all"><a href="{{.}}">See all {{$.FollowUpsDue}}</a></p>
+{{- end}}
+{{- else if .FollowUpDays}}
+<p class="muted">None. One falls due {{.FollowUpDays}} days after you apply.</p>
+{{- else}}
+<p class="muted">Follow-up reminders are off in Settings.</p>
+{{- end}}
+</section>
+{{- if .Ready}}
+<section aria-labelledby="ready-heading">
+<h2 id="ready-heading">Ready to send</h2>
+<ul class="plain">{{range .Ready}}{{template "today-plain-row" .}}{{end}}</ul>
+</section>
+{{- end}}
+{{- if or .Leads .LeadsSummary}}
+<section aria-labelledby="leads-heading">
+<h2 id="leads-heading">Leads to decide</h2>
+{{- if .LeadsSummary}}
+<p>{{template "phrases" .LeadsSummary}}</p>
+{{- else}}
+<ul class="plain">{{range .Leads}}{{template "today-plain-row" .}}{{end}}</ul>
+{{- end}}
+</section>
+{{- end}}
+{{- with .AddDetails}}
+<section aria-labelledby="details-heading">
+<h2 id="details-heading">Before you send one</h2>
+<p>Your name and email go on every resume.</p>
+<a class="button button-outline" id="add-details" href="{{.}}">Add your details</a>
+</section>
+{{- end}}
+</aside>
+{{- end}}
+
+{{- define "today-beside-row"}}
+<li id="{{.ID}}"{{if or .Done .Fresh}} class="{{if .Done}}done{{end}}{{if .Fresh}} fresh{{end}}"{{end}}>
+{{- if .Done}}{{template "icon-tick"}}
+<div><a id="name-{{.ID}}" href="{{.Href}}"{{if and .Fresh (not .Undo)}} autofocus{{end}}>{{.Company}}</a><span class="meta">{{template "today-done" .}}</span></div>
+{{- else}}
+<div><a id="name-{{.ID}}" href="{{.Href}}"{{if .Fresh}} autofocus{{end}}>{{.Company}}</a><span class="meta">{{.Sub}}</span></div>
+<div class="do">{{range .Actions}}{{template "today-action" .}}{{end}}
+{{- if .Menu}}
+<details class="menu right">
+<summary id="menu-{{.ID}}" class="button" aria-label="More for {{.Company}}" title="More">{{template "icon-more"}}</summary>
+<div class="menu-list">{{range .Menu}}{{template "today-action" .}}{{end}}</div>
+</details>
+{{- end}}
+</div>
+{{- end}}
+</li>
+{{- end}}
+
+{{- define "today-plain-row"}}
+<li><a id="name-{{.ID}}" href="{{.Href}}">{{.Company}}</a><span class="meta">{{.Sub}}</span></li>
+{{- end}}

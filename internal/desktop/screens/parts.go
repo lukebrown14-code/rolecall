@@ -132,7 +132,10 @@ type dialogActions struct{ Commit, Error string }
 
 // undoAction is a change that can be undone: Label names it and its Application, and Href
 // takes the POST that undoes it. Setting is the id of the setting it changed, if it was one.
-type undoAction struct{ Label, Href, Setting string }
+type undoAction struct {
+	Label, Href, Setting string
+	seq                  uint64
+}
 
 // feedbackAction is an action button on a feedback toast, such as Reveal.
 type feedbackAction struct {
@@ -153,6 +156,7 @@ type feedback struct {
 	// moved is the Application a change moved, so answerChange can tell whether it left
 	// the list and fill Where.
 	moved          string
+	changed        string // the Application an edit or a follow-up was about
 	failedFollowUp string // show the failure beside this record’s retry button
 }
 

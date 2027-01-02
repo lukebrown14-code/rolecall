@@ -17,6 +17,7 @@
                             only when it changes the name
      details[data-once]     a form that folds away once it is saved or cancelled
      a[data-abandon]        a link that means to leave unsaved text behind
+     details.menu           a small menu: Escape, a click elsewhere or a choice closes it
      [data-setting]         a row; focus lost to a redraw goes back to it */
 (function () {
   "use strict";
@@ -247,6 +248,23 @@
     }
   }
 
+  // A menu closes when it is left or used. Focus goes to what opened it, which is also where
+  // a dialog it opens gives focus back.
+  function closeMenu(menu) {
+    menu.querySelector("summary").focus();
+    menu.open = false;
+  }
+
+  document.addEventListener("click", function (event) {
+    all(document, "details.menu[open]").forEach(function (menu) {
+      if (!menu.contains(event.target)) {
+        menu.open = false;
+      } else if (event.target.closest(".menu-list button, .menu-list a")) {
+        closeMenu(menu);
+      }
+    });
+  });
+
   document.addEventListener("keydown", function (event) {
     var dialog = event.key === "Escape" && event.target.closest("dialog");
     if (dialog) {
@@ -258,6 +276,11 @@
       event.preventDefault();
       cancel(typed);
       return;
+    }
+    var menu = event.key === "Escape" && event.target.closest("details.menu[open]");
+    if (menu) {
+      event.preventDefault();
+      closeMenu(menu);
     }
   });
 

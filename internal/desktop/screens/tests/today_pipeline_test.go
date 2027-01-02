@@ -6,9 +6,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
 )
 
-func TestTodayPipelineLinksFollowSavedLayoutAfterLiveReadinessChange(t *testing.T) {
+// Pipeline keeps the layout it was left in, and both it and Today follow a file that is no
+// longer needed.
+func TestPipelineKeepsItsLayoutAfterLiveReadinessChange(t *testing.T) {
 	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
@@ -16,7 +21,7 @@ func TestTodayPipelineLinksFollowSavedLayoutAfterLiveReadinessChange(t *testing.
 	put(t, filepath.Join(folder, "resume.md"), "# Fictional resume")
 	put(t, filepath.Join(folder, "out/Fern Resume.pdf"), "%PDF-1.4\n%%EOF\n")
 	workspace := openProduction(t, root)
-	live := startLiveWithStore(t, workspace)
+	live := startLiveWithStore(t, workspace, screens.WithClock(func() time.Time { return time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC) }))
 	stream := live.stream()
 	stream.next("refresh")
 
@@ -24,10 +29,6 @@ func TestTodayPipelineLinksFollowSavedLayoutAfterLiveReadinessChange(t *testing.
 		t.Helper()
 		href := address(t, page, "href", containing)
 		return body(t, live.get(strings.TrimPrefix(href, strings.TrimPrefix(live.base, live.origin))))
-	}
-	dashboard := func(page string) string {
-		t.Helper()
-		return between(t, page, `id="today-dashboard"`, `id="queue-foot"`)
 	}
 	wantFern := func(page string) {
 		t.Helper()
@@ -50,26 +51,22 @@ func TestTodayPipelineLinksFollowSavedLayoutAfterLiveReadinessChange(t *testing.
 		return body(t, response)
 	}
 
-	before := dashboard(body(t, live.get("/today")))
-	says(t, before, "Preparing · 1", "Ready · 0")
-	wantFern(follow(before, "/pipeline?view=preparing"))
+	silent(t, body(t, live.get("/today")), "Ready to send")
 	board := body(t, live.get("/pipeline?layout=board&view=preparing"))
 	wantFern(board)
 	says(t, board, `aria-label="Pipeline applications" tabindex="0"`, `aria-label="Pipeline board"`, `data-screen="pipeline" data-pane="list"`, `id="layout-board" value="board" checked`, `<a class="queue-row" id="row-SWE/fern" href="`,
 		`<button type="button"`, `aria-haspopup="dialog" aria-label="Move Fern Systems"`)
-	says(t, follow(before, "/pipeline?view=preparing"), `aria-label="Pipeline board"`)
+	says(t, body(t, live.get("/pipeline?view=preparing")), `aria-label="Pipeline board"`)
 
 	restartClient(t, openProduction(t, root))("update_application", map[string]any{
 		"id": restartID, "fields": map[string]any{"cover_letter_requirement": "omitted"},
 	})
 	stream.next("refresh")
 
-	updated := dashboard(refresh("/today"))
-	says(t, updated, "Preparing · 0", "Ready · 1", "app=SWE%2Ffern#application-files")
-	ready := follow(updated, "/pipeline?view=ready")
+	says(t, between(t, refresh("/today"), `id="ready-heading"`, "</section>"), "Fern Systems")
+	ready := body(t, live.get("/pipeline?view=ready"))
 	wantFern(ready)
 	says(t, ready, `aria-label="Pipeline board"`, `>Ready</h2>`)
-	says(t, follow(updated, "app=SWE%2Ffern#application-files"), `id="application-files"`, "Fern Resume.pdf")
 
 	wantFern(body(t, live.get("/pipeline?layout=table&view=ready")))
 	says(t, refresh("/pipeline?layout=board&view=ready"), `aria-label="Pipeline board"`)

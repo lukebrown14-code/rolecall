@@ -1,0 +1,456 @@
+/* Today's own rules. Colours and type come from the tokens in app.css. */
+
+.scroll:has(> .today) {
+  container: page / inline-size;
+}
+
+.today {
+  max-width: calc(var(--page-max) + var(--pad) * 2);
+  padding: 0 var(--pad) var(--s-7);
+}
+
+.today :is(ol, ul) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today h2 {
+  font: var(--type-section);
+  letter-spacing: normal;
+}
+
+.today .meta {
+  color: var(--ink-3);
+  font: var(--type-meta);
+}
+
+.day-title {
+  padding: var(--s-5) 0;
+}
+
+.day-title h1 {
+  font: var(--type-display);
+  letter-spacing: var(--track-display);
+}
+
+.day-line {
+  max-width: 62ch;
+  margin-top: var(--s-2);
+  font: var(--type-statement);
+  text-wrap: pretty;
+}
+
+.day-line strong {
+  font-weight: 600;
+}
+
+.day-line a {
+  color: inherit;
+  text-decoration-color: var(--edge);
+}
+
+.day-line strong a {
+  text-decoration: none;
+}
+
+.day-line a:hover {
+  color: var(--act);
+  text-decoration: underline;
+}
+
+.today-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(17rem, 22rem);
+  align-items: start;
+  gap: 0 var(--s-7);
+}
+
+.days {
+  container: days / inline-size;
+}
+
+/* A ledger's double line: when on the left, what on the right. */
+.agenda {
+  padding-bottom: var(--s-5);
+  background:
+    linear-gradient(var(--margin-rule) 0 0) calc(var(--when) + .5rem) 0 / 1px 100% no-repeat,
+    linear-gradient(var(--margin-rule) 0 0) calc(var(--when) + .5rem + 4px) 0 / 1px 100% no-repeat;
+}
+
+.day-group {
+  margin: 0 0 var(--s-6);
+  scroll-margin-top: var(--s-4);
+}
+
+.today [tabindex="-1"]:focus {
+  outline: none;
+}
+
+.day-group > :is(h2, summary), .beside h2 {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  min-height: 0;
+  padding: 0 0 var(--s-2);
+  border-bottom: 1px solid var(--ink);
+  font: var(--type-section);
+}
+
+.day-group > :is(h2, summary) {
+  display: grid;
+  grid-template-columns: var(--when) minmax(0, 1fr);
+  column-gap: var(--gutter);
+}
+
+.today h2 .muted, .gone > summary .muted {
+  font: var(--type-meta);
+}
+
+.today h2 .count {
+  color: var(--ink-3);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.gone > summary {
+  color: var(--ink-2);
+  list-style: none;
+}
+
+.gone > summary::-webkit-details-marker {
+  display: none;
+}
+
+.gone > summary > :first-child::before {
+  display: inline-block;
+  width: .625rem;
+  height: .625rem;
+  margin-right: var(--s-2);
+  background: currentColor;
+  clip-path: polygon(28% 8%, 72% 50%, 28% 92%, 18% 82%, 51% 50%, 18% 18%);
+  content: "";
+  transition: transform var(--quick);
+}
+
+.gone[open] > summary > :first-child::before {
+  transform: rotate(90deg);
+}
+
+/* One entry: when, what, and the one thing to do about it. */
+.entry {
+  display: grid;
+  grid-template-columns: var(--when) minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--gutter);
+  padding: var(--s-3) 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.entry.big {
+  padding: var(--s-4) 0;
+}
+
+.entry .when {
+  min-width: 0;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.entry .when strong {
+  display: block;
+  font: var(--type-section);
+}
+
+.entry .when span {
+  display: block;
+  color: var(--ink-3);
+  font: var(--type-meta);
+}
+
+.today :is(.entry h3, .dated, .follow, .plain, .done-list) a:not(.button) {
+  color: var(--ink);
+  font: var(--type-name);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.today :is(.entry h3, .dated, .follow, .plain, .done-list) a:not(.button):hover {
+  color: var(--act);
+  text-decoration: underline;
+}
+
+.entry.big .when strong, .today .entry.big h3 a:not(.button) {
+  font: var(--type-heading);
+  letter-spacing: var(--track-heading);
+}
+
+.entry .meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s-4);
+  margin-top: var(--s-1);
+}
+
+.entry.late .when :is(strong, span) {
+  color: var(--red);
+}
+
+/* Two fixed places: the thing to do, then the quieter one beside it. */
+.entry .do {
+  display: grid;
+  grid-template-columns: max-content 7.5rem;
+  justify-content: end;
+  justify-items: start;
+  gap: var(--s-1);
+}
+
+.today .quiet {
+  min-height: var(--control);
+  padding: 0 var(--s-3);
+  color: var(--act);
+}
+
+/* The next thing to happen: one pass of the highlighter. */
+.entry .when .stroke {
+  --cut: calc(1.75rem * var(--slant));
+  position: relative;
+  isolation: isolate;
+  display: inline-block;
+  margin-left: -.75rem;
+  padding: 0 .75rem;
+  color: var(--on-hi);
+}
+
+.entry .when .stroke::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--hi);
+  clip-path: polygon(var(--cut) 0, 100% 0, calc(100% - var(--cut)) 100%, 0 100%);
+  content: "";
+}
+
+/* What was finished stays, ticked, until the Owner leaves. */
+.tick {
+  width: 1.375rem;
+  height: 1.375rem;
+  color: var(--talk);
+  stroke-dasharray: 1;
+}
+
+.fresh .tick {
+  animation: tick var(--draw) var(--ease) backwards;
+}
+
+@keyframes tick {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+.today .done :is(h3, div) a:not(.button) {
+  color: var(--ink-2);
+}
+
+.done-text {
+  color: var(--ink-2);
+}
+
+.text-btn {
+  min-height: 1.5rem;
+  margin-left: var(--s-2);
+  padding: 0;
+  color: var(--act);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+
+.entry.done .meta {
+  align-items: baseline;
+  gap: 0;
+}
+
+.done-list li {
+  display: grid;
+  grid-template-columns: var(--when) auto minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: var(--gutter);
+  padding: var(--s-2) 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.done-list .muted {
+  margin-left: calc(var(--s-3) - var(--gutter));
+}
+
+.done-list .tick {
+  align-self: center;
+  justify-self: end;
+  width: 1.0625rem;
+  height: 1.0625rem;
+}
+
+/* The week ahead: the same margin, one line shorter. The day is written once. */
+.dated {
+  padding: var(--s-1) 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.dated li {
+  display: grid;
+  grid-template-columns: var(--when) minmax(0, 1fr);
+  column-gap: var(--gutter);
+  padding: .3125rem 0;
+}
+
+.dated .when {
+  display: grid;
+  align-content: start;
+  padding-top: .1875rem;
+}
+
+.dated .when strong {
+  font: var(--type-section);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.dated .when span {
+  color: var(--ink-3);
+  font: var(--type-meta);
+}
+
+.dated .what {
+  display: grid;
+  justify-items: start;
+}
+
+.dated .what .muted {
+  font: var(--type-meta);
+}
+
+.later {
+  margin: calc(var(--s-4) * -1) 0 var(--s-6);
+  padding-left: calc(var(--when) + var(--gutter));
+  font: var(--type-meta);
+}
+
+.gone .later {
+  margin-block: var(--s-2) 0;
+}
+
+:is(.later, .see-all) a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+}
+
+.see-all {
+  font: var(--type-label);
+}
+
+.beside {
+  display: grid;
+  align-content: start;
+  gap: var(--s-6);
+  min-width: 0;
+}
+
+.beside section > .button {
+  margin-top: var(--s-2);
+}
+
+.beside p {
+  padding-top: var(--s-2);
+}
+
+.follow > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  min-height: 3.625rem;
+  padding: var(--s-2) 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.follow > li > div:first-of-type {
+  flex: 1;
+  min-width: 0;
+}
+
+.today :is(.follow, .plain) a:not(.button), :is(.follow, .plain) .meta {
+  display: block;
+}
+
+.follow .do {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.follow .do .button {
+  min-height: var(--control-s);
+  padding: 0 var(--s-2);
+}
+
+.plain li {
+  padding: var(--s-2) 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.no-dates {
+  padding-top: var(--s-2);
+}
+
+@container page (max-width: 58rem) {
+  .today-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .beside {
+    grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+  }
+
+  .beside > :first-child {
+    grid-row: span 2;
+  }
+}
+
+@container days (max-width: 38rem) {
+  .entry {
+    grid-template-columns: var(--when) minmax(0, 1fr);
+  }
+
+  .entry .do {
+    grid-column: 2;
+    display: flex;
+    justify-content: flex-start;
+    margin-top: var(--s-2);
+  }
+}
+
+@media (max-width: 44rem) {
+  .entry .when .stroke {
+    margin-left: -.5rem;
+    padding-inline: .5rem;
+  }
+}
+
+@media (max-height: 34rem) {
+  .day-title {
+    padding: var(--s-3) 0;
+  }
+
+  .day-title h1 {
+    font: var(--type-heading);
+  }
+
+  .day-line {
+    font: var(--type-reading-s);
+  }
+
+  .entry.big {
+    padding: var(--s-2) 0;
+  }
+}

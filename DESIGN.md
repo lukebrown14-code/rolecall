@@ -14,7 +14,7 @@ The [file contract](docs/reference/SCHEMA.md) stays in force over any design.
 | Step | Screens | State |
 | --- | --- | --- |
 | 1 | Colours, fonts, controls and the side menu (the spine) | Built |
-| 2 | Today | Not yet |
+| 2 | Today | Built |
 | 3 | The record | Not yet |
 | 4 | Lists | Not yet |
 | 5 | Leads and Search | Not yet |
@@ -25,4 +25,6 @@ The [file contract](docs/reference/SCHEMA.md) stays in force over any design.
 
 A screen marked "Not yet" wears the new colours and fonts on its [earlier layout](docs/archive/desktop-design-before-daybook.md). Until step 8, `app.css` maps the old token names to the new ones between its `legacy` markers. Each step removes the names it no longer needs.
 
-`design/app.cjs` and `design/review.cjs` measure the earlier layout, so they fail during the redesign. Step 8 replaces them.
+On Today, Prepare opens the record's Interviews tab and Reschedule opens its Edit dialog until step 3 builds the briefing and the Reschedule dialog.
+
+`design/app.cjs`, `design/review.cjs` and the captures in `design/components/` measure the earlier layout, so they fail during the redesign. Step 8 replaces them.

@@ -107,8 +107,12 @@ func TestSettingsAppearanceRowsAndRootClass(t *testing.T) {
 		if !strings.Contains(body, `class="dark large dense"`) {
 			t.Errorf("%s does not carry the theme, size and density classes: %s", screen, body)
 		}
-		if !strings.Contains(body, "/static/screens/lists.css") {
-			t.Errorf("%s does not load the list stylesheet", screen)
+		sheet := "/static/screens/lists.css"
+		if screen == "/today" {
+			sheet = "/static/screens/today.css"
+		}
+		if !strings.Contains(body, sheet) {
+			t.Errorf("%s does not load %s", screen, sheet)
 		}
 	}
 }

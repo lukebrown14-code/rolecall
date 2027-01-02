@@ -145,24 +145,20 @@ func TestFilterWithNoMatchOffersClearFilters(t *testing.T) {
 	}
 }
 
-// Today's own empty states are the design's: up to date, or no upcoming tasks with
-// expired deadlines below.
+// A Today with nothing booked says so, and points at the ads that closed.
 func TestTodayEmptyStates(t *testing.T) {
 	t.Parallel()
 	quiet := t.TempDir()
 	write(t, filepath.Join(quiet, "jobs", "SWE", "acme", "meta.yml"), meta("Acme Example", "Lead"))
-	if page := emptyRun(t, quiet, new(int32)).page("/today"); !strings.Contains(page, "You’re up to date") ||
-		!strings.Contains(page, "No follow-ups, deadlines or appointments in the next seven days.") ||
-		!strings.Contains(page, "Browse leads →") {
-		t.Error("Today with nothing due does not read as up to date")
-	}
+	says(t, emptyRun(t, quiet, new(int32)).page("/today"), "Nothing is booked today.",
+		"Nothing is dated. A closing date or an interview shows here.", "days after you apply.", "Leads to decide", "Acme Example")
 
 	expired := t.TempDir()
 	write(t, filepath.Join(expired, "jobs", "SWE", "old", "meta.yml"), meta("Old Example", "Lead", "closes: 2026-10-01"))
-	if page := emptyRun(t, expired, new(int32)).page("/today"); !strings.Contains(page, "No upcoming tasks") ||
-		!strings.Contains(page, "Open Expired deadlines to review past closing dates.") {
-		t.Error("Today with only expired deadlines does not point at them")
-	}
+	page := emptyRun(t, expired, new(int32)).page("/today")
+	says(t, page, `<a href="#missed">One ad</a> closed before you applied.`)
+	says(t, between(t, page, `id="missed"`, "</details>"), "Old Example", ">Dismiss</button>", ">Change date</button>")
+	silent(t, page, "Leads to decide") // it has closed, so there is nothing to decide
 }
 
 // An unreadable Application names its folder, and never the record's contents, and offers

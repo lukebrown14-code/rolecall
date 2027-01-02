@@ -12,8 +12,8 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
-// The list screens: Today, Leads, Drafts, Submitted, Pipeline and Search all. All that one shows is
-// in its address: view, track, sort, q and app, with packet=1 for a Ready packet on Today,
+// The list screens: Leads, Drafts, Submitted, Pipeline and Search all. All that one shows is
+// in its address: view, track, sort, q and app, with
 // list=1 for automatic selection (a narrow window then shows the list) and from on
 // Search all. The domain rules in internal/tracker determine membership and order.
 
@@ -25,7 +25,6 @@ const (
 	paramSort   = "sort"
 	paramText   = "q"
 	paramApp    = "app"
-	paramPacket = "packet"
 	viewReady   = "ready"
 	paramList   = "list"
 	paramFrom   = "from"
@@ -44,8 +43,7 @@ const (
 type viewChoice struct {
 	value, label string
 	view         tracker.View
-	group        tracker.Group     // Search all
-	kind         tracker.TodayKind // Today; zero is everything
+	group        tracker.Group // Search all
 }
 
 // sortChoice is one order of the Sort select.
@@ -63,13 +61,6 @@ type listSpec struct {
 }
 
 var (
-	todayList = &listSpec{screen: todayScreen, key: "today", views: []viewChoice{
-		{label: todayScreen.Name},
-		{value: "closing", label: "Closing soon", kind: tracker.TodayClosing},
-		{value: "appointments", label: "Appointments", kind: tracker.TodayStep},
-		{value: "follow-ups", label: followUpDue, kind: tracker.TodayFollowUp},
-		{value: viewReady, label: "Ready packets", view: tracker.ViewReady},
-	}}
 	leadsList = &listSpec{screen: leadsScreen, key: "leads", list: tracker.Leads, views: []viewChoice{
 		{label: leadsScreen.Name, view: tracker.ViewLeads},
 		{value: "dismissed", label: "Dismissed", view: tracker.ViewDismissed},
@@ -104,11 +95,11 @@ var (
 	}}
 	searchList = &listSpec{screen: searchScreen, key: "search", views: searchViews()}
 
-	listSpecs = []*listSpec{todayList, leadsList, draftsList, submittedList, pipelineList, searchList}
+	listSpecs = []*listSpec{leadsList, draftsList, submittedList, pipelineList, searchList}
 )
 
 // supportsBulk reports that a screen takes the bulk selection: the work lists whose rows
-// are one kind of work, not Today (several kinds) or Search all.
+// are one kind of work, not Search all.
 func (s *listSpec) supportsBulk() bool {
 	return s == leadsList || s == draftsList || s == submittedList || s == pipelineList
 }
@@ -122,16 +113,12 @@ func searchViews() []viewChoice {
 	return out
 }
 
-// sorts is the Sort select of one view. The first is the view's own order; Today's is
-// soonest first.
+// sorts is the Sort select of one view. The first is the view's own order.
 func (s *listSpec) sorts(v viewChoice) []sortChoice {
 	rest := []sortChoice{
 		{"company", "Company", tracker.SortCompany},
 		{"fit", "Best fit", tracker.SortFit},
 		{"coverage", "File coverage", tracker.SortCoverage},
-	}
-	if s == todayList {
-		return append([]sortChoice{{"", "Soonest", tracker.SortDeadline}}, rest...)
 	}
 	if s == submittedList {
 		return []sortChoice{{"", nextStepName, tracker.SortSoonest}, {"saved", "Saved order", tracker.SortDeadline}, {"company", "Company", tracker.SortCompany}}
@@ -161,10 +148,10 @@ func (s *listSpec) view(value string) viewChoice {
 func (a *app) listTemplates() *template.Template {
 	// Parse the frames before the components that fill their blocks.
 	return a.parse("templates/split.html", "templates/list.html", "templates/application.html",
-		"templates/empty.html", "templates/lists/*.html", "templates/application/*.html")
+		"templates/empty.html", "templates/lists/*.html", "templates/application/*.html", "templates/today/*.html")
 }
 
-// listRoutes registers the list screens and the spine's count of what is due.
+// listRoutes registers the list screens.
 func (a *app) listRoutes(r router, settingsT *template.Template) {
 	a.hub.onChange(a.snapshot.drop)
 	a.hub.onFoldersChange(a.snapshot.dropFolders)
@@ -180,8 +167,6 @@ func (a *app) listRoutes(r router, settingsT *template.Template) {
 	for _, spec := range listSpecs {
 		r.get(spec.screen.Path, func(w http.ResponseWriter, q *http.Request) { a.listPage(w, q, t, spec) })
 	}
-	layout := a.parse()
-	r.get("/today/count", func(w http.ResponseWriter, _ *http.Request) { draw(w, layout, "due-count", a.cachedDueToday()) })
 }
 
 // headView is the queue's head: the title, if the screen has one, the filter and selects.
@@ -210,22 +195,18 @@ type footView struct {
 
 // listPageData is what a list screen's templates draw.
 type listPageData struct {
-	Dashboard *todayDashboard
 	splitFrame
-	Name        string // the chosen Application's, for a narrow window
-	Head        headView
-	Rows        []queueRow
-	TodayGroups []todayQueueGroup
-	Board       []pipelineColumn
-	Table       *pipelineTable
-	Expired     []queueRow
-	ExpiredOpen bool
-	Closed      []queueRow
-	ClosedOpen  bool
-	Empty       *emptyState
-	Foot        footView
-	Pane        recordView
-	Parts       listParts
+	Name       string // the chosen Application's, for a narrow window
+	Head       headView
+	Rows       []queueRow
+	Board      []pipelineColumn
+	Table      *pipelineTable
+	Closed     []queueRow
+	ClosedOpen bool
+	Empty      *emptyState
+	Foot       footView
+	Pane       recordView
+	Parts      listParts
 }
 
 // listParts is which of the queue and the record an answer holds. The other stays on the
@@ -308,11 +289,9 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	found := spec.find(x, apps, q, v)
 
 	wanted := a.folderOf(state.app)
-	chosen, source := found.selectRecord(wanted, state.packet, state.layout == layoutBoard)
-	state.packet = source == selectedPacket
-	if !refreshed && (source == selectedDefault || state.packet) {
-		// The row that was chosen has gone, or is one of Today's actions, which the script
-		// cannot mark by its Application.
+	chosen, source := found.selectRecord(wanted, state.layout == layoutBoard)
+	if !refreshed && source == selectedDefault {
+		// The row that was chosen has gone.
 		parts.Queue = true
 	}
 	var notice *paneNotice
@@ -334,12 +313,6 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 		Name:       spec.screen.Name,
 		Head:       a.head(spec, state, env, v, sorts, tracks, found.counts),
 	}
-	if spec == todayList && v.value == "" && len(apps) > 0 {
-		dashboard := a.todayDashboard(apps, x, q, state, found.ready)
-		if !state.filtered() || dashboard.HasActions() || len(found.rows)+len(found.expired) > 0 {
-			data.Dashboard = &dashboard
-		}
-	}
 	if spec == pipelineList {
 		data.Head.Filters = pipelineFilters(all, state.fields)
 	}
@@ -357,18 +330,15 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 			id := a.id(e.app.Folder)
 			row := a.row(e, spec, v, env, ws)
 			picked := state
-			picked.app, picked.auto, picked.packet = id, false, false
+			picked.app, picked.auto = id, false
 			picked.compare = false
 			row.App, row.Href, row.Current, row.Pick = id, a.address(spec.screen, picked),
-				!state.packet && id == state.app && (spec != pipelineList || !state.auto), spec.supportsBulk()
+				id == state.app && (spec != pipelineList || !state.auto), spec.supportsBulk()
 			out = append(out, row)
 		}
 		return out
 	}
-	data.Rows, data.Expired = rows(found.rows), rows(found.expired)
-	if spec == todayList && v.value == "" && parts.Queue {
-		data.TodayGroups = todayQueueGroups(found.rows, data.Rows, env.Now)
-	}
+	data.Rows = rows(found.rows)
 	data.Closed, data.ClosedOpen = rows(found.closed), source == selectedClosed
 	if state.layout == layoutBoard {
 		data.Board = a.pipelineBoard(data.Rows)
@@ -376,10 +346,9 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	if spec == pipelineList {
 		data.Table = &pipelineTable{Rows: data.Rows, Fields: state.columns}
 	}
-	data.ExpiredOpen = source == selectedExpired || state.text != ""
 	data.Foot = a.foot(spec, state, v, found)
 	if len(found.rows)+len(found.closed) == 0 {
-		data.Empty = a.emptyList(spec, state, v, x, all, q, found)
+		data.Empty = a.emptyList(spec, state, v, x, all, q)
 	}
 	switch {
 	case !parts.Record:
@@ -393,11 +362,8 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 		data.Pane.Detail = a.detail(*chosen, env, ws, spec, state, data.Pane.Timing)
 	default:
 		empty := data.Empty
-		if empty != nil && empty.Clear != "" && len(found.expired) == 0 {
+		if empty != nil && empty.Clear != "" {
 			empty = &emptyState{Heading: "No application selected", Text: "Choose an application from the queue."}
-		}
-		if data.Dashboard != nil && data.Dashboard.HasActions() {
-			empty = &emptyState{Heading: "Choose an application", Text: "Open an item in Today to see its details."}
 		}
 		if len(found.closed) > 0 {
 			empty = &emptyState{Heading: "Choose an application", Text: "Open Closed to review submitted applications."}
@@ -406,7 +372,7 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	}
 	data.Pane.URL, data.Pane.Notice = canonical, notice
 
-	if spec != todayList && spec != searchList {
+	if spec != searchList {
 		// Navigation restores the browser’s layout preference, even if an old tab refreshed last.
 		state.layout = ""
 		if spec == pipelineList {
@@ -491,9 +457,6 @@ func (a *app) head(spec *listSpec, state listState, env tracker.Env, v viewChoic
 		h.ColumnOptions = pipelineOptional
 		h.Layout = &selectBox{ID: paramLayout, Name: paramLayout, Label: "Layout", Bare: true, Selected: orTable(state.layout),
 			Options: []choice{{Value: layoutTable, Label: "Table"}, {Value: layoutBoard, Label: "Board"}}}
-	case todayList:
-		h.Sub = env.Now.Format("Monday, 2 January 2006")
-		h.View.Label = "Tasks"
 	case searchList:
 		h.Search = searchField{Label: "Search", Name: "Search all applications by company, title or person", Value: state.text, Placeholder: "Company, title or person"}
 		back := screenKeyed(state.from)
@@ -523,7 +486,7 @@ func (state listState) cleared() listState {
 }
 
 func (a *app) foot(spec *listSpec, state listState, v viewChoice, found listing) footView {
-	f := footView{Bulk: spec.supportsBulk() && len(found.rows)+len(found.expired)+len(found.closed) > 0}
+	f := footView{Bulk: spec.supportsBulk() && len(found.rows)+len(found.closed) > 0}
 	if state.filtered() {
 		f.Clear = a.address(spec.screen, state.cleared())
 	}
@@ -537,13 +500,6 @@ func (a *app) foot(spec *listSpec, state listState, v viewChoice, found listing)
 		if c := tracker.CoverageOf(e.app); c.Have == c.Need() {
 			complete++
 		}
-	}
-	if spec == todayList {
-		f.Count = strconv.Itoa(listed) + " active"
-		if v.value == "" {
-			f.Count += " · " + strconv.Itoa(len(found.expired)) + " expired"
-		}
-		return f
 	}
 	if spec == submittedList {
 		f.Count = plural(listed+len(found.closed), "application", "applications")

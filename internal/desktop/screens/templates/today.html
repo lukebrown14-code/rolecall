@@ -1,0 +1,11 @@
+{{- /* Today's page around its body (templates/today/body.html). The dialogs it opens are the
+   Application's own, so it brings their styles and script. */ -}}
+{{define "styles"}}
+<link rel="stylesheet" href="{{path "/static/screens/today.css"}}">
+<link rel="stylesheet" href="{{path "/static/screens/application-move.css"}}">
+<link rel="stylesheet" href="{{path "/static/screens/application-edit.css"}}">
+<script src="{{path "/static/screens/today.js"}}" defer></script>
+{{- end}}
+{{define "content"}}
+<div class="scroll">{{template "today" .}}</div>
+{{end}}

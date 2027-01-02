@@ -618,11 +618,11 @@ func (a *app) followedUp(w http.ResponseWriter, r *http.Request, t *template.Tem
 		a.answerChange(w, t, before, feedback{Message: company + " · A follow-up is already recorded today."})
 	default:
 		message := company + " · Follow-up recorded"
-		if before != nil && before.spec == todayList && !a.followUpsLeft(id) {
+		if before != nil && before.today && !a.followUpsLeft(id) {
 			message += " · All follow-ups recorded"
 		}
 		message += a.warning(err)
-		a.answerChange(w, t, before, feedback{Message: message, Undo: undo})
+		a.answerChange(w, t, before, feedback{Message: message, Undo: undo, changed: id})
 	}
 }
 
@@ -634,7 +634,7 @@ func (a *app) followUpsLeft(changedID string) bool {
 		return true // nothing is claimed about what could not be read
 	}
 	env, _ := a.env()
-	return slices.ContainsFunc(tracker.TodayFor(apps, env).Due, func(i tracker.TodayItem) bool { return i.Kind == tracker.TodayFollowUp })
+	return len(tracker.TodayFor(apps, nil, env).FollowUps) > 0
 }
 
 // sessionUndo takes back the Session's last change, which is the one just made about who.
@@ -672,8 +672,10 @@ func (a *app) sessionUndo(who string) undoFunc {
 	}
 }
 
-// viewed is the list the Owner was on when they made a change, and the rows it showed.
+// viewed is the list the Owner was on when they made a change, and the rows it showed. today
+// is Today, which is no list and has neither.
 type viewed struct {
+	today bool
 	spec  *listSpec
 	state listState
 	rows  []string // Application ids, in the order shown
@@ -685,6 +687,9 @@ func (a *app) viewing(r *http.Request) *viewed {
 	u, err := url.Parse(r.Header.Get("HX-Current-URL"))
 	if err != nil {
 		return nil
+	}
+	if u.Path == a.path(todayScreen.Path) {
+		return &viewed{today: true}
 	}
 	i := slices.IndexFunc(listSpecs, func(s *listSpec) bool { return a.path(s.screen.Path) == u.Path })
 	if i < 0 {
@@ -703,7 +708,7 @@ func (a *app) viewing(r *http.Request) *viewed {
 }
 
 func rowIDs(data listPageData) (ids []string) {
-	for _, row := range slices.Concat(data.Rows, data.Expired) {
+	for _, row := range data.Rows {
 		ids = append(ids, row.App)
 	}
 	if data.ClosedOpen {
@@ -737,6 +742,7 @@ func neighbour(was, is []string, chosen string) string {
 // moveAnswer is a POST's reply: the list as it is now, out of band, and the message.
 type moveAnswer struct {
 	Page     *page
+	Today    *page // the same, for a change made on Today
 	Feedback feedback
 }
 
@@ -751,7 +757,17 @@ func (a *app) answerChange(w http.ResponseWriter, t *template.Template, before *
 		a.hub.broadcast(fullRefresh)
 	}
 	answer := moveAnswer{Feedback: fb}
-	if before != nil {
+	if before != nil && before.today {
+		if id := cmp.Or(fb.changed, fb.moved); id != "" && fb.Undo != nil {
+			a.visit.finish(id, fb.Undo.seq, fb.moved != "")
+		}
+		if today, err := a.todayPage(false, true); err == nil {
+			answer.Today = &page{Screen: todayScreen, Data: today, OOB: true}
+			if fb.failedFollowUp == "" {
+				answer.Feedback.Quiet = fb.Undo != nil // the row says it, with its own Undo
+			}
+		}
+	} else if before != nil {
 		apps, err := a.applications(false)
 		if err == nil {
 			env, ws := a.env()
@@ -797,7 +813,7 @@ func (a *app) undoneTo(r *http.Request, id string) *link {
 		return nil
 	}
 	view := a.viewing(r)
-	if view == nil {
+	if view == nil || view.today {
 		return nil
 	}
 	return a.listedElsewhere(id, view.rows)

@@ -20,29 +20,24 @@ type emptyAction struct {
 	Label, Href, Get string
 }
 
+// welcome is a Workspace with no Applications at all.
+func (a *app) welcome() *emptyState {
+	return &emptyState{
+		Heading: "No applications yet",
+		Text:    "Add your first role to get started.",
+		Primary: &emptyAction{Label: "Add a lead", Get: a.path(addPath)},
+		Actions: []link{{Label: "Open Profile", Href: a.path(profileScreen.Path)}},
+		Setup:   a.firstRunSummary(),
+	}
+}
+
 // emptyList says why a list shows nothing and what to do about it. The first case is the
 // welcome state: a Workspace with no Applications at all.
-func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *tracker.Index, apps []store.Application, q tracker.Query, found listing) *emptyState {
+func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *tracker.Index, apps []store.Application, q tracker.Query) *emptyState {
 	filtered := state.fields != (tracker.PipelineFields{}) || state.text != "" || state.track != "" || (spec == submittedList && v.value != "")
 	switch {
 	case len(apps) == 0:
-		return &emptyState{
-			Heading: "No applications yet",
-			Text:    "Add your first role to get started.",
-			Primary: &emptyAction{Label: "Add a lead", Get: a.path(addPath)},
-			Actions: []link{{Label: "Open Profile", Href: a.path(profileScreen.Path)}},
-			Setup:   a.firstRunSummary(),
-		}
-	case spec == todayList && !filtered && v.value == "" && len(found.expired) > 0:
-		return &emptyState{Heading: "No upcoming tasks", Text: "Open Expired deadlines to review past closing dates."}
-	case spec == todayList && !filtered && v.view == tracker.ViewReady:
-		return &emptyState{Heading: "No ready packets", Text: "Packets appear here when their required PDFs are up to date.", Clear: a.address(spec.screen, state.cleared())}
-	case spec == todayList && !filtered:
-		return &emptyState{
-			Heading: "You’re up to date",
-			Text:    "No follow-ups, deadlines or appointments in the next seven days.",
-			Actions: []link{{Label: "Browse leads →", Href: a.href(leadsScreen)}},
-		}
+		return a.welcome()
 	case spec == submittedList && !filtered:
 		return &emptyState{Heading: "No submitted applications", Text: "Applications appear here after you record a submission."}
 	}
@@ -51,12 +46,6 @@ func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *tracke
 	switch {
 	case filtered:
 		// The design's no-match state, with Clear filters.
-		if spec == todayList && len(found.expired) > 0 {
-			return &emptyState{Heading: "No upcoming tasks", Text: "Open Expired deadlines to review past closing dates."}
-		}
-		if spec == todayList {
-			e.Text = "No results in Today. Try another company, title or Track."
-		}
 		if spec == submittedList {
 			e.Text = "Try another status, company, title, person or Track."
 		}
@@ -92,10 +81,7 @@ func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *tracke
 		}
 	}
 	if filtered {
-		search := listState{text: state.text}
-		if spec != todayList {
-			search.from = spec.key
-		}
+		search := listState{text: state.text, from: spec.key}
 		e.Actions = append(e.Actions, link{Label: "Search all applications", Href: a.address(searchScreen, search)})
 	}
 	return e

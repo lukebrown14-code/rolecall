@@ -7,7 +7,7 @@
   var split = document.querySelector(".split");
   var search = document.querySelector(".spine-search");
   var back = document.querySelector(".queue-back");
-  var disclosures = ["expired", "closed", "more-today"];
+  var disclosures = ["closed"];
   var page = location.pathname.split("/").pop();
   var origin;
   try {

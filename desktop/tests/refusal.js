@@ -140,7 +140,7 @@ async function test(window) {
   const inline = (refusal, message) => until(
     `${refusal}.test(document.querySelector("#record-body .follow-up-error").textContent)`, message);
 
-  await until('document.querySelector("h1")?.textContent.trim() === "Today"', "Today did not load");
+  await until('(document.querySelector("#today") ? "Today" : document.querySelector("h1")?.textContent.trim()) === "Today"', "Today did not load");
   await checkWebRTC(contents);
 
   // No live refresh comes of its own accord: one can redraw the record under a click, or take

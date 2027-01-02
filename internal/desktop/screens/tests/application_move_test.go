@@ -706,15 +706,30 @@ func TestADoubleSubmitWritesOnce(t *testing.T) {
 	}
 }
 
+// A follow-up recorded on Today is ticked in its place, and its own Undo brings it back there.
 func TestUndoRestoresFollowUpInToday(t *testing.T) {
 	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "first", company: "Globex", status: "Applied", lines: []string{"followed_up: 2026-10-05"}},
 		moveRecord{slug: "next", company: "Acme", status: "Applied", lines: []string{"followed_up: 2026-10-06"}})
-	page := m.postFrom("/today?app=SWE%2Ffirst", "/move/followed-up", form("first"))
-	says(t, page, "Globex · Follow-up recorded", `data-rolecall-app="SWE/next"`)
-	restored := m.postFrom("/today?app=SWE%2Fnext", "/undo?n="+undoSeq(t, page), nil)
-	says(t, restored, "Undone · Globex · Follow-up recorded", `data-rolecall-app="SWE/first"`, `id="record-followed-up" data-row-focus`)
+	m.get("/today")
+	page := m.postFrom("/today", "/move/followed-up", form("first"))
+	says(t, page, "Globex · Follow-up recorded", `id="today" class="today"`)
+	row := between(t, page, `<li id="follow-SWE/first"`, "</li>")
+	says(t, row, `class="done fresh"`, "Followed up. Next due Fri 4 Dec.", `aria-label="Undo Globex · Follow-up recorded" autofocus>Undo`)
+	if strings.Index(page, "follow-SWE/first") > strings.Index(page, "follow-SWE/next") {
+		t.Error("the finished follow-up lost its place")
+	}
+	restored := m.postFrom("/today", "/undo?n="+undoSeq(t, page), nil)
+	says(t, restored, "Undone · Globex · Follow-up recorded")
+	row = between(t, restored, `<li id="follow-SWE/first"`, "</li>")
+	says(t, row, "autofocus>Globex", ">Followed up</button>")
+
+	// A page opened afresh lists what was done today, not where it was.
+	m.postFrom("/today", "/move/followed-up", form("first"))
+	page = m.get("/today")
+	silent(t, page, `id="follow-SWE/first"`)
+	says(t, between(t, page, `id="done"`, "</section>"), "Globex", "Followed up.")
 }
 
 func TestFollowUpAndDismissAreUndone(t *testing.T) {

@@ -34,7 +34,7 @@ and Pipeline, then Stats, Profile, Settings and Help. Undo is at its foot.
 
 | Screen | Shows and does |
 | --- | --- |
-| Today | deadlines, follow-ups, upcoming interviews and assessments, ready packets and recent changes |
+| Today | interviews, next steps and closing dates by day, ads that closed unsent, follow-ups due, offers to answer, files ready to send, Leads to decide and what was done today |
 | Leads | Leads, with views for Dismissed and Filtered |
 | Drafts | Drafts, with a Deadlines view |
 | Pipeline | Applications across Tracks, with shared filters and Table or Board views |

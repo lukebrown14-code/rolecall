@@ -409,7 +409,8 @@ const commands = {
   recoveryChoose: (window) => window.webContents.executeJavaScript(
     'void document.querySelector(\'[hx-post$="/recovery/choose"]\').click()'),
   title: (window) => window.getTitle(),
-  heading: (window) => window.webContents.executeJavaScript('document.querySelector("h1")?.textContent.trim()'),
+  // Today's own heading is the date.
+  heading: (window) => window.webContents.executeJavaScript('(document.querySelector("#today") ? "Today" : document.querySelector("h1")?.textContent.trim())'),
   async loadChildFrame(window) {
     // The pipe stand-in serves HTML without Go's frame policy. Navigate a blank
     // child through Chromium so the session has to reject a same-origin request.

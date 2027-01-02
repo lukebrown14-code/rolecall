@@ -19,7 +19,6 @@ type listState struct {
 	fields                  tracker.PipelineFields
 	view, track, sort, text string
 	app                     string // an Application id
-	packet                  bool   // selected from Ready packets, even if also listed by deadline
 	tab                     string // the record's reading tab, "" for the first
 	auto                    bool   // app was not picked by the Owner
 	from                    string // Search all: the screen to go back to
@@ -42,13 +41,12 @@ func (s *listSpec) readState(q url.Values) listState {
 		st.compare = q.Get(paramCompare) == "1"
 		st.fields = tracker.PipelineFields{Fit: q.Get("fit"), Interest: q.Get("interest"), Salary: q.Get("salary"), Arrangement: q.Get("arrangement"), Deadline: q.Get("deadline"), Source: q.Get(paramSource)}
 	}
-	st.packet = s == todayList && v.value == "" && q.Get(paramPacket) == "1"
 	st.tab = readTab(q.Get(paramTab))
 	if i := slices.IndexFunc(s.sorts(v), func(c sortChoice) bool { return c.value == q.Get(paramSort) }); i >= 0 {
 		st.sort = s.sorts(v)[i].value
 	}
 	if s == searchList {
-		if from := q.Get(paramFrom); from != "" && from != todayList.key && screenKeyed(from) != nil {
+		if from := q.Get(paramFrom); from != "" && from != strings.TrimPrefix(todayScreen.Path, "/") && screenKeyed(from) != nil {
 			st.from = from
 		}
 	}
@@ -81,9 +79,6 @@ func (st listState) query() string {
 	set(paramSort, st.sort)
 	set(paramText, st.text)
 	set(paramApp, st.app)
-	if st.packet {
-		set(paramPacket, "1")
-	}
 	set(paramTab, st.tab)
 	set(paramFrom, st.from)
 	if st.auto && st.app != "" {

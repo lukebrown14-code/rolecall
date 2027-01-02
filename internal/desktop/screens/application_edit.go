@@ -445,7 +445,7 @@ func (a *app) saveEdit(w http.ResponseWriter, r *http.Request, t *template.Templ
 	var save editSave
 	var wrote bool
 	var err error
-	undo := a.undoLog.change(func() (string, undoFunc) {
+	undo := a.undoLog.changeOf(undoTarget{edited: id}, func() (string, undoFunc) {
 		// The window may close while this waits for the lock; the Owner has saved, so it goes on.
 		wrote, err = a.session.SaveEdit(context.WithoutCancel(r.Context()), a.folderOf(id), func(tx *store.Store) *tracker.EditPlan {
 			save = a.saveEditIn(tx, w, r, t, form, state, before)
@@ -476,7 +476,7 @@ func (a *app) saveEdit(w http.ResponseWriter, r *http.Request, t *template.Templ
 		if err != nil {
 			message += " · " + err.Error()
 		}
-		a.answerChange(w, t, before, feedback{Message: message, Undo: undo})
+		a.answerChange(w, t, before, feedback{Message: message, Undo: undo, changed: id})
 	}
 }
 

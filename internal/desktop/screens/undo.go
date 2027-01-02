@@ -13,10 +13,10 @@ import (
 var errStaleUndo = errors.New("that change is no longer the last one; nothing was undone")
 
 // undoTarget keeps the record id with the operation under the same lock.
-// Moves can leave the current list. Undone follow-ups can return to Today. setting is the
+// Moves can leave the current list. A row finished on Today returns to it. setting is the
 // row on a page that offers the Undo beside itself.
 type undoTarget struct {
-	moved, followedUp, setting string
+	moved, followedUp, edited, setting string
 }
 
 // undoHolder remembers the last undoable change for the whole server, so the Undo button
@@ -84,7 +84,7 @@ func (h *undoHolder) changeOf(target undoTarget, write func() (label string, und
 func (h *undoHolder) hold(label string, undo undoFunc) *undoAction {
 	h.seq++
 	h.undo, h.about = undo, undoTarget{}
-	h.action = &undoAction{Label: label, Href: h.path("/undo") + "?n=" + strconv.FormatUint(h.seq, 10)}
+	h.action = &undoAction{seq: h.seq, Label: label, Href: h.path("/undo") + "?n=" + strconv.FormatUint(h.seq, 10)}
 	return h.action
 }
 

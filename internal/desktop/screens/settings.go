@@ -6,7 +6,6 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -492,11 +491,10 @@ func (a *app) undo(t, settingsT *template.Template) http.HandlerFunc {
 		}
 		a.dropSnapshot(cmp.Or(about.moved, about.followedUp))
 		fb := feedback{Message: "Undone · " + label, Where: a.undoneTo(r, about.moved)}
-		// Restore the due row only when it belongs to the current Today view.
-		if id := about.followedUp; id != "" {
-			if view := a.viewing(r); view != nil && view.spec == todayList && slices.Contains(view.rows, id) {
-				view.state.app, view.state.auto, view.state.packet = id, false, false
-				w.Header().Set("HX-Trigger-After-Settle", "rolecall:follow-up-restored")
+		// Today puts the row back as it was.
+		if id := cmp.Or(about.moved, about.followedUp, about.edited); id != "" {
+			if view := a.viewing(r); view != nil && view.today {
+				a.visit.undone(id)
 				a.answerChange(w, t, view, fb)
 				spent()
 				return

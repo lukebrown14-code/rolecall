@@ -13,10 +13,11 @@ prototype in `design/approved/daybook/`. The prototype is a picture to match, no
 | Path | What it holds |
 |---|---|
 | `templates/layout.html` | Page shell and content slot |
-| `templates/split.html` | Frame: queue and record panes (Today, Leads, Drafts, Submitted, Pipeline and Search all) |
+| `templates/split.html` | Frame: queue and record panes (Leads, Drafts, Submitted, Pipeline and Search all) |
 | `templates/desk.html` | Frame: full width with a directory (Settings, Profile, Help) |
 | `templates/parts.html`, `templates/shared/`, `parts.go` | Navigation, controls, icons, queue rows, dialogs, feedback, states and their data |
-| `templates/lists/` | Add and bulk dialogs, Today dashboard, filters, Pipeline table and board |
+| `templates/lists/` | Add and bulk dialogs, filters, Pipeline table and board |
+| `templates/today/` | Today, drawn for the page, a live refresh and the answer to a change |
 | `templates/application/` | Reading tabs, files, people, interviews, edit and move controls |
 | `templates/profile-page/` | Selected part and its editor, boxes for jobs, projects and courses, CV, history and setup |
 | `templates/settings/` | Settings and their controls, dialogs, backup, restore and export |
@@ -79,8 +80,10 @@ template, such as a dialog form or feedback.
   card or row is opened or the owner chooses Show record.
 - Hooks: `data-row-focus` on the record's main action, `data-focus-record` on a button
   that shows the record alone. Timing and the primary action precede reading at every width.
-- On Today, `packet=1` selects a ready packet independently of the same application’s
-  deadline row. Only a matching ready application can keep this parameter.
+
+**Today** (`today.html`, `templates/today/body.html`). One column of dated work and one beside
+it, with no selected record. A change made here redraws `#today` whole. Its row stays in
+place, ticked, with its own Undo, until the Owner opens Today again (`todayVisit`, `today.go`).
 
 **Desk** (`desk.html`). Define `desk`: a `.desk` holding a directory and a `.desk-sheet`, and
 optionally `desk-actions`. `desk-nav` draws a directory with values that folds into a menu in a

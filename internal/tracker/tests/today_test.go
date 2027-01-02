@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
@@ -13,7 +14,7 @@ func step(at string) func(*store.Application) {
 	return func(a *store.Application) { a.NextStep = &store.NextStep{At: at, What: "call"} }
 }
 
-func todayNames(items []tracker.TodayItem) []string {
+func datedNames(items []tracker.Dated) []string {
 	var out []string
 	for _, i := range items {
 		out = append(out, i.App.Title)
@@ -21,39 +22,63 @@ func todayNames(items []tracker.TodayItem) []string {
 	return out
 }
 
-// DESIGN.md: follow-ups due first, then dated work through day six, and the expired unsent
-// apart. now is 15 June, so day six is 21 June.
+func titles(apps []store.Application) []string {
+	var out []string
+	for _, a := range apps {
+		out = append(out, a.Title)
+	}
+	return out
+}
+
+// now is 15 June in every test here.
 func TestTodayFor(t *testing.T) {
 	t.Parallel()
 	apps := []store.Application{
-		role("closes-day-six", store.StatusLead, "2026-06-10", closes("2026-06-21")),
-		role("closes-day-seven", store.StatusLead, "2026-06-10", closes("2026-06-22")),
+		role("closes-later", store.StatusLead, "2026-06-10", closes("2026-06-22")),
 		role("closes-today", store.StatusDraft, "2026-06-10", closes("2026-06-15")),
-		role("step-tomorrow", store.StatusInterviewing, "2026-06-10", step("2026-06-16 10:00")),
-		role("step-past", store.StatusInterviewing, "2026-06-10", step("2026-06-14")),
+		role("step-tomorrow", store.StatusInterviewing, "2026-06-10", step("2026-06-16T10:00")),
+		role("step-yesterday", store.StatusInterviewing, "2026-06-10", step("2026-06-14")),
+		role("step-long-past", store.StatusInterviewing, "2026-06-10", step("2026-05-20")),
 		role("applied-overdue", store.StatusApplied, "2026-05-01"),
 		role("applied-older", store.StatusApplied, "2026-04-01"),
 		role("applied-new", store.StatusApplied, "2026-06-12"),
 		role("sent-closing", store.StatusApplied, "2026-06-12", closes("2026-06-16")),
-		role("expired-recently", store.StatusLead, "2026-06-01", closes("2026-06-14")),
-		role("expired-long-ago", store.StatusDraft, "2026-06-01", closes("2026-06-02")),
-		role("expired-with-step", store.StatusLead, "2026-06-01", closes("2026-06-02"), step("2026-06-17")),
-		role("dismissed-closing", store.StatusDismissed, "2026-06-01", closes("2026-06-16"), step("2026-06-16")),
+		role("missed-recently", store.StatusLead, "2026-06-01", closes("2026-06-14")),
+		role("missed-long-ago", store.StatusDraft, "2026-06-01", closes("2026-06-02")),
+		role("dismissed", store.StatusDismissed, "2026-06-01", closes("2026-06-16"), step("2026-06-16")),
 		role("rejected-with-step", store.StatusRejected, "2026-06-01", step("2026-06-18")),
+		role("offer-undated", store.StatusOffer, "2026-06-10"),
+		role("offer-dated", store.StatusOffer, "2026-06-10", step("2026-06-19")),
 		role("unreadable", store.StatusLead, "2026-06-01", closes("2026-06-15"), func(a *store.Application) {
 			a.Malformed = &store.ParseError{Reason: errors.New("bad")}
 		}),
 	}
-	got := tracker.TodayFor(apps, env)
-	want := []string{"applied-older", "applied-overdue", "closes-today", "step-tomorrow", "expired-with-step", "rejected-with-step", "closes-day-six"}
-	if names := todayNames(got.Due); !slices.Equal(names, want) {
-		t.Errorf("due = %v, want %v", names, want)
+	got := tracker.TodayFor(apps, nil, env)
+	for _, c := range []struct {
+		what      string
+		got, want []string
+	}{
+		{"dated", datedNames(got.Dated), []string{"step-yesterday", "closes-today", "step-tomorrow", "offer-dated", "closes-later"}},
+		{"missed", datedNames(got.Missed), []string{"missed-recently", "missed-long-ago"}},
+		{"offers", titles(got.Offers), []string{"offer-dated", "offer-undated"}},
+		{"leads", titles(got.Leads), []string{"closes-later"}},
+	} {
+		if !slices.Equal(c.got, c.want) {
+			t.Errorf("%s = %v, want %v", c.what, c.got, c.want)
+		}
 	}
-	if names, want := todayNames(got.Expired), []string{"expired-recently", "expired-long-ago"}; !slices.Equal(names, want) {
-		t.Errorf("expired = %v, want %v", names, want)
+	var follow []string
+	for _, f := range got.FollowUps {
+		follow = append(follow, f.App.Title)
 	}
-	if kind := got.Due[0].Kind; kind != tracker.TodayFollowUp {
-		t.Errorf("first due is kind %v, want a follow-up", kind)
+	if want := []string{"applied-older", "applied-overdue"}; !slices.Equal(follow, want) {
+		t.Errorf("follow-ups = %v, want %v", follow, want)
+	}
+	if due := got.Due(env.Now); due != 2 {
+		t.Errorf("due = %d, want the late step and today's close date", due)
+	}
+	if kind := got.Dated[3].Kind; kind != tracker.DatedReply {
+		t.Errorf("an offer's next step is kind %v, want a reply", kind)
 	}
 }
 
@@ -61,7 +86,54 @@ func TestTodayForWithNoFollowUpPeriodListsNoFollowUps(t *testing.T) {
 	t.Parallel()
 	off := env
 	off.FollowUpDays = 0
-	if got := tracker.TodayFor([]store.Application{role("applied", store.StatusApplied, "2026-01-01")}, off); len(got.Due) != 0 {
-		t.Errorf("due = %v, want none", todayNames(got.Due))
+	if got := tracker.TodayFor([]store.Application{role("applied", store.StatusApplied, "2026-01-01")}, nil, off); len(got.FollowUps) != 0 {
+		t.Errorf("follow-ups = %v, want none", got.FollowUps)
+	}
+}
+
+// An appointment written as both an event and the next step is one thing, and one with an
+// outcome is done.
+func TestTodayForReadsEvents(t *testing.T) {
+	t.Parallel()
+	app := role("interviewing", store.StatusInterviewing, "2026-06-10", step("2026-06-16T10:00"))
+	event := func(id int64, details store.EventDetails) store.ApplicationEvent {
+		return store.ApplicationEvent{ID: id, EventRevision: store.EventRevision{EventDetails: details}}
+	}
+	events := map[string][]store.ApplicationEvent{app.Folder: {
+		event(1, store.EventDetails{Kind: "interview", Title: "Panel", At: "2026-06-16T10:00", Place: "Level 3"}),
+		event(2, store.EventDetails{Kind: "interview", Title: "Screen", At: "2026-06-15T09:00", Outcome: "Went well"}),
+		event(3, store.EventDetails{Kind: "assessment", Title: "Exercise", Deadline: "2026-06-17"}),
+	}}
+	got := tracker.TodayFor([]store.Application{app}, events, env).Dated
+	if len(got) != 2 || got[0].Title != "Panel" || got[0].Kind != tracker.DatedInterview || got[0].Place != "Level 3" ||
+		got[1].Title != "Exercise" || got[1].Kind != tracker.DatedAssessment {
+		t.Fatalf("dated = %+v, want the panel once, then the exercise", got)
+	}
+}
+
+func TestDatedMoments(t *testing.T) {
+	t.Parallel()
+	day := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
+	at := func(clock string) time.Time {
+		c, _ := time.Parse("15:04", clock)
+		return day.Add(time.Duration(c.Hour())*time.Hour + time.Duration(c.Minute())*time.Minute)
+	}
+	interview := tracker.Dated{Kind: tracker.DatedInterview, Day: day, Time: "13:30"}
+	call := tracker.Dated{Kind: tracker.DatedStep, Day: day, Time: "13:30"}
+	for _, c := range []struct {
+		d                tracker.Dated
+		clock            string
+		underway, passed bool
+	}{
+		{interview, "13:29", false, false},
+		{interview, "13:30", true, false},
+		{interview, "14:59", true, false},
+		{interview, "15:00", false, true},
+		{call, "13:30", false, true},
+		{tracker.Dated{Kind: tracker.DatedCloses, Day: day}, "23:59", false, false},
+	} {
+		if u, p := c.d.Underway(at(c.clock)), c.d.Passed(at(c.clock)); u != c.underway || p != c.passed {
+			t.Errorf("%v at %s: underway %v, passed %v; want %v, %v", c.d.Kind, c.clock, u, p, c.underway, c.passed)
+		}
 	}
 }

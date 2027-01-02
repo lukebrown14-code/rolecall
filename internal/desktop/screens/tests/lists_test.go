@@ -223,33 +223,35 @@ func TestSearchAllListsEveryGroupAndGoesBack(t *testing.T) {
 func TestTodayListsWhatTheRulesDo(t *testing.T) {
 	t.Parallel()
 	root := testenv.ImportedFixture(t, fixture)
+	if err := another(t, root).Patch(filepath.Join(root, "jobs/SWE/status-draft"), map[string]string{"closes": listNow.Format(time.DateOnly)}); err != nil {
+		t.Fatal(err)
+	}
 	s := startLists(t, root)
 	apps, env, _ := facts(t, root)
-	today := tracker.TodayFor(apps, env)
-	of := func(items []tracker.TodayItem) []string {
-		var out []store.Application
-		for _, i := range items {
-			out = append(out, i.App)
-		}
-		return ids(root, out)
-	}
-	if len(today.Due) == 0 || len(today.Expired) == 0 {
-		t.Fatal("the fixture gives this day nothing due, or nothing expired")
+	today := tracker.TodayFor(apps, nil, env)
+	due := today.Due(env.Now)
+	if due == 0 || len(today.Missed) == 0 || len(today.FollowUps) == 0 {
+		t.Fatalf("the fixture gives this day %d due, %d missed and %d to follow up", due, len(today.Missed), len(today.FollowUps))
 	}
 	page := s.get("/today", "")
-	due, expired := listed(t, page)
-	if !slices.Equal(due, of(today.Due)) || !slices.Equal(expired, of(today.Expired)) {
-		t.Errorf("Today lists %v and %v, want %v and %v", due, expired, of(today.Due), of(today.Expired))
+	missed := between(t, page, `id="missed"`, "</details>")
+	for _, item := range today.Missed {
+		if !strings.Contains(missed, url.QueryEscape(ids(root, []store.Application{item.App})[0])) {
+			t.Errorf("Missed lacks %s", item.App.Folder)
+		}
 	}
-	if !strings.Contains(page, `href="`+s.base+`/today?app=`+url.QueryEscape(due[0])+`" aria-current="true"`) {
-		t.Errorf("the first due item, %s, is not chosen", due[0])
+	follow := between(t, page, `id="follow-ups"`, "</section>")
+	for i, f := range today.FollowUps {
+		if i < 5 && !strings.Contains(follow, url.QueryEscape(ids(root, []store.Application{f.App})[0])) {
+			t.Errorf("Follow-ups due lacks %s", f.App.Folder)
+		}
 	}
 	count := `<span class="due-count"`
-	if badge := between(t, page, count, "</a>"); !strings.Contains(badge, ">"+strconv.Itoa(len(today.Due))+"<") {
-		t.Errorf("the spine counts %q, want %d", badge, len(today.Due))
+	if badge := between(t, page, count, "</a>"); !strings.Contains(badge, ">"+strconv.Itoa(due)+"<") {
+		t.Errorf("the spine counts %q, want %d", badge, due)
 	}
-	if fragment := s.get("/today/count", "count"); !strings.Contains(fragment, ">"+strconv.Itoa(len(today.Due))+"<") {
-		t.Errorf("/today/count = %q, want %d", fragment, len(today.Due))
+	if fragment := s.get("/today/count", "count"); !strings.Contains(fragment, ">"+strconv.Itoa(due)+"<") {
+		t.Errorf("/today/count = %q, want %d", fragment, due)
 	}
 }
 
