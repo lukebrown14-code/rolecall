@@ -2,7 +2,6 @@
    no state of its own beyond the page, and adds no keyboard shortcuts.
 
    Markup it answers to (internal/desktop/screens/README.md):
-     #more-panel            Arrows, Home and End move through More
      [data-pane-switch]     a narrow window: the queue or the record
      .queue-row             choosing a row shows its record
      [data-focus-record]    the record alone, the queue hidden
@@ -22,7 +21,7 @@
 (function () {
   "use strict";
 
-  var NARROW = "(max-width: 57rem)";
+  var NARROW = "(max-width: 64.25rem)";
   var REFRESH = "rolecall:refresh";
 
   function all(root, selector) {
@@ -260,21 +259,6 @@
       cancel(typed);
       return;
     }
-    // More: the popover opens and closes by itself; DESIGN.md also asks for these keys.
-    var panel = event.target.closest("#more-panel");
-    var step = { ArrowDown: 1, ArrowUp: -1, Home: 0, End: 0 }[event.key];
-    if (!panel || step === undefined) {
-      return;
-    }
-    var items = all(panel, "a[href], button");
-    var next = (items.indexOf(document.activeElement) + step + items.length) % items.length;
-    if (event.key === "Home") {
-      next = 0;
-    } else if (event.key === "End") {
-      next = items.length - 1;
-    }
-    event.preventDefault();
-    items[next].focus();
   });
 
   function queueToggle(button) {
@@ -287,7 +271,7 @@
   document.addEventListener("click", function (event) {
     if (event.target.closest("[data-dismiss-lead]")) {
       byId("feedback").replaceChildren();
-      (document.querySelector(".queue-add button") || byId("main")).focus();
+      (document.querySelector(".spine-add") || byId("main")).focus();
       return;
     }
     var split = event.target.closest(".split");
@@ -586,7 +570,7 @@
     if (from && place === form) {
       form.addEventListener("htmx:beforeSwap", function (swap) {
         if (!stillOpen(from)) {
-          swap.detail.serverResponse = all(read(), '[hx-swap-oob$="#feedback"], [hx-swap-oob$="#more-undo"]')
+          swap.detail.serverResponse = all(read(), '[hx-swap-oob$="#feedback"], [hx-swap-oob$="#undo-last"]')
             .map(function (part) { return part.outerHTML; }).join("");
         }
       }, { once: true });

@@ -764,8 +764,8 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 		}
 		// An open list's own link is empty: the address it is on, filters and all.
 		current := regexp.MustCompile(`href="(?:` + r.base + s.path + `)?" aria-current="page"`)
-		// The masthead marks the screen; the Settings directory marks its group too, so
-		// count within the masthead and More panel only.
+		// The spine marks the screen; the Settings directory marks its group too, so
+		// count within the spine only.
 		nav := between(t, page, "<header", "<main")
 		if strings.Count(nav, `aria-current="page"`) != 1 || !current.MatchString(nav) {
 			t.Errorf("%s: the nav does not mark only this screen as current", s.name)
@@ -807,8 +807,11 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 	}
 	status, css := get("/static/app.css")
 	// Only the bundled, same-origin typefaces may be loaded from CSS.
-	for _, weight := range []string{"400", "600", "700"} {
-		font := "fonts/HankenGrotesk-" + weight + "-normal.ttf"
+	for _, name := range []string{
+		"literata-latin-opsz-normal", "literata-latin-opsz-italic", "literata-latin-ext-opsz-normal", "literata-latin-ext-opsz-italic",
+		"schibsted-grotesk-latin-wght-normal", "schibsted-grotesk-latin-ext-wght-normal",
+	} {
+		font := "fonts/" + name + ".woff2"
 		if code, body := get("/static/" + font); code != http.StatusOK || len(body) == 0 {
 			t.Errorf("missing embedded font %s", font)
 		}

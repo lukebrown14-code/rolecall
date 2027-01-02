@@ -246,7 +246,7 @@ func TestTodayListsWhatTheRulesDo(t *testing.T) {
 	}
 	count := `<span class="due-count"`
 	if badge := between(t, page, count, "</a>"); !strings.Contains(badge, ">"+strconv.Itoa(len(today.Due))+"<") {
-		t.Errorf("the masthead counts %q, want %d", badge, len(today.Due))
+		t.Errorf("the spine counts %q, want %d", badge, len(today.Due))
 	}
 	if fragment := s.get("/today/count", "count"); !strings.Contains(fragment, ">"+strconv.Itoa(len(today.Due))+"<") {
 		t.Errorf("/today/count = %q, want %d", fragment, len(today.Due))

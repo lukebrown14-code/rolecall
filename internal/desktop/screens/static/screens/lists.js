@@ -190,10 +190,6 @@
   document.addEventListener("rolecall:follow-up-restored", function () {
     var button = byId("record-followed-up");
     if (button) {
-      var panel = byId("more-panel");
-      if (panel && panel.matches(":popover-open")) {
-        panel.hidePopover();
-      }
       button.focus();
     }
   });

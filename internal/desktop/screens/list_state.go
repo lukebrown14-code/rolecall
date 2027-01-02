@@ -154,7 +154,7 @@ func (m *listMemory) get(path string) string {
 	return m.queries[path]
 }
 
-// href is where the masthead, or a way back, sends the Owner for a screen: a list comes
+// href is where the spine, or a way back, sends the Owner for a screen: a list comes
 // back as it was left.
 func (a *app) href(s screen) string {
 	if q := a.lists.get(s.Path); q != "" {

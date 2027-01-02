@@ -152,7 +152,7 @@
 
 .entry-part {
   padding: .3rem 0;
-  border-top: var(--rule) solid var(--line);
+  border-top: var(--hair) solid var(--line);
 }
 
 .entry-part > summary {
@@ -305,7 +305,7 @@
   display: none;
 }
 
-@media (max-width: 38.75rem) {
+@media (max-width: 46rem) {
   .entry-box {
     padding: 1rem 1rem .4rem;
   }
@@ -346,7 +346,7 @@
 .profile-history article {
   margin-block: 1.25rem;
   padding-top: .85rem;
-  border-top: var(--rule) solid var(--line);
+  border-top: var(--hair) solid var(--line);
 }
 
 .profile-history summary {
@@ -373,7 +373,7 @@
 .profile-step + .profile-step {
   margin-top: 1.35rem;
   padding-top: 1rem;
-  border-top: var(--rule) solid var(--line);
+  border-top: var(--hair) solid var(--line);
 }
 
 .profile-step :is(h3, form + p) {
@@ -409,7 +409,7 @@
 
 .version-source[open] .version-text {
   padding: .7rem;
-  border: var(--rule) solid var(--line);
+  border: var(--hair) solid var(--line);
   color: var(--ink);
   background: var(--index);
   font: var(--small)/1.5 var(--mono);
@@ -425,5 +425,5 @@
 .version-pair > div {
   min-width: 0;
   padding: .7rem;
-  border: var(--rule) solid var(--line);
+  border: var(--hair) solid var(--line);
 }

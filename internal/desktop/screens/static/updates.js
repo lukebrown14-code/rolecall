@@ -1,4 +1,4 @@
-/* The corner lives outside live-refresh fragments. Only the masthead's offer is refreshed. */
+/* The corner lives outside live-refresh fragments. Only the spine's offer is refreshed. */
 (function () {
   "use strict";
 

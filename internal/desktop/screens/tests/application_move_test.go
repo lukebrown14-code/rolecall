@@ -727,9 +727,9 @@ func TestFollowUpAndDismissAreUndone(t *testing.T) {
 	says(t, page, "Globex · Follow-up recorded · All follow-ups recorded", "Undo last change<small>Globex · Follow-up recorded")
 	says(t, m.meta("applied"), moveNow.Format(time.DateOnly))
 	says(t, m.post("/move/followed-up", form("applied")), "already recorded today")
-	// The Undo button is under More on every page, so any tab can press it.
+	// The Undo button is in the spine on every page, so any tab can press it.
 	says(t, m.get("/stats"), "Undo last change<small>Globex · Follow-up recorded")
-	says(t, m.undo(page), "Undone · Globex · Follow-up recorded", `<div id="more-undo" class="more-undo" hidden>`)
+	says(t, m.undo(page), "Undone · Globex · Follow-up recorded", `<div id="undo-last" class="undo-last" hidden>`)
 	says(t, m.meta("applied"), "followed_up: \"2026-10-05\"")
 
 	page = m.dismiss("", "lead")
@@ -769,7 +769,7 @@ func TestUndoAfterAnotherProgramEditedTheFile(t *testing.T) {
 	page := m.dismiss("", "moved")
 	m.elsewhere("moved", "Draft")
 	changed := m.meta("moved")
-	says(t, m.undo(page), "Acme · Not undone · it was moved, or its sent copy changed, since the move", `class="more-undo" hidden`)
+	says(t, m.undo(page), "Acme · Not undone · it was moved, or its sent copy changed, since the move", `class="undo-last" hidden`)
 	if m.meta("moved") != changed {
 		t.Error("a refused undo wrote meta.yml")
 	}

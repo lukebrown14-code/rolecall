@@ -1,7 +1,7 @@
 # How the Rolecall app works
 
-Reference for Rolecall help. For the words and marks the app draws, its **More ›
-Help** page is authoritative; for the Owner's own paths, `rolecall doctor` is.
+Reference for Rolecall help. For the words and marks the app draws, its **Help**
+page is authoritative; for the Owner's own paths, `rolecall doctor` is.
 
 ## Setup
 
@@ -29,8 +29,8 @@ Both contain private data. Keep them in a private location.
 
 ## Screens
 
-The masthead has Today, Leads, Drafts and Pipeline, then Search all, then **More**: Stats,
-Profile, Settings (and Undo).
+The column down the left has **Add a Lead** and Search all, then Today, Leads, Drafts, Submitted
+and Pipeline, then Stats, Profile, Settings and Help. Undo is at its foot.
 
 | Screen | Shows and does |
 | --- | --- |
@@ -39,10 +39,10 @@ Profile, Settings (and Undo).
 | Drafts | Drafts, with a Deadlines view |
 | Pipeline | Applications across Tracks, with shared filters and Table or Board views |
 | Search all | every Application, found by company, title or person |
-| More › Stats | the funnel, Response rate, applied per week, By Track, Closure and Insights |
+| Stats | the funnel, Response rate, applied per week, By Track, Closure and Insights |
 | Profile | the Contact, each Profile section and the CVs; each section can be edited, each job, project and course has its own box, and a built CV downloads here |
-| More › Settings | Job search, Job boards, Listing limits, Tracks and Documents, then this computer’s Appearance, Reminders, Folders and editor, and Backup and export |
-| More › Help | the words and marks the app draws |
+| Settings | Job search, Job boards, Listing limits, Tracks and Documents, then this computer’s Appearance, Reminders, Folders and editor, and Backup and export |
+| Help | the words and marks the app draws |
 
 On a list screen the queue is on the left and the chosen Application on the right: filter by
 company or title, change the view, Track or sort, and use **Select** to act on several rows at
@@ -91,7 +91,7 @@ not satisfy PDF readiness. Use Document history to review or restore a previous 
 
 ## Settings
 
-Change what to search for, Job boards, Tracks and document lengths in **More › Settings**. Each
+Change what to search for, Job boards, Tracks and document lengths in **Settings**. Each
 setting is changed where it is shown. **Listing limits** sets the age limit for postings, the
 preferred contract length and how borderline labels such as "1mo ago" are decided. **Job boards**
 lists every place the Sweep or the AI client searches, with its applicant limit; add, edit, turn off or check one there (a check records its access

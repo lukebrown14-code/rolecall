@@ -30,7 +30,7 @@
 
 .edit-person {
   padding: .75rem 0;
-  border-bottom: var(--rule) solid var(--line);
+  border-bottom: var(--hair) solid var(--line);
 }
 
 .edit-person-fields {
@@ -57,7 +57,7 @@
   flex-wrap: wrap;
   gap: .25rem .75rem;
   padding: .35rem 0;
-  border-bottom: var(--rule) solid var(--line);
+  border-bottom: var(--hair) solid var(--line);
 }
 
 .edit-changes dt {

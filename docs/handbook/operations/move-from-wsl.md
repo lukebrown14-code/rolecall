@@ -3,7 +3,7 @@
 Rolecall for Windows does not open a Workspace inside WSL (a `\\wsl$` or `\\wsl.localhost`
 folder, or a drive or link that leads there), and changes nothing in it. To move:
 
-1. Close your AI client. In WSL, open Rolecall and go to **More › Settings › Backup and
+1. Close your AI client. In WSL, open Rolecall and go to **Settings › Backup and
    export**. Under **Back up**, choose a parent folder and use **Save backup**.
    In Browser mode, enter the full path to a new local folder instead.
 2. Copy the whole backup folder to Windows, to a folder that does not exist yet. From a WSL
@@ -16,11 +16,11 @@ folder, or a drive or link that leads there), and changes nothing in it. To move
    [ ! -e "$to" ] && cp -r --preserve=timestamps "$from" "$to"
    ```
 
-3. In Rolecall for Windows, go to **More › Settings › Backup and export**. Under **Restore a
+3. In Rolecall for Windows, go to **Settings › Backup and export**. Under **Restore a
    copy**, use **Choose existing backup…** to select that folder. Use **Choose restore parent…**
    to select a local Windows folder, then **Restore a copy**.
    If the app shows no Settings, use **Create new Workspace** first.
-4. Open the restored folder with **More › Settings › Folders and editor › Switch
+4. Open the restored folder with **Settings › Folders and editor › Switch
    Workspace…**, then connect your AI client to the Windows app.
 
 The copy in WSL stays as it is, so keep working in only one of the two.

@@ -6,7 +6,6 @@ import (
 	"hash/fnv"
 	"html/template"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -81,18 +80,16 @@ func companyMark(company string) string {
 
 // page is what the layout draws. Data is the screen's own, for its "content".
 type page struct {
-	Screen     screen
-	Work, More []screen
-	Search     screen
-	Profile    screen
-	Theme      *choiceControl // the theme buttons under More; nil leaves them out
-	InMore     bool           // Screen is under More
-	DueToday   int            // beside Today in the masthead; 0 shows nothing
-	Handoff    handoffStatus
-	Undo       *undoAction // under More; nil keeps its place hidden
-	Workspace  string
-	PostToken  string
-	Updates    *updateView
+	Screen    screen
+	Work      []screen // the lists
+	Second    []screen // everything else the spine links to
+	Search    screen
+	DueToday  int // beside Today in the spine; 0 shows nothing
+	Handoff   handoffStatus
+	Undo      *undoAction // at the foot of the spine; nil keeps its place hidden
+	Workspace string
+	PostToken string
+	Updates   *updateView
 	// FirstBackup is where the backup taken before the first open is, until the Owner
 	// dismisses the notice that says so.
 	FirstBackup *store.FirstOpen
@@ -112,10 +109,10 @@ type page struct {
 	// OOB marks a list screen's parts for the out-of-band swap a POST answers with.
 	OOB bool
 
-	hrefs map[string]string // where each screen's masthead link goes, by its path
+	hrefs map[string]string // where each screen's spine link goes, by its path
 }
 
-// Href is where the masthead's link for a screen goes.
+// Href is where the spine's link for a screen goes.
 func (p page) Href(s screen) string { return p.hrefs[s.Path] }
 
 // DueCount is DueToday for the "due-count" template.
@@ -138,21 +135,21 @@ func (a *app) renderPart(w http.ResponseWriter, t *template.Template, name strin
 		handoff = a.handoffStatus()
 	}
 	draw(w, t, name, page{
-		Screen: s, Work: workScreens, Search: searchScreen, Profile: profileScreen, Theme: a.themeChoice(), More: moreScreens, InMore: slices.Contains(moreScreens, s),
+		Screen: s, Work: workScreens, Second: secondScreens, Search: searchScreen,
 		Undo: undo, Handoff: handoff, Workspace: a.workspace.Root(), PostToken: a.postToken, Data: data,
 		Version:   w.Header().Get(versionHeader),
 		RootClass: a.rootClass(),
 		Updates:   a.updateView(), FirstBackup: a.firstBackupNotice(), PrivacyNotes: a.workspace.NewPrivacyNotes(),
 		DatabaseReplaced: a.workspace.DatabaseReplaced(), OldRecords: a.oldRecordsNotice(),
-		DueToday: a.cachedDueToday(), hrefs: a.mastheadLinks(s),
+		DueToday: a.cachedDueToday(), hrefs: a.spineLinks(s),
 	})
 }
 
-// mastheadLinks is where each masthead link goes from the current screen. A list comes
+// spineLinks is where each spine link goes from the current screen. A list comes
 // back as it was left, and Today starts fresh. The open list's own link is empty, which a
 // browser reads as the address it is on, filters changed since the page loaded and all.
 // Search all is told where the Owner was.
-func (a *app) mastheadLinks(current screen) map[string]string {
+func (a *app) spineLinks(current screen) map[string]string {
 	links := map[string]string{}
 	for _, s := range workScreens {
 		links[s.Path] = a.href(s)

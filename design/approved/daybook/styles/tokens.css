@@ -1,0 +1,134 @@
+/* Daybook tokens. Names say the job, not the look. Nothing below this file sets a raw colour or a raw type size. */
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --paper: #fbfaf3;      /* the page */
+  --sheet: #fffefa;      /* lists, fields, dialogs: something you work on */
+  --sunk: #f1f0e5;       /* table heads, footers, disabled */
+  --hover: #f4f3e8;      /* the row under the pointer */
+  /* Lines */
+  --rule: #e0dfd1;       /* between rows */
+  --margin-rule: #cdcbb8;/* the double margin line */
+  --edge: #888c7e;       /* around controls */
+  /* Text */
+  --ink: #222822;
+  --ink-2: #474f46;
+  --ink-3: #5f665b;
+  /* Action: anything you can press */
+  --act: #2343c0;
+  --act-hover: #19309a;
+  --act-wash: #e9edfb;
+  --on-act: #fffefa;
+  /* Highlighter: here, or now */
+  --hi: #ffe761;
+  --on-hi: #222822;
+  /* Past its date, or an error */
+  --red: #9f2a0f;
+  --red-wash: #fbe8e0;
+  /* The spine */
+  --spine: #1f2b25;
+  --spine-ink: #eeede1;
+  --spine-2: #adb8ac;
+  --spine-rule: #38473e;
+  --spine-hover: #2b3a32;
+  --spine-mark: #8ea6ff;
+  --spine-add: #eeede1;
+  --spine-add-ink: #1d2f8f;
+  --spine-add-edge: #eeede1;
+  /* Stages: the colour of the Status word and its bars */
+  --lead: #50564d;
+  --prep: #5a478a;
+  --sent: #2c5072;
+  --talk: #1f5e48;
+  --offer: #744b06;
+  --closed: #6d564b;
+  --aside: #5c6158;
+
+  /* Type */
+  --serif: "Literata", "Liberation Serif", Georgia, serif;
+  --sans: "Schibsted", "Liberation Sans", Arial, sans-serif;
+  --mono: "Liberation Mono", ui-monospace, monospace;
+  --type-time: 600 3rem/3.25rem var(--serif);
+  --type-display: 600 2.5rem/2.75rem var(--serif);
+  --type-title: 600 1.875rem/2.25rem var(--serif);
+  --type-heading: 600 1.375rem/1.75rem var(--serif);
+  --type-statement: 400 1.1875rem/1.75rem var(--serif);
+  --type-name: 600 1.0625rem/1.5rem var(--serif);
+  --type-reading: 400 1.0625rem/1.75rem var(--serif);
+  --type-reading-s: 400 .9375rem/1.4375rem var(--serif);
+  --type-section: 600 .9375rem/1.25rem var(--sans);
+  --type-body: 400 .9375rem/1.375rem var(--sans);
+  --type-label: 600 .8125rem/1rem var(--sans);
+  --type-meta: 400 .8125rem/1.125rem var(--sans);
+  --track-display: -.02em;
+  --track-title: -.012em;
+  --track-heading: -.005em;
+
+  /* Space: 2 4 8 12 16 24 32 48 */
+  --s-0: .125rem; --s-1: .25rem; --s-2: .5rem; --s-3: .75rem; --s-4: 1rem; --s-5: 1.5rem; --s-6: 2rem; --s-7: 3rem;
+  --pad: var(--s-6);
+
+  /* Shape */
+  --r-s: 2px;
+  --r: 5px;
+  --r-l: 10px;
+  --float: 0 18px 48px rgb(24 30 22 / .2), 0 2px 8px rgb(24 30 22 / .12);
+
+  /* Size */
+  --control: 2.125rem;
+  --control-s: 1.75rem;
+  --spine-w: 14.5rem;
+  --when: 8.5rem;        /* the time column of the margin: one place for the double line on every page */
+  --gutter: 1.75rem;     /* between when and what; the double line sits inside it */
+  --slant: .2867;        /* tan 16 degrees, the angle of the mark */
+  --measure: 66ch;
+  --page-max: 84rem;
+  --list-max: 80rem;     /* lists stop growing here, so a row can be followed */
+  --check: 2rem;         /* a tick box and 16px after it */
+
+  /* Motion */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --quick: 100ms;
+  --settle: 160ms;
+  --draw: 180ms;
+}
+:root.dark {
+  color-scheme: dark;
+  --paper: #1d211f;
+  --sheet: #252a27;
+  --sunk: #181c1a;
+  --hover: #2e342f;
+  --rule: #353c37;
+  --margin-rule: #4b544c;
+  --edge: #737d72;
+  --ink: #eeece1;
+  --ink-2: #c6c9be;
+  --ink-3: #a2a89c;
+  --act: #a6b8ff;
+  --act-hover: #c3d0ff;
+  --act-wash: #2b3355;
+  --on-act: #151a2e;
+  --hi: #ecd54c;
+  --on-hi: #1b1e1c;
+  --red: #ffa68b;
+  --red-wash: #44291f;
+  --spine: #121714;
+  --spine-2: #a3aea2;
+  --spine-rule: #2b362f;
+  --spine-hover: #1f2822;
+  --spine-add: #1f2822;
+  --spine-add-ink: #eeede1;
+  --spine-add-edge: #a3aea2;
+  --lead: #c6cabf;
+  --prep: #cbbcfc;
+  --sent: #abcbee;
+  --talk: #8bd5b4;
+  --offer: #eec379;
+  --closed: #dabfb3;
+  --aside: #bcc0b6;
+  --float: 0 18px 48px rgb(0 0 0 / .55), 0 0 0 1px var(--rule);
+}
+@media (max-width: 68rem) { :root { --spine-w: 7.25rem; --pad: 1.25rem; --when: 7.75rem; } }
+@media (max-width: 44rem) { :root { --spine-w: 6.25rem; --pad: var(--s-3); --when: 5.75rem; } }
+@media (prefers-reduced-motion: reduce) { :root { --quick: 0ms; --settle: 0ms; --draw: 0ms; } }

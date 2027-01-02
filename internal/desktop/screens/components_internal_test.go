@@ -53,7 +53,7 @@ func TestCompanyMotif(t *testing.T) {
 func TestListDialogsAndRecordControlsLoadTogether(t *testing.T) {
 	tpl := (&app{}).listTemplates()
 	for _, name := range []string{
-		"queue-add", "add-lead", "add-selected", "bulk-dialog", "today-dashboard",
+		"add-lead", "add-selected", "bulk-dialog", "today-dashboard",
 		"record-actions", "record-edit", "record-facts", "edit-dialog", "move-dialog",
 		"application-events", "open-in-editor",
 	} {

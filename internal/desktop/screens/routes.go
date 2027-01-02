@@ -115,7 +115,7 @@ func (a *app) applicationHref(x store.Application) string {
 	return a.path(screen) + "?app=" + url.QueryEscape(a.id(x.Folder))
 }
 
-// screen is one entry in the masthead. Path is what path takes, not a whole address.
+// screen is one entry in the spine. Path is what path takes, not a whole address.
 type screen struct {
 	Name, Path string
 	// Rescan is the label of the button that re-reads the Workspace, on the screens that
@@ -136,9 +136,9 @@ var (
 	settingsScreen  = screen{Name: "Settings", Path: "/settings"}
 	helpScreen      = screen{Name: "Help", Path: "/help"}
 
-	// The masthead's two groups; Search all and Profile stand between them.
-	workScreens = []screen{todayScreen, leadsScreen, draftsScreen, submittedScreen, pipelineScreen}
-	moreScreens = []screen{settingsScreen, statsScreen, helpScreen}
+	// The spine's two groups. Search all stands above them, beside Add a Lead.
+	workScreens   = []screen{todayScreen, leadsScreen, draftsScreen, submittedScreen, pipelineScreen}
+	secondScreens = []screen{statsScreen, profileScreen, settingsScreen, helpScreen}
 )
 
 // router registers routes by method. A pattern without a method would also answer GET,

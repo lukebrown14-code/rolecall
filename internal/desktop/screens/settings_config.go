@@ -133,17 +133,6 @@ func (a *app) remindersPage(page *settingsPage, read *settingsRead) error {
 	return nil
 }
 
-// themeChoice is the theme buttons under More, or nil while config.toml cannot be read.
-func (a *app) themeChoice() *choiceControl {
-	cfg, err := a.machineConfig()
-	if err != nil {
-		return nil
-	}
-	set, _ := configSettingByKey(cfgKeyTheme)
-	return choices(post{ID: "more-theme", Action: a.path(configPath), Hidden: []hiddenField{{Name: fieldKey, Value: cfgKeyTheme}}},
-		set.Label, fieldValue, set.Choices, configText(set, cfg)).Choice
-}
-
 // configText is a config.toml setting's current value as its dialog opens.
 func configText(set configSetting, cfg configfile.Config) string {
 	return fmt.Sprint(configRaw(set, cfg))
@@ -240,8 +229,8 @@ func (a *app) followTheme(key string) {
 	}
 }
 
-// saveConfig is POST /settings/config: one config.toml setting, from Settings or from the
-// theme buttons under More. A refused value writes nothing.
+// saveConfig is POST /settings/config: one config.toml setting, from Settings. A
+// refused value writes nothing.
 func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		set, ok := configSettingByKey(r.FormValue(fieldKey))
@@ -280,9 +269,6 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 			a.sendAppearance(w)
 		}
 		a.answerSaved(w, r, t, settingsView{Page: set.Page}, done)
-		if set.Key == cfgKeyTheme {
-			draw(w, t, "theme-swap", a.themeChoice())
-		}
 		a.hub.broadcast(fullRefresh)
 	}
 }

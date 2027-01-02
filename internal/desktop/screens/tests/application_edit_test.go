@@ -477,7 +477,7 @@ func TestEditUndoRefusedWhenChangedSince(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			says(t, m.undo(out), "Acme · Not undone · "+file+" changed since you saved it.", `class="more-undo" hidden`)
+			says(t, m.undo(out), "Acme · Not undone · "+file+" changed since you saved it.", `class="undo-last" hidden`)
 			if now, _ := os.ReadFile(path); !bytes.Equal(now, jd) || m.meta("acme") != meta {
 				t.Error("a refused undo wrote a file")
 			}

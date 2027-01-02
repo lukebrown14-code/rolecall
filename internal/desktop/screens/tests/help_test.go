@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// The Desktop app's Help page (W14), under More. Its words and glyphs come from help.go's tables, never from the template.
+// The Desktop app's Help page (W14). Its words and glyphs come from help.go's tables, never from the template.
 
 func TestHelpPageRendersWordsAndGlyphs(t *testing.T) {
 	t.Parallel()
@@ -28,7 +28,7 @@ func TestHelpPageRendersWordsAndGlyphs(t *testing.T) {
 		}
 	}
 	says(t, page, "Accept the risk", "Mixed", "<h1>Help</h1>", `href="#words"`, "Choose Applied for Applications awaiting a response", "0 of 2 files available", "1 of 2 files available", "2 of 2 files available",
-		"Home or End", "Escape", "return to the list", "More still offers Undo last change")
+		"return to the list", "the menu on the left still offers Undo last change")
 }
 
 // The page's words and glyphs come from help.go's tables: the template holds none of them.

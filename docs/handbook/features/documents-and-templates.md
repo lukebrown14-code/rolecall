@@ -19,7 +19,7 @@ A **CV** is an untailored resume for no specific Application, stored as `cv/gene
 
 ## Make your documents yours
 
-To increase body text size by 1 pt without editing Typst files, select the `large_text` preset via `set_template_preset` (or reset to `default`), and set your Resume page target (1–10, default 2) plus Cover letter word and Key Skills limits under **More › Settings › Documents**.
+To increase body text size by 1 pt without editing Typst files, select the `large_text` preset via `set_template_preset` (or reset to `default`), and set your Resume page target (1–10, default 2) plus Cover letter word and Key Skills limits under **Settings › Documents**.
 
 To customise layout, colours, or typography for one Workspace, copy `brand.typ`, `resume.typ`, or `cover-letter.typ` from `plugin/templates/` into `<workspace>/templates/` and edit your copy (leave `templatePreset` unset so overrides apply). Keep the `{{NAME}}`, `{{CONTACT}}`, and `{{BODY}}` markers intact; `rolecall doctor` lists active overrides, which do not receive bundled Plugin updates ([SCHEMA.md](../../reference/SCHEMA.md#templates-optional-document-template-overrides)).
 

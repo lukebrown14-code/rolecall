@@ -156,18 +156,13 @@ func TestAddDialogRendersInternalAppsFields(t *testing.T) {
 	}
 }
 
-func TestQueueAddButtonOpensTheDialog(t *testing.T) {
+func TestAddOpensFromEveryPage(t *testing.T) {
 	t.Parallel()
 	r, cookie, _ := addServer(t, addWS)
-	for _, screen := range []string{"/today", "/leads", "/drafts", "/pipeline", "/search"} {
+	for _, screen := range []string{"/today", "/leads", "/submitted", "/pipeline", "/search", "/profile", "/settings", "/stats", "/help"} {
 		page := body(t, r.send(http.MethodGet, screen, func(q *http.Request) { q.AddCookie(cookie) }))
-		if !strings.Contains(page, `hx-get="`+r.base+`/leads/add"`) || !strings.Contains(page, "queue-add") {
-			t.Errorf("%s has no Add button beside the filter", screen)
-		}
-		// The list form carries hx-select and hx-swap; the button must not inherit them,
-		// or the dialog's form is selected away and the swap target disappears.
-		if !strings.Contains(page, `hx-disinherit="*"`) {
-			t.Errorf("%s: the Add button inherits the filter form's htmx attributes", screen)
+		if !strings.Contains(between(t, page, "<header", "</header>"), `class="spine-add" hx-get="`+r.base+`/leads/add" hx-target="#dialog-body"`) {
+			t.Errorf("%s has no Add a Lead in the spine", screen)
 		}
 	}
 }

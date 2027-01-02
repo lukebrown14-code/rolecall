@@ -127,7 +127,7 @@ func TestAttachReplaceRemoveAndUndo(t *testing.T) {
 	}
 	undo := address(t, removed, "hx-post", "/undo")
 	if page := s.get("/drafts", ""); !strings.Contains(page, html.EscapeString("Fern Systems · Resume removed")) {
-		t.Error("the Undo is not kept under More")
+		t.Error("the Undo is not kept in the spine")
 	}
 	s.form(undo, nil)
 	if name, text := held(); name != "Sam résumé.md" || text != "# One\n" {

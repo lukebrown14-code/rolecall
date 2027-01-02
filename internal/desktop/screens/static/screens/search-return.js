@@ -5,7 +5,7 @@
   var queue = document.getElementById("rows");
   var record = document.getElementById("record");
   var split = document.querySelector(".split");
-  var search = document.querySelector(".masthead-search");
+  var search = document.querySelector(".spine-search");
   var back = document.querySelector(".queue-back");
   var disclosures = ["expired", "closed", "more-today"];
   var page = location.pathname.split("/").pop();

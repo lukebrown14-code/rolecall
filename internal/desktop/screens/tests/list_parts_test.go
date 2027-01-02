@@ -13,7 +13,7 @@ import (
 func TestListAnswersOnlyThePartsARequestSwaps(t *testing.T) {
 	t.Parallel()
 	s := startLists(t, testenv.ImportedFixture(t, fixture))
-	const queue, record, page = `id="row-list"`, `id="record-body"`, `class="masthead`
+	const queue, record, page = `id="row-list"`, `id="record-body"`, `class="spine`
 	const beside = `id="selects"` // the counts and the chosen Application come with every answer
 	for _, tc := range []struct {
 		name, address, target, trigger string

@@ -460,7 +460,7 @@ func TestAFileChangeAndAMoveKeepTheUndoHonest(t *testing.T) {
 				t.Fatalf("round %d: the Undo names a move but took the file away", i)
 			}
 		default:
-			t.Fatalf("round %d: the Undo under More names nothing: %s", i, label)
+			t.Fatalf("round %d: the Undo in the spine names nothing: %s", i, label)
 		}
 	}
 }

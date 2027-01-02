@@ -272,7 +272,7 @@ func TestUpdateCardShowsGainedVersionsAsText(t *testing.T) {
 	}
 	s.post("/settings/updates/check", nil)
 	if !strings.Contains(s.get("/today"), "data-update-open") {
-		t.Fatal("Update button is missing from the masthead")
+		t.Fatal("Update button is missing from the spine")
 	}
 	card := s.get("/updates/card")
 	newest, older := strings.Index(card, "Newest changes"), strings.Index(card, "&lt;script&gt;evil()&lt;/script&gt;")

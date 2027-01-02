@@ -20,7 +20,7 @@ func (insideWSL) Error() string {
 var ErrInsideWSL error = insideWSL{}
 
 // howToLeaveWSL follows ErrInsideWSL when the folder holds, or would hold, the Workspace in use.
-const howToLeaveWSL = "To move to Windows: open Rolecall in WSL, go to More › Settings › Backup and export, and use Save backup. " +
+const howToLeaveWSL = "To move to Windows: open Rolecall in WSL, go to Settings › Backup and export, and use Save backup. " +
 	"Copy that backup folder to Windows. In Rolecall for Windows, go to the same page and use Restore a copy, " +
 	"then open the restored folder with Folders and editor › Switch Workspace…. " +
 	"If Rolecall for Windows shows no Settings, use Create new Workspace first. " +

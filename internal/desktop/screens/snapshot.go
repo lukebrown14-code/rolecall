@@ -225,7 +225,7 @@ func (a *app) env() (tracker.Env, workspaceFacts) {
 	return env, workspaceFacts{tracks: settings.Tracks, payFX: settings.PayFX}
 }
 
-// cachedDueToday computes the masthead's due count, reusing the cached count when
+// cachedDueToday computes the spine's due count, reusing the cached count when
 // the snapshot, local calendar day, and follow-up period have not changed.
 func (a *app) cachedDueToday() int {
 	s := &a.snapshot

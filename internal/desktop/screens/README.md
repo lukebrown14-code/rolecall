@@ -1,8 +1,8 @@
 # The Desktop app's pages
 
 Go `html/template` plus htmx. State lives in the Workspace and the URL, never in the page.
-The design authority is [DESIGN.md](../../../DESIGN.md); `design/` holds the prototype, which
-is a picture to match, not code to copy.
+The design authority is [DESIGN.md](../../../DESIGN.md), which points at the Daybook specification and
+prototype in `design/approved/daybook/`. The prototype is a picture to match, not code to copy.
 
 [Build the visual catalogue](../../../design/components/README.md) to inspect the desktop components and their template source.
 
@@ -21,8 +21,9 @@ is a picture to match, not code to copy.
 | `templates/profile-page/` | Selected part and its editor, boxes for jobs, projects and courses, CV, history and setup |
 | `templates/settings/` | Settings and their controls, dialogs, backup, restore and export |
 | `templates/stats/` | Report sections |
-| `static/app.css` | Tokens, then every shared style |
-| `static/shell.js` | The only shell script: More, panes, dialog, drafts, fields that save in place, errors |
+| `static/app.css` | Tokens (a checked copy of the design's), the old names still in use, then every shared style |
+| `static/fonts/` | Literata and Schibsted Grotesk, with their licences |
+| `static/shell.js` | The only shell script: panes, dialog, drafts, fields that save in place, errors |
 | `static/live-refresh.js` | Live refresh |
 
 The top-level templates compose named components. Register each screen’s template
@@ -190,7 +191,7 @@ One native `<dialog>` serves every screen. Swap a form into `#dialog-body` and i
   that text short, plain and free of file contents. A 204 swaps nothing.
 - Ids inside a dialog must differ from the ids on the page behind it.
 - An Undo button posts with `hx-swap="none"`; answer it with `feedback` too.
-- `feedback` without `Undo` leaves the slot under More as it is.
+- `feedback` without `Undo` leaves the slot in the spine as it is.
   For a full page, `render` in `layout.go` sets `page.Undo` and `page.DueToday`.
 
 ## Changes that can be undone
@@ -247,7 +248,7 @@ Give an element an `hx-get`, `hx-trigger="rolecall:refresh"` and one of:
 - Wrap rendered Workspace Markdown in `<div class="prose" hx-disable>`, or a saved job ad
   could send a POST with this page's token.
 - Errors name files and lines, never their contents.
-- No external requests, no bundled fonts. Test data is fictional.
+- No external requests, fonts are embedded in the program. Test data is fictional.
 
 ## Seeing the parts
 

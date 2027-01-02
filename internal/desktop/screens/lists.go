@@ -164,7 +164,7 @@ func (a *app) listTemplates() *template.Template {
 		"templates/empty.html", "templates/lists/*.html", "templates/application/*.html")
 }
 
-// listRoutes registers the list screens and the masthead's count of what is due.
+// listRoutes registers the list screens and the spine's count of what is due.
 func (a *app) listRoutes(r router, settingsT *template.Template) {
 	a.hub.onChange(a.snapshot.drop)
 	a.hub.onFoldersChange(a.snapshot.dropFolders)

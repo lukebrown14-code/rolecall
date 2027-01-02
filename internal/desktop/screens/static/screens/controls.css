@@ -4,7 +4,7 @@
 /* One setting: what it is, why it matters, its controls, and the line that answers them. */
 .setting {
   padding: .9rem 0;
-  border-top: var(--rule) solid var(--line);
+  border-top: var(--hair) solid var(--line);
 }
 
 .setting-top {

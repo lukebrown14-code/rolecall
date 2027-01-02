@@ -90,8 +90,7 @@ func TestSettingsAppearanceRowsAndRootClass(t *testing.T) {
 	if got := res.Header().Get("HX-Trigger"); got != `{"rolecall:appearance":{"root":"dark"}}` {
 		t.Errorf("the theme write restyles the page with %q", got)
 	}
-	// Settings and the buttons under More both show it.
-	says(t, res.Body.String(), "Dark theme", `<div hx-swap-oob="outerHTML:#more-theme">`)
+	says(t, res.Body.String(), "Dark theme")
 	if got := pressed(settingRow(t, res.Body.String(), "config-theme")); got != "Dark" {
 		t.Errorf("the theme shows %q as chosen", got)
 	}
@@ -114,29 +113,19 @@ func TestSettingsAppearanceRowsAndRootClass(t *testing.T) {
 	}
 }
 
-// The theme can be changed under More from any screen, and undone, without leaving it.
-func TestThemeUnderMoreFromAnotherScreen(t *testing.T) {
+// Undoing a theme change from another screen restyles that page, without sending it Settings.
+func TestUndoingTheThemeFromAnotherScreen(t *testing.T) {
 	t.Parallel()
 	s := startMachineSettings(t)
-	menu := between(t, s.get("/today"), `<div id="more-theme"`, "</form>")
-	if got := pressed(menu); got != "System" {
-		t.Errorf("More shows %q as the theme", got)
-	}
 	req := s.request("/settings/config", url.Values{"key": {"theme"}, "value": {"light"}})
 	req.Header.Set("HX-Current-URL", "http://"+s.host+s.base+"/today")
 	out := s.do(req)
-	if got := pressed(between(t, out, `<div id="more-theme"`, "</form>")); got != "Light" {
-		t.Errorf("More shows %q after the change", got)
-	}
 	if strings.Contains(out, "settings-desk") {
 		t.Error("Today was sent the Settings page")
 	}
 	undone := s.answer(s.request("/undo?n="+undoSeq(t, out), nil))
 	if got := undone.Header().Get("HX-Trigger"); got != `{"rolecall:appearance":{"root":""}}` {
 		t.Errorf("the undo restyles the page with %q", got)
-	}
-	if got := pressed(between(t, undone.Body.String(), `<div id="more-theme"`, "</form>")); got != "System" {
-		t.Errorf("More shows %q after the undo", got)
 	}
 }
 

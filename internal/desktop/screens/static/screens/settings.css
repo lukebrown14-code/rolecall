@@ -40,13 +40,13 @@
 
 .settings-add {
   padding-top: 1rem;
-  border-top: var(--rule) solid var(--line);
+  border-top: var(--hair) solid var(--line);
 }
 
 .saved-in {
   margin-top: 1.4rem;
   padding-top: .2rem;
-  border-top: var(--rule) solid var(--line);
+  border-top: var(--hair) solid var(--line);
 }
 
 .saved-in summary {

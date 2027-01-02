@@ -1,12 +1,8 @@
-{{- /* The Add dialog (W7), its queue button and its answer.
+{{- /* The Add dialog (W7) and its answer.
 
-   The filters template draws "queue-add" beside the queue heading. The
-   dialog is served at /leads/add, which Stats already links to, and posts to the same
-   address; a refused form comes back as "add-lead" with the typed values kept, a success
+   The spine opens it from every page. It is served at /leads/add and posts to the same address; a refused form comes back as "add-lead" with the typed values kept, a success
    as "add-answer" (feedback, and the Leads list re-drawn with the new Lead selected).
    internal/tracker declares the fields and their rules; this only draws them. */ -}}
-
-{{- define "queue-add"}}<span class="queue-add" hx-disinherit="*"><button type="button" class="button-solid" hx-get="{{path "/leads/add"}}" hx-target="#dialog-body">＋ Add</button></span>{{end}}
 
 {{- /* add-lead (addView): the Add form. A fetch fills empty fields only, so text typed by
    hand is never overwritten. */}}

@@ -173,7 +173,7 @@ func TestShowcaseDrawsEveryPart(t *testing.T) {
 		"dialog-refused": {`data-discard data-draft hidden`, `role="alert" data-dialog-error>Nothing was saved.</p>`},
 		"feedback": {
 			`<div hx-swap-oob="innerHTML:#feedback"><div class="feedback-box"><span>Fern &amp; Fig · Follow-up recorded</span><button type="button" hx-post="/undo"`,
-			`<div hx-swap-oob="outerHTML:#more-undo"><div id="more-undo" class="more-undo"><button`,
+			`<div hx-swap-oob="outerHTML:#undo-last"><div id="undo-last" class="undo-last"><button`,
 		},
 	} {
 		for _, want := range wants {
@@ -182,9 +182,9 @@ func TestShowcaseDrawsEveryPart(t *testing.T) {
 			}
 		}
 	}
-	// A message with nothing to undo leaves the last undoable change under More.
-	if strings.Contains(pages["feedback-plain"], "more-undo") {
-		t.Error("a message with no Undo replaces the slot under More")
+	// A message with nothing to undo leaves the last undoable change in the spine.
+	if strings.Contains(pages["feedback-plain"], "undo-last") {
+		t.Error("a message with no Undo replaces the slot in the spine")
 	}
 	// The policy in security.go allows no inline script or style.
 	inline := regexp.MustCompile(`(?i)<[^>]*\s(style|on[a-z]+)\s*=|<style|<script>|javascript:`)

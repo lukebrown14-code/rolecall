@@ -32,7 +32,7 @@
   justify-content: space-between;
   gap: .75rem;
   padding: .4rem 0;
-  border-bottom: var(--rule) solid var(--line);
+  border-bottom: var(--hair) solid var(--line);
 }
 
 .move-files dt {

@@ -6,9 +6,9 @@ Rolecall separates your portable job-search data (the **Workspace**, `~/.rolecal
 
 Launching `rolecall` creates `~/.rolecall/workspace` with private permissions (`0700` folders, `0600` files) on first run. Until you add a Lead, the home view shows remaining setup steps.
 
-- **Switch or create a Workspace:** Open **More › Settings › Folders and editor** and choose **Switch Workspace…**.
+- **Switch or create a Workspace:** Open **Settings › Folders and editor** and choose **Switch Workspace…**.
 - **Open another folder once:** Pass `--dir PATH` to `rolecall`, `rolecall mcp`, `rolecall doctor`, or `rolecall export`.
-- **Configure a windowed Editor:** Set a GUI Editor command with a wait flag—such as `code --wait`—under **More › Settings › Folders and editor**. Terminal editors such as `vi` cannot open from the desktop window. If you leave the setting blank, Rolecall tries `$VISUAL`, `$EDITOR`, then `vi`. Choose a program on this computer.
+- **Configure a windowed Editor:** Set a GUI Editor command with a wait flag—such as `code --wait`—under **Settings › Folders and editor**. Terminal editors such as `vi` cannot open from the desktop window. If you leave the setting blank, Rolecall tries `$VISUAL`, `$EDITOR`, then `vi`. Choose a program on this computer.
 
 ## Approve your Editor
 
@@ -28,7 +28,7 @@ Type `yes` only if you recognise the command and chose it yourself, then open th
 
 ## Machine config (`config.toml`)
 
-Rolecall reads `$XDG_CONFIG_HOME/rolecall/config.toml` when `XDG_CONFIG_HOME` is an absolute path, or `~/.config/rolecall/config.toml` otherwise. **More › Settings** updates keys in place and preserves comments; see [SCHEMA.md](../../reference/SCHEMA.md#configtoml-machine-settings-outside-the-workspace) for validation rules.
+Rolecall reads `$XDG_CONFIG_HOME/rolecall/config.toml` when `XDG_CONFIG_HOME` is an absolute path, or `~/.config/rolecall/config.toml` otherwise. **Settings** updates keys in place and preserves comments; see [SCHEMA.md](../../reference/SCHEMA.md#configtoml-machine-settings-outside-the-workspace) for validation rules.
 
 ```toml
 workspace = "~/.rolecall/workspace"

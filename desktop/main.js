@@ -95,7 +95,7 @@ function localAddress(raw, origin) {
 }
 
 function windowBackground() {
-  return nativeTheme.shouldUseDarkColors ? "#222528" : "#fffefa";
+  return nativeTheme.shouldUseDarkColors ? "#1d211f" : "#fbfaf3";
 }
 
 function applyAppearance(mode) {

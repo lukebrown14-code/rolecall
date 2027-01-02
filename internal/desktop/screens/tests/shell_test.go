@@ -45,48 +45,26 @@ func between(t *testing.T, page, from, to string) string {
 	return inside
 }
 
-// The compact design puts the wordmark before the work screens, Search all, Profile, and More
-// with the theme and the place for the last undoable change.
-func TestMastheadOrder(t *testing.T) {
+// The spine holds the wordmark, Add a Lead, Search all, the lists, everything else, and at its
+// foot the place for the last undoable change. Nothing is behind a menu.
+func TestSpineOrder(t *testing.T) {
 	t.Parallel()
 	r := start(t)
-	page := r.page("/today")
-	links := func(part string) []string {
-		var paths []string
-		for _, m := range regexp.MustCompile(`href="`+r.base+`(/[^"]*)"`).FindAllStringSubmatch(part, -1) {
-			paths = append(paths, m[1])
-		}
-		return paths
+	spine := between(t, r.page("/today"), `<header class="spine">`, `</header>`)
+	var got []string
+	for _, m := range regexp.MustCompile(`href="`+r.base+`(/[^"]*)"`).FindAllStringSubmatch(spine, -1) {
+		got = append(got, m[1])
 	}
-	masthead := between(t, page, `<header class="masthead">`, `</header>`)
-	if got, want := links(masthead), []string{"/today", "/leads", "/drafts", "/submitted", "/pipeline", "/search", "/profile"}; !slices.Equal(got, want) {
-		t.Errorf("the masthead links %v, want %v", got, want)
+	want := []string{"/today", "/search", "/today", "/leads", "/drafts", "/submitted", "/pipeline", "/stats", "/profile", "/settings", "/help"}
+	if !slices.Equal(got, want) {
+		t.Errorf("the spine links %v, want %v", got, want)
 	}
-	for _, mark := range []string{"Rolecall", "/today", "/search", `popovertarget="more-panel"`} {
-		at := strings.Index(masthead, mark)
+	for _, mark := range []string{"Rolecall", "Add a Lead", "/search", "/stats", `<div id="undo-last" class="undo-last" hidden></div>`} {
+		at := strings.Index(spine, mark)
 		if at < 0 {
-			t.Fatalf("the masthead lacks %q", mark)
+			t.Fatalf("the spine lacks %q, or has it out of order", mark)
 		}
-		masthead = masthead[at:]
-	}
-	more := between(t, page, `<div id="more-panel" class="more-panel" popover>`, `<main`)
-	if got, want := links(more), []string{"/settings", "/stats", "/help"}; !slices.Equal(got, want) {
-		t.Errorf("More links %v, want %v", got, want)
-	}
-	if !strings.Contains(more, `<div id="more-undo" class="more-undo" hidden></div>`) {
-		t.Error("More keeps no hidden place for Undo")
-	}
-}
-
-// More is a button, so it marks itself when one of its screens is open.
-func TestMoreMarksItsScreens(t *testing.T) {
-	t.Parallel()
-	r := start(t)
-	for _, s := range screenRoutes {
-		under := s.name == "Stats" || s.name == "Settings" || s.name == "Help"
-		if got := strings.Contains(r.page(s.path), `popovertarget="more-panel" data-current>`); got != under {
-			t.Errorf("%s: More marked %v, want %v", s.name, got, under)
-		}
+		spine = spine[at:]
 	}
 }
 
@@ -105,7 +83,7 @@ func TestRescanIsOnProfile(t *testing.T) {
 			t.Errorf("%s: no %s button", s.name, want[s.path])
 		}
 		if strings.Contains(between(t, page, "<header", "</header>"), "rescan") {
-			t.Errorf("%s: Rescan is still in the masthead", s.name)
+			t.Errorf("%s: Rescan is still in the spine", s.name)
 		}
 	}
 }
@@ -139,17 +117,17 @@ func TestShellPagesAreHonestPlaceholders(t *testing.T) {
 	}
 }
 
-// design/tokens.css stays the source of values. app.css holds a copy, changed only so the
+// design/approved/daybook/styles/tokens.css stays the source of values. app.css holds a copy, changed only so the
 // dark values follow the system setting and can also be asked for outright: the system
 // media query skips a page whose root carries "light" (Settings' theme = "light"), and a
 // page with "dark" takes the same values the media query would.
 func TestShippedTokensAreTheDesigns(t *testing.T) {
 	t.Parallel()
-	design := read(t, "../../../../design/tokens.css")
+	design := read(t, "../../../../design/approved/daybook/styles/tokens.css")
 	light, rest, found := strings.Cut(design, ":root.dark {")
 	dark, after, closed := strings.Cut(rest, "\n}")
 	if !found || !closed {
-		t.Fatal("design/tokens.css has no :root.dark block")
+		t.Fatal("design/approved/daybook/styles/tokens.css has no :root.dark block")
 	}
 	want := light +
 		"@media (prefers-color-scheme: dark) {\n:root:not(.light) {" + dark + "\n}\n}\n" +
@@ -157,7 +135,21 @@ func TestShippedTokensAreTheDesigns(t *testing.T) {
 		after
 	_, shipped := tokens(t)
 	if shipped != want {
-		t.Errorf("app.css's tokens differ from design/tokens.css: copy the change there.\ngot:\n%s\nwant:\n%s", shipped, want)
+		t.Errorf("app.css's tokens differ from design/approved/daybook/styles/tokens.css: copy the change there.\ngot:\n%s\nwant:\n%s", shipped, want)
+	}
+}
+
+// The window paints its own background before a page loads. It must be the page's paper, or
+// opening Rolecall flashes another colour.
+func TestTheWindowOpensOnThePagesPaper(t *testing.T) {
+	t.Parallel()
+	paper := regexp.MustCompile(`--paper: (#[0-9a-f]{6});`).FindAllStringSubmatch(read(t, "../../../../design/approved/daybook/styles/tokens.css"), -1)
+	if len(paper) != 2 {
+		t.Fatalf("the tokens set --paper %d times, want once for light and once for dark", len(paper))
+	}
+	want := `nativeTheme.shouldUseDarkColors ? "` + paper[1][1] + `" : "` + paper[0][1] + `"`
+	if !strings.Contains(read(t, "../../../../desktop/main.js"), want) {
+		t.Errorf("desktop/main.js does not paint the window with the page's paper: want %s", want)
 	}
 }
 
@@ -195,7 +187,9 @@ func tokens(t *testing.T) (rules, inside string) {
 	if !found || !closed {
 		t.Fatal("app.css has no tokens markers")
 	}
-	return before + after, inside
+	// The old names stand for the new tokens until their screens are rebuilt.
+	legacy := regexp.MustCompile(`(?s)/\* legacy:begin \*/.*/\* legacy:end \*/`)
+	return before + legacy.ReplaceAllString(after, ""), inside
 }
 
 func read(t *testing.T, name string) string {
@@ -256,21 +250,6 @@ listeners["htmx:afterSwap"](answer);
 dialogBody.firstElementChild = null;
 listeners["htmx:afterSwap"](answer);
 console.log(said.join(" "));
-
-// More: Arrows, Home and End.
-const items = [element({}), element({}), element({})];
-const panel = { querySelectorAll: () => items };
-const moved = [];
-global.document.activeElement = items[0];
-for (const key of ["ArrowDown", "ArrowUp", "ArrowUp", "End", "Home", "a"]) {
-  let prevented = false;
-  listeners.keydown({ key, target: { closest: () => panel }, preventDefault: () => { prevented = true; } });
-  const now = items.findIndex((i) => i.focused > 0);
-  if (now >= 0) global.document.activeElement = items[now];
-  items.forEach((i) => { i.focused = 0; });
-  moved.push(prevented ? now : "-");
-}
-console.log(moved.join(" "));
 
 // Escape on a draft asks, Escape again keeps editing, and so on: it never drops it.
 const question = element({ hidden: true, querySelector: () => element({}) });
@@ -386,7 +365,6 @@ func TestShellScript(t *testing.T) {
 		"untouched true", "typed false", "draft false", "ticked false",
 		"details true",
 		"open close",
-		"1 0 2 2 0 -",
 		"held+asks held held+asks held",
 		"list 1",
 		"record 1",
@@ -427,7 +405,7 @@ func TestTheListTitleShrinksInANarrowWindow(t *testing.T) {
 	t.Parallel()
 	css := read(t, "../static/app.css")
 	base := strings.LastIndex(css, "\n.queue-title-block h1 {")
-	narrow := regexp.MustCompile(`@media \(max-width: 57rem\) \{\s*\.queue-title-block h1 \{\s*font-size: 1\.4rem;`).FindStringIndex(css)
+	narrow := regexp.MustCompile(`@media \(max-width: 64\.25rem\) \{\s*\.queue-title-block h1 \{\s*font-size: 1\.4rem;`).FindStringIndex(css)
 	if base < 0 || narrow == nil {
 		t.Fatal("app.css sets no list title, or no smaller one for a narrow window")
 	}

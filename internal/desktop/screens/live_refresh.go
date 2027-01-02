@@ -48,7 +48,7 @@ import (
 const (
 	changedEvent = "changed"
 	refreshEvent = "refresh"
-	// remindersEvent re-fetches the masthead's reminders alone.
+	// remindersEvent re-fetches the spine's reminders alone.
 	remindersEvent = "reminders"
 	// sinceParam is the version a page connects with.
 	sinceParam  = "since"

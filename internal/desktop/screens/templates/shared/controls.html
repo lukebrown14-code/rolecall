@@ -54,8 +54,8 @@
 </div>
 {{- end}}
 
-{{- /* choice-control (choiceControl): a short set of buttons that save at once. Settings and
-   the theme under More both use it. */}}
+{{- /* choice-control (choiceControl): a short set of buttons that save at once. Settings
+   uses it. */}}
 {{- define "choice-control"}}
 <form id="f-{{.ID}}" class="choices" role="group" aria-label="{{.Label}}" hx-post="{{.Action}}" hx-swap="none">
 {{- template "post-hidden" .}}

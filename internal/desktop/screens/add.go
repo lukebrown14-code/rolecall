@@ -16,8 +16,7 @@ import (
 
 // The Add dialog (W7): internal/tracker's Add fields, laid out as DESIGN.md shows, a URL fetch
 // through internal/tracker's Go fetcher, a Likely duplicate warning, and a create through
-// internal/store. It is drawn beside the queue's filter as the "queue-add" block
-// (templates/lists/filters.html) and opened from Stats too. The whole form is untrusted: every ad
+// internal/store. It is opened from the spine on every page and from Stats. The whole form is untrusted: every ad
 // and every typed value is escaped by html/template.
 
 const (

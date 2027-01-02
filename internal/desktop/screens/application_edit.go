@@ -467,7 +467,7 @@ func (a *app) saveEdit(w http.ResponseWriter, r *http.Request, t *template.Templ
 		state.error = "Not saved · " + a.problem(err)
 		if wrote {
 			a.changedNow(id)
-			state.error = "Not all of it was saved · " + a.problem(err) + " · Undo under More takes back what was."
+			state.error = "Not all of it was saved · " + a.problem(err) + " · Undo last change takes back what was."
 		}
 		draw(w, t, "edit-dialog", a.editViewOf(now, state))
 	default:

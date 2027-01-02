@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rolecall</title>
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/base.css">
+<link rel="stylesheet" href="styles/views.css">
+<script>
+  /* Apply the theme before first paint. */
+  (function () {
+    var t = new URLSearchParams(location.search).get('theme');
+    if (t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark');
+  })();
+</script>
+</head>
+<body>
+<a class="skip" href="#main" onclick="document.getElementById('main').focus();return false">Skip to content</a>
+<div class="app">
+  <nav class="spine" id="spine" aria-label="Main"></nav>
+  <main id="main" tabindex="-1">
+    <div class="boot" role="status"><p class="loading-title">Opening your Workspace</p></div>
+  </main>
+</div>
+<div id="live" class="sr" role="status" aria-live="polite"></div>
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+<script src="js/util.js"></script>
+<script src="js/data-extra.js"></script>
+<script src="js/store.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/app.js"></script>
+<script src="js/actions.js"></script>
+<script src="js/views/today.js"></script>
+<script src="js/views/leads.js"></script>
+<script src="js/views/register.js"></script>
+<script src="js/views/record.js"></script>
+<script src="js/views/compare.js"></script>
+<script src="js/views/review.js"></script>
+<script src="js/views/profile.js"></script>
+<script src="js/views/settings.js"></script>
+<script src="js/views/find.js"></script>
+<script src="js/views/system.js"></script>
+<script>
+  (function () {
+    var names = ['daily', 'new', 'light', 'heavy', 'messy'];
+    var name = new URLSearchParams(location.search).get('scenario');
+    if (names.indexOf(name) < 0) name = 'daily';
+    RC.scenarioName = name;
+    var s = document.createElement('script');
+    s.src = '../../../fixtures/redesign-demo/' + name + '.js';
+    s.onload = function () { RC.start(); };
+    s.onerror = function () {
+      document.getElementById('main').innerHTML = '<div class="empty" role="alert"><h1>Couldn’t read the demonstration data</h1><p>Keep this folder inside the repository, so <code>fixtures/redesign-demo/' + name + '.js</code> is three folders up. If you serve it, serve the repository root.</p></div>';
+    };
+    document.body.appendChild(s);
+  })();
+</script>
+</body>
+</html>

@@ -20,7 +20,7 @@ type undoTarget struct {
 }
 
 // undoHolder remembers the last undoable change for the whole server, so the Undo button
-// under More works from any tab (the Owner decided Undo is shared across tabs). It holds a
+// in the spine works from any tab (the Owner decided Undo is shared across tabs). It holds a
 // change's name and how to undo it, nothing about Settings, so a move (W5) uses it too. A
 // concurrent record is serialized; the newer change wins, and an older page's button is
 // refused rather than allowed to undo it.

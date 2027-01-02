@@ -198,11 +198,10 @@ type settingsForm struct {
 // hiddenField is a form value the Owner never sees.
 type hiddenField struct{ Name, Value string }
 
-// settingsAnswer is a POST's successful reply: the redrawn page when Settings is open, the
-// theme buttons under More when the theme changed, and the message.
+// settingsAnswer is a POST's successful reply: the redrawn page when Settings is open,
+// and the message.
 type settingsAnswer struct {
 	Page     *settingsPage
-	Theme    *choiceControl
 	Feedback feedback
 }
 
@@ -480,7 +479,7 @@ func (a *app) undo(t, settingsT *template.Template) http.HandlerFunc {
 		if restyled {
 			a.sendAppearance(w)
 		}
-		// The button under More goes once there is nothing left to undo.
+		// The button in the spine goes once there is nothing left to undo.
 		spent := func() {
 			if a.undoLog.current() == nil {
 				draw(w, t, "undo-clear", nil)
@@ -510,9 +509,6 @@ func (a *app) undo(t, settingsT *template.Template) http.HandlerFunc {
 			a.answerSettings(w, r, settingsT, view, fb)
 		} else {
 			draw(w, t, "feedback", fb)
-		}
-		if restyled {
-			draw(w, t, "theme-swap", a.themeChoice())
 		}
 		spent()
 	}

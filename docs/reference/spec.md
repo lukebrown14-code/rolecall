@@ -202,7 +202,7 @@ Your search, stored in the Workspace:
 
 This computer, stored in `config.toml` except for backups:
 
-- **Appearance:** `theme` (`system`, `light`, `dark`), also under More on every screen;
+- **Appearance:** `theme` (`system`, `light`, `dark`);
   `text_size` (`100` or `120`); `compact_rows` (Comfortable / Compact).
 - **Reminders:** `follow_up_days` (1–90, default 14) and the four alerts.
 - **Folders and editor:** Workspace path, Switch Workspace, Editor (warning when missing from

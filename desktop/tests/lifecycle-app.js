@@ -333,14 +333,14 @@ const commands = {
   submitAndClose: (window) => submitAndClose(window, track),
   uploadAndClose: (window) => submitAndClose(window, upload),
   // The Owner goes to another screen, or loads this one again.
-  leave: (window) => inPage(window, `void document.querySelector('.masthead-link[href$="/today"]').click()`),
+  leave: (window) => inPage(window, `void document.querySelector('.spine-link[href$="/today"]').click()`),
   reload: (window) => window.webContents.reload(),
   back: (window) => window.webContents.navigationHistory.goBack(),
   pageBack: (window) => inPage(window, "void history.back()"),
   // Closes the dialog, whose form then goes, and follows a link with the keyboard.
   async keyboard(window) {
     await inPage(window, `document.getElementById("dialog").close();
-      document.querySelector('.masthead-link[href$="/today"]').focus()`);
+      document.querySelector('.spine-link[href$="/today"]').focus()`);
     press(window, "Return");
   },
   // Live refresh, or the Owner, has put something else where the form was.

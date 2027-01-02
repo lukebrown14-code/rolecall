@@ -6,7 +6,7 @@ import (
 )
 
 // The Help page (DESIGN.md, "Secondary workspaces"; design/COVERAGE.md, "Help and
-// commands"), under More. It draws where things are, rolecall's own words and the marks the
+// commands"). It draws where things are, rolecall's own words and the marks the
 // Desktop app draws. It neither reads the Workspace nor writes anything.
 
 // helpPage is what the Help frame draws.
@@ -42,12 +42,11 @@ var helpWhere = []helpTerm{
 	{"Bulk actions", "Use Select to move visible records together."},
 	{"Schedule", "Open a date for that day’s schedule."},
 	{"Narrow windows", "Use the list link above an open record to return to the list."},
-	{"Settings", "Open More, then Settings. Each page name shows what it is set to now. Buttons and switches save at once; typed text shows Save when you edit it."},
-	{"AI guardrails", "Open More, then Settings, then AI guardrails. Set what happens to each kind of change your AI client tries: Block refuses it, Ask each time has the client ask you first, and is where each one starts, and Allow lets it go ahead. Allowing more asks you to press Accept the risk first. Set all changes the six together, and shows Mixed when they differ."},
-	{"Theme", "Open More and choose System, Light or Dark."},
+	{"Settings", "Open Settings. Each page name shows what it is set to now. Buttons and switches save at once; typed text shows Save when you edit it."},
+	{"AI guardrails", "Open Settings, then AI guardrails. Set what happens to each kind of change your AI client tries: Block refuses it, Ask each time has the client ask you first, and is where each one starts, and Allow lets it go ahead. Allowing more asks you to press Accept the risk first. Set all changes the six together, and shows Mixed when they differ."},
+	{"Theme", "Open Settings, then Appearance, and choose System, Light or Dark."},
 	{"Profile", "The facts your AI client writes from."},
-	{"More menu", "Use Up and Down to move between items, Home or End to jump, and Escape to close the menu."},
-	{"Undo", "After the confirmation fades, More still offers Undo last change."},
+	{"Undo", "After the confirmation fades, the menu on the left still offers Undo last change."},
 }
 
 // helpWords are rolecall's own words, as GLOSSARY.md defines them and the app uses them:
