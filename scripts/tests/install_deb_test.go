@@ -50,11 +50,73 @@ func TestInstallLinuxV1ChoosesSignedDeb(t *testing.T) {
 	}
 }
 
+func TestInstallLinuxV1ChoosesSignedArchPackage(t *testing.T) {
+	for _, tc := range []struct{ machine, arch string }{
+		{"x86_64", "amd64"},
+		{"aarch64", "arm64"},
+	} {
+		t.Run(tc.arch, func(t *testing.T) {
+			e := newInstallEnv(t, "Linux", tc.machine)
+			e.linuxRelease("arch", "rolling")
+			name := "rolecall_linux_" + tc.arch + ".pkg.tar.zst"
+			e.publish(name, []byte("fake package"))
+			e.publish("checksums.txt.sigstore.json", []byte("{}"))
+			e.stub("cosign", "exit 0")
+			e.stub("pacman", "exit 99")
+			e.stub("sudo", `test "$1:$2:$3" = pacman:-U:--needed &&
+				test "${4##*/}" = `+name+` && test "$(cat "$4")" = "fake package" &&
+				touch "$HOME/pacman-called"`)
+			out, err := e.run("ROLECALL_VERSION=v1.0.0")
+			if err != nil || !exists(filepath.Join(e.home, "pacman-called")) ||
+				!strings.Contains(out, "administrator password") {
+				t.Fatalf("want a package install through sudo, got %v\n%s", err, out)
+			}
+			if exists(filepath.Join(e.home, ".local")) {
+				t.Fatal("package install wrote to the old install prefix")
+			}
+		})
+	}
+}
+
+func TestInstallUnversionedArchMirror(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.linuxRelease("arch", "rolling")
+	e.tarball("rolecall_linux_amd64.tar.gz")
+	e.publish("rolecall_linux_amd64.pkg.tar.zst", []byte("fake package"))
+	e.publish("checksums.txt.sigstore.json", []byte("{}"))
+	e.stub("cosign", "exit 0")
+	e.stub("pacman", "exit 99")
+	e.stub("sudo", `test "$1:$2:$3" = pacman:-U:--needed &&
+		test "${4##*/}" = rolecall_linux_amd64.pkg.tar.zst && touch "$HOME/pacman-called"`)
+	out, err := e.run("ROLECALL_VERSION=")
+	if err != nil || !exists(filepath.Join(e.home, "pacman-called")) ||
+		exists(filepath.Join(e.home, ".local", "bin", "rolecall")) {
+		t.Fatalf("want unversioned mirror to install the Arch package: %v\n%s", err, out)
+	}
+}
+
+func TestInstallUnversionedDebianMirrorWithoutDebDoesNotUseArchPackage(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.linuxRelease("debian", "13")
+	e.tarball("rolecall_linux_amd64.tar.gz")
+	e.publish("rolecall_linux_amd64.pkg.tar.zst", []byte("Arch package"))
+	e.publish("checksums.txt.sigstore.json", []byte("{}"))
+	e.stub("cosign", "exit 0")
+	e.stub("sudo", `touch "$HOME/sudo-called"; exit 99`)
+	out, err := e.run("ROLECALL_VERSION=")
+	if err == nil || !strings.Contains(out, "desktop window has no package") ||
+		exists(filepath.Join(e.home, "sudo-called")) ||
+		exists(filepath.Join(e.home, ".local", "bin", "rolecall")) {
+		t.Fatalf("want the installer to refuse an Arch-only package on Debian: %v\n%s", err, out)
+	}
+}
+
 func TestInstallLinuxV1WithoutPackageLeavesInstallAlone(t *testing.T) {
 	for _, tc := range []struct{ id, version string }{
 		{"fedora", "43"},
 		{"ubuntu", "22.04"},
 		{"ubuntu", "24.04"}, // Supported distro, but no package in the release.
+		{"arch", "rolling"}, // Supported distro, but no package in the release.
 	} {
 		t.Run(tc.id+tc.version, func(t *testing.T) {
 			e := newInstallEnv(t, "Linux", "x86_64")

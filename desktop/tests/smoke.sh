@@ -1,5 +1,5 @@
 #!/bin/sh
-# Linux smoke test of the Desktop app in Electron: its screens, then every way a run can end. Run from any directory with Node, Go, Xvfb and Electron's system libraries.
+# Linux smoke test of the Desktop app in Electron: its screens, then every way a run can end. Run from any directory with Node, Go, Xvfb and Electron's system libraries. Set ROLECALL_TEST_ELECTRON to check a packaged Electron executable.
 set -eu
 cd "$(dirname "$0")/../.."
 
@@ -18,6 +18,10 @@ electron="$scratch/app/node_modules/electron"
 electron_config_cache="${ELECTRON_CACHE:-$scratch/electron-cache}" node "$electron/install.js"
 node "$scratch/app/fuses.mjs" "$electron/dist/electron"
 node "$scratch/app/tests/fuses.mjs" "$electron/dist/electron"
+electron_bin=${ROLECALL_TEST_ELECTRON:-"$electron/dist/electron"}
+if [ -n "${ROLECALL_TEST_ELECTRON:-}" ]; then
+  node "$scratch/app/tests/fuses.mjs" "$electron_bin"
+fi
 node --test "$scratch/app/tests/menu.test.js"
 CGO_ENABLED=0 go build -tags nogui -o "$electron/dist/rolecall" ./cmd/rolecall
 CGO_ENABLED=0 go build -tags nogui -ldflags '-X main.version=v9.9.9' \
@@ -49,9 +53,9 @@ mkfifo "$scratch/network"
 node "$scratch/app/tests/network.mjs" "$ROLECALL_TEST_ORIGINS" < "$scratch/network" &
 reader=$!
 timeout 90s xvfb-run -a -s '-screen 0 1440x1000x24' \
-  "$electron/dist/electron" "$@" --log-net-log="$scratch/network" "$scratch/app/tests/smoke.js"
+  "$electron_bin" "$@" --log-net-log="$scratch/network" "$scratch/app/tests/smoke.js"
 wait "$reader"
 timeout 90s xvfb-run -a -s '-screen 0 1440x1000x24' \
-  "$electron/dist/electron" "$@" "$scratch/app/tests/refusal.js"
+  "$electron_bin" "$@" "$scratch/app/tests/refusal.js"
 timeout 420s xvfb-run -a -s '-screen 0 1440x1000x24' \
   node "$scratch/app/tests/lifecycle.js"

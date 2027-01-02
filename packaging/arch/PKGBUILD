@@ -1,51 +1,91 @@
 # Maintainer: Rolecall Maintainers <https://github.com/lukebrown14-code/rolecall>
 pkgname=rolecall
-pkgver=0.8.0
+pkgver=1.0.0
 pkgrel=1
 pkgdesc='Track job applications, deadlines, and follow-ups locally'
-arch=('aarch64' 'x86_64')
+arch=('x86_64' 'aarch64')
 url='https://github.com/lukebrown14-code/rolecall'
 license=('MIT')
-depends=('gtk4' 'webkitgtk-6.0')
-makedepends=('go' 'pkgconf')
+# Electron is downloaded from the locked npm package and bundled, as in the Debian package.
+makedepends=('go' 'nodejs' 'npm')
+depends=('alsa-lib' 'cups' 'gtk3' 'libxcomposite' 'libxdamage' 'libxrandr' 'mesa' 'nss' 'xdg-utils')
 optdepends=(
   'pandoc: build resumes and cover letters to PDF'
   'typst: render PDF templates'
   'poppler: ATS PDF text check'
 )
 options=('!lto')
-source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+source=()
+sha256sums=()
+if [[ -n ${ROLECALL_SOURCE_DIR:-} ]]; then
+  # Lets CI and local maintainers package the checked-out source without a release tag.
+  _source_dir=$ROLECALL_SOURCE_DIR
+else
+  source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+  sha256sums=('SKIP')
+  _source_dir="$srcdir/$pkgname-$pkgver"
+fi
+
+_electron_arch() {
+  case "$CARCH" in
+    x86_64) printf '%s' x64 ;;
+    aarch64) printf '%s' arm64 ;;
+  esac
+}
+
+_go_arch() {
+  case "$CARCH" in
+    x86_64) printf '%s' amd64 ;;
+    aarch64) printf '%s' arm64 ;;
+  esac
+}
 
 build() {
-  cd "$srcdir/$pkgname-$pkgver"
-  export CGO_ENABLED=1
-  export CGO_CPPFLAGS="${CPPFLAGS}"
-  export CGO_CFLAGS="${CFLAGS}"
-  export CGO_CXXFLAGS="${CXXFLAGS}"
-  export CGO_LDFLAGS="${LDFLAGS}"
-  export GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw"
-  go build \
-    -ldflags "-linkmode=external -X main.version=${pkgver}" \
-    -o "$pkgname" \
-    ./cmd/rolecall
+  cd "$_source_dir"
+
+  # Use the locked Electron release. Install its binary for this native package architecture.
+  mkdir -p "$srcdir/npm/tests"
+  cp desktop/package.json desktop/package-lock.json desktop/fuses.mjs "$srcdir/npm/"
+  cp desktop/tests/fuses.mjs "$srcdir/npm/tests/"
+  npm ci --ignore-scripts --prefix "$srcdir/npm" --no-audit --no-fund
+  electron="$srcdir/npm/node_modules/electron"
+  ELECTRON_INSTALL_PLATFORM=linux ELECTRON_INSTALL_ARCH="$(_electron_arch)" \
+    node "$electron/install.js"
+
+  _install="$srcdir/rolecall-install"
+  mkdir -p "$_install/resources/app"
+  cp -R "$electron/dist/." "$_install/"
+  mv "$_install/electron" "$_install/rolecall-desktop"
+  rm "$_install/chrome-sandbox" "$_install/resources/default_app.asar"
+  node "$srcdir/npm/fuses.mjs" "$_install/rolecall-desktop"
+  node "$srcdir/npm/tests/fuses.mjs" "$_install/rolecall-desktop"
+
+  node -e 'const fs = require("node:fs"); const [src, dest, version] = process.argv.slice(1);
+const { name, main } = JSON.parse(fs.readFileSync(src));
+fs.writeFileSync(dest, JSON.stringify({ name, main, version, desktopName: "dev.rolecall.Rolecall.desktop" }) + "\n");' \
+    desktop/package.json "$_install/resources/app/package.json" "$pkgver"
+  cp desktop/main.js desktop/menu.js "$_install/resources/app/"
+
+  CGO_ENABLED=0 GOOS=linux GOARCH="$(_go_arch)" go build -trimpath -tags nogui \
+    -ldflags "-s -w -X main.version=v$pkgver" -o "$_install/rolecall" ./cmd/rolecall
+  scripts/stage-plugin.sh "$_install"
 }
 
 package() {
-  cd "$srcdir/$pkgname-$pkgver"
+  cd "$_source_dir"
 
-  # Place binary and bundled Plugin side by side under /usr/share/rolecall and symlink
-  # from /usr/bin/rolecall so `rolecall mcp` discovers the Plugin with no configuration.
-  install -Dm755 "$pkgname" "$pkgdir/usr/share/$pkgname/$pkgname"
+  install -dm755 "$pkgdir/usr/lib/rolecall"
+  cp -R "$srcdir/rolecall-install/." "$pkgdir/usr/lib/rolecall/"
   install -dm755 "$pkgdir/usr/bin"
-  ln -s "../share/$pkgname/$pkgname" "$pkgdir/usr/bin/$pkgname"
-
-  ./scripts/stage-plugin.sh "$pkgdir/usr/share/$pkgname"
+  ln -s ../lib/rolecall/rolecall "$pkgdir/usr/bin/rolecall"
 
   install -Dm644 packaging/linux/dev.rolecall.Rolecall.desktop \
     "$pkgdir/usr/share/applications/dev.rolecall.Rolecall.desktop"
+  sed -i 's|^Exec=.*|Exec=/usr/lib/rolecall/rolecall-desktop|' \
+    "$pkgdir/usr/share/applications/dev.rolecall.Rolecall.desktop"
   install -Dm644 packaging/linux/dev.rolecall.Rolecall.svg \
     "$pkgdir/usr/share/icons/hicolor/scalable/apps/dev.rolecall.Rolecall.svg"
-  install -Dm644 LICENSE \
-    "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$srcdir/rolecall-install/LICENSES.chromium.html" \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSES.chromium.html"
 }
