@@ -15,7 +15,8 @@
 # Verification: the archive's SHA-256 is checked against the release's checksums.txt. If cosign
 # is installed, the keyless signature on checksums.txt (checksums.txt.sigstore.json) is verified
 # too and a bad signature stops the install; without cosign the script says it checked the
-# checksum only. System packages always require cosign and a verified signature.
+# checksum only. System packages always require a verified signature: without cosign, the script
+# downloads a fixed version of it for that run.
 #
 # macOS desktop installs Rolecall.app from the Universal .dmg instead (see below), and:
 #   ROLECALL_APP_DIR  where to put Rolecall.app (default: /Applications if writable, else ~/Applications)
@@ -240,8 +241,10 @@ finish_install() {
 # is intact but not who built it. The release also publishes a keyless cosign signature for
 # checksums.txt, made by this repository's release workflow. Check it when cosign is installed,
 # refuse the install if it does not verify, and say plainly which level of check happened.
+# $1 is the copy from fetch_cosign, if there is one.
 verify_signature() {
-  if ! command -v cosign >/dev/null 2>&1; then
+  cosign="${1:-cosign}"
+  if ! command -v "$cosign" >/dev/null 2>&1; then
     echo "cosign is not installed, so only the SHA-256 checksum from the release was checked."
     echo "  That shows the download is intact, not that this project's release workflow built it."
     echo "  Install cosign to verify the signature, or check an archive with: gh attestation verify FILE --repo $repo"
@@ -258,11 +261,20 @@ verify_signature() {
   else
     set -- --certificate-identity "https://github.com/$repo/.github/workflows/release.yml@refs/tags/$version"
   fi
-  if ! sigout=$(cosign verify-blob "$tmp/checksums.txt" \
-    --bundle "$tmp/checksums.txt.sigstore.json" "$@" \
-    --certificate-oidc-issuer https://token.actions.githubusercontent.com 2>&1); then
+  if ! sigout=$(
+    # Cosign gets Sigstore's keys from the internet, and keeps them in the home folder. The fetched
+    # copy keeps them in $tmp, and ignores settings, such as another set of keys, meant for another copy.
+    if [ "$cosign" != cosign ]; then
+      export HOME="$tmp"
+      unset $(export -p | sed -n 's/^export \([A-Z0-9_]*\)=.*/\1/p' | grep -e '^COSIGN_' -e '^SIGSTORE_' -e '^TUF_')
+    fi
+    "$cosign" verify-blob "$tmp/checksums.txt" \
+      --bundle "$tmp/checksums.txt.sigstore.json" "$@" \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com 2>&1
+  ); then
     echo "$sigout" >&2
-    fail "the signature on checksums.txt did not verify; nothing was installed"
+    fail "the signature on checksums.txt did not verify; nothing was installed.
+If Cosign could not connect, check your internet connection and run this again."
   fi
   echo "Verified the release signature on checksums.txt with cosign."
 }
@@ -348,15 +360,55 @@ To install the build without a window, set ROLECALL_VARIANT=nogui and run this s
 To stay on 0.x, keep your current install or set ROLECALL_VERSION to a 0.x release tag."
 }
 
+# Ubuntu 24.04 has no Cosign package. Fetch one version for this run only, as the Owner; cleanup
+# deletes it. Of Cosign's release files, the Alpine package is the smallest that tar alone can unpack.
+# Nothing may run before its checksum is right. CONTRIBUTING.md says how to change the version.
+fetch_cosign() {
+  cosign_version=3.1.7
+  case "$arch" in
+    amd64)
+      cosign_file="cosign_${cosign_version}_x86_64.apk"
+      cosign_sum=d4c94d42d15f94d8bcc889c787a5c4c13e378d784100d74f429cd2a4305995be
+      cosign_size="64 MB"
+      ;;
+    arm64)
+      cosign_file="cosign_${cosign_version}_aarch64.apk"
+      cosign_sum=ac18fd9aa100ee29a8196607bd59299f84bb8e1661f5296b9be2c87baea9c3e0
+      cosign_size="58 MB"
+      ;;
+  esac
+  [ "$(id -u)" != 0 ] || fail "Cosign is not installed, and this command does not download and run it as administrator.
+Nothing was installed. Run this command as yourself, without sudo. It asks for your password when it needs it."
+  trap 'exit 129' HUP # closing the terminal must not leave it behind
+  echo "Cosign is not installed. It checks that this project made the download, so this command"
+  echo "  downloads Cosign v$cosign_version (about $cosign_size) from its GitHub release, uses it once and deletes it."
+  download "https://github.com/sigstore/cosign/releases/download/v$cosign_version/$cosign_file" "$tmp/$cosign_file" ||
+    fail "could not download Cosign, so nothing was installed.
+Check your internet connection, and that ${tmp%/*} has 400 MB of free space. Then run this again."
+  [ "$(sha256 "$tmp/$cosign_file")" = "$cosign_sum" ] ||
+    fail "the downloaded Cosign is not the file this script expects, so it did not run and nothing was installed. Run this again."
+  tar --warning=no-unknown-keyword -xzf "$tmp/$cosign_file" -C "$tmp" "usr/bin/cosign-linux-$arch" ||
+    fail "could not unpack Cosign, so nothing was installed.
+Check that ${tmp%/*} has 400 MB of free space. Then run this again."
+  rm -f "$tmp/$cosign_file"
+  fetched_cosign="$tmp/usr/bin/cosign-linux-$arch"
+  if ! out=$("$fetched_cosign" version 2>&1); then
+    echo "$out" >&2
+    fail "Cosign cannot run from ${tmp%/*}, so nothing was installed. That folder may not allow programs.
+Run this first, then run this command again in the same terminal:
+  export TMPDIR=\"\$HOME\""
+  fi
+}
+
 verify_linux_package() {
   expected=$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/checksums.txt")
   [ -n "$expected" ] || no_linux_desktop_package
-  command -v cosign >/dev/null 2>&1 || fail "The system package installer requires cosign to verify the release before sudo.
-Install Cosign from https://docs.sigstore.dev/cosign/system_config/installation/ and run this script again."
+  fetched_cosign=
+  command -v cosign >/dev/null 2>&1 || fetch_cosign
   echo "Downloading $archive ($version)..."
   download "$base/$archive" "$tmp/$archive" || fail "could not download $base/$archive"
   [ "$(sha256 "$tmp/$archive")" = "$expected" ] || fail "checksum mismatch for $archive"
-  verify_signature || fail "installing a system package requires cosign and a verified release signature"
+  verify_signature "$fetched_cosign" || fail "installing a system package requires cosign and a verified release signature"
 }
 
 # In curl | sh, stdin is the script. Give the package manager the terminal

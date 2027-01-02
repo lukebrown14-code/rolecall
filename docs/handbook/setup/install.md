@@ -6,7 +6,7 @@ Rolecall 1.0 runs on Linux (`amd64` and `arm64`). **Macs stay on Rolecall 0.x un
 
 Arch Linux and Arch Linux ARM users can [build from a checkout](#linux) until the first signed Arch packages are published.
 
-For the Rolecall 1.0 desktop on Ubuntu 24.04 or later, Debian 13, Arch Linux, or Arch Linux ARM, [install Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) first. Run `cosign version` to check that it’s on your `PATH`. The installer verifies the signed checksums and system package before asking for administrator access.
+On Ubuntu 24.04 or later, Debian 13, Arch Linux and Arch Linux ARM, the Rolecall 1.0 desktop is a system package. Before the installer asks for your administrator password, it checks with [Cosign](https://docs.sigstore.dev/quickstart/quickstart-cosign/) that this project made the package. If you don't have Cosign, the installer downloads it (about 60 MB), uses it once and deletes it. See [what it checks](#verify-a-download).
 
 Run the installer on Linux or macOS.
 
@@ -64,7 +64,15 @@ brew install pandoc typst poppler   # macOS (or install via your Linux package m
 
 ## Verify a download
 
-`install.sh` verifies every archive against `checksums.txt` and checks its keyless `cosign` signature when `cosign` is installed. For `.deb` installs, the script stops if Cosign or the signature is missing. Releases from `v0.8.0` onward ship `checksums.txt.sigstore.json`, build provenance attestations, and `<archive>.sbom.json`.
+`install.sh` verifies every archive against `checksums.txt` and checks its keyless `cosign` signature when `cosign` is installed. Releases from `v0.8.0` onward ship `checksums.txt.sigstore.json`, build provenance attestations, and `<archive>.sbom.json`.
+
+A Linux system package always needs the signature. If Cosign is missing, the script downloads one fixed version from Cosign's own GitHub release, and runs it only if its SHA-256 matches the one in the script. It runs as you, never as administrator, and is deleted afterwards, also when something fails. Nothing is installed if:
+
+- the download fails or does not match. Check your internet connection, and that your temporary folder (`/tmp`) has 400 MB of free space.
+- your temporary folder does not allow programs. Run `export TMPDIR="$HOME"`, then run the same command again in that terminal.
+- you run the script itself with `sudo`. Run it as yourself.
+
+If your network blocks GitHub or Sigstore, the check cannot pass. With a mirror, [install Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) yourself; it still needs `tuf-repo-cdn.sigstore.dev` for Sigstore's keys.
 
 Verify build provenance with the GitHub CLI:
 
