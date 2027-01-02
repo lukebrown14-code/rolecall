@@ -55,7 +55,50 @@ Electron executable. Unload it on removal. Keep the system restriction and Chrom
 sandbox enabled. Verify renderer isolation on Ubuntu 24.04 using the
 [package test and namespace checks](../research/electron-ubuntu-24-04.md#linux-packaging).
 
-## Linux tester packages
+## Arch package
+
+The Arch package bundles the Electron version pinned in `desktop/package-lock.json`. Build the
+checked-out source as a regular user with Node.js and npm installed. From the repository root, run
+
+```sh
+cd packaging/arch
+ROLECALL_SOURCE_DIR="$(git rev-parse --show-toplevel)" makepkg -si
+```
+
+Without `ROLECALL_SOURCE_DIR`, `makepkg` downloads the tag named by `pkgver`. That only works
+after the tag is published.
+
+Pacman installs Electron's runtime libraries, including GTK 3 and `libcups`.
+Rolecall uses `xdg-utils` to open documents and links. It does not require a print server.
+
+Keep Electron's Chromium sandbox enabled. The package removes the setuid sandbox helper, so
+Chromium uses the Linux user namespace sandbox. Use a disposable Arch VM with Node.js, npm, Python,
+`xorg-server-xvfb` and `xorg-xauth`. Containers may restrict user namespaces or access to
+`/proc`, which the sandbox test needs. Install the locked fuse checker from the repository root as a regular user with
+`npm ci --prefix desktop --ignore-scripts`. Then run
+`desktop/tests/installed-arch.sh OLD.pkg.tar.zst NEW.pkg.tar.zst` as root. It checks package
+install, upgrade, removal, Electron fuse settings, and renderer isolation under Xvfb using the
+installed Electron binary. The test uses a copied fictional Workspace and checks that its files,
+backup, settings, and old home-folder install stay unchanged. The test also checks the
+runtime dependencies in each package's metadata.
+
+## Manual Arch builds
+
+From a pushed branch with the Arch jobs, run
+
+```sh
+gh workflow run go.yml --ref v1 -f arch_packages=true
+```
+
+For a pull request, replace `v1` with its branch name. The two Arch jobs run only
+when requested. They use native GitHub runners and separate Arch filesystems to
+build two preview versions, test the upgrade and upload the newer package.
+Download `tester-rolecall-arch-amd64` for x86_64 or `tester-rolecall-arch-arm64`
+for aarch64. Use fictional data or a copy of your Workspace. In the extracted
+folder, run `sha256sum -c checksums.txt`. These previews are for testing only.
+The host kernel is Ubuntu's, so repeat the desktop checks on real Arch hardware.
+
+## Debian and Ubuntu tester packages
 
 Download the `tester-rolecall-linux-amd64` or `tester-rolecall-linux-arm64` artifact
 from a passing CI run. **Use fictional data or a copy of your Workspace.** Check

@@ -48,7 +48,9 @@ The app and an AI client can run at the same time. Each locks the Workspace whil
 
 Rolecall 1.0 runs on Linux. **Macs stay on 0.x until v1.1**: the same command installs the newest 0.x release there, with its security and data fixes. On Windows, use WSL.
 
-For the Rolecall 1.0 desktop on Ubuntu 24.04 or later and Debian 13, [install Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) first. Run `cosign version` to check that it’s on your `PATH`. The installer verifies the signed checksums and the `.deb` file before asking for administrator access.
+Arch Linux and Arch Linux ARM users can [build from a checkout](docs/handbook/setup/install.md#linux) until the first signed Arch packages are published.
+
+For the Rolecall 1.0 desktop on Ubuntu 24.04 or later, Debian 13, Arch Linux, or Arch Linux ARM, [install Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) first. Run `cosign version` to check that it’s on your `PATH`. The installer verifies the signed checksums and system package before asking for administrator access.
 
 **Linux or macOS:**
 
@@ -68,7 +70,7 @@ For the older 0.x Linux desktop, install GTK4 and WebKitGTK 6.0.
 
 **To build PDFs**, also install `pandoc` and `typst` (and optionally `poppler`). On macOS: `brew install pandoc typst poppler`.
 
-Other options are in [docs/handbook/setup/install.md](docs/handbook/setup/install.md): the `.dmg`, release tarballs, an Arch `PKGBUILD`, building from source, a headless (`nogui`) build, and checking a download's signature.
+Other options are in [docs/handbook/setup/install.md](docs/handbook/setup/install.md): the `.dmg`, release tarballs, building the Arch `PKGBUILD` from source, a headless (`nogui`) build, and checking a download's signature.
 
 ## Quick start
 

@@ -4,7 +4,9 @@ Rolecall 1.0 runs on Linux (`amd64` and `arm64`). **Macs stay on Rolecall 0.x un
 
 ## Quick install
 
-For the Rolecall 1.0 desktop on Ubuntu 24.04 or later and Debian 13, [install Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) first. Run `cosign version` to check that it’s on your `PATH`. The installer verifies the signed checksums and the `.deb` file before asking for administrator access.
+Arch Linux and Arch Linux ARM users can [build from a checkout](#linux) until the first signed Arch packages are published.
+
+For the Rolecall 1.0 desktop on Ubuntu 24.04 or later, Debian 13, Arch Linux, or Arch Linux ARM, [install Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) first. Run `cosign version` to check that it’s on your `PATH`. The installer verifies the signed checksums and system package before asking for administrator access.
 
 Run the installer on Linux or macOS.
 
@@ -12,13 +14,13 @@ Run the installer on Linux or macOS.
 curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh
 ```
 
-Confirm the install with `rolecall --version` and `rolecall doctor`. Run the same command to update. On Ubuntu and Debian, APT installs the 1.0 desktop system-wide. Use `/usr/bin/rolecall --version` if an older copy appears first on your `PATH`. Never store a Workspace inside `Rolecall.app` or `~/.local/share/rolecall`; the installer aborts rather than overwriting user data there.
+Confirm the install with `rolecall --version` and `rolecall doctor`. Run the same command to update. APT installs the Ubuntu and Debian desktop packages; pacman installs the Arch package. Use `/usr/bin/rolecall --version` if an older copy appears first on your `PATH`. Never store a Workspace inside `Rolecall.app` or `~/.local/share/rolecall`; the installer aborts rather than overwriting user data there.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `ROLECALL_VARIANT` | `desktop` | Set `nogui` for the pure-Go headless binary (no GTK or WebKit dependency) |
+| `ROLECALL_VARIANT` | `desktop` | Set `nogui` for the pure-Go headless binary |
 | `ROLECALL_VERSION` | latest release; on macOS, the newest with a Mac download | Pin an exact release tag, such as `v0.11.2` |
-| `ROLECALL_PREFIX` | `~/.local` | Install prefix for archives. The system `.deb` ignores this setting. |
+| `ROLECALL_PREFIX` | `~/.local` | Install prefix for archives. System packages ignore this setting. |
 | `ROLECALL_APP_DIR` | `/Applications` (or `~/Applications`) | Target folder for `Rolecall.app` on macOS desktop installs |
 
 ## macOS
@@ -37,11 +39,11 @@ Releases carry ad-hoc signatures rather than Apple notarization. Installing with
 
 ## Linux
 
-The 1.0 desktop package installs its runtime libraries through APT. For 0.x, install GTK4 and WebKitGTK 6.0 before running the desktop binary. Pass `ROLECALL_VARIANT=nogui` on headless servers and bare WSL.
+The 1.0 desktop packages install Electron and its runtime libraries. For 0.x, install GTK4 and WebKitGTK 6.0 before running the desktop binary. Pass `ROLECALL_VARIANT=nogui` on headless servers and bare WSL.
 
 | Distribution | Runtime command |
 | --- | --- |
-| Arch Linux (`x86_64`, `aarch64`) | `sudo pacman -S gtk4 webkitgtk-6.0` |
+| Arch Linux (`x86_64`, `aarch64`) | The 1.0 package includes Electron and installs its runtime libraries. For 0.x, run `sudo pacman -S gtk4 webkitgtk-6.0`. |
 | Ubuntu 24.04+ / Debian 13+ | `sudo apt install libgtk-4-1 libwebkitgtk-6.0-4` |
 | Fedora | `sudo dnf install gtk4 webkitgtk6.0` |
 
@@ -49,7 +51,7 @@ On 0.x Linux machines with 8 GiB of RAM or less, Rolecall defaults to software r
 
 - **Headless install:** `curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | ROLECALL_VARIANT=nogui sh`
 - **0.x release tarballs:** [GitHub Releases][releases] provides `rolecall_linux_<arch>.tar.gz` (desktop + MCP + `.desktop` entry + SVG icon) and `rolecall_nogui_linux_<arch>.tar.gz` (headless MCP + [browser mode](browser-mode.md)). Keep `rolecall` beside `plugin/` when extracting manually.
-- **Arch Linux `PKGBUILD`:** Run `cd packaging/arch && makepkg -si` from a clone ([packaging/arch/PKGBUILD](../../../packaging/arch/PKGBUILD)); check `pkgver` first if you want a newer tag than the pinned release.
+- **Build the Arch package from source:** From the repository root, run `cd packaging/arch && ROLECALL_SOURCE_DIR="$(git rev-parse --show-toplevel)" makepkg -si` as a regular user ([packaging/arch/PKGBUILD](../../../packaging/arch/PKGBUILD)). The package builds Rolecall and bundles the locked Electron runtime.
 
 ## PDF build tools
 
