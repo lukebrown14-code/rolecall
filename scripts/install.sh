@@ -12,7 +12,7 @@
 # Verification: the archive's SHA-256 is checked against the release's checksums.txt. If cosign
 # is installed, the keyless signature on checksums.txt (checksums.txt.sigstore.json) is verified
 # too and a bad signature stops the install; without cosign the script says it checked the
-# checksum only. Debian packages always require cosign and a verified signature.
+# checksum only. System packages always require cosign and a verified signature.
 #
 # macOS desktop installs Rolecall.app from the Universal .dmg instead (see below), and:
 #   ROLECALL_APP_DIR  where to put Rolecall.app (default: /Applications if writable, else ~/Applications)
@@ -20,7 +20,8 @@
 # Layout: $PREFIX/share/rolecall holds the executable and plugin/ side by side, and
 # $PREFIX/bin/rolecall links to it, so rolecall finds the Plugin without configuration.
 # On Linux, V1 desktop installs a system package via sudo and requires a verified
-# release signature. The 0.x desktop tarballs install the .desktop launcher entry under
+# release signature. Ubuntu and Debian use the .deb; Arch uses its pacman package.
+# The 0.x desktop tarballs install the .desktop launcher entry under
 # $PREFIX/share/applications/ and the SVG icon under $PREFIX/share/icons/hicolor/scalable/apps/.
 # On macOS, the desktop variant copies Rolecall.app into the app directory and links
 # $PREFIX/bin/rolecall to Rolecall.app/Contents/MacOS/rolecall, which finds the Plugin in
@@ -322,31 +323,38 @@ supports_linux_deb() {
     }'
 }
 
+supports_linux_arch() {
+  cat /etc/os-release | awk -F= '
+    $1 == "ID" { gsub(/"/, "", $2); id = $2 }
+    END { exit !(id == "arch" || id == "archarm") }'
+}
+
 no_linux_desktop_package() {
   fail "the desktop window has no package for this Linux system and release yet.
 To install the build without a window, set ROLECALL_VARIANT=nogui and run this script again.
 To stay on 0.x, keep your current install or set ROLECALL_VERSION to a 0.x release tag."
 }
 
-install_linux_deb() {
+verify_linux_package() {
   expected=$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/checksums.txt")
   [ -n "$expected" ] || no_linux_desktop_package
-  command -v cosign >/dev/null 2>&1 || fail "The .deb installer requires cosign to verify the release before sudo.
+  command -v cosign >/dev/null 2>&1 || fail "The system package installer requires cosign to verify the release before sudo.
 Install Cosign from https://docs.sigstore.dev/cosign/system_config/installation/ and run this script again."
   echo "Downloading $archive ($version)..."
   download "$base/$archive" "$tmp/$archive" || fail "could not download $base/$archive"
   [ "$(sha256 "$tmp/$archive")" = "$expected" ] || fail "checksum mismatch for $archive"
   verify_signature || fail "installing a system package requires cosign and a verified release signature"
-  command -v apt-get >/dev/null 2>&1 || fail "apt-get is required to install this package"
-  echo "Installing the Rolecall system package. sudo may ask for your administrator password."
-  # In curl | sh, stdin is the script. Give sudo and apt the terminal
-  # for their prompts when there is one.
+}
+
+install_with_sudo() {
   if ( : </dev/tty ) 2>/dev/null; then
-    sudo apt-get install "$tmp/$archive" </dev/tty || fail "could not install the Rolecall system package"
+    sudo "$@" </dev/tty || fail "could not install the Rolecall system package"
   else
-    sudo apt-get install "$tmp/$archive" || fail "could not install the Rolecall system package"
+    sudo "$@" || fail "could not install the Rolecall system package"
   fi
-  echo "Installed Rolecall. Run /usr/bin/rolecall to open it."
+}
+
+warn_legacy_linux_install() {
   legacy_entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/$app_id.desktop"
   if [ -f "$legacy_entry" ]; then
     echo "The older launcher at $legacy_entry may hide /usr/share/applications/$app_id.desktop."
@@ -360,6 +368,26 @@ Install Cosign from https://docs.sigstore.dev/cosign/system_config/installation/
       { [ -x "$HOME/.local/bin/rolecall" ] || [ -L "$HOME/.local/bin/rolecall" ]; }; then
     echo "The older command at $HOME/.local/bin/rolecall can take precedence on PATH. Use /usr/bin/rolecall in your terminal and AI client."
   fi
+}
+
+install_linux_deb() {
+  verify_linux_package
+  command -v apt-get >/dev/null 2>&1 || fail "apt-get is required to install this package"
+  echo "Installing the Rolecall system package. sudo may ask for your administrator password."
+  # In curl | sh, stdin is the script. Give the package manager the terminal
+  # for its prompts when there is one.
+  install_with_sudo apt-get install "$tmp/$archive"
+  echo "Installed Rolecall. Run /usr/bin/rolecall to open it."
+  warn_legacy_linux_install
+}
+
+install_linux_arch() {
+  verify_linux_package
+  command -v pacman >/dev/null 2>&1 || fail "pacman is required to install this package"
+  echo "Installing the Rolecall system package. sudo may ask for your administrator password."
+  install_with_sudo pacman -U --needed "$tmp/$archive"
+  echo "Installed Rolecall. Run /usr/bin/rolecall to open it."
+  warn_legacy_linux_install
 }
 
 main() {
@@ -420,14 +448,25 @@ main() {
       latest)
         # An unversioned mirror may still contain only 0.x tarballs.
         download "$base/checksums.txt" "$tmp/checksums.txt" || fail "could not download checksums.txt"
-        if awk '$2 ~ /^rolecall_linux_(amd64|arm64)\.deb$/ { found=1 } END { exit !found }' "$tmp/checksums.txt"; then
-          [ -n "$arch" ] && supports_linux_deb || no_linux_desktop_package
-          archive="rolecall_linux_${arch}.deb"
+        if awk '$2 ~ /^rolecall_linux_(amd64|arm64)\.(deb|pkg\.tar\.zst)$/ { found=1 } END { exit !found }' "$tmp/checksums.txt"; then
+          if [ -n "$arch" ] && supports_linux_deb &&
+              awk -v f="rolecall_linux_${arch}.deb" '$2 == f { found=1 } END { exit !found }' "$tmp/checksums.txt"; then
+            archive="rolecall_linux_${arch}.deb"
+          elif [ -n "$arch" ] && supports_linux_arch && awk -v f="rolecall_linux_${arch}.pkg.tar.zst" '$2 == f { found=1 } END { exit !found }' "$tmp/checksums.txt"; then
+            archive="rolecall_linux_${arch}.pkg.tar.zst"
+          else
+            no_linux_desktop_package
+          fi
         fi
         ;;
       *)
-        [ -n "$arch" ] && supports_linux_deb || no_linux_desktop_package
-        archive="rolecall_linux_${arch}.deb"
+        if [ -n "$arch" ] && supports_linux_deb; then
+          archive="rolecall_linux_${arch}.deb"
+        elif [ -n "$arch" ] && supports_linux_arch; then
+          archive="rolecall_linux_${arch}.pkg.tar.zst"
+        else
+          no_linux_desktop_package
+        fi
         download "$base/checksums.txt" "$tmp/checksums.txt" || fail "could not download checksums.txt"
         ;;
     esac
@@ -437,6 +476,9 @@ main() {
     install_linux_deb
     return
   fi
+  case "$archive" in
+    *.pkg.tar.zst) install_linux_arch; return ;;
+  esac
 
   prefix="${ROLECALL_PREFIX:-$HOME/.local}"
   home_dir="$prefix/share/rolecall"

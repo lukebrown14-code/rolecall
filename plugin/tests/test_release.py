@@ -4,6 +4,7 @@ and the Release notes gate."""
 import hashlib
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import textwrap
@@ -94,8 +95,18 @@ def test_linux_desktop_entry_matches_wayland_app_id():
 
 def test_arch_pkgbuild_declares_native_linux_packaging():
     pkgbuild = (ROOT / "packaging" / "arch" / "PKGBUILD").read_text()
-    assert "arch=('aarch64' 'x86_64')" in pkgbuild
-    assert "depends=('gtk4' 'webkitgtk-6.0')" in pkgbuild
+
+    def array(name):
+        match = re.search(rf"^{name}=\(([^)]*)\)", pkgbuild, re.MULTILINE)
+        assert match, f"missing PKGBUILD array {name}"
+        return set(shlex.split(match.group(1)))
+
+    assert array("arch") == {"aarch64", "x86_64"}
+    assert array("makedepends") == {"go", "nodejs", "npm"}
+    assert array("depends") == {
+        "alsa-lib", "libcups", "gtk3", "libxcomposite", "libxdamage",
+        "libxrandr", "mesa", "nss", "xdg-utils",
+    }
     assert "dev.rolecall.Rolecall.desktop" in pkgbuild
     assert "dev.rolecall.Rolecall.svg" in pkgbuild
     assert "stage-plugin.sh" in pkgbuild

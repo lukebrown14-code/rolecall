@@ -278,6 +278,39 @@ A tag runs the `release.yml` of its own commit, so change that file on `0.x`, by
 
 Once v1.1 has Mac files, `install.sh` moves Macs to it by itself, and `0.x` gets no more releases.
 
+### Adding a 0.x release to the old-install list
+
+V1 removes an old 0.x program from a Linux home folder only if its files match a list of everything
+Rolecall released. A 0.x release that is not in the list stays on people's computers beside V1, so
+**add each new 0.x release with Linux files before the next V1 release**, by pull request to the branch
+V1 is released from (`v1`, until it is merged into `main`):
+
+```sh
+tag=v0.Y.Z    # the published release to add
+(
+  set -euo pipefail    # any failed step stops here, and the list stays as it was
+  list=$PWD/scripts/tests/testdata/old-install/released-files.txt
+  work=$(mktemp -d)
+  gh release download "$tag" --dir "$work" --pattern 'rolecall_*linux_*.tar.gz' --pattern checksums.txt
+  cp "$list" "$work/list"
+  cd "$work"
+  for archive in *.tar.gz; do
+    awk -v name="$archive" '$2 == name' checksums.txt | sha256sum --check --strict -
+    mkdir "$archive.files"
+    tar -xzf "$archive" -C "$archive.files"
+    (cd "$archive.files" && find . -type f -printf '%P\0' | xargs -0 sha256sum | sed "s|  |  $tag/|") >> list
+  done
+  LC_ALL=C sort -u -k2,2 -k1,1 -o list list
+  cp list "$list" && echo "Added $tag."
+)
+```
+
+It must end with `Added`. Then add the tag to `linuxPrograms` in
+`scripts/tests/old_install_linux_test.go`, with the number of Linux archives, and run
+`go test -tags nogui ./scripts/tests -run OldInstall`. If the release changed where `install.sh` puts
+files, add it to `oldReleases` too, with its script and file list. See
+`scripts/tests/testdata/old-install/README.md`.
+
 ### Recovering from a bad release
 
 Never move or delete a published tag, and never replace a released file: users verify them by
