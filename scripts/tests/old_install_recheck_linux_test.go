@@ -703,6 +703,9 @@ func TestOldInstallNoguiRefusesOneFolderForBinAndShare(t *testing.T) {
 				t.Errorf("want the install to stop\n%s", out)
 			}
 			m.assertSame(before, out)
+			if !strings.Contains(out, "are one folder") && !strings.Contains(out, "the place of both the command and the program") {
+				t.Errorf("want to be told which folders are in each other's way\n%s", out)
+			}
 		})
 	}
 }
