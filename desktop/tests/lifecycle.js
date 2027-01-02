@@ -274,6 +274,31 @@ async function endingTheSessionDoesNotWaitForTypedText() {
   }
 }
 
+// The session ends while the page is being asked, so the question must not open at all.
+async function endingTheSessionDuringTheCheckAsksNothing() {
+  newWorkspace();
+  const run = await startWorking({ ROLECALL_TEST_READING: "1" });
+  await run.do("prepare");
+  await run.do("slowTextCheck");
+  await run.do("close");
+  await run.line("CHECKING-TEXT");
+  process.kill(run.pid, "SIGTERM");
+  await assertEnded(run);
+  assert.ok(!run.has("DIALOG "), "The question opened after the session had ended");
+}
+
+// Windows ends the session while the question is open.
+async function theEndOfTheSessionClosesTheQuestion() {
+  newWorkspace();
+  const run = await startWorking({ ROLECALL_TEST_READING: "1" });
+  await run.do("prepare");
+  await run.do("close");
+  await run.line("DIALOG ");
+  void run.do("sessionEnd");
+  await run.line("DIALOG-CLOSED");
+  await assertEnded(run);
+}
+
 // A page that is stuck cannot say what was typed in it.
 async function aStuckPageWithTypedTextDoesNotTrapTheWindow() {
   newWorkspace();
@@ -590,6 +615,29 @@ async function gettingStuckWhileHeldDoesNotTrapTheWindow() {
 
 // The Owner has begun to leave, and saves before the next screen has come.
 async function aSaveWhileLeavingKeepsThePage() {
+  const workspace = newWorkspace();
+  const run = await startWorking();
+  await run.do("prepareEmpty");
+  const go = goProcess();
+  process.kill(go, "SIGSTOP");
+  const release = await holdLock(workspace);
+  try {
+    await run.do("leave");
+    await delay(300);
+    await run.do("typeAndSubmit");
+    await run.line("SENT");
+    process.kill(go, "SIGCONT");
+    await assertFailureShown(run);
+    await run.line("FOLLOWING"); // live refresh goes on
+  } finally {
+    process.kill(go, "SIGCONT");
+    release();
+  }
+  await discardAndClose(run);
+}
+
+// The same for a choice, which is saved from the record.
+async function aChoiceSavedWhileLeavingKeepsThePage() {
   const workspace = newWorkspace();
   const run = await startWorking();
   await run.do("prepareInterest"); // nothing typed, so leaving asks nothing
@@ -1500,6 +1548,7 @@ async function main() {
     theChosenFolderIsASaveAgain, aCloseQuestionKeepsOtherDialogsOut, anImmediateClickAfterCloseDoesNotApprove,
     uncoveringTheEditorDoesNotApprove, aFinishedLateWriteStillGetsReloadReview, theRolecallCommandOpensTheApp,
     closingWithTypedTextAsks, quittingWithTypedTextAsks, twoQuickClosesAskAboutTextOnce, endingTheSessionDoesNotWaitForTypedText,
+    endingTheSessionDuringTheCheckAsksNothing, theEndOfTheSessionClosesTheQuestion,
     aStuckPageWithTypedTextDoesNotTrapTheWindow, aCrashReplacesTheQuestionAboutText,
     theFirstRunCreatesAWorkspace, aMissingWorkspaceIsReplaced, openingTwiceShowsTheFirstWindow,
     openingAgainWhileStartingSaysSo, closingTheStartingNoticeEndsRolecall,
@@ -1517,7 +1566,7 @@ async function main() {
     closingAsThePageGoesAsksTheNext, twoQuickClosesAsk, twoQuickQuitsAsk, twoQuickIdleClosesClose, noSaveStartsOnceThePageAgreesToClose,
     reloadingAfterASaveHeldBackKeepsIt, savingAfterAReloadHeldBackKeepsIt,
     aSaveIsSentWhileASlowReadHoldsTheWindow, aSaveHeldBackIsMadeWhenTheWindowStays, closingAsTheAnswerComesKeepsTheWindow,
-    gettingStuckWhileHeldDoesNotTrapTheWindow, aSaveWhileLeavingKeepsThePage, aCrashReplacesTheQuestion, goEndingReplacesTheQuestion,
+    gettingStuckWhileHeldDoesNotTrapTheWindow, aSaveWhileLeavingKeepsThePage, aChoiceSavedWhileLeavingKeepsThePage, aCrashReplacesTheQuestion, goEndingReplacesTheQuestion,
     aCrashDuringACloseIsExplained, aCrashHeardOfLateIsExplained, anErrorIsNotThePagesAnswer,
     aSwapSendsASaveHeldBack, closingWaitsForAStalledGo, aRefusalIsSaidWhenItsFormHasGone, theTitleIsPutBackAfterADroppedRequest,
     aStuckPageDoesNotTrapTheWindow, aCrashedPageIsExplained,

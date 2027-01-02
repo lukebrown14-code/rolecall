@@ -1,5 +1,5 @@
 {{define "interview-preparation"}}
-{{if or .CanPrepare .Latest .Problem}}
+{{if or .CanPrepare .Latest .Problem .Draft}}
 <section aria-label="Private interview preparation">
 <h3>Private preparation</h3>
 {{- with .Problem}}<p role="alert">{{.}}</p>{{end}}
@@ -10,10 +10,11 @@
 {{- range .}}{{template "preparation-version" .}}{{end}}
 </details>
 {{- end}}
-{{- if .CanPrepare}}
+{{- if or .CanPrepare .Draft}}
 <details {{if .Draft}}open{{end}}>
 <summary>Add preparation</summary>
-<form class="event-form" id="preparation-form-{{.ID}}" hx-post="{{path "/record/interviews/preparation"}}" hx-include="#application-events > input[name='app']" hx-target="#application-events" hx-swap="outerHTML" hx-disabled-elt="find button">
+<form class="event-form" id="preparation-form-{{.ID}}" hx-post="{{path "/record/interviews/preparation"}}" hx-target="#application-events" hx-swap="outerHTML" hx-disabled-elt="find button">
+<input type="hidden" name="app" value="{{.AppID}}">
 <input type="hidden" name="event_id" value="{{.ID}}">
 <input type="hidden" name="revision" value="{{.Revision}}">
 {{- if .Draft}}<span data-draft hidden></span>{{end}}

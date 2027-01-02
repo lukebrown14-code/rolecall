@@ -34,7 +34,7 @@
 <label>{{.Question}}<textarea name="text" required maxlength="16000"></textarea></label>
 <div class="cluster cluster-wrap">
 <button class="button-primary" name="action" value="answer">Confirm answer</button>
-<button name="action" value="skip" formnovalidate>Skip question</button>
+<button name="action" value="skip" formnovalidate data-leaves="own">Skip question</button>
 </div>
 </form>
 {{else}}<h3>Interview complete</h3><p>Add further facts in Professional evidence.</p>{{end}}

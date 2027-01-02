@@ -10,7 +10,8 @@
      [data-draft]           unsaved text the page must not replace or drop quietly
      form[data-answered]    set by this script: its answer, below it, is carried along too
      [data-keep-drafts]     a page of small forms: one saved leaves the others' text alone
-     #record form[id]       the same for the record's forms; without an id it holds no draft
+     #record form[id]       the same for the record's forms; without an id it holds no draft. Its
+                            hidden field "app" says which Application it belongs to
      form[data-typed]       fields that show Save and Cancel ([data-save]) once edited; Escape
                             cancels too, unless it is "keep", for a form that holds a lot
      [data-list-box]        a list ([data-list]) a form edits before saving: [data-list-add],
@@ -20,7 +21,8 @@
                             only when it changes the name
      details[data-once]     a form that folds away once it is saved or cancelled
      a[data-abandon]        a link that means to leave its own form's text behind
-     button[data-leaves]    a button that redraws the page without the other forms' text
+     button[data-leaves]    a button that redraws the page without the other forms' text; with
+                            "own", without the text of its own form
      form[data-carry-fields] only its chosen fields are carried across a redraw, by their id
      [data-setting]         a row; focus lost to a redraw goes back to it */
 (function () {
@@ -92,17 +94,21 @@
   }
 
   // The server did what a form asked and left the form on the page, with its answer below it.
-  // What was sent is no draft now. What was typed since still is.
+  // What was sent is no draft now, and nothing could be typed since.
   document.addEventListener("rolecall:kept", function (event) {
     var form = event.target;
     Array.from(form.elements).forEach(function (field) {
-      if (field.name && form.sent.get(field.name) === field.value) {
-        field.defaultValue = field.value;
-        field.removeAttribute("data-draft");
-      }
+      field.defaultValue = field.value;
+      field.removeAttribute("data-draft");
     });
     form.setAttribute("data-answered", "");
   });
+
+  // The Application a form of the record was drawn for. Others have forms with the same ids.
+  function appOf(form) {
+    var app = form.querySelector('[name="app"]');
+    return app ? app.value : "";
+  }
 
   // Redrawing the page after one form is saved must not take the text out of another. htmx
   // moves an element marked hx-preserve across a swap whole, with the values its form was
@@ -116,7 +122,7 @@
     var answer = new DOMParser().parseFromString(detail.serverResponse, "text/html");
     var homeless = kept.filter(function (form) {
       var drawn = answer.getElementById(form.id);
-      if (!drawn) {
+      if (!drawn || appOf(drawn) !== appOf(form)) {
         return hasDraft(form);
       }
       (form.hasAttribute("data-carry-fields") ? all(drawn, "[id]") : [drawn]).forEach(function (part) {
@@ -181,13 +187,9 @@
   }
 
   // Whether an answer would draw over a dialog that is no longer the one it was asked from: that
-  // one was closed, and another may be open. An ad nobody waits for is not shown at all.
+  // one was closed, and another may be open.
   function dialogMovedOn(request) {
-    var open = byId("dialog").open;
-    if (!request.fromDialog) {
-      return open && hasDraft(byId("dialog"));
-    }
-    return !request.elt.isConnected && (open || request.elt.id === "add-fetch");
+    return request.fromDialog ? !request.elt.isConnected : byId("dialog").open && hasDraft(byId("dialog"));
   }
 
   function showSave(form) {
@@ -324,7 +326,8 @@
   // would swap, or every one when the page itself goes.
   function atStake(control) {
     if (control.hasAttribute("data-leaves")) {
-      return unsaved().filter(function (form) { return form !== control.form; });
+      var own = control.getAttribute("data-leaves") === "own";
+      return unsaved().filter(function (form) { return (form === control.form) === own; });
     }
     var boosted = control.closest("[hx-boost]");
     if (!control.hasAttribute("hx-get") && !(boosted && boosted.getAttribute("hx-boost") === "true")) {
@@ -372,6 +375,30 @@
   function notSending(form) {
     return !sending(form);
   }
+
+  // The answer to a save draws its form again, so nothing in it can change until then. Its
+  // text fields are read-only, which leaves the focus where it is. The rest have no such state.
+  function lock(form) {
+    var xhr = form.xhr;
+    form.locked = form.locked || all(form, "input, textarea").filter(function (field) { return !field.readOnly; });
+    form.locked.forEach(function (field) { field.readOnly = true; });
+    xhr.addEventListener("loadend", function () {
+      if (form.xhr === xhr) { // else it has been sent again
+        form.locked.forEach(function (field) { field.readOnly = false; });
+        form.locked = null;
+      }
+    });
+  }
+
+  ["mousedown", "click", "keydown"].forEach(function (type) {
+    document.addEventListener(type, function (event) {
+      var field = event.target.closest("select, [type=checkbox], [type=radio], [type=file], [data-list-box] button");
+      if (field && field.form && sending(field.form) && event.key !== "Tab" && event.key !== "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+  });
 
   // What was pressed while a save was under way waits for the answer. The last press wins.
   var waiting = null;
@@ -589,9 +616,19 @@
     var cause = request.triggeringEvent;
     var page = document.querySelector("[data-keep-drafts]");
     var target = event.detail.target;
+    // Once another record is open, take only the message of a change, and leave the page alone.
+    if (request.from && !stillOpen(request.from)) {
+      var answer = new DOMParser().parseFromString(event.detail.serverResponse, "text/html");
+      event.detail.serverResponse = all(answer, '[hx-swap-oob$="#feedback"], [hx-swap-oob$="#more-undo"]')
+        .map(function (part) { return part.outerHTML; }).join("");
+    }
     if (target.id === "dialog-body") {
       if (dialogMovedOn(request)) {
         event.detail.swapOverride = "none"; // what goes elsewhere on the page still does
+      } else if (request.elt.id === "add-fetch" && byId("add-url").value !== request.typed.get("add-url")) {
+        event.detail.swapOverride = "none";
+        document.querySelector("#dialog [data-dialog-error]").textContent =
+          "The link has changed, so the ad for the old link was not used.";
       } else if (request.typed) {
         keepTyped(event.detail, request.typed);
         var at = document.activeElement;
@@ -844,6 +881,30 @@
     sayRefusal(event.detail.content);
   });
 
+  // What an answer replaces can be drawn again before the answer comes. What is there now takes
+  // its place for a form that was carried along, or for the last tab pressed in this record.
+  // Without a place, a change is still said, and nothing else is drawn.
+  var lastRead = null;
+  function findPlace(detail) {
+    var place = detail.target;
+    var request = detail.requestConfig;
+    var now = byId(place.id);
+    if (place.isConnected) {
+      return true;
+    }
+    if (now && (request.elt.isConnected || request === lastRead &&
+        now.getAttribute("data-rolecall-app") === place.getAttribute("data-rolecall-app"))) {
+      detail.target = now;
+      return true;
+    }
+    detail.target = byId("feedback"); // htmx says nothing to the page about one that has gone
+    detail.swapOverride = "none";
+    if (request.verb === "get") {
+      detail.shouldSwap = false;
+    }
+    return false;
+  }
+
   // htmx's own events go to the form that sent a request, and the page hears nothing once
   // that form has gone, as when its dialog was closed or live refresh redrew it. So each
   // request is heard here. A read whose form has gone says nothing; a change is still said.
@@ -852,8 +913,10 @@
     var form = event.detail.elt;
     var change = event.detail.requestConfig.verb !== "get";
     var place = event.detail.target;
-    form.sent = event.detail.requestConfig.parameters;
     form.xhr = xhr;
+    if (change && form.localName === "form") {
+      lock(form);
+    }
     var from = change && sender(form);
     var gone = false;
     var request = event.detail.requestConfig;
@@ -876,18 +939,16 @@
         return !form.contains(refusal.note) && !place.contains(refusal.note);
       });
     }
-    // An answer that only goes out of band redraws the record it was asked from. Once another
-    // record is open, take its message and leave the page alone.
     if (from && place === form) {
-      form.addEventListener("htmx:beforeSwap", function (swap) {
-        if (!stillOpen(from)) {
-          swap.detail.serverResponse = all(read(), '[hx-swap-oob$="#feedback"], [hx-swap-oob$="#more-undo"]')
-            .map(function (part) { return part.outerHTML; }).join("");
-        }
-      }, { once: true });
+      request.from = from; // the answer draws the record again, and the rows
+    }
+    if (!change && place !== form) {
+      lastRead = request;
     }
     xhr.addEventListener("readystatechange", function () { // before htmx draws the answer
-      gone = !place.isConnected || place.id === "dialog-body" && dialogMovedOn(request);
+      if (xhr.readyState === 4) {
+        gone = !findPlace(event.detail) || place.id === "dialog-body" && dialogMovedOn(request);
+      }
     });
     xhr.addEventListener("load", function () {
       if (xhr.status >= 400) {

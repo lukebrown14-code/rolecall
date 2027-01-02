@@ -10,12 +10,16 @@ const { asClient, until, waitFor } = require("./page");
 // Its own Workspace: the tests before this one have changed theirs.
 const workspace = path.join(__dirname, "..", "tasks-workspace");
 const kestrel = "SWE/kestrel-freight-backend-engineer-go-2026-11-14";
+const mallee = "SWE/mallee-robotics-software-engineer-fleet-tools-2026-11-03";
+const paperbark = "SWE/paperbark-software-backend-engineer-2026-10-22";
 const address = (page, id, tab = "") => `${page}?app=${encodeURIComponent(id)}${tab && `&tab=${tab}`}`;
 
 let contents;
 const inPage = (script) => contents.executeJavaScript(script);
 const ready = (expression, message) => waitFor(contents, expression, message);
 const company = () => inPage('document.querySelector("#record-body h1")?.textContent');
+// An event stays on the page. "Event saved." goes at the next live refresh.
+const hasEvent = (title) => `[...document.querySelectorAll("article.application-event h2")].some((event) => event.textContent === "${title}")`;
 
 // Opens a page afresh, with nothing typed in it.
 async function open(page) {
@@ -279,7 +283,7 @@ async function hold(ending) {
     if (method === "Fetch.requestPaused") paused ||= params.requestId;
   };
   cdp.on("message", heard);
-  await cdp.sendCommand("Fetch.enable", { patterns: [{ urlPattern: `*${ending}` }] });
+  await cdp.sendCommand("Fetch.enable", { patterns: [{ urlPattern: `*${ending}`, resourceType: "XHR" }] });
   const done = async (command, params) => {
     await cdp.sendCommand(command, { requestId: paused, ...params });
     cdp.off("message", heard);
@@ -366,7 +370,6 @@ async function keepsAfterAsking(leave, kept, what) {
 
 // F2
 async function interviewTextIsNotDroppedWithoutAsking() {
-  const mallee = "SWE/mallee-robotics-software-engineer-fleet-tools-2026-11-03";
   const title = '#application-events > details [name="title"]';
   const notes = '#application-events > details [name="notes"]';
   const addEvent = async () => {
@@ -413,7 +416,7 @@ async function interviewTextIsNotDroppedWithoutAsking() {
   // Once saved it is no longer a draft.
   await inPage(`void (document.querySelector('#application-events > details [name="date"]').value = "2999-01-02")`);
   await click("#application-events > details .button-primary");
-  await ready('document.getElementById("application-events").textContent.includes("Event saved")', "The event was not saved");
+  await ready(hasEvent("Half an event"), "The event was not saved");
 
   // One of several open forms is saved.
   const question = '.application-event [name="question"]';
@@ -456,7 +459,7 @@ async function aTabWaitsForAnEventBeingSaved() {
   const title = '#application-events > details [name="title"]';
   const save = "#application-events > details .button-primary";
   const overview = 'document.querySelector("#tab-overview").getAttribute("aria-pressed") === "true"';
-  await open(address("submitted", "SWE/paperbark-software-backend-engineer-2026-10-22", "interviews"));
+  await open(address("submitted", paperbark, "interviews"));
   for (const refused of [true, false]) {
     await inPage('void (document.querySelector("#application-events > details").open = true)');
     await type(title, "Slow event");
@@ -476,6 +479,32 @@ async function aTabWaitsForAnEventBeingSaved() {
       await ready(overview, "The tab did not open after the save");
     }
   }
+}
+
+// F2. Live refresh can draw the record again before the tab that was pressed in it is answered,
+// as it does just after a save. The tab still opens.
+async function aTabOpensThoughTheRecordIsRedrawn() {
+  const pressed = (tab) => `document.querySelector("#tab-${tab}").getAttribute("aria-pressed") === "true"`;
+  await open(address("submitted", paperbark, "interviews"));
+  const redraw = async () => {
+    await inPage('void (window.old = document.getElementById("record-body"), htmx.trigger(window.old, "rolecall:refresh"))');
+    await ready("!window.old.isConnected", "The record was not refreshed");
+  };
+  const opening = await hold("*tab=activity*");
+  await click("#tab-activity");
+  await opening.sent();
+  await redraw();
+  await opening.release();
+  await ready(pressed("activity"), "The tab was lost in a live refresh");
+
+  // One pressed since, and another record, are not taken over by a late answer.
+  const late = await hold("*tab=interviews*");
+  await click("#tab-interviews");
+  await late.sent();
+  await openTab("notes");
+  await late.release();
+  await delay(500);
+  assert.ok(await inPage(pressed("notes")), "An earlier tab took the place of a later one");
 }
 
 // F4
@@ -666,6 +695,178 @@ async function switchingTheWorkspaceAsksFirst() {
   }
 }
 
+const newEvent = (field) => `#event-form-0 [name="${field}"]`;
+
+// F2. Another Application has a form of the same name. What was typed for one is never put in, or
+// saved for, the other.
+async function aDraftStaysWithItsApplication() {
+  await open(address("submitted", mallee, "interviews"));
+  const name = await company();
+  await type(newEvent("title"), "Only for Mallee");
+  await type("#q", "Paperbark");
+  await ready('document.querySelectorAll("#rows .queue-row").length === 1', "The filter did nothing");
+  assert.equal(await company(), name, "A filter put the draft in another Application");
+  assert.equal(await valueOf(newEvent("title")), "Only for Mallee");
+  await click("#event-form-0 .button-primary");
+  await ready(hasEvent("Only for Mallee"), "The event was not saved");
+  for (const [id, events] of [[mallee, 1], [paperbark, 0]]) {
+    await open(address("submitted", id, "interviews"));
+    const titles = await inPage('[...document.querySelectorAll("article.application-event h2")].map((title) => title.textContent)');
+    assert.equal(titles.filter((title) => title === "Only for Mallee").length, events, `${id} has the events ${titles}`);
+  }
+
+  // The next Application was asked for before anything was typed in this one, and comes after.
+  const row = await inPage('document.querySelector("#rows .queue-row:not([aria-current])").id');
+  const next = await hold(`*app=${encodeURIComponent(row.replace("row-", ""))}*`);
+  await click(`[id="${row}"]`);
+  await next.sent();
+  const here = await company();
+  await type(newEvent("title"), "Typed too late");
+  await next.release();
+  await ready('document.getElementById("feedback").textContent.includes("not redrawn")', "Nothing was said about the draft");
+  assert.equal(await company(), here, "The next Application took the draft");
+  assert.equal(await valueOf(newEvent("title")), "Typed too late");
+
+  // Interest, and a button that moves the record on.
+  await open("leads");
+  const first = await company();
+  await openTab("fit");
+  await inPage('void (document.getElementById("owner-interest").value = "Low")');
+  await click("#record-dismiss");
+  await ready('document.getElementById("feedback").textContent.includes("Dismissed")', "The Lead was not dismissed");
+  assert.equal(await company(), first, "The next Lead took the Interest that was chosen");
+  assert.equal(await valueOf("#owner-interest"), "Low");
+  await click("#feedback button"); // Undo
+  await ready(`[...document.querySelectorAll("#rows .queue-row")].some((row) => row.textContent.includes(${JSON.stringify(first)}))`,
+    "The Dismiss was not undone");
+}
+
+// F7. A choice pressed before htmx is ready is the one that is saved.
+async function aChoicePressedEarlyIsTheOneSaved() {
+  const choice = (value) => `document.querySelector('.choices button[name="value"][value="${value}"][id*="interest" i]')`;
+  const pressed = (value) => `${choice(value)}?.getAttribute("aria-pressed") === "true"`;
+  await open("settings?page=job-search");
+  await inPage(`void ${choice("High")}.click()`);
+  await ready(pressed("High"), "High was not saved");
+  await delay(1000);
+  const early = (then) => inPage(`void (() => {
+    window.posts = 0;
+    document.addEventListener("htmx:beforeSend", (event) => { if (event.detail.requestConfig.verb === "post") window.posts++; });
+    const old = document.getElementById("settings-desk");
+    new MutationObserver((_, watcher) => {
+      if (document.getElementById("settings-desk") === old) return;
+      watcher.disconnect();
+      ${choice("Low")}.click(); // on the page, and htmx has not read it yet
+      ${then}
+    }).observe(old.parentElement, { childList: true });
+    htmx.trigger(old, "rolecall:refresh");
+  })()`);
+  await early(`${choice("Low")}.remove();`); // what was pressed has gone, so nothing is sent
+  await delay(1000);
+  assert.equal(await inPage("window.posts"), 0, "A press that cannot be repeated was sent as another");
+  await open("settings?page=job-search");
+  assert.ok(await inPage(pressed("High")), "A press that cannot be repeated saved another choice");
+  await early("");
+  await ready(pressed("Low"), "Low was not saved");
+  await open("settings?page=job-search");
+  assert.ok(await inPage(pressed("Low")), "Another choice was saved");
+}
+
+// The questions about the Profile. Facts read from a file come before them.
+async function openQuestions() {
+  await open("profile?view=onboarding");
+  if (await inPage('!!document.getElementById("f-facts")')) await click('#f-facts button[value="discard"]');
+  await ready('!!document.getElementById("f-answer")', "The questions did not open");
+}
+
+// F2, F4. Nothing can be typed in a form while it is being saved, as its answer would drop it.
+async function aFormBeingSavedCannotBeChanged() {
+  const profile = "#f-answer textarea";
+  for (const [prepare, path, typed, save, refused] of [
+    [async () => {
+      await open(address("submitted", paperbark, "interviews"));
+      await type(newEvent("title"), "No date");
+      await inPage(`void (document.querySelector('${newEvent("time")}').value = "10:00")`);
+    }, "/record/interviews", newEvent("title"), "#event-form-0 .button-primary", "#application-events > [role=alert]"],
+    [async () => {
+      await openQuestions();
+      await type(profile, "An answer");
+    }, "/profile/onboarding", profile, '#f-answer button[value="answer"]', null],
+    [async () => addDialog("leads", { title: "Held Lead", company: "Example Held", closes: "not a date" }),
+      "/leads/add", "#add-title", ".add-form > .dialog-end .button-primary", ".add-form .error-text"],
+  ]) {
+    await prepare();
+    const before = await valueOf(typed);
+    const saving = await hold(path);
+    await click(save);
+    await saving.sent();
+    await inPage(`document.querySelector(${JSON.stringify(typed)}).focus()`);
+    await contents.insertText(" and more");
+    await delay(100);
+    assert.equal(await valueOf(typed), before, `${path}: text typed during the save would be lost`);
+    assert.ok(await inPage(`document.activeElement === document.querySelector(${JSON.stringify(typed)})`), `${path}: the focus was lost`);
+    const select = "#event-form-0 select";
+    if (path === "/record/interviews") {
+      await inPage(`document.querySelector("${select}").focus()`);
+      for (const type of ["keyDown", "keyUp"]) contents.sendInputEvent({ type, keyCode: "Down" });
+      await delay(100);
+      assert.equal(await valueOf(select), "interview", "A choice changed during the save would be lost");
+    }
+    await saving.release();
+    if (!refused) {
+      await ready(`document.querySelector("${profile}").value === ""`, "The answer was not saved");
+      continue;
+    }
+    await ready(`!!document.querySelector("${refused}")`, `${path} was not refused`);
+    await type(typed, " and more"); // it can be corrected
+  }
+}
+
+// F4. Skip question moves on without the answer that was begun.
+async function skippingAQuestionAsksFirst() {
+  const answer = "#f-answer textarea";
+  const skip = '#f-answer button[value="skip"]';
+  const question = () => inPage(`document.querySelector("${answer}").parentElement.textContent`);
+  await openQuestions();
+  const first = await question();
+  await click(skip);
+  await ready(`document.querySelector("${answer}").parentElement.textContent !== ${JSON.stringify(first)}`, "Skip asked with nothing typed");
+  await delay(200);
+  const second = await question();
+  await type(answer, "Half an answer");
+  await keepsAfterAsking(skip, { [answer]: "Half an answer" }, "Skip question");
+  await click(skip);
+  await asks("The second time, nothing was asked");
+  await click('#leave [value="leave"]');
+  await ready(`document.querySelector("${answer}").parentElement.textContent !== ${JSON.stringify(second)}`, "Discard did not skip the question");
+}
+
+// F5. The answer to a dialog that was discarded, or to a link that has changed, comes too late.
+async function aLateAnswerLeavesTheDialogAlone() {
+  await addDialog("leads", { title: "Given up", company: "Example Gone", closes: "not a date" });
+  const saving = await hold("/leads/add");
+  await click(".add-form > .dialog-end .button-primary");
+  await saving.sent();
+  await click('.dialog-head [form="dialog-close"]');
+  await click("#dialog [data-discard-confirm]");
+  await ready('!document.getElementById("dialog").open', "The dialog did not close");
+  await saving.release();
+  await ready('!!document.getElementById("feedback").textContent.trim()', "The refusal was not said");
+  assert.ok(!await inPage('document.getElementById("dialog").open'), "The answer opened the discarded dialog again");
+
+  await addDialog("leads", { url: "https://example.test/jobs/one" });
+  const answer = await fetchedAd({ url: "https://example.test/jobs/one", title: "Role one", company: "Company one" });
+  const fetching = await hold("/leads/add/fetch");
+  await click("#add-fetch");
+  await fetching.sent();
+  await inPage('document.getElementById("add-url").select()');
+  await contents.insertText("https://example.test/jobs/two");
+  await fetching.answer(answer);
+  await ready('/link/.test(document.querySelector("#dialog [data-dialog-error]").textContent)', "Nothing was said about the old ad");
+  assert.deepEqual([await valueOf("#add-url"), await valueOf("#add-title"), await valueOf("#add-company")],
+    ["https://example.test/jobs/two", "", ""], "The ad of one link filled the form of another");
+}
+
 async function test(window) {
   contents = window.webContents;
   await ready('document.querySelector("h1")?.textContent.trim() === "Today"', "Today did not load");
@@ -675,8 +876,10 @@ async function test(window) {
     aSavedBackupIsNotAnUnsavedEdit,
     aFormSentBeforeItIsReadyIsSentOnce, aDoubleClickChangesOneApplication,
     aFetchedAdFillsOnlyWhatIsStillEmpty, interviewTextIsNotDroppedWithoutAsking,
-    aTabWaitsForAnEventBeingSaved, profileTextIsNotDroppedWithoutAsking,
-    aLinkInADialogAsksFirst, goingBackAsksFirst, switchingTheWorkspaceAsksFirst]) {
+    aTabWaitsForAnEventBeingSaved, aTabOpensThoughTheRecordIsRedrawn, profileTextIsNotDroppedWithoutAsking,
+    aLinkInADialogAsksFirst, goingBackAsksFirst, aDraftStaysWithItsApplication,
+    aChoicePressedEarlyIsTheOneSaved, aFormBeingSavedCannotBeChanged, skippingAQuestionAsksFirst,
+    aLateAnswerLeavesTheDialogAlone, switchingTheWorkspaceAsksFirst]) {
     if (only && !task.name.match(only)) continue;
     try {
       await task();

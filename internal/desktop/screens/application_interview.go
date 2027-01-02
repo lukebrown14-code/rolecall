@@ -14,6 +14,7 @@ const maxPreparationFormBytes = 512 * 1024
 const interviewPreparationPath = "/record/interviews/preparation"
 
 type eventPreparationView struct {
+	AppID        string
 	ID, Revision int64
 	CanPrepare   bool
 	Latest       *store.InterviewPreparationVersion
@@ -73,6 +74,9 @@ func (a *app) saveInterviewPreparation(t *template.Template) http.HandlerFunc {
 				p.Problem = input.Reason
 			default:
 				p.Problem = "Could not save preparation. Try again."
+			}
+			if p.ID == 0 { // the event is no longer there
+				p.AppID, p.ID, p.Revision = id, event.ID, event.Revision
 			}
 			p.Draft, p.Questions = &item, questions
 			view.Preparations[event.ID] = p

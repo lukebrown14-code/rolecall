@@ -8,6 +8,13 @@
 <summary>Add event</summary>
 {{template "application-event-form" .NewForm}}
 </details>
+{{- with .Lost}}
+<article class="application-event">
+<h2>Not saved</h2>
+{{- with .Event}}{{template "application-event-form" .}}{{end}}
+{{- with .Preparation}}{{template "interview-preparation" .}}{{end}}
+</article>
+{{- end}}
 {{- $view := .}}
 {{- range .Events}}
 <article class="application-event" id="application-event-{{.ID}}">
@@ -32,7 +39,6 @@
 </article>
 {{- else}}<p class="muted">No interviews or assessments recorded.</p>
 {{- end}}
-<input type="hidden" name="app" value="{{.AppID}}">
 {{- end}}
 </section>
 {{end}}

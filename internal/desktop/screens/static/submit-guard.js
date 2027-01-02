@@ -26,9 +26,14 @@
     if (waiting.has(form)) {
       setTimeout(function () { // once htmx has all of the form
         var button = waiting.get(form);
-        if (waiting.delete(form) && form.isConnected) {
-          form.requestSubmit(button && button.form === form ? button : null);
+        if (!waiting.delete(form) || !form.isConnected) {
+          return;
         }
+        if (!button) {
+          form.requestSubmit();
+        } else if (button.form === form) {
+          button.click(); // htmx learns from a click which button it was, and so what was chosen
+        } // else what was pressed has gone. Nothing is sent, and the Owner can press again.
       });
     }
   });

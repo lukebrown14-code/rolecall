@@ -291,7 +291,7 @@ function guardSaves(window, origin) {
       if (failed || window.isDestroyed()) break;
       if (agreed && !saving) {
         // A page that did not answer cannot be asked about its text, and must still close.
-        let leave = sessionEnding || silent || !await unsavedText();
+        let leave = sessionEnding || silent || !await unsavedText() || sessionEnding;
         if (failed || window.isDestroyed()) break;
         if (!leave && agreed) {
           question = askAboutText().catch(() => false);
@@ -552,7 +552,10 @@ function openWindow(origin, hold, sessionEnded, linkSignal) {
   window.on("query-session-end", (event) => {
     if (window.saving()) hold(event, true);
   });
-  window.on("session-end", sessionEnded);
+  window.on("session-end", () => {
+    void window.holdForSave?.(true); // takes away a question that is open
+    sessionEnded();
+  });
   window.once("ready-to-show", () => window.show());
   return window;
 }

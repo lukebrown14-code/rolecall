@@ -34,7 +34,7 @@
 <input type="hidden" name="was" value="{{.Current.ID}}">
 {{template "profile-fields" .Current}}
 <button class="button-outline" name="action" value="edit">Save changes</button>
-<button class="button-outline" name="action" value="remove" formnovalidate>Remove</button>
+<button class="button-outline" name="action" value="remove" formnovalidate data-leaves="own">Remove</button>
 </form></details>{{end}}
 {{range .Prior}}
 <details><summary>Compare version {{.ID}} · {{.Created}}</summary>

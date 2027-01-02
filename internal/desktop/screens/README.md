@@ -125,12 +125,20 @@ What `shell.js` does for these forms:
 | `data-settled` | Waits until the box has no other unsaved text. `rename`: only when the name changes |
 | `data-once` | A `details` that folds away once its form is saved or cancelled |
 | `data-abandon` | A link that may leave its own form's unsaved text behind |
-| `data-leaves` | A button that redraws the page without the other forms' text, so it asks first as a link does |
+| `data-leaves` | A button that redraws the page without the other forms' text, so it asks first as a link does. `own`: it drops its own form's text, as Skip question does |
 | `data-carry-fields` | A form drawn afresh by each answer. Only its changed fields are carried across, by their `id` |
 | `data-field` | On a refusal: the one field at fault |
 
 A form that stays on the page once it has worked, such as Save backup, answers with
 `answersDraft`, so what it sent no longer counts as unsaved.
+
+While a form is being saved, `shell.js` lets nobody change it, because the answer draws it again.
+Text fields are read-only and keep the focus. A button that only reads, such as Fetch the ad, is
+outside this rule.
+
+A form of a record that holds a draft needs an `id` and a hidden `app` field with its Application's
+id. `shell.js` carries the form across a redraw only for that Application, and keeps the old record
+open otherwise. The server saves to the posted `app`.
 
 A live refresh with no place for a draft (its job was removed elsewhere) waits.
 

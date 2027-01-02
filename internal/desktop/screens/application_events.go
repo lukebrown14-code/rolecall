@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 const applicationEventsPath = "/record/interviews"
 
 type eventForm struct {
+	AppID        string
 	ID, Revision int64
 	Details      store.EventDetails
 	Refused      bool // typed, and not saved
@@ -37,11 +39,32 @@ func (v applicationEventsView) Form(event store.ApplicationEvent) eventForm {
 	if v.Draft != nil && v.Draft.ID == event.ID {
 		return *v.Draft
 	}
-	return eventForm{ID: event.ID, Revision: event.Revision, Details: event.EventDetails}
+	return eventForm{AppID: v.AppID, ID: event.ID, Revision: event.Revision, Details: event.EventDetails}
 }
 
 func (v applicationEventsView) NewForm() eventForm {
 	return v.Form(store.ApplicationEvent{})
+}
+
+// lostDraft is what was typed about an event that is no longer there. It is still drawn.
+type lostDraft struct {
+	Event       *eventForm
+	Preparation *eventPreparationView
+}
+
+func (v applicationEventsView) Lost() *lostDraft {
+	isEvent := func(id int64) bool {
+		return slices.ContainsFunc(v.Events, func(event store.ApplicationEvent) bool { return event.ID == id })
+	}
+	if v.Draft != nil && v.Draft.ID != 0 && !isEvent(v.Draft.ID) {
+		return &lostDraft{Event: v.Draft}
+	}
+	for id, preparation := range v.Preparations {
+		if !isEvent(id) {
+			return &lostDraft{Preparation: &preparation}
+		}
+	}
+	return nil
 }
 
 func (a *app) applicationEvents(id string) applicationEventsView {
@@ -55,7 +78,7 @@ func (a *app) applicationEvents(id string) applicationEventsView {
 	view.Preparations = make(map[int64]eventPreparationView, len(events))
 	now := time.Now()
 	for _, event := range events {
-		preparation := eventPreparationView{ID: event.ID, Revision: event.Revision, CanPrepare: event.CanPrepare(now)}
+		preparation := eventPreparationView{AppID: id, ID: event.ID, Revision: event.Revision, CanPrepare: event.CanPrepare(now)}
 		versions, err := a.workspace.InterviewPreparations(id, event.ID)
 		switch {
 		case err != nil:
@@ -88,7 +111,7 @@ func (a *app) saveApplicationEvent(t *template.Template) http.HandlerFunc {
 			http.Error(w, "Could not read the event revision.", http.StatusBadRequest)
 			return
 		}
-		form.Refused = true // in every view that draws it again
+		form.AppID, form.Refused = id, true // in every view that draws it again
 		_, err = a.workspace.SaveApplicationEvent(id, form.ID, form.Revision, form.Details)
 		view := a.applicationEvents(id)
 		if view.Loaded {

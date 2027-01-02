@@ -330,6 +330,27 @@ const commands = {
   send: (window) => inPage(window, "XMLHttpRequest.prototype.send = window.reallySend; void window.heldBack.forEach((send) => send())"),
   prepare: (window) => open(window, track),
   prepareInterest: (window) => open(window, interest),
+  // A dialog with nothing typed yet, so leaving asks nothing. Then the name, and the save.
+  async prepareEmpty(window) {
+    await open(window, track);
+    await inPage(window, `void (document.querySelector('#dialog input[name="name"]').value = "")`);
+  },
+  typeAndSubmit: (window) => inPage(window, `document.querySelector('#dialog input[name="name"]').value = "Robotics"; ${track.send}`),
+  // The page is slow to say whether it holds typed text.
+  slowTextCheck(window) {
+    const { mainFrame } = window.webContents;
+    const ask = mainFrame.executeJavaScript;
+    mainFrame.executeJavaScript = async function (script, ...rest) {
+      const answer = await ask.call(this, script, ...rest);
+      if (script.includes("rolecallUnsaved")) {
+        console.log("CHECKING-TEXT");
+        await delay(1000);
+      }
+      return answer;
+    };
+  },
+  // What Windows sends once the session does end.
+  sessionEnd: (window) => void window.emit("session-end", { reasons: ["logoff"] }),
   // From here on the Owner picks the second button of each message.
   answerSecond: () => void (process.env.ROLECALL_TEST_ANSWER = "1"),
   // The page's own question, before a link leaves typed text.

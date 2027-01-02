@@ -11,7 +11,7 @@ import (
 const interestPath = "/record/interest"
 
 type interestView struct {
-	Action, Problem             string
+	AppID, Action, Problem      string
 	Predicted, Owner, Effective store.Rating
 	Reasoning                   string
 	Options                     []store.Rating
@@ -23,7 +23,7 @@ func (a *app) interest(r store.Application) interestView {
 		Effective: r.EffectiveInterest(), Reasoning: r.Assessment.InterestReasoning,
 	}
 	if a.workspace.Imported() && !a.workspace.ArchivedApplication(r.Folder) {
-		v.Action = a.dialogHref(interestPath, a.id(r.Folder))
+		v.AppID, v.Action = a.id(r.Folder), a.path(interestPath)
 		v.Options = []store.Rating{store.RatingHigh, store.RatingMedium, store.RatingLow}
 	}
 	return v
@@ -31,13 +31,13 @@ func (a *app) interest(r store.Application) interestView {
 
 func (a *app) saveInterest(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, q *http.Request) {
-		r, ok := a.chosen(q.URL.Query().Get(paramApp))
-		if !ok || !a.workspace.Imported() {
-			http.NotFound(w, q)
-			return
-		}
 		if err := q.ParseForm(); err != nil || !q.PostForm.Has("owner_interest") || !q.PostForm.Has("was") {
 			http.Error(w, "Invalid Interest form.", http.StatusBadRequest)
+			return
+		}
+		r, ok := a.chosen(q.PostForm.Get(paramApp))
+		if !ok || !a.workspace.Imported() {
+			http.NotFound(w, q)
 			return
 		}
 		rating := store.Rating(q.PostForm.Get("owner_interest"))

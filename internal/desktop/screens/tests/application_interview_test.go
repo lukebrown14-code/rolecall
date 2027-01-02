@@ -73,6 +73,24 @@ func checkInterviewPreparation(t *testing.T, root string, upgrade bool) {
 		history[1].Practice[0].Rationale != "Owner-only note: practise the trade-offs." || history[0].EventRevision != 1 {
 		t.Fatalf("unexpected preparation history: %+v", history)
 	}
+	// A draft outlives its event's place in the future, and the event itself.
+	says(t, desktop.post("/record/interviews", form("fern", "event_id", id, "revision", "2",
+		"kind", "interview", "title", "Technical round", "date", "2001-01-01")), "Event saved.")
+	for _, event := range []string{id, "9999"} {
+		for _, revision := range []string{"1", "3"} {
+			answer := desktop.post(save, form("fern", "event_id", event, "revision", revision, "question", "Too late to ask?",
+				"gap", "Typed for nothing."))
+			says(t, answer, `role="alert"`)
+			says(t, between(t, answer, `id="preparation-form-`+event+`"`, "</form>"), `name="app" value="SWE/fern"`, "Too late to ask?</textarea>", "Typed for nothing.</textarea>", "data-draft")
+		}
+	}
+	says(t, desktop.post("/record/interviews", form("fern", "event_id", "9999", "revision", "1", "kind", "other",
+		"title", "Lost event", "notes", "Still here")), `value="Lost event"`, "Still here</textarea>", "data-draft", `role="alert"`)
+	// A form says which Application it was drawn for, wherever it is moved to.
+	page := desktop.get(interviews)
+	for _, part := range []string{"event-form-0", "event-form-" + id} {
+		says(t, between(t, page, `id="`+part+`"`, "</form>"), `name="app" value="SWE/fern"`)
+	}
 	for _, route := range []string{"/profile", "/leads?app=SWE%2Ffern&tab=docs", "/leads?app=SWE%2Ffern&tab=jd"} {
 		if strings.Contains(desktop.get(route), "Owner-only note") {
 			t.Fatalf("private preparation visible at %s", route)

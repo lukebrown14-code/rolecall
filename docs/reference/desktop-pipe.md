@@ -248,7 +248,7 @@ text leaves the page, and the page gains no way to call the parent.
 - **A page that is stuck** is not asked. It closes after the three seconds it had to answer.
 - **The end of the session** is not asked about, because nobody may be there to answer. This covers
   Windows session end and, on Linux, `SIGTERM`, `SIGINT` and `SIGHUP`. If the question is already
-  open, it goes away and the window closes. An unanswered save is still waited for.
+  open, or about to open, it goes away and the window closes. An unanswered save is still waited for.
 - **A crash, or the child ending,** takes the question away before it shows its message.
 - **Leaving the page inside the window** is the page's own business. `shell.js` asks "Leave without
   saving?" for a link, a tab, Back, Forward, a reload and **Switch Workspace**. In a browser, closing
