@@ -373,6 +373,75 @@ func TestEditJobDescription(t *testing.T) {
 	}
 }
 
+// An ad that came while the form was open, and cannot be shown, is a changed one. What was typed
+// stays in the form and never goes over it.
+func TestEditNeverReplacesAnAdItCannotCompare(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("A long ad.\n", 22_000)
+	for name, c := range map[string]struct {
+		opened, typed, says string
+		link                bool
+	}{
+		"too large":             {typed: "Short ad.", says: "too large to edit here"},
+		"too large and cleared": {opened: "Old ad.", says: "too large to edit here"},
+		"a link":                {typed: "Short ad.", says: "can’t be read", link: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := editStart(t, editMeta)
+			jd := filepath.Join(m.folder("acme"), "jd.md")
+			if c.opened != "" {
+				put(t, jd, c.opened)
+			}
+			e := m.edit("acme").set("jd", c.typed, "title", "Staff Engineer")
+			if c.link {
+				elsewhere := filepath.Join(t.TempDir(), "ad.md")
+				put(t, elsewhere, long)
+				if err := os.Symlink(elsewhere, jd); err != nil {
+					t.Skip(err)
+				}
+			} else {
+				put(t, jd, long)
+			}
+			for range 2 { // sending it again does not get past it
+				out := e.save()
+				says(t, out, "jd.md changed since you opened this", c.says)
+				if strings.Contains(out, "Save anyway") {
+					t.Error("Save anyway is offered over an ad that cannot be compared")
+				}
+				e = m.readForm(out)
+				if got := e.form.Get("jd"); got != c.typed {
+					t.Errorf("the typed ad came back as %q, want %q", got, c.typed)
+				}
+			}
+			m.wantMeta(m.opened)
+			if b, err := os.ReadFile(jd); err != nil || string(b) != long {
+				t.Errorf("jd.md holds %d bytes, %v, want the newer %d", len(b), err, len(long))
+			}
+		})
+	}
+}
+
+func TestEditLeavesAnOversizedAdAlone(t *testing.T) {
+	t.Parallel()
+	m := editStart(t, editMeta)
+	jd := filepath.Join(m.folder("acme"), "jd.md")
+	long := strings.Repeat("A long ad.\n", 22_000)
+
+	// It came while the form was open, and the Owner typed no ad.
+	e := m.edit("acme").set("title", "Staff Engineer")
+	put(t, jd, long)
+	out := e.save()
+	says(t, out, "Application changed since you opened this", "Job description")
+	says(t, m.post(strings.TrimPrefix(address(t, out, "hx-post", "anyway="), m.base), m.readForm(out).form), "Saved")
+	// It was there when the form opened.
+	says(t, m.edit("acme").set("title", "Principal Engineer").save(), "Saved")
+	m.wantMeta(replaced(t, m.opened, `title: "Engineer"`, `title: "Principal Engineer"`))
+	if b, err := os.ReadFile(jd); err != nil || string(b) != long {
+		t.Errorf("jd.md holds %d bytes, %v, want %d", len(b), err, len(long))
+	}
+}
+
 // Undo of a new ad puts jd.md and the record back as they were, and leaves sent/, out/ and
 // the kept .previous/ copy alone.
 func TestEditUndoOfTheAd(t *testing.T) {

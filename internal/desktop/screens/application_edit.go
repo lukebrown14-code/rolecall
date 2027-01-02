@@ -522,7 +522,8 @@ func (a *app) saveEditIn(tx *store.Store, w http.ResponseWriter, r *http.Request
 	}
 
 	tracks, _ := tx.Tracks()
-	ad, _ := a.editAdOf(now.Folder)
+	ad, unread := a.editAdOf(now.Folder)
+	form.AdUnread = unread != ""
 	plan, refused := form.Plan(now, ad, tracks, a.clock)
 	company := name(id, now)
 	switch {
@@ -581,7 +582,7 @@ func (a *app) editChanges(now store.Application, form tracker.EditForm, status, 
 		}
 		out = append(out, editDiff{Label: "People", Was: was, Now: current})
 	}
-	if form.HasAd && form.AdWas != tracker.Revision(ad) {
+	if form.HasAd && (form.AdUnread || form.AdWas != tracker.Revision(ad)) {
 		out = append(out, editDiff{Label: "Job description", Was: "the text you opened", Now: "a newer text", Yours: tracker.Revision(tracker.AdText(form.Ad)) != form.AdWas})
 	}
 	return out

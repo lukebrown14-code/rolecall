@@ -262,6 +262,7 @@
         });
       }
     });
+    all(answer, "textarea").forEach(function (field) { field.prepend("\n"); }); // reading it again drops one
     detail.serverResponse = answer.body.innerHTML;
   }
 

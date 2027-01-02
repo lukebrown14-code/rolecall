@@ -360,6 +360,14 @@ async function aFetchedAdFillsOnlyWhatIsStillEmpty() {
   await fetching.answer(answer);
   await delay(500);
   assert.equal(await field("title"), "Another Lead", "The ad arrived in another Lead's form");
+
+  // A refused description keeps its first blank line.
+  await type("#add-company", "Example Company");
+  await type("#add-closes", "someday");
+  await inPage('void (document.getElementById("add-jd").value = "\\nAfter a blank line")');
+  await click("#dialog-body .button-primary");
+  await ready('!!document.querySelector(".add-form [aria-invalid=true]")', "A date that is not one was not refused");
+  assert.equal(await field("jd"), "\nAfter a blank line", "A refusal took the first blank line");
   await click('.dialog-head [form="dialog-close"]');
   await click("#dialog [data-discard-confirm]");
 }
