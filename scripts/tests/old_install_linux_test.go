@@ -109,13 +109,11 @@ func TestOldInstallNoguiV1StaysInTheHomeFolder(t *testing.T) {
 		t.Fatalf("install: %v\n%s", err, out)
 	}
 	m.assertNoguiWorks(out)
-	if got, err := m.byName(); err != nil || got != "rolecall "+newVersion {
-		t.Errorf("rolecall by name gives %q, %v\n%s", got, err, out)
-	}
 }
 
 var noguiFiles = map[string]string{
-	"rolecall": "#!/bin/sh\necho rolecall " + newVersion + "\n", "LICENSE": "V1", "plugin/README.md": "V1", "plugin/templates/brand.typ": "V1",
+	"rolecall": "#!/bin/sh\necho rolecall " + newVersion + "\n", "LICENSE": "The V1 licence", "README.md": "The V1 guide",
+	"plugin/README.md": "The V1 Plugin", "plugin/templates/brand.typ": "The V1 template",
 }
 
 // publishNogui releases the V1 build without a window. Its archive has the list of old files too, so
@@ -127,22 +125,28 @@ func (m *oldMachine) publishNogui() {
 	m.publish("rolecall_nogui_linux_amd64.tar.gz", archive(m.t, files))
 }
 
-// assertNoguiWorks checks the program folder itself, because the Owner may have a command of their own.
-func (m *oldMachine) assertNoguiWorks(out string) {
+// assertNoguiWorks is for an install that reports success: V1 is what starts by name and by its full
+// path, and each of its files is there. At a path the Owner changed, V1's file or the Owner's may be.
+func (m *oldMachine) assertNoguiWorks(out string, changed ...string) {
 	m.t.Helper()
+	if got, err := m.byName(); err != nil || got != "rolecall "+newVersion {
+		m.t.Errorf("rolecall by name gives %q, %v\n%s", got, err, out)
+	}
 	if got, err := m.runInside(m.program("rolecall"), "--version"); err != nil || got != "rolecall "+newVersion {
 		m.t.Errorf("the installed program gives %q, %v\n%s", got, err, out)
 	}
-	for path := range noguiFiles {
-		if !exists(m.program(path)) {
-			m.t.Errorf("%s is not installed\n%s", path, out)
+	for path, want := range noguiFiles {
+		got, err := os.ReadFile(m.program(path))
+		if err != nil || string(got) != want && !slices.Contains(changed, m.program(path)) {
+			m.t.Errorf("%s is not the one of V1: %q, %v\n%s", path, got, err, out)
 		}
 	}
 }
 
 // An install without a window replaces the program folder as a whole, and today what the Owner changed
 // or added there goes with it. It may stop before it changes anything and say why. Or it may finish and
-// keep each of those files: where it was, or in another place that it names.
+// keep each of those files: where it was, or as a copy of its own in another place that it names. Either
+// way a command stays that works. So it may keep the Owner's own command in place only if that starts V1.
 func TestOldInstallNoguiKeepsTheOwnersFiles(t *testing.T) {
 	pending541(t)
 	t.Parallel()
@@ -172,6 +176,13 @@ func TestOldInstallNoguiKeepsTheOwnersFiles(t *testing.T) {
 			".local/share/rolecall/cv/cv.md": "A fictional CV", ".local/share/rolecall/plugin/templates/mine.typ": "mine",
 		}},
 		"the Owner's build": {files: map[string]string{".local/share/rolecall/rolecall": "#!/bin/sh\necho rolecall vdev\n"}},
+		// A copy by name alone would leave one of the three.
+		"same names in all three folders": {files: map[string]string{
+			".local/share/rolecall/config.toml": settings, ".local/share/rolecall/mine/notes.md": "mine",
+			".local/share/rolecall.previous/config.toml": settings, ".local/share/rolecall.previous/mine/notes.md": "mine",
+			".local/share/rolecall.new/config.toml": settings, ".local/share/rolecall.new/mine/notes.md": "mine",
+		}},
+		"the Owner's command for another build": {files: map[string]string{".local/bin/rolecall": "#!/bin/sh\necho rolecall vdev\n"}},
 		"the Owner's command": {files: map[string]string{
 			".local/bin/rolecall": "#!/bin/sh\nGSK_RENDERER=gl exec \"$HOME/.local/share/rolecall/rolecall\" \"$@\"\n",
 		}},
@@ -189,9 +200,23 @@ func TestOldInstallNoguiKeepsTheOwnersFiles(t *testing.T) {
 				if info, err := os.Lstat(m.owner(path)); err == nil && !info.Mode().IsRegular() {
 					must(t, os.Remove(m.owner(path)))
 				}
+				// Each file has contents of its own, so that one copy cannot pass for two files. Only the Exec
+				// line of the launcher may differ, because the old script overlooks a change there.
+				if m.owner(path) != m.launcher() {
+					content = strings.TrimSuffix(content, "\n") + "\n# " + path + "\n"
+				}
 				write(t, m.owner(path), content, 0o755)
 			}
 			before := m.snapshot()
+			var changed []string
+			for path := range tc.files {
+				changed = append(changed, m.owner(path))
+				for other, entry := range before {
+					if key := m.key(m.owner(path)); other != key && entry == before[key] {
+						t.Fatalf("%s and %s are the same, so a copy of one could pass for the other", key, other)
+					}
+				}
+			}
 			m.publishNogui()
 			env := []string{"ROLECALL_VARIANT=nogui"}
 			for _, setting := range tc.env {
@@ -201,23 +226,31 @@ func TestOldInstallNoguiKeepsTheOwnersFiles(t *testing.T) {
 			out, err := m.installV1(env...)
 			if err != nil {
 				m.assertSame(before, out)
-				if !slices.ContainsFunc(slices.Collect(maps.Keys(tc.files)), func(path string) bool { return strings.Contains(out, m.owner(path)) }) {
+				if !slices.ContainsFunc(changed, func(path string) bool { return strings.Contains(out, path) }) {
 					t.Errorf("the Owner is not told which file stopped the install\n%s", out)
 				}
 				return
 			}
-			m.assertNoguiWorks(out)
+			m.assertNoguiWorks(out, changed...)
 			after := m.snapshot()
-			for path := range tc.files {
-				entry := before[m.key(m.owner(path))]
-				if after[m.key(m.owner(path))] == entry {
+			for key, entry := range before {
+				full := filepath.Join(m.dir, key)
+				_, installed := m.installed[key]
+				owners := slices.Contains(changed, full)
+				if after[key] == entry || !owners && (installed || m.programFolder(full) != "") {
 					continue
 				}
-				if tc.inPlace || !slices.ContainsFunc(slices.Collect(maps.Keys(after)), func(key string) bool {
-					_, was := before[key]
-					return !was && after[key] == entry && strings.Contains(out, filepath.Join(m.dir, key))
+				if !owners {
+					t.Errorf("%s was changed: %s\n%s", full, cmp.Or(after[key], "it is gone"), out)
+					continue
+				}
+				if tc.inPlace || !slices.ContainsFunc(slices.Collect(maps.Keys(after)), func(copied string) bool {
+					_, was := before[copied]
+					return !was && after[copied] == entry && slices.ContainsFunc(strings.Split(out, "\n"), func(line string) bool {
+						return names(line, filepath.Join(m.dir, copied))
+					})
 				}) {
-					t.Errorf("%s is gone, and no copy of it is named\n%s", path, out)
+					t.Errorf("%s is gone, and no copy of it is named\n%s", full, out)
 				}
 			}
 		})
