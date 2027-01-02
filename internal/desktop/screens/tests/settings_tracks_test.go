@@ -152,7 +152,7 @@ func TestSettingsTrackRowBreakdownAndTrackInUseDialog(t *testing.T) {
 			t.Errorf("the Track in use dialog lacks %q: %s", want, dialog)
 		}
 	}
-	view := address(t, dialog, "href", "/search")
+	view := address(t, dialog, "href", "/applications")
 	if !strings.Contains(view, "track=t%3ASWE") {
 		t.Errorf("View applications goes to %s, want the list filtered to SWE", view)
 	}

@@ -93,7 +93,7 @@ const noLongerListed = "A row you ticked no longer matches the list. Tick the ro
 // leftList reports a pick that the list of work the Owner is on does not hold now. A live edit can
 // change what matches without the page showing it yet.
 func leftList(before *viewed, picks []string) bool {
-	if before == nil || before.spec == nil || before.spec == leadsList || before.state.app != "" {
+	if before == nil || before.spec == nil || before.state.app != "" {
 		return false
 	}
 	return slices.ContainsFunc(picks, func(id string) bool { return !slices.Contains(before.rows, id) })

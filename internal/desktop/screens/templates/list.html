@@ -1,45 +1,34 @@
-{{- /* The list screens (split.html). The data is listPageData (lists.go). This file draws the queue of
-   Leads and Search all; the lists of work are in lists/register.html.
+{{- /* The list screens. The data is listPageData (lists.go): the one Application its address names
+   (record.html), or a list (lists/register.html).
 
-   The form asks for the screen's own address and takes the rows and the foot from it. The
-   selects are in #selects, which every answer replaces (hx-swap-oob), so the view counts and
-   Tracks follow live refresh too. The Add button in lists/add.html takes the headView. */ -}}
+   Live refresh re-reads the current address (hx-get="") and swaps inside what scrolls, so the page
+   keeps its place. The foot holds counts, so a swap of the rows brings it along. */ -}}
 
 {{define "styles"}}
-<link rel="stylesheet" href="{{path "/static/screens/lists.css"}}">
 <link rel="stylesheet" href="{{path "/static/screens/application-move.css"}}">
 <link rel="stylesheet" href="{{path "/static/screens/application-edit.css"}}">
 <script src="{{path "/static/screens/lists.js"}}" defer></script>
-<script src="{{path "/static/screens/search-return.js"}}" defer></script>
 <link rel="stylesheet" href="{{path "/static/screens/record.css"}}">
 <script src="{{path "/static/screens/record.js"}}" defer></script>
 <link rel="stylesheet" href="{{path "/static/screens/bulk.css"}}">
-<script src="{{path "/static/screens/bulk.js"}}" defer></script>
 <link rel="stylesheet" href="{{path "/static/screens/register.css"}}">
 <script src="{{path "/static/screens/register.js"}}" defer></script>
 <link rel="stylesheet" href="{{path "/static/screens/round.css"}}">
 {{- end}}
 
-{{- define "queue-rows"}}
-{{- with .Data}}
-{{- if .Rows}}
-<ul class="queue-list">
-{{- range .Rows}}{{template "queue-row" .}}{{end}}
-</ul>
+{{define "content"}}
+{{- if .Data.Record}}
+<article id="record" class="scroll" tabindex="-1">{{template "record-body" .}}</article>
+{{- else}}
+{{template "register" .}}
 {{- end}}
-{{- with .Empty}}
-<div class="queue-empty">{{template "state" .}}</div>
-{{- end}}
-{{- end}}
-{{- end}}
+{{end}}
 
-{{- define "queue-foot"}}
-{{- with .Data.Foot}}
-<span>{{.Count}}</span>
-{{- range .Notes}}<span class="muted">{{.}}</span>{{end}}
-{{- with .Clear}}<a class="link" href="{{.}}" data-clear-filters>Clear filters</a>{{end}}
-{{- if .Bulk}}
-{{template "bulk-controls" .}}
-{{- end}}
-{{- end}}
-{{- end}}
+{{- /* list-parts answers the filters and a live refresh: the rows, and what changes with them.
+   OOB has them all out of band, when a POST changes what the list holds. */}}
+{{define "list-parts"}}
+{{- template "row-list" .}}
+<div id="queue-foot" class="list-foot"{{if .OOB}} hx-swap-oob="true"{{end}}>{{template "register-foot" .Data.Register}}</div>
+{{template "register-parts" .}}
+{{end}}
+{{define "row-list"}}<div id="row-list" data-url="{{.Data.URL}}"{{if .OOB}} hx-swap-oob="true"{{end}}>{{template "register-rows" .}}</div>{{end}}

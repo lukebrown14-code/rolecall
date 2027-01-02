@@ -135,11 +135,14 @@ func TestSnippetMarksEachWord(t *testing.T) {
 	}
 }
 
-func TestTextsLeaveOutWhatWasTakenBack(t *testing.T) {
+func TestPassagesLeaveOutWhatWasTakenBack(t *testing.T) {
 	t.Parallel()
 	e := entryOf(role("x", store.StatusApplied, "2026-06-12", contact("Sam Rivera", "sam@example.test")),
 		eventOf("Kept call", "2026-06-10T10:00", ""), takenBack(eventOf("Wrong call", "2026-06-10T10:00", "")))
-	all := strings.Join(e.Texts("My note"), "\n")
+	var all string
+	for _, p := range e.Passages("My note") {
+		all += p.Text + "\n"
+	}
 	for _, want := range []string{"My note", "Sam Rivera", "sam@example.test", "Kept call"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("a search does not read %q", want)
@@ -161,6 +164,11 @@ func TestAnswers(t *testing.T) {
 			t.Errorf("%s: %s=%s is %v, want %v", what, ask, want, got, fits)
 		}
 	}
+	low := role("x", store.StatusLead, "2026-06-01", fit(store.FitPoor))
+	yes("a low Fit", low, tracker.AskFit, tracker.AnswerWeak, true)
+	disliked := role("x", store.StatusLead, "2026-06-01", fit(store.FitStrong), func(a *store.Application) { a.OwnerInterest = store.RatingLow })
+	yes("a low Interest", disliked, tracker.AskFit, tracker.AnswerWeak, true)
+	yes("neither known", role("x", store.StatusLead, "2026-06-01"), tracker.AskFit, tracker.AnswerWeak, false)
 	old, lead := role("x", store.StatusApplied, "2026-05-01"), role("x", store.StatusLead, "2026-06-10", closes("2026-06-20"))
 	yes("45 days silent", old, tracker.AskSilent, "45", true)
 	yes("45 days silent", old, tracker.AskSilent, "46", false)

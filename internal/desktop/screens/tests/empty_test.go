@@ -111,9 +111,9 @@ func TestEachEmptyViewSaysWhy(t *testing.T) {
 	write(t, filepath.Join(root, "jobs", "SWE", "sent", "meta.yml"), meta("Sent Example", "Applied"))
 	s := emptyRun(t, root, new(int32))
 	for _, tc := range []struct{ target, heading, next string }{
-		{"/leads", "No Leads", "Choose another view."},
-		{"/leads?view=dismissed", "No dismissed Leads", "Choose another view."},
-		{"/leads?view=filtered", "No Leads a Search rule dismissed", "Choose another view."},
+		{"/leads", "No Leads to decide", "Add an ad you are looking at."},
+		{"/leads?view=dismissed", "Nothing dismissed", "can be restored."},
+		{"/leads?view=filtered", "Nothing filtered", "listed here with the reason."},
 		{"/preparing", "Nothing in preparation", "Go to Leads</a>"},
 		{"/interviews", "No interviews or offers yet", "Go to Waiting to hear</a>"},
 		{"/applications?view=closed", "Nothing closed", "All applications</a>"},
@@ -131,14 +131,8 @@ func TestFilterWithNoMatchOffersClearFilters(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "jobs", "SWE", "acme", "meta.yml"), meta("Acme Example", "Lead"))
 	s := emptyRun(t, root, new(int32))
-	for _, target := range []string{"/leads?q=zzz", "/search?q=zzz"} {
-		page := s.page(target)
-		for _, want := range []string{"No matching applications", "Try another company, title or Track.", "Clear filters"} {
-			if !strings.Contains(page, want) {
-				t.Errorf("%s lacks %q", target, want)
-			}
-		}
-	}
+	says(t, s.page("/leads?q=zzz"), "No matches", "Clear filters", "/search?q=zzz")
+	says(t, s.page("/search?q=zzz"), "Nothing matches “zzz”", "Try one word, a first name, or a place.")
 }
 
 // A Today with nothing booked says so, and points at the ads that closed.

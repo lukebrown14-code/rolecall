@@ -202,6 +202,7 @@ func (a *app) todayRoutes(r router) {
 		a.renderPart(w, t, "today", todayScreen, page)
 	})
 	layout := a.parse()
+	r.get("/leads/count", func(w http.ResponseWriter, _ *http.Request) { draw(w, layout, "lead-count", a.leadCount()) })
 	r.get("/today/count", func(w http.ResponseWriter, _ *http.Request) { draw(w, layout, "due-count", a.cachedDueToday()) })
 }
 
@@ -372,7 +373,7 @@ func (d todayDrawing) row(i tracker.Dated, main bool) todayRow {
 	id := a.id(i.App.Folder)
 	company := name(id, i.App)
 	row := todayRow{
-		ID: "dated-" + strconv.Itoa(int(i.Kind)) + "-" + id, app: id, Href: a.fromTodayTo(i.App), Company: company, Title: i.Title,
+		ID: "dated-" + strconv.Itoa(int(i.Kind)) + "-" + id, app: id, Href: a.homeFrom(fromToday, i.App), Company: company, Title: i.Title,
 		Big: main, Late: i.Day.Before(store.Today(now)), Details: d.details(i),
 	}
 	if i.Event != nil {
@@ -514,7 +515,7 @@ func (d todayDrawing) actions(i tracker.Dated, row todayRow, main bool) []todayA
 	case tracker.DatedCloses, tracker.DatedExpiry:
 		switch {
 		case i.App.Status == store.StatusLead:
-			return []todayAction{d.move(i.App, store.StatusShortlisted, "Shortlist", "Shortlist "+row.Company, open.ID, main), d.dismiss(i.App, row.ID)}
+			return []todayAction{d.move(i.App, store.StatusShortlisted, wordShortlist, wordShortlist+" "+row.Company, open.ID, main), d.dismiss(i.App, row.ID)}
 		case tracker.Stage(i.App) == tracker.StageReady:
 			return []todayAction{{ID: open.ID, Label: "Record as applied", Name: "Record " + row.Company + " as applied", Primary: main,
 				Get: d.app.addressOf(movePath, fieldApp, row.app, fieldTo, store.StatusApplied, fieldOpened, modeOnly)},
@@ -556,7 +557,7 @@ func (d todayDrawing) beside(page *todayPage, today tracker.Today) {
 	a, now := d.app, d.env.Now
 	plain := func(x store.Application, part, note string) todayRow {
 		id := a.id(x.Folder)
-		return todayRow{ID: part + "-" + id, app: id, Href: a.fromTodayTo(x), Company: name(id, x), Sub: note}
+		return todayRow{ID: part + "-" + id, app: id, Href: a.homeFrom(fromToday, x), Company: name(id, x), Sub: note}
 	}
 	for _, x := range today.Offers {
 		row := plain(x, "offer", "No reply date recorded")
@@ -628,6 +629,15 @@ func closesWords(a store.Application, now time.Time) string {
 	return "No closing date"
 }
 
+// isNew reports an Application added since yesterday.
+func (d todayDrawing) isNew(x store.Application) bool {
+	if len(x.StatusLog) == 0 {
+		return false
+	}
+	day, ok := store.LocalDay(x.StatusLog[0].At, d.env.Now.Location())
+	return ok && schedule.DaysBetween(day, store.Today(d.env.Now)) <= 1
+}
+
 func (d todayDrawing) leadsSummary(leads []store.Application) []phrase {
 	now := d.env.Now
 	soon, added := 0, 0
@@ -635,10 +645,8 @@ func (d todayDrawing) leadsSummary(leads []store.Application) []phrase {
 		if at, ok := schedule.Deadline(x, d.env.Rules); ok && schedule.DaysBetween(store.Today(now), at) <= schedule.SoonDays {
 			soon++
 		}
-		if len(x.StatusLog) > 0 {
-			if day, ok := store.LocalDay(x.StatusLog[0].At, now.Location()); ok && schedule.DaysBetween(day, store.Today(now)) <= 1 {
-				added++
-			}
+		if d.isNew(x) {
+			added++
 		}
 	}
 	out := []phrase{{Text: counted(len(leads), "Lead", "Leads"), Href: d.app.path(leadsScreen.Path)}}
@@ -648,7 +656,7 @@ func (d todayDrawing) leadsSummary(leads []store.Application) []phrase {
 	out = append(out, phrase{Text: "."})
 	if added > 0 {
 		out = append(out, phrase{Text: " "},
-			phrase{Text: counted(added, "is", "are") + " new since yesterday", Href: d.app.address(leadsScreen, listState{sort: "newest"})}, phrase{Text: "."})
+			phrase{Text: counted(added, "is", "are") + " new since yesterday", Href: d.app.address(leadsScreen, listState{sort: sortNewest})}, phrase{Text: "."})
 	}
 	return out
 }
@@ -664,7 +672,7 @@ func (d todayDrawing) followUp(f tracker.FollowUp) todayRow {
 	case f.App.Status == store.StatusInterviewing:
 		since = "the last step"
 	}
-	row := todayRow{ID: "follow-" + id, app: id, Href: a.fromTodayTo(f.App), Company: company,
+	row := todayRow{ID: "follow-" + id, app: id, Href: a.homeFrom(fromToday, f.App), Company: company,
 		Sub: plural(schedule.DaysBetween(f.Since, store.Today(d.env.Now)), "day", "days") + " since " + since}
 	row.Actions = []todayAction{{ID: "do-" + row.ID, Label: "Followed up", Name: "Followed up with " + company,
 		Post: a.path("/move/followed-up"), Fields: []hiddenField{{Name: fieldApp, Value: id}}}}
@@ -786,7 +794,7 @@ func (d todayDrawing) doneToday(page *todayPage, apps []store.Application) []tod
 		if at == "" {
 			continue
 		}
-		all = append(all, done{at: at, row: todayRow{ID: "done-" + id, app: id, Href: d.app.fromTodayTo(a), Company: name(id, a), Done: d.finished(a)}})
+		all = append(all, done{at: at, row: todayRow{ID: "done-" + id, app: id, Href: d.app.homeFrom(fromToday, a), Company: name(id, a), Done: d.finished(a)}})
 	}
 	slices.SortStableFunc(all, func(a, b done) int { return strings.Compare(b.at, a.at) })
 	var out []todayRow

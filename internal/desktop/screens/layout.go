@@ -3,12 +3,9 @@ package screens
 import (
 	"bytes"
 	"embed"
-	"hash/fnv"
 	"html/template"
 	"net/http"
-	"strings"
 	"sync"
-	"unicode"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -25,7 +22,7 @@ const (
 )
 
 // parse reads the layout and the shared parts together with a screen's own files, which
-// define "content", or a frame such as templates/split.html and what it asks for. All of
+// define "content", or a frame such as templates/desk.html and what it asks for. All of
 // them have path, which builds addresses (routes.go), and hasHost, which reports whether
 // a native Desktop host is present (host.go). With no files it is the shell alone, with
 // its placeholder content. Call it once, when the route is registered: templates are
@@ -33,49 +30,9 @@ const (
 func (a *app) parse(files ...string) *template.Template {
 	files = append([]string{"templates/layout.html", "templates/parts.html", "templates/shared/*.html", "templates/handoff-status.html"}, files...)
 	return template.Must(template.New("layout.html").Funcs(template.FuncMap{
-		"path":         a.path,
-		"companyMark":  companyMark,
-		"companyMotif": companyMotif,
-		"hasHost":      a.hasHost,
+		"path":    a.path,
+		"hasHost": a.hasHost,
 	}).ParseFS(templateFiles, files...))
-}
-
-// Derive a decorative mark locally so sorting, filtering and recruiter changes
-// never alter an employer's appearance or require a network lookup.
-func companyMotif(company string) string {
-	name, _, _ := strings.Cut(company, " via ")
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(strings.ToLower(strings.TrimSpace(name))))
-	motifs := [...]string{"ink", "sand", "iris", "peak", "leaf", "sand", "sky", "arc"}
-	return motifs[h.Sum32()%uint32(len(motifs))]
-}
-
-const maxInitials = 2
-
-// companyMark gives an employer the same monogram across views, without a logo lookup.
-func companyMark(company string) string {
-	name, _, _ := strings.Cut(company, " via ")
-	var letters [maxInitials]rune
-	count := 0
-	gotWord := false
-	for _, r := range name {
-		if unicode.IsSpace(r) {
-			gotWord = false
-			continue
-		}
-		if !gotWord && (unicode.IsLetter(r) || unicode.IsNumber(r)) {
-			letters[count] = unicode.ToUpper(r)
-			count++
-			gotWord = true
-			if count == maxInitials {
-				break
-			}
-		}
-	}
-	if count == 0 {
-		return "·"
-	}
-	return string(letters[:count])
 }
 
 // page is what the layout draws. Data is the screen's own, for its "content".
@@ -85,6 +42,7 @@ type page struct {
 	Second    []screen // everything else the spine links to
 	Search    screen
 	DueToday  int // beside Today in the spine; 0 shows nothing
+	Leads     int // beside Leads, the same
 	Handoff   handoffStatus
 	Undo      *undoAction // at the foot of the spine; nil keeps its place hidden
 	Workspace string
@@ -149,14 +107,14 @@ func (a *app) renderPart(w http.ResponseWriter, t *template.Template, name strin
 		RootClass: a.rootClass(),
 		Updates:   a.updateView(), FirstBackup: a.firstBackupNotice(), PrivacyNotes: a.workspace.NewPrivacyNotes(),
 		DatabaseReplaced: a.workspace.DatabaseReplaced(), OldRecords: a.oldRecordsNotice(),
-		DueToday: a.cachedDueToday(), hrefs: a.spineLinks(s, data),
+		DueToday: a.cachedDueToday(), Leads: a.leadCount(), hrefs: a.spineLinks(s, data),
 	})
 }
 
 // spineLinks is where each spine link goes from the current screen. A list comes
 // back as it was left, and Today starts fresh. The open list's own link is empty, which a
 // browser reads as the address it is on, filters changed since the page loaded and all.
-// Search all is told where the Owner was. From a record, its list's link goes back to the list.
+// Search starts fresh too. From a record, its list's link goes back to the list.
 func (a *app) spineLinks(current screen, data any) map[string]string {
 	links := map[string]string{}
 	list, _ := data.(listPageData)
@@ -167,13 +125,9 @@ func (a *app) spineLinks(current screen, data any) map[string]string {
 		}
 	}
 	links[todayScreen.Path] = a.path(todayScreen.Path)
-	switch current {
-	case searchScreen:
+	links[searchScreen.Path] = a.path(searchScreen.Path)
+	if current == searchScreen {
 		links[searchScreen.Path] = ""
-	case todayScreen:
-		links[searchScreen.Path] = a.path(searchScreen.Path) // back to Today is its default
-	default:
-		links[searchScreen.Path] = a.address(searchScreen, listState{from: strings.TrimPrefix(current.Path, "/")})
 	}
 	return links
 }

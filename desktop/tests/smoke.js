@@ -11,7 +11,7 @@ const { app, crashReporter, dialog, nativeTheme, shell, session } = require("ele
 
 const lead = "Observatory Systems Engineer <b>Lead</b>";
 const company = "Example Observatory <img src=x onerror=window.adRan=true>";
-const leadLink = `[...document.querySelectorAll("a.queue-row")].find(a =>
+const leadRow = `[...document.querySelectorAll("tr[data-row]")].find(a =>
   a.textContent.includes(${JSON.stringify(lead)}) && a.textContent.includes(${JSON.stringify(company)}))`;
 const compareAccelerationOn = !!process.env.ROLECALL_TEST_IDLE && process.env.ROLECALL_TEST_ENABLE_GPU === "1";
 const disableHardwareAcceleration = app.disableHardwareAcceleration.bind(app);
@@ -788,13 +788,15 @@ async function test(window) {
   await waitFor(contents, screen("Leads"), "Navigation to Leads did not work");
   console.log("Navigated to Leads.");
 
-  const hasLead = `Boolean(${leadLink})`;
+  const hasLead = `Boolean(${leadRow})`;
   assert.ok(!await contents.executeJavaScript(hasLead), "The fictional Lead already exists");
   await checkNetwork(window);
   await checkPeerTraffic(contents);
   await captureLead();
-  const href = await waitFor(contents, `${leadLink}?.href`, "The Lead link did not appear through live refresh");
+  await waitFor(contents, hasLead, "The Lead did not appear through live refresh");
   console.log("Leads refreshed after an MCP write.");
+  await contents.executeJavaScript(`${leadRow}.querySelector("button.row-title").click()`);
+  const href = await waitFor(contents, 'document.querySelector(".summary > a")?.href', "The Lead did not open in its row");
   await readAd(contents, href);
   contents.emit("before-input-event", {}, { type: "keyDown", key: "Enter", isAutoRepeat: false });
   await contents.executeJavaScript('document.querySelector(\'nav[aria-label="Work"] a[href$="/today"]\').click()');

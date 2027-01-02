@@ -1,7 +1,6 @@
 package screens
 
 import (
-	"cmp"
 	"net/url"
 	"slices"
 	"strconv"
@@ -18,45 +17,53 @@ type listState struct {
 	view, track, sort, text string
 	app                     string // an Application id: its page, not the list
 	brief                   string // the briefing for one of its dates
-	from                    string // Today, or on Search all the screen to go back to
+	from                    string // Today or Search, when a record was opened from there
+	open                    string // the Lead whose summary is open
+	latest                  string // what focus goes to, which no address says
 
-	// What only the lists of work have: the page, from 1, and "" for no answer to a question.
+	// What only the lists have: the page, from 1, and "" for no answer to a question.
 	page    int
 	grouped bool
 	columns []string          // the extra ones
 	asks    map[string]string // by tracker's Ask constants
 }
 
-// The address parameters of the lists of work.
+// The address parameters of the lists.
 const (
 	paramPage   = "page" // and a page of Settings
 	paramGroup  = "group"
 	paramColumn = "column"
+	paramOpen   = "open"
 )
+
+// readText is the search an address holds, cut to what is read.
+func readText(q url.Values) string {
+	text := q.Get(paramText)
+	for len(text) > maxSearch || !utf8.ValidString(text) {
+		_, size := utf8.DecodeLastRuneInString(text)
+		text = strings.ToValidUTF8(text[:len(text)-size], "")
+	}
+	return text
+}
+
+// readPage is the page of a list an address holds, 0 for the first.
+func readPage(q url.Values) int {
+	if n, err := strconv.Atoi(q.Get(paramPage)); err == nil && n > 1 {
+		return n
+	}
+	return 0
+}
 
 // readState reads an address, keeping only what the screen offers.
 func (s *listSpec) readState(q url.Values) listState {
 	v := s.view(q.Get(paramView))
-	st := listState{view: v.value, text: q.Get(paramText), app: q.Get(paramApp), brief: q.Get(paramBrief)}
-	for len(st.text) > maxSearch || !utf8.ValidString(st.text) {
-		_, size := utf8.DecodeLastRuneInString(st.text)
-		st.text = strings.ToValidUTF8(st.text[:len(st.text)-size], "")
-	}
+	st := listState{view: v.value, text: readText(q), app: q.Get(paramApp), brief: q.Get(paramBrief)}
 	if t := q.Get(paramTrack); strings.HasPrefix(t, trackPrefix) {
 		st.track = t
 	}
-	if v.register != nil {
-		v.register.readState(&st, q)
-	} else if i := slices.IndexFunc(s.sorts(v), func(c sortChoice) bool { return c.value == q.Get(paramSort) }); i >= 0 {
-		st.sort = s.sorts(v)[i].value
-	}
-	switch from := q.Get(paramFrom); {
-	case from == fromToday && st.app != "":
+	v.register.readState(&st, q)
+	if from := q.Get(paramFrom); st.app != "" && (from == fromToday || from == fromSearch) {
 		st.from = from
-	case s == searchList:
-		if from != "" && from != strings.TrimPrefix(todayScreen.Path, "/") && screenKeyed(from) != nil {
-			st.from = from
-		}
 	}
 	return st
 }
@@ -88,6 +95,7 @@ func (st listState) query() string {
 	set(paramApp, st.app)
 	set(paramBrief, st.brief)
 	set(paramFrom, st.from)
+	set(paramOpen, st.open)
 	return q.Encode()
 }
 
@@ -104,34 +112,28 @@ func (a *app) address(s screen, st listState) string {
 func (a *app) home(r store.Application) link {
 	place := tracker.PlaceOf(r)
 	for _, spec := range listSpecs {
-		for _, v := range spec.views {
-			if v.place != place || spec == searchList {
+		for i, v := range spec.views {
+			if v.place != place {
 				continue
 			}
-			label := cmp.Or(v.label, spec.screen.Name)
+			label := v.label
+			if i == 0 {
+				label = spec.screen.Name
+			}
 			return link{Label: label, Href: a.address(spec.screen, listState{view: v.value, app: a.id(r.Folder)})}
 		}
 	}
-	return link{Label: searchScreen.Name, Href: a.address(searchScreen, listState{app: a.id(r.Folder)})}
+	return link{Label: allScreen.Name, Href: a.address(allScreen, listState{app: a.id(r.Folder)})}
 }
 
-// fromTodayTo is home for a link on Today, where the record's Back then goes.
-func (a *app) fromTodayTo(r store.Application) string {
-	return a.home(r).Href + "&" + paramFrom + "=" + fromToday
-}
-
-// screenKeyed is the screen Search all can go back to by that name, or nil.
-func screenKeyed(key string) *screen {
-	for _, s := range []screen{todayScreen, leadsScreen, preparingScreen, waitingScreen, talkingScreen, allScreen, statsScreen, profileScreen, settingsScreen} {
-		if strings.TrimPrefix(s.Path, "/") == key {
-			return &s
-		}
-	}
-	return nil
+// homeFrom is home for a link on Today or Search, where the record's Back then goes.
+func (a *app) homeFrom(from string, r store.Application) string {
+	return a.home(r).Href + "&" + paramFrom + "=" + from
 }
 
 // listMemory keeps each list's last filters for this run, so that moving between screens does
-// not lose them, and the order of the lists the Owner opened a record from. Today and Search all start fresh.
+// not lose them, and the order of the lists the Owner opened a record from. Today starts fresh, and Search
+// comes back as it was left only from a record it found.
 type listMemory struct {
 	mu      sync.Mutex
 	queries map[string]string // by screen path

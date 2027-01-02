@@ -1,12 +1,10 @@
 package screens
 
 import (
-	"strconv"
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/store"
-	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
 // The empty and first-run states. The wording is the design's (design/states.html and the
@@ -25,67 +23,10 @@ func (a *app) welcome() *emptyState {
 	return &emptyState{
 		Heading: "No applications yet",
 		Text:    "Add your first role to get started.",
-		Primary: &emptyAction{Label: "Add a lead", Get: a.path(addPath)},
+		Primary: &emptyAction{Label: wordAddLead, Get: a.path(addPath)},
 		Actions: []link{{Label: "Open Profile", Href: a.path(profileScreen.Path)}},
 		Setup:   a.firstRunSummary(),
 	}
-}
-
-// emptyList says why a list shows nothing and what to do about it. The first case is the
-// welcome state: a Workspace with no Applications at all.
-func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *tracker.Index, apps []store.Application, q tracker.Query) *emptyState {
-	if len(apps) == 0 {
-		return a.welcome()
-	}
-	filtered := state.text != "" || state.track != ""
-	e := &emptyState{Heading: "No matching applications", Text: "Try another company, title or Track."}
-	if filtered {
-		// The design's no-match state, with Clear filters.
-		e.Clear = a.address(spec.screen, listState{from: state.from})
-		if state.text != "" {
-			e.Heading = "No matching applications for “" + state.text + "”"
-		}
-	} else {
-		// An empty view with no filter: plain "No …" heading.
-		e = &emptyState{
-			Heading: emptyViewHeading(v),
-			Text:    "Choose another view.",
-			Primary: &emptyAction{Label: "Add a lead", Get: a.path(addPath)},
-		}
-	}
-	if spec == searchList {
-		return e
-	}
-	// Where else the filters find something: another view here, then anywhere at all.
-	for _, c := range spec.views {
-		if c.value == v.value {
-			continue
-		}
-		q.Place = c.place
-		if n := x.Count(q); n > 0 {
-			there := state
-			there.view, there.sort = c.value, ""
-			e.Actions = append(e.Actions, link{Label: strconv.Itoa(n) + " in " + c.label, Href: a.address(spec.screen, there)})
-		}
-	}
-	if filtered {
-		search := listState{text: state.text, from: spec.key}
-		e.Actions = append(e.Actions, link{Label: "Search all applications", Href: a.address(searchScreen, search)})
-	}
-	return e
-}
-
-// emptyViewHeading is "No …" for a view with nothing in it.
-func emptyViewHeading(v viewChoice) string {
-	switch v.place {
-	case tracker.PlaceLeads:
-		return "No Leads"
-	case tracker.PlaceDismissed:
-		return "No dismissed Leads"
-	case tracker.PlaceFiltered:
-		return "No Leads a Search rule dismissed"
-	}
-	return "No Applications"
 }
 
 // unreadable is the state for an Application whose record cannot be read. It names the

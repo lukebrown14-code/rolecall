@@ -1,4 +1,4 @@
-{{- /* The lists of work (registerPage, register.go): Preparing, Waiting to hear, Interviews &
+{{- /* The lists (registerPage, register.go): Leads, Preparing, Waiting to hear, Interviews &
    offers, and All applications with its Closed tab.
 
    The toolbar is drawn once, so what is typed in it stays. Everything else is a part that each
@@ -23,9 +23,6 @@
 <div id="queue-foot" class="list-foot">{{template "register-foot" .Data.Register}}</div>
 </section>
 {{- end}}
-
-{{- /* How a part of the page asks for the list another way. */}}
-{{define "register-swap"}}hx-target="#row-list" hx-select="#row-list" hx-select-oob="#queue-foot" hx-swap="outerHTML"{{end}}
 
 {{- /* What an answer brings besides the rows, out of band. */}}
 {{define "register-parts"}}
@@ -60,6 +57,9 @@
 {{define "register-selects"}}
 <div id="selects" class="toolbar-selects" hx-swap-oob="innerHTML">
 {{- range .Selects}}{{template "select" .}}{{end}}
+{{- with .Week}}
+<label class="toggle-chip"><input type="checkbox" id="ask-week" name="closes" value="week" aria-label="Closing this week"{{if .On}} checked{{end}}><span>This week</span></label>
+{{- end}}
 {{- if .Wide}}
 <label class="toggle-chip"><input type="checkbox" id="group" name="group" value="1"{{if .Grouped}} checked{{end}}><span>Group by Status</span></label>
 <details class="menu" id="asks">
@@ -121,11 +121,13 @@
 {{- end}}
 
 {{define "register-row"}}
-<tr id="{{.ID}}" data-row><td class="c-check">{{if .Ticks}}<input type="checkbox" id="pick-{{.App}}" data-tick value="{{.App}}" aria-label="Tick {{.Company}}">{{end}}</td>
+<tr id="{{.ID}}" data-row{{if .Summary}} class="open"{{end}}><td class="c-check">{{if .Ticks}}<input type="checkbox" id="pick-{{.App}}" data-tick value="{{.App}}" aria-label="Tick {{.Company}}">{{end}}</td>
 {{- $row := .}}
 {{- range .Cells}}
 {{- if eq .Kind "role"}}
-<th scope="row" class="c-role"><a class="row-title" id="name-{{$row.ID}}" href="{{$row.Href}}"{{if $row.Fresh}} autofocus{{end}}>{{$row.Company}}</a><span class="sub-line">{{$row.Title}}</span>
+<th scope="row" class="c-role">{{if $row.Toggle}}<button type="button" class="row-title" id="name-{{$row.ID}}" aria-expanded="{{if $row.Summary}}true{{else}}false{{end}}"{{if $row.Summary}} aria-controls="about-{{$row.ID}}"{{end}} hx-get="{{$row.Toggle}}" {{template "register-swap"}} hx-sync="#rows:replace"{{if $row.Fresh}} autofocus{{end}}>{{template "icon-chevron"}}<span>{{$row.Company}}</span></button>
+{{- else}}<a class="row-title" id="name-{{$row.ID}}" href="{{$row.Href}}"{{if $row.Fresh}} autofocus{{end}}>{{$row.Company}}</a>{{end}}<span class="sub-line">{{if $row.New}}<strong class="new">New</strong> {{end}}{{$row.Title}}</span>
+{{- with $row.Age}}<span class="sub-line">{{.}}</span>{{end}}
 {{- with $row.Same}}<span class="sub-line same">Same role as another, at {{.}}</span>{{end}}
 {{- with $row.Folded}}<span class="folded sub-line">{{range .}}<span class="{{.Class}}{{with .Stage}} {{.}}{{end}}">{{.Top}}</span>{{end}}</span>{{end}}
 {{- with $row.Hit}}<span class="hit">{{range .}}{{if .Hit}}<mark>{{.Text}}</mark>{{else}}{{.Text}}{{end}}{{end}}</span>{{end}}</th>
@@ -134,6 +136,34 @@
 {{- end}}
 {{- end}}
 </tr>
+{{- with .Summary}}
+<tr class="summary-row"><td id="about-{{$.ID}}" colspan="{{$.Span}}">{{template "lead-summary" .}}</td></tr>
+{{- end}}
+{{- end}}
+
+{{- /* lead-summary (leadSummary): enough to decide on, and the way to the rest. */}}
+{{define "lead-summary"}}
+<div class="summary" role="region" aria-label="Summary of {{.Company}}">
+<div class="summary-parts">
+<section><h3>The job</h3>
+{{- with .About}}<p class="serif">{{.}}</p>{{end}}
+{{- with .Duties}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{- with .AdNote}}<p class="muted">{{.}}</p>{{end}}
+</section>
+<section><h3>{{with .Fit}}{{.}} fit{{else}}Your fit{{end}}</h3>
+{{- if .Evidence}}<p class="serif">{{.Evidence}}</p>{{else}}<p class="muted">{{if .Fit}}No reasons recorded.{{else}}Not assessed yet.{{end}}</p>{{end}}
+{{- with .Gaps}}<h4>Gaps</h4><ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+</section>
+<section><h3>Details</h3>
+<dl class="facts">
+{{- range .Facts}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end}}
+<div><dt>Interest</dt><dd class="c-interest">{{template "register-cell" .Interest}}</dd></div>
+</dl>
+{{- with .Twin}}<p class="meta">May be the same role as <a href="{{.Href}}">{{.Label}}</a>.</p>{{end}}
+</section>
+</div>
+<a class="button quiet" href="{{.Href}}" aria-label="{{.More}}, {{.Company}}">{{.More}}</a>
+</div>
 {{- end}}
 
 {{define "register-cell"}}
@@ -174,26 +204,24 @@
 {{- with .Bulk}}
 <div class="foot-do" data-tick-bar role="group" aria-label="Ticked" hidden>
 <strong><span data-ticked>0</span> ticked</strong>
+{{- range .Decide}}
+<button type="button" class="button button-outline" id="{{.ID}}" data-picks hx-post="{{path "/bulk/move"}}" hx-vals='{"to":"{{.To}}"}' hx-swap="none">{{.Label}}&nbsp;<span data-ticked>0</span></button>
+{{- end}}
 {{- if .Waiting}}
 <button type="button" class="button button-outline" id="bulk-follow" data-picks hx-post="{{path "/bulk/followed-up"}}" hx-swap="none">Followed up&nbsp;<span data-ticked>0</span></button>
 <button type="button" class="button button-outline" id="bulk-quiet" data-picks hx-post="{{path "/bulk/no-reply"}}" hx-swap="none">No reply. Close&nbsp;<span data-ticked>0</span></button>
 {{- end}}
-<button type="button" class="button button-outline" id="bulk-move" data-picks hx-get="{{path "/bulk/move"}}" hx-target="#dialog-body" hx-swap="innerHTML">Change Status…</button>
+{{if not .Decide}}<button type="button" class="button button-outline" id="bulk-move" data-picks hx-get="{{path "/bulk/move"}}" hx-target="#dialog-body" hx-swap="innerHTML">Change Status…</button>{{end}}
 <button type="button" class="button quiet" id="tick-every" data-tick-every hidden>Tick all&nbsp;<span data-every-count></span></button>
 <button type="button" class="button quiet" id="tick-clear" data-tick-clear>Clear</button>
 </div>
-{{- if .TickDue}}
-<div class="foot-do" data-tick-offer><button type="button" class="button button-outline" id="tick-due" data-tick-every>Tick all&nbsp;<span data-every-count></span></button></div>
+{{- if or .TickAll .Clear .Weak}}
+<div class="foot-do" data-tick-offer>
+{{- with .Clear}}<a class="button quiet" id="list-clear" href="{{.}}" data-clear-filters>Clear filters</a>{{end}}
+{{- if .TickAll}}<button type="button" class="button button-outline" id="tick-offer" data-tick-every>Tick all&nbsp;<span data-every-count></span></button>{{end}}
+{{- with .Weak}}<a class="button quiet" id="show-weak" href="{{.Href}}" hx-get="{{.Href}}" {{template "register-swap"}}>{{.Label}}</a>{{end}}
+</div>
 {{- end}}
 {{- end}}
-{{- with .Pages}}
-<nav class="pages" aria-label="Pages">
-<span class="page-count">{{.From}} to {{.To}} of {{.Of}}</span>
-{{- if .Previous}}<a class="button quiet" id="page-previous" href="{{.Previous}}" hx-get="{{.Previous}}" {{template "register-swap"}}>Previous</a>{{else}}<span class="button quiet off" aria-hidden="true">Previous</span>{{end}}
-<span class="page-nums">
-{{- range .Numbers}}{{if not .N}}<span class="gap" aria-hidden="true">…</span>{{else}}<a id="page-{{.N}}" href="{{.Href}}" hx-get="{{.Href}}" {{template "register-swap"}} aria-label="Page {{.N}}"{{if .Current}} aria-current="page"{{end}}>{{.N}}</a>{{end}}{{end -}}
-</span>
-{{- if .Next}}<a class="button quiet" id="page-next" href="{{.Next}}" hx-get="{{.Next}}" {{template "register-swap"}}>Next</a>{{else}}<span class="button quiet off" aria-hidden="true">Next</span>{{end}}
-</nav>
-{{- end}}
+{{- with .Pages}}{{template "pages" .}}{{end}}
 {{- end}}

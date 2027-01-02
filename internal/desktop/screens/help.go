@@ -36,7 +36,7 @@ type helpMeter struct {
 
 // helpWhere describes one thing the Owner can do in each line.
 var helpWhere = []helpTerm{
-	{"Search", "Filter searches this list. Search all includes people."},
+	{"Search", "Filter searches this list. Search looks through every application."},
 	{preparingScreen.Name, "What you have chosen and not sent: when it closes, and which files are missing."},
 	{waitingScreen.Name, "What you have sent and how long it has been silent. Follow up from the row, or go through all that are due."},
 	{talkingScreen.Name, "Who is talking to you, and what comes next."},

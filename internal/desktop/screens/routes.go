@@ -123,13 +123,13 @@ var (
 	waitingScreen   = screen{Name: string(tracker.PlaceWaiting), Path: "/waiting"}
 	talkingScreen   = screen{Name: string(tracker.PlaceTalking), Path: "/interviews"}
 	allScreen       = screen{Name: "All applications", Path: "/applications"}
-	searchScreen    = screen{Name: "Search all", Path: "/search"}
+	searchScreen    = screen{Name: "Search", Path: "/search"}
 	statsScreen     = screen{Name: "Stats", Path: "/stats"}
 	profileScreen   = screen{Name: "Profile", Path: "/profile", Rescan: "Refresh"}
 	settingsScreen  = screen{Name: "Settings", Path: "/settings"}
 	helpScreen      = screen{Name: "Help", Path: "/help"}
 
-	// The spine's two groups. Search all stands above them, beside Add a Lead.
+	// The spine's two groups. Search stands above them, beside Add a Lead.
 	workScreens   = []screen{todayScreen, leadsScreen, preparingScreen, waitingScreen, talkingScreen, allScreen}
 	secondScreens = []screen{statsScreen, profileScreen, settingsScreen, helpScreen}
 )
@@ -187,7 +187,7 @@ func (a *app) routes() http.Handler {
 	a.reminderRoutes(r)
 	a.handoffRoutes(r)
 	a.todayRoutes(r)
-	a.listRoutes(r, settingsT) // Leads, the lists of work and Search all
+	a.listRoutes(r, settingsT) // Leads, the lists of work and Search
 	stats := a.parse("templates/stats.html", "templates/stats/*.html")
 	r.get(statsScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.statsPage(w, q, stats) })
 

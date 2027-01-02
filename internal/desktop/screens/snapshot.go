@@ -221,7 +221,7 @@ func (a *app) cachedSettings() store.WorkspaceSettings {
 // workspace.json says. One that cannot be read gives no rules and no Tracks.
 func (a *app) env() (tracker.Env, workspaceFacts) {
 	settings := a.cachedSettings()
-	env := tracker.Env{Root: a.workspace.Root(), Rules: settings.Rules, Now: a.clock(), FollowUpDays: a.followUpPeriod(), PreferredPlace: settings.PreferredPlace}
+	env := tracker.Env{Rules: settings.Rules, Now: a.clock(), FollowUpDays: a.followUpPeriod(), PreferredPlace: settings.PreferredPlace}
 	return env, workspaceFacts{tracks: settings.Tracks, payFX: settings.PayFX}
 }
 
@@ -248,7 +248,7 @@ func (a *app) cachedDueToday() int {
 		s.mu.Unlock()
 	}
 	settings := a.cachedSettings()
-	env := tracker.Env{Root: a.workspace.Root(), Rules: settings.Rules, Now: now, FollowUpDays: followUp}
+	env := tracker.Env{Rules: settings.Rules, Now: now, FollowUpDays: followUp}
 	n := a.today(apps, env).Due(now)
 	if watching {
 		s.mu.Lock()
@@ -258,6 +258,21 @@ func (a *app) cachedDueToday() int {
 		s.dueAt = drops
 		s.dueHeld = true
 		s.mu.Unlock()
+	}
+	return n
+}
+
+// leadCount is how many Leads are to be decided.
+func (a *app) leadCount() int {
+	apps, err := a.applications(false)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, x := range apps {
+		if x.Malformed == nil && x.Status == store.StatusLead {
+			n++
+		}
 	}
 	return n
 }

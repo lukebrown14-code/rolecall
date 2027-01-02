@@ -153,7 +153,7 @@ func trackBreakdown(track string, use int, apps []store.Application) string {
 	for _, part := range []struct {
 		n     int
 		label string
-	}{{closed, toneClosed}, {dismissed, "dismissed"}, {unreadable, "unreadable"}} {
+	}{{closed, toneClosed}, {dismissed, toneDismissed}, {unreadable, "unreadable"}} {
 		if part.n > 0 {
 			out += ", " + strconv.Itoa(part.n) + " " + part.label
 		}
@@ -235,7 +235,7 @@ func (a *app) trackInUse(track string, use int, apps []store.Application) trackI
 		includes = append(includes, strconv.Itoa(archived)+" archived")
 	}
 	view := trackInUseView{Title: "Track in use", Text: text + ". Move them to another Track before removing it.",
-		ViewHref: a.address(searchScreen, listState{track: trackPrefix + track})}
+		ViewHref: a.address(allScreen, listState{track: trackPrefix + track})}
 	if len(includes) > 0 {
 		view.Includes = "Includes " + strings.Join(includes, ", ") + "."
 	}

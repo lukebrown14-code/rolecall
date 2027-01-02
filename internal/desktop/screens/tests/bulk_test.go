@@ -132,13 +132,13 @@ func TestListRowsCarryTheBulkPick(t *testing.T) {
 	s := startLists(t, root)
 
 	page := s.get("/leads", "")
-	says(t, page, `data-bulk-pick id="pick-SWE/lead" name="pick" value="SWE/lead" aria-label="Select Acme"`,
-		`id="bulk-start" data-bulk-start`, `data-bulk-bar hidden`, `data-bulk-move hx-get="`+s.base+`/bulk/move" hx-include="#rows"`)
-	if got := len(regexp.MustCompile(`data-bulk-pick`).FindAllString(page, -1)); got != 2 {
+	says(t, page, `data-tick value="SWE/lead" aria-label="Tick Acme"`, `data-tick value="SWE/other" aria-label="Tick Globex"`,
+		`id="bulk-dismiss"`, `id="bulk-shortlist"`)
+	if got := len(regexp.MustCompile(` data-tick value=`).FindAllString(page, -1)); got != 2 {
 		t.Errorf("%d bulk checkboxes, want 2", got)
 	}
 	for _, at := range []string{"/today", "/search"} {
-		if s.get(at, "") != "" && strings.Contains(s.get(at, ""), "data-bulk-pick") {
+		if s.get(at, "") != "" && strings.Contains(s.get(at, ""), " data-tick value=") {
 			t.Errorf("%s offers a bulk selection", at)
 		}
 	}
@@ -162,7 +162,7 @@ func TestBulkDialogNamesEveryRecordAndMovesThem(t *testing.T) {
 	page = s.get("/bulk/move?pick=SWE%2Facme&pick=SWE%2Fglobex&to=Dismissed", "")
 	says(t, page, `<option value="Dismissed" selected>`, ">Confirm move</button>")
 	answer := s.movedTo("/leads", "Dismissed", seenIn(t, page), "SWE/acme", "SWE/globex")
-	says(t, answer, "Moved 2 applications to Dismissed", "Undo last change",
+	says(t, answer, "Dismissed 2 Leads", "Undo last change",
 		`id="row-list"`, `hx-swap-oob="true"`, `id="queue-foot"`)
 	if got := lastStatus(t, root, "SWE/acme"); got != "Dismissed" {
 		t.Errorf("Acme is %s", got)
@@ -173,7 +173,7 @@ func TestBulkDialogNamesEveryRecordAndMovesThem(t *testing.T) {
 
 	// One Undo puts the whole batch back.
 	says(t, s.form(address(t, answer, "hx-post", "/undo"), nil),
-		"Undone · Moved 2 applications to Dismissed")
+		"Undone · Dismissed 2 Leads")
 	if got := lastStatus(t, root, "SWE/acme"); got != "Lead" {
 		t.Errorf("after Undo Acme is %s", got)
 	}
@@ -256,7 +256,12 @@ func TestBulkPassesOverARowThatChangedSinceTheDialog(t *testing.T) {
 	// Another tab moves one on while this dialog is open.
 	moveOn(t, root, "SWE/acme", "Applied")
 
-	answer := s.movedTo("/leads", "Dismissed", seen, "SWE/acme", "SWE/globex")
+	// On Leads the row is gone, so nothing at all is moved until the rows are ticked again.
+	says(t, s.movedTo("/leads", "Dismissed", seen, "SWE/acme", "SWE/globex"), "Nothing was moved", "Tick the rows again")
+	if got := lastStatus(t, root, "SWE/globex"); got != "Lead" {
+		t.Errorf("a refused batch wrote: Globex is %s", got)
+	}
+	answer := s.movedTo("/applications", "Dismissed", seen, "SWE/acme", "SWE/globex")
 	says(t, answer, "Moved 1 application to Dismissed", "Acme changed since it was listed")
 	if got := lastStatus(t, root, "SWE/acme"); got != "Applied" {
 		t.Errorf("the changed Application is %s, want it left alone", got)
@@ -315,14 +320,14 @@ func TestBulkRefusesAHostileOrMissingID(t *testing.T) {
 	s := startLists(t, root)
 
 	// A hostile pick is named, not followed, and the good one still moves.
-	answer := s.movedTo("/leads", "Dismissed", "", "SWE/../..", "SWE/nope", "", "SWE/lead")
+	answer := s.movedTo("/today", "Dismissed", "", "SWE/../..", "SWE/nope", "", "SWE/lead")
 	says(t, answer, "Moved 1 application to Dismissed", "skipped: not in this Workspace")
 	if got := lastStatus(t, root, "SWE/lead"); got != "Dismissed" {
 		t.Errorf("the good pick is %s", got)
 	}
 
 	// Nothing readable at all: nothing is moved.
-	answer = s.movedTo("/leads", "Dismissed", "", "SWE/nope")
+	answer = s.movedTo("/today", "Dismissed", "", "SWE/nope")
 	says(t, answer, "Nothing was changed")
 	silent(t, answer, "Moved ")
 }
@@ -381,7 +386,7 @@ func TestBulkDoubleSubmitWritesOnce(t *testing.T) {
 		t.Errorf("Acme is %s", got)
 	}
 	says(t, s.form(address(t, s.get("/leads", ""), "hx-post", "/undo"), nil),
-		"Undone · Moved 2 applications to Dismissed")
+		"Undone · Dismissed 2 Leads")
 }
 
 // A Draft offers to be recorded as applied. The button is the page's main one only when its

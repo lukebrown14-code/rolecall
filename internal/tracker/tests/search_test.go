@@ -3,6 +3,7 @@ package tracker_test
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -13,63 +14,59 @@ func contact(name, email string) func(*store.Application) {
 	return func(a *store.Application) { a.Contacts = []store.Contact{{Name: name, Email: email}} }
 }
 
-func folders(apps []store.Application) []string {
-	var out []string
-	for _, a := range apps {
-		out = append(out, filepath.Base(a.Folder))
-	}
-	return out
-}
-
-func TestSearchAllFindsEveryStatusAndItsPeople(t *testing.T) {
+// The closest match comes first: a name, then the Owner's notes, then the ad.
+func TestSearchRanksNamesThenNotesThenAds(t *testing.T) {
 	t.Parallel()
-	apps := []store.Application{
-		role("one", store.StatusRejected, "2026-06-01", contact("Sam Rivera", "sam@example.test")),
-		role("two", store.StatusLead, "2026-06-01"),
-	}
-	x := tracker.NewIndex(apps)
-	for _, needle := range []string{"rivera", "SAM@EXAMPLE"} {
-		if got := folders(x.Rows(tracker.Query{Env: env, Search: needle, People: true})); !slices.Equal(got, []string{"one"}) {
-			t.Errorf("search %q = %v, want the Application of that person", needle, got)
+	company := func(name string) func(*store.Application) { return func(a *store.Application) { a.Company = name } }
+	entries := tracker.Entries([]store.Application{
+		role("in-the-ad", store.StatusLead, "2026-06-01", company("Alder")),
+		role("noted", store.StatusRejected, "2026-06-01", company("Birch")),
+		role("person", store.StatusApplied, "2026-06-01", company("Cedar"), contact("Rivéra Sam", "sam@example.test")),
+		role("named", store.StatusLead, "2026-06-01", company("Rivera Works")),
+		role("other", store.StatusLead, "2026-06-01", company("Dune")),
+	}, nil, env)
+	asked := 0
+	notes := func(e tracker.Entry) string {
+		if filepath.Base(e.App.Folder) == "noted" {
+			return "Spoke to Rivera about the team."
 		}
-		// Only Search all reads people: the filter on Leads is company and title.
-		if got := x.Rows(tracker.Query{Env: env, Search: needle}); len(got) != 0 {
-			t.Errorf("a filter for %q matched a person", needle)
+		return ""
+	}
+	ad := func(e tracker.Entry) string {
+		asked++
+		if filepath.Base(e.App.Folder) == "in-the-ad" {
+			return "You will work at Rivera house."
 		}
+		return ""
 	}
-}
-
-func TestSortsKeepUnreadableLastAndThePlacesOrderBetweenEquals(t *testing.T) {
-	t.Parallel()
-	broken := role("broken", store.StatusLead, "2026-06-01", func(a *store.Application) {
-		a.Company, a.Malformed = "", &store.ParseError{}
-	})
-	apps := []store.Application{
-		broken,
-		role("zed", store.StatusLead, "2026-06-01", closes("2026-07-01"), func(a *store.Application) {
-			a.Company, a.Fit = "Zed", "Strong"
-		}),
-		role("abe", store.StatusLead, "2026-06-01", closes("2026-07-02"), func(a *store.Application) {
-			a.Company, a.Fit, a.ResumeBuilt = "abe", "Weak", true
-		}),
-		role("mid", store.StatusLead, "2026-06-01", closes("2026-06-20"), func(a *store.Application) {
-			a.Company, a.Fit, a.ResumeOnly, a.AttachedResume = "Mid", "Weak", true, &store.Attached{Name: "cv.pdf"}
-		}),
+	got := tracker.Search(entries, tracker.Words("RIVERA"), notes, ad)
+	var order, labels []string
+	for _, m := range got {
+		order, labels = append(order, filepath.Base(m.Entry.App.Folder)), append(labels, m.Label)
 	}
-	rows := func(s tracker.Sort) []string {
-		return folders(tracker.NewIndex(apps).Rows(tracker.Query{Env: env, Place: tracker.PlaceLeads, Sort: s}))
+	if want := []string{"named", "person", "noted", "in-the-ad"}; !slices.Equal(order, want) {
+		t.Errorf("found %v, want %v", order, want)
 	}
-	for name, c := range map[string]struct {
-		sort tracker.Sort
-		want []string
-	}{
-		"company":  {tracker.SortCompany, []string{"abe", "mid", "zed", "broken"}},
-		"fit":      {tracker.SortFit, []string{"zed", "mid", "abe", "broken"}},
-		"coverage": {tracker.SortCoverage, []string{"mid", "abe", "zed", "broken"}},
-		"soonest":  {tracker.SortSoonest, []string{"mid", "zed", "abe", "broken"}},
-	} {
-		if got := rows(c.sort); !slices.Equal(got, c.want) {
-			t.Errorf("%s: %v, want %v", name, got, c.want)
-		}
+	if want := []string{"", "Person", "Your note", "The ad"}; !slices.Equal(labels, want) {
+		t.Errorf("labelled %v, want %v", labels, want)
+	}
+	if asked != 2 {
+		t.Errorf("read %d ads, want only those of the two with the word nowhere else", asked)
+	}
+	if !got[1].ByName || got[2].ByName {
+		t.Error("a person is not found by name, or a note is")
+	}
+	if text := got[2].Text; !slices.ContainsFunc(text, func(p tracker.Piece) bool { return p.Hit && strings.EqualFold(p.Text, "rivera") }) {
+		t.Errorf("the note's excerpt does not mark the word: %v", text)
+	}
+	// Every word has to be somewhere, in any order and in any part.
+	if got := tracker.Search(entries, tracker.Words("team birch"), notes, ad); len(got) != 1 || got[0].ByName {
+		t.Errorf("two words in two parts found %d", len(got))
+	}
+	if got := tracker.Search(entries, tracker.Words("birch nowhere"), notes, ad); len(got) != 0 {
+		t.Errorf("a word that is nowhere found %d", len(got))
+	}
+	if got := tracker.Search(entries, nil, notes, ad); got != nil {
+		t.Error("no words found something")
 	}
 }

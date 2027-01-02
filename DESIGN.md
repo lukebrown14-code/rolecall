@@ -17,7 +17,7 @@ The [file contract](docs/reference/SCHEMA.md) stays in force over any design.
 | 2 | Today | Built |
 | 3 | The record and the briefing | Built |
 | 4 | Lists | Built |
-| 5 | Leads and Search | Not yet |
+| 5 | Leads and Search | Built |
 | 6 | How it's going, and Compare | Not yet |
 | 7 | Profile and Settings | Not yet |
 | 8 | Help, first run, recovery and notices | Not yet |

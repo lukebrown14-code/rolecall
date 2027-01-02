@@ -240,7 +240,7 @@ type Piece struct {
 
 const (
 	snippetBefore = 40
-	snippetLength = 130
+	snippetLength = 118
 )
 
 // Snippet is the part of text around the words it holds, or nil for none of them.
@@ -271,8 +271,18 @@ func Snippet(text string, words []string) []Piece {
 	if first < 0 {
 		return nil
 	}
+	// It starts and ends at whole words.
 	start := max(0, first-snippetBefore)
+	for start > 0 && start < first && line[start-1] != ' ' {
+		start++
+	}
 	end := min(len(line), start+snippetLength)
+	for cut := end; cut > first && end < len(line); cut-- {
+		if line[cut] == ' ' {
+			end = cut
+			break
+		}
+	}
 	slices.SortFunc(hits, func(a, b hit) int { return cmp.Compare(a.at, b.at) })
 	var out []Piece
 	add := func(text string, marked bool) {
@@ -299,21 +309,113 @@ func Snippet(text string, words []string) []Piece {
 	return out
 }
 
-// Texts is what a search reads besides the company and title, each on its own so that the list
-// can show where it was found. notes is the text of notes.md.
-func (e Entry) Texts(notes string) []string {
+// Passage is a part of an Application that a search reads, under the name the Owner knows it by.
+type Passage struct{ Label, Text string }
+
+// byName is how many of the Passages name the Application. What is found there ranks before the rest.
+const byName = 4
+
+// Passages is what a search reads, the likeliest to be meant first. notes is the text of notes.md.
+func (e Entry) Passages(notes string) []Passage {
 	a := e.App
-	out := []string{notes, CloseReasonLabel(a.CloseReason)}
+	var people, events []string
+	for _, c := range a.Contacts {
+		people = append(people, said(", ", c.Name, c.Role, c.Email))
+	}
 	for _, v := range e.Events {
 		if !v.TakenBack() {
-			out = append(out, v.Outcome, v.Title+" "+v.Place, v.Notes)
+			events = append(events, said(". ", v.Title, v.Outcome, v.Place, v.Notes))
 		}
 	}
-	for _, c := range a.Contacts {
-		out = append(out, strings.TrimSuffix(c.Name+", "+c.Role, ", "), c.Email)
+	status := a.Status
+	if a.Filtered() {
+		status = string(PlaceFiltered)
 	}
-	out = append(out, a.Assessment.Gaps, a.Assessment.FitEvidence, a.Location, TrackLabel(a.Track), a.Status, a.Recruiter, FilterReasonLabel(a.FilterReason), a.FilterNote)
-	return slices.DeleteFunc(out, func(s string) bool { return s == "" })
+	return []Passage{
+		{"Company", a.CompanyLabel()}, {"Title", a.Title}, {"Person", strings.Join(people, "; ")}, {"Status", status},
+		{"Your note", notes}, {"Interview", strings.Join(events, "; ")}, {"Close reason", CloseReasonLabel(a.CloseReason)},
+		{"Gap", a.Assessment.Gaps}, {"Fit", a.Assessment.FitEvidence}, {"Place", a.Location}, {"Track", a.Track},
+		{string(PlaceFiltered), said(". ", FilterReasonLabel(a.FilterReason), a.FilterNote)},
+	}
+}
+
+// said joins the parts that say something.
+func said(between string, parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), between)
+}
+
+// Hit is where words were found: the passage that holds the most of them, and the part of its text
+// around them. It is empty when the company, title or Status already show them.
+func Hit(in []Passage, words []string) (label string, text []Piece) {
+	best, most := 0, 0
+	for i, f := range in {
+		if i < byName && f.Label != "Person" {
+			continue
+		}
+		n := 0
+		for _, w := range words {
+			if Found(f.Text, []string{w}) {
+				n++
+			}
+		}
+		if n > most {
+			best, most = i, n
+		}
+	}
+	if most == 0 {
+		return "", nil
+	}
+	return in[best].Label, Snippet(in[best].Text, words)
+}
+
+// Match is one Application a search found.
+type Match struct {
+	Entry  Entry
+	Label  string // the part it was found in, "" for its company or title
+	Text   []Piece
+	ByName bool // every word is in its name, people or Status
+	rank   int
+}
+
+// Search finds the Applications that hold every word, the closest first: one in the name beats one
+// in the notes, which beats one in the ad. Each is ranked by the furthest place it had to look.
+// notes and ad read notes.md and jd.md. The ad is read only when a word is nowhere else.
+func Search(entries []Entry, words []string, notes, ad func(Entry) string) []Match {
+	var out []Match
+	if len(words) == 0 {
+		return nil
+	}
+	for _, e := range entries {
+		in := e.Passages(notes(e))
+		rank, missing := furthest(in, words)
+		if missing {
+			in = append(in, Passage{"The ad", ad(e)})
+			if rank, missing = furthest(in, words); missing {
+				continue
+			}
+		}
+		m := Match{Entry: e, rank: rank, ByName: rank < byName}
+		if rank > 1 {
+			m.Label, m.Text = Hit(in, words)
+		}
+		out = append(out, m)
+	}
+	slices.SortStableFunc(out, func(a, b Match) int {
+		return cmp.Or(cmp.Compare(a.rank, b.rank), byCompany(a.Entry.App, b.Entry.App))
+	})
+	return out
+}
+
+// furthest is the last passage that has to be read to find every word, and whether one is in none.
+func furthest(in []Passage, words []string) (rank int, missing bool) {
+	for _, w := range words {
+		at := slices.IndexFunc(in, func(f Passage) bool { return Found(f.Text, []string{w}) })
+		if at < 0 {
+			return 0, true
+		}
+		rank = max(rank, at)
+	}
+	return rank, false
 }
 
 // ---- what a list can be asked
@@ -339,6 +441,7 @@ const (
 	AnswerWeek   = "week"
 	AnswerAhead  = "ahead"
 	AnswerGone   = "gone"
+	AnswerWeak   = "weak" // low Fit or Interest
 )
 
 const (
@@ -370,6 +473,9 @@ func (e Entry) Answers(ask, want string, env Env, fx map[string]float64) bool {
 		}
 		return e.Silent(env.Now) >= number(want)
 	case AskFit:
+		if want == AnswerWeak {
+			return e.Weak()
+		}
 		return is(string(a.FitLevel()))
 	case AskInterest:
 		return is(string(a.EffectiveInterest()))
@@ -399,6 +505,11 @@ func (e Entry) Answers(ask, want string, env Env, fx map[string]float64) bool {
 		return ok && days >= 0
 	}
 	return true
+}
+
+// Weak reports a low Fit or a low Interest, which a Lead is most often dismissed for.
+func (e Entry) Weak() bool {
+	return e.App.FitLevel() == store.RatingLow || e.App.EffectiveInterest() == store.RatingLow
 }
 
 func number(s string) int {

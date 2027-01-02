@@ -84,10 +84,6 @@ func listApplications(s *store.Store, followUpDays func() int) Tool {
 			if err != nil {
 				return out, err
 			}
-			q := tracker.Query{Search: in.Query, Env: tracker.Env{Root: s.Root()}}
-			if in.Track != "" {
-				q.Track = tracker.OnTrack(in.Track)
-			}
 			now, days := time.Now(), followUpDays()
 			for _, a := range apps {
 				if in.Status != "" && a.Status != in.Status {
@@ -96,7 +92,7 @@ func listApplications(s *store.Store, followUpDays func() int) Tool {
 				if in.Fit != "" && a.Fit != in.Fit {
 					continue
 				}
-				if !q.Matches(a) {
+				if in.Track != "" && a.Track != in.Track || !tracker.Matches(s.Root(), in.Query, a) {
 					continue
 				}
 				followUp := followUpOf(a, now, days)

@@ -294,7 +294,7 @@ func TestRecordOffersItsActions(t *testing.T) {
 		{"closed", "edit-record", "record-move"},
 		{"aside", "do-record* edit-record", "record-move"},
 	} {
-		shown, menu := actionIDs(t, m.get("/search?app=SWE%2F"+c.slug))
+		shown, menu := actionIDs(t, m.get("/applications?app=SWE%2F"+c.slug))
 		if got := strings.Join(shown, " "); got != c.shown {
 			t.Errorf("%s offers %s, want %s", c.slug, got, c.shown)
 		}
@@ -664,7 +664,7 @@ func TestAMoveSaysWhereTheRecordWent(t *testing.T) {
 
 	page := m.dismiss("/leads", "lead")
 	says(t, page, "Acme · Dismissed")
-	want(page, "/leads", "app=SWE%2Flead&view=dismissed", "Dismissed")
+	want(page) // leaving is what a decision does, and the tab beside it counts one more
 
 	// Undone from where it went, it leaves that view again.
 	undo := m.postFrom("/leads?view=dismissed", "/undo?n="+undoSeq(t, page), nil)
@@ -678,7 +678,7 @@ func TestAMoveSaysWhereTheRecordWent(t *testing.T) {
 	says(t, undo, "Undone · Globex · Moved to Applied")
 	want(undo)
 
-	// Search all still lists it, its own page still shows it, and a move with no list on
+	// Search still lists it, its own page still shows it, and a move with no list on
 	// screen has none to leave.
 	want(m.postFrom("/leads?app=SWE%2Ffound", "/move", m.shown("found", "to", "Shortlisted")))
 	want(m.postFrom("/search", "/move", m.shown("found", "to", "Draft")))
@@ -946,12 +946,12 @@ func TestAChangeRedrawsWhatItWasMadeOn(t *testing.T) {
 		moveRecord{slug: "c", company: "Gamma Co", status: "Lead"},
 		moveRecord{slug: "other", company: "Zorg", status: "Lead", lines: []string{"fit: Poor"}})
 	page := m.dismiss("/leads?q=Co&sort=company", "a")
-	says(t, page, `id="row-list"`, `hx-swap-oob="true"`, `id="queue-foot"`, `id="selects"`, `id="row-SWE/b"`, `id="row-SWE/c"`, "2 applications")
+	says(t, page, `id="row-list"`, `hx-swap-oob="true"`, `id="queue-foot"`, `id="selects"`, `id="row-SWE/b"`, `id="row-SWE/c"`, "2 of 3 Leads")
 	silent(t, page, `id="row-SWE/a"`, `id="row-SWE/other"`, `id="record-body"`)
 
 	page = m.dismiss("/leads?q=Co&sort=company&app=SWE%2Fc", "c")
 	says(t, page, `id="record-body"`, `data-rolecall-app="SWE/c"`, `hx-swap-oob="true"`, "Restore to Leads")
 	silent(t, page, `id="row-list"`)
 	// The last one leaves an empty list that says so.
-	says(t, m.dismiss("/leads?q=Zorg", "other"), "No matching applications")
+	says(t, m.dismiss("/leads?q=Zorg", "other"), "No matches")
 }

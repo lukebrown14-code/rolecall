@@ -13,10 +13,11 @@ prototype in `design/approved/daybook/`. The prototype is a picture to match, no
 | Path | What it holds |
 |---|---|
 | `templates/layout.html` | Page shell and content slot |
-| `templates/split.html` | Frame: a list, or the one Application its address names (Leads, the lists of work and Search all) |
+| `templates/list.html` | Frame: a list, or the one Application its address names (Leads and the lists of work) |
+| `templates/search.html` | Search and its results |
 | `templates/desk.html` | Frame: full width with a directory (Settings, Profile, Help) |
-| `templates/parts.html`, `templates/shared/`, `parts.go` | Navigation, controls, icons, queue rows, dialogs, feedback, states and their data |
-| `templates/lists/` | Add and bulk dialogs, filters, the lists of work (`register.html`), going through follow-ups and closing the search (`round.html`) |
+| `templates/parts.html`, `templates/shared/`, `parts.go` | Navigation, controls, icons, dialogs, feedback, states and their data |
+| `templates/lists/` | Add and bulk dialogs, the lists (`register.html`) and their pages, going through follow-ups and closing the search (`round.html`) |
 | `templates/today/` | Today, drawn for the page, a live refresh and the answer to a change |
 | `templates/record.html`, `templates/record/` | An Application's page: head, timeline, main column, side column, small dialogs and the briefing |
 | `templates/application/` | Edit, Change Status and file dialogs |
@@ -63,16 +64,13 @@ template, such as a dialog form or feedback.
 
 ## Frames
 
-**List and record** (`split.html`). An address with `app=` draws that Application's page and no
-list; without it, the list. A list screen defines:
+**List and record** (`list.html`). An address with `app=` draws that Application's page and no
+list; without it, the list (`lists/register.html`, drawn from `registerPage`). One `listSpec` and one
+`register` in `register.go` say what a list holds, its columns, orders and row actions.
 
-| Template | Holds |
-|---|---|
-| `queue-head` | `.queue-title-block` (h1, small), then a `form role="search"` with `search` and `.queue-selects` |
-| `queue-rows` | `<ul class="queue-list">` of `queue-row`, or `state` |
-| `queue-foot` | Count, Clear filters when active, and Select on bulk lists |
-
-- A row is a plain link. The rest of its address says which list it came from, so Back, Previous and
+- On Leads a row opens a summary under it (`open=`, `lead_summary.go`). A decision moves on to the
+  next Lead. Elsewhere a row is a plain link.
+- The rest of a link's address says which list it came from, so Back, Previous and
   Next follow that list, its filters and its order (`listMemory.order`).
 - The record is one template, `record-body`, drawn for the page, a live refresh and the answer to a
   change. `recordPage` (`record.go`) is all it takes. `brief=` draws the briefing in its place.
@@ -142,12 +140,11 @@ A live refresh with no place for a draft (its job was removed elsewhere) waits.
 
 | Template | Takes | Use |
 |---|---|---|
-| `search` | `searchField` | The queue's Filter box (one per page: its id is `q`) |
+| `search` | `searchField` | A list's Filter box (one per page: its id is `q`) |
 | `field` | `field` | Labelled input or textarea; `Error` marks it and takes focus |
 | `choice-control` | `*choiceControl` | A short set of buttons that save at once, the chosen one ticked |
 | `desk-nav` | `deskNav` | A desk's directory, with each page's value |
 | `select` | `selectBox` | Native select; `Bare` hides the label |
-| `queue-row` | `queueRow` | One Application in a queue |
 | `meter` | `meter` | Done of total, segmented |
 | `report-row` | `reportRow` | Label, strip and count |
 | `dialog-head` | string | Dialog title and Close |
@@ -225,7 +222,7 @@ Give an element an `hx-get`, `hx-trigger="rolecall:refresh"` and one of:
 - `data-rolecall-app="SWE/fern"`: that Application changed.
 - `data-rolecall-apps`: any Application changed.
 
-`split.html` and `record.html` already do this. Rules:
+`list.html` and `record.html` already do this. Rules:
 
 - A page is not refreshed when it connects if nothing has changed since it was read. Draw
   what an element shows with the page; do not leave it for the first refresh to fill.

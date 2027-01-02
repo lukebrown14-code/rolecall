@@ -43,13 +43,13 @@ _Avoid_: changelog, list of pull requests
 
 ### Screens
 
-The Desktop app's screens, as the spine down the left names them: Search all, then Today, Leads, Preparing, Waiting to hear, Interviews & offers and All applications, then Stats, Profile, Settings and Help.
+The Desktop app's screens, as the spine down the left names them: Search, then Today, Leads, Preparing, Waiting to hear, Interviews & offers and All applications, then Stats, Profile, Settings and Help.
 
 **Today**:
 The screen of what needs attention now: what is booked or closes, by day, with Follow-ups due, offers to answer and Leads to decide beside it. Its count is what is due today or late; Follow-ups are counted apart.
 
 **Leads**:
-The screen of Leads, with views for Dismissed and Filtered Applications.
+The screen of Leads to decide on, with tabs for Dismissed and Filtered Applications. A Lead opens in its row, with a summary to decide on. The spine counts them.
 
 **Preparing**:
 The screen of Applications the Owner chose to make and has not sent: Shortlisted and Draft. Ready reflects current Documents on an unsent Application and is not a Status.
@@ -69,8 +69,8 @@ _Avoid_: Pipeline, board
 **Close the search**:
 What the Owner can do after accepting a job: withdraw the other sent Applications and dismiss the unsent ones, as one change with one Undo.
 
-**Search all**:
-The screen that searches every Application, and the people on them, across all the other screens.
+**Search**:
+The screen that looks through every Application, open and closed: names, people, notes, interviews, gaps, places and ads. It also finds pages of Profile and Settings.
 
 **Stats**, **Profile**, **Settings**:
 The report on every Application, the Owner's fact set, and the Owner's preferences.

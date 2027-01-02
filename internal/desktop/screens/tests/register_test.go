@@ -186,7 +186,7 @@ func TestFiltersReadNotesAndPeopleAndShowWhere(t *testing.T) {
 	says(t, page, `<span class="hit"><mark>Asked</mark> about <mark>Kafka</mark> &lt;b&gt;on call`)
 	none := m.get("/waiting?q=quartz")
 	wantRows(t, none)
-	says(t, none, "No matches", "Clear filters", `/search?from=waiting&amp;q=quartz"`)
+	says(t, none, "No matches", "Clear filters", `/search?q=quartz"`)
 }
 
 func TestTheFiltersMenuNarrowsAndKeepsOnlyWhatItOffers(t *testing.T) {

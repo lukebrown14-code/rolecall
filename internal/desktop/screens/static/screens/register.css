@@ -1,4 +1,4 @@
-/* The lists of work (templates/lists/register.html), going through follow-ups and closing a
+/* The lists (templates/lists/register.html), going through follow-ups and closing a
    search. Colours and type come from the tokens in app.css. */
 
 .list-page {
@@ -236,7 +236,11 @@
   }
 }
 
-/* A message never hides the last row: there is room to scroll past it. */
+/* A message never hides the foot, nor the last row: there is room to scroll past it. */
+body:has(.list-foot) .feedback {
+  bottom: 4rem;
+}
+
 body:has(.feedback-box) .table-wrap {
   padding-bottom: 3.75rem;
 }
@@ -611,6 +615,9 @@ body:has(.feedback-box) .table-wrap {
 }
 
 .v-preparing { --act-w: 13.5rem; }
+.v-leads { --act-w: 12.5rem; }
+:is(.v-dismissed, .v-filtered) { --act-w: 7rem; }
+.c-rule { width: 13rem; }
 .v-waiting { --act-w: 10.25rem; }
 .c-status { width: 6.75rem; }
 .c-what { width: 11.5rem; }
@@ -628,6 +635,152 @@ body:has(.feedback-box) .table-wrap {
   padding-right: var(--s-5);
 }
 
+/* ---- Leads: a click on one opens what there is to decide on, under it */
+
+button.row-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.row-title > span {
+  display: -webkit-box;
+  overflow: hidden;
+  min-width: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+button.row-title svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-left: calc(var(--s-1) * -1);
+  color: var(--ink-3);
+  transform: rotate(-90deg);
+}
+
+button.row-title[aria-expanded="true"] svg {
+  transform: none;
+}
+
+.sub-line .new {
+  color: var(--act);
+  font-weight: 600;
+}
+
+@container page (min-width: 36.01rem) {
+  .row-title[aria-expanded] ~ * { padding-left: 1rem; }
+}
+
+.grid tr.open {
+  scroll-margin-top: 3rem;
+}
+
+.grid tbody tr.open > * {
+  border-bottom-color: transparent;
+}
+
+.grid tbody .summary-row > td {
+  --sum-line: calc(var(--pad) + var(--check) + var(--when-list));
+  height: auto;
+  padding: var(--s-3) var(--pad) var(--s-4) calc(var(--sum-line) + var(--gutter) + 1rem);
+  border-bottom-color: var(--edge);
+  background: linear-gradient(var(--margin-rule) 0 0) calc(var(--sum-line) + .5rem) 0 / 1px 100% no-repeat,
+    linear-gradient(var(--margin-rule) 0 0) calc(var(--sum-line) + .5rem + 4px) 0 / 1px 100% no-repeat;
+  font: var(--type-body);
+}
+
+.summary-parts {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.25fr) minmax(13rem, .8fr);
+  gap: var(--s-4) var(--s-6);
+}
+
+.summary h3 {
+  margin: 0 0 var(--s-1);
+  font: var(--type-section);
+}
+
+.summary h4 {
+  margin: var(--s-3) 0 0;
+  font: var(--type-label);
+}
+
+.summary p {
+  max-width: 34rem;
+  margin: 0;
+}
+
+.summary .serif {
+  font: var(--type-reading-s);
+}
+
+.summary ul {
+  max-width: 34rem;
+  margin: var(--s-2) 0 0;
+  padding-left: var(--s-4);
+  list-style: disc;
+}
+
+.summary h4 + ul {
+  margin-top: var(--s-1);
+}
+
+.summary .meta {
+  margin-top: var(--s-2);
+  font: var(--type-meta);
+}
+
+.summary > .button {
+  margin: var(--s-3) 0 0 calc(var(--s-3) * -1);
+}
+
+.facts {
+  display: grid;
+  gap: var(--s-1);
+  margin: 0;
+  border: 0;
+}
+
+.facts > div {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  gap: var(--s-2);
+  align-items: baseline;
+}
+
+.facts dt {
+  color: var(--ink-3);
+  font: var(--type-meta);
+}
+
+.facts dd {
+  width: auto;
+  margin: 0;
+}
+
+.facts select {
+  width: auto;
+  min-width: 7rem;
+  font: var(--type-body);
+}
+
+@container page (max-width: 72rem) {
+  .summary-parts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container page (max-width: 44rem) {
+  .summary-parts { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* Facts whose column has gone sit under the role instead, least needed first. */
 .folded {
   display: none;
@@ -642,6 +795,12 @@ body:has(.feedback-box) .table-wrap {
 .folded .f-status {
   color: var(--node);
   font-weight: 600;
+}
+
+@container page (max-width: 72rem) {
+  .c-rule { display: none; }
+  .v-filtered .folded { display: flex; }
+  .f-rule { display: inline; }
 }
 
 @container page (max-width: 71.5rem) {
@@ -754,6 +913,17 @@ body:has(.feedback-box) .table-wrap {
 
   .grid .part-row, .grid .part-row th {
     display: block;
+  }
+
+  .grid tbody tr.summary-row {
+    display: block;
+    min-height: 0;
+  }
+
+  .grid tbody .summary-row > td {
+    display: block;
+    padding-left: var(--pad);
+    background: none;
   }
 }
 

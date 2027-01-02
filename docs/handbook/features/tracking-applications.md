@@ -7,12 +7,12 @@ Rolecall organises every saved role from first discovery to final outcome across
 | Screen | What it shows |
 | --- | --- |
 | **Today** | What is booked or closes today, tomorrow and this week, what you missed, and the follow-ups, offers and Leads waiting on you |
-| **Leads** | Unsent Leads, plus **Dismissed** and rule-removed **Filtered** views |
+| **Leads** | Leads to decide on. Choose one to read a summary in its row, then **Shortlist** or **Dismiss** it. Tabs hold **Dismissed** and rule-removed **Filtered** ones |
 | **Preparing** | `Shortlisted` and `Draft` Applications, what each still needs and when it closes |
 | **Waiting to hear** | `Applied` Applications, how long each has been quiet and which follow-ups are due |
 | **Interviews & offers** | `Interviewing`, `Offer` and `Accepted`, with what is booked next |
 | **All applications** | Every Application across Tracks in one table, with a **Closed** tab (`Rejected`, `Withdrawn`) |
-| **Search all** | Search across every Application by company, title, or Person |
+| **Search** | Search every Application, open and closed: names, people, notes, interviews, gaps, places and ads. Also finds pages of Profile and Settings |
 | **Profile** | Your Contact table, structured Experience/Projects/Education entries, writing rules, and CVs |
 | **Stats** | Historical funnel vs current counts, response rate, 12-week volume, per-Track breakdown, close reasons, and Profile gaps |
 | **Settings** | Search preferences, job boards, listing limits, Tracks, document limits, and AI guardrails; plus appearance, reminders, folders, and backup/export |

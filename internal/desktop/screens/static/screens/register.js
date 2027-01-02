@@ -1,7 +1,7 @@
-/* The lists of work: ticking rows, and getting around them.
+/* The lists: ticking rows, and getting around them.
 
    Markup it answers to (templates/lists/register.html):
-     [data-register]     a list of work
+     [data-register]     a list
      table[data-every]   the id of each row that can be ticked, on every page, one to a line
      [data-tick]         a row's tick box; its value is the Application's id
      [data-tick-page]    the box in the heading, for the rows on this page
@@ -9,10 +9,11 @@
      [data-tick-bar]     what the ticked rows can be told to do; [data-ticked] is their number
      [data-picks]        a button that sends the ticked ids
      tr[data-row]        a click anywhere on it opens the row
+     button.row-title    opens a summary under its row; the arrow keys take an open one along
      [data-clear-asks]   clears the questions of the Filters menu
 
    The ticks are kept here, across pages and filters, and dropped for a row that leaves the
-   list. Up, Down, Home and End go from row to row, and Ctrl or Cmd with F goes to the filter. */
+    list. Up, Down, Home and End go from row to row. */
 (function () {
   "use strict";
 
@@ -38,6 +39,7 @@
   }
 
   function draw() {
+    span();
     var ids = every();
     var known = new Set(ids);
     ticked.forEach(function (id) {
@@ -117,7 +119,9 @@
     if (!row || event.defaultPrevented || event.ctrlKey || event.metaKey || event.target.closest("a, button, input, select, summary, form, .menu, .c-check") || String(window.getSelection())) {
       return;
     }
-    row.querySelector(".row-title").click();
+    var title = row.querySelector(".row-title");
+    title.focus({ preventScroll: true });
+    title.click();
   }
 
   document.addEventListener("htmx:configRequest", function (event) {
@@ -130,13 +134,6 @@
   document.addEventListener("rolecall:bulk", clear);
 
   document.addEventListener("keydown", function (event) {
-    var filter = document.getElementById("q");
-    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "f" && filter && filter.getClientRects().length && !one("dialog[open]")) {
-      event.preventDefault();
-      filter.focus();
-      filter.select();
-      return;
-    }
     var step = { ArrowDown: 1, ArrowUp: -1, Home: -Infinity, End: Infinity }[event.key];
     if (!step || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !event.target.matches(".row-title")) {
       return;
@@ -145,7 +142,19 @@
     var next = rows[Math.max(0, Math.min(rows.length - 1, rows.indexOf(event.target) + step))];
     event.preventDefault();
     next.focus();
+    if (one(".summary-row") && next.getAttribute("aria-expanded") === "false") {
+      next.click();
+    }
   });
+
+  // The summary lies across the columns on show; a narrow window hides some.
+  function span() {
+    var cell = one(".summary-row > td");
+    if (cell) {
+      cell.colSpan = all(".grid thead :is(th, td)").filter(function (head) { return head.offsetWidth; }).length;
+    }
+  }
+  window.addEventListener("resize", span);
 
   // The menus of the toolbar are drawn again with each answer. One that is open stays open.
   var opened = [];
@@ -172,6 +181,11 @@
       if (document.activeElement === document.body) {
         (document.getElementById(from.id) || one(".page-nums [aria-current]") || one(".row-title")).focus({ preventScroll: true });
       }
+    } else if (from.id === "show-weak") {
+      one("[data-tick-offer] [data-tick-every]").focus();
+    } else if (document.activeElement.matches("tr.open .row-title") && one(".summary-row")) {
+      one(".summary-row").scrollIntoView({ block: "nearest" });
+      one("tr.open").scrollIntoView({ block: "nearest" });
     } else if (document.activeElement === document.body && from.closest("[data-tick-bar], .undo-last, .feedback-box")) {
       // The button went with what it did.
       (one("[data-tick-page]:enabled") || document.getElementById("q")).focus({ preventScroll: true });

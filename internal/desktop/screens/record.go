@@ -172,10 +172,13 @@ func (a *app) recordPage(spec *listSpec, state listState, apps []store.Applicati
 	return p
 }
 
-// backFrom is the way out of a record: Today when it was opened from there, else its list.
+// backFrom is the way out of a record: Today or Search when it was opened from there, else its list.
 func (a *app) backFrom(spec *listSpec, state listState) link {
-	if state.from == fromToday {
+	switch state.from {
+	case fromToday:
 		return link{Label: todayScreen.Name, Href: a.path(todayScreen.Path)}
+	case fromSearch:
+		return link{Label: searchScreen.Name, Href: a.href(searchScreen)}
 	}
 	state.app, state.brief = "", ""
 	return link{Label: spec.screen.Name, Href: a.address(spec.screen, state)}
@@ -184,7 +187,7 @@ func (a *app) backFrom(spec *listSpec, state listState) link {
 // pagerFor finds Previous and Next in the list as it was when the Application was last in it, so
 // that a change that takes it out of the list does not lose the Owner's place.
 func (a *app) pagerFor(spec *listSpec, state listState, ids []string) *recordPager {
-	if state.from == fromToday {
+	if state.from != "" {
 		return nil
 	}
 	list := state
@@ -579,8 +582,9 @@ func (d recordDrawing) pay() recordPay {
 
 // The words a closed record and an offer share as a tone, a filter and a count.
 const (
-	toneClosed = "closed"
-	toneOffer  = "offer"
+	toneClosed    = "closed"
+	toneDismissed = "dismissed"
+	toneOffer     = "offer"
 
 	wordLinkedIn   = "LinkedIn"
 	sourceLinkedIn = "linkedin"

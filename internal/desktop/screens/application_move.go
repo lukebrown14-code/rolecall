@@ -1058,16 +1058,42 @@ func (a *app) redrawn(before *viewed, fb feedback) moveAnswer {
 		return answer
 	}
 	env, ws := a.env()
+	if before.spec == leadsList && fb.moved != "" {
+		before.state.nextLead(before.rows, fb.moved)
+	}
 	data := a.buildList(before.spec, before.state, apps, env, ws)
+	if len(data.ids) == 0 && before.spec == leadsList && before.state.asks[tracker.AskFit] == tracker.AnswerWeak {
+		delete(before.state.asks, tracker.AskFit) // the last of those with low Fit or Interest went
+		data = a.buildList(before.spec, before.state, apps, env, ws)
+	}
 	a.held.seen()
 	answer.Page = &page{Screen: before.spec.screen, Data: data, OOB: true}
 	switch {
 	case kept:
 		answer.Feedback.Quiet = true
 	case fb.moved != "" && slices.Contains(before.rows, fb.moved):
-		answer.Feedback.Where = a.listedElsewhere(fb.moved, data.ids)
+		// A Lead dismissed is now in Dismissed, which the message says already.
+		if where := a.listedElsewhere(fb.moved, data.ids); where == nil || where.Label != wordDismissed {
+			answer.Feedback.Where = where
+		}
 	}
 	return answer
+}
+
+// nextLead goes on from a Lead just decided to the one after it, or the one before it at the end of
+// the list. A summary that was open opens there.
+func (st *listState) nextLead(rows []string, decided string) {
+	at := slices.Index(rows, decided)
+	if at < 0 || len(rows) < 2 {
+		return
+	}
+	if at++; at == len(rows) {
+		at -= 2
+	}
+	st.latest = rows[at]
+	if st.open == decided {
+		st.open = st.latest
+	}
 }
 
 // listedElsewhere is where the Application id is listed now, when rows, the list the Owner

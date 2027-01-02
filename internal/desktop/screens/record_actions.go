@@ -12,23 +12,26 @@ import (
 // now, a quieter one or two, and the rest under More.
 
 const (
-	movePath     = "/move"
-	rowRecord    = "record" // the part of a button's id a list gives to its row
-	wordDismiss  = "Dismiss"
-	wordOpenAd   = "Open ad"
-	wordApplied  = "Record as applied"
-	wordHow      = "Record how it went"
-	wordAddDate  = "Add a date"
-	paramBrief   = "brief"
-	paramEvent   = "event"
-	paramFor     = "for"
-	forReply     = "reply"
-	forLater     = "later"
-	nextEvent    = "next" // the booked next step, which has no event of its own
-	idFirst      = "do-record"
-	idSecond     = "also-record"
-	idAd         = "open-ad"
-	idChangeDate = "date-record"
+	movePath    = "/move"
+	rowRecord   = "record" // the part of a button's id a list gives to its row
+	wordDismiss = "Dismiss"
+
+	wordShortlist = "Shortlist"
+	wordAddLead   = "Add a Lead"
+	wordOpenAd    = "Open ad"
+	wordApplied   = "Record as applied"
+	wordHow       = "Record how it went"
+	wordAddDate   = "Add a date"
+	paramBrief    = "brief"
+	paramEvent    = "event"
+	paramFor      = "for"
+	forReply      = "reply"
+	forLater      = "later"
+	nextEvent     = "next" // the booked next step, which has no event of its own
+	idFirst       = "do-record"
+	idSecond      = "also-record"
+	idAd          = "open-ad"
+	idChangeDate  = "date-record"
 )
 
 // dialog is a button that opens a dialog about this Application.
@@ -66,7 +69,7 @@ func (d recordDrawing) headActions() (actions, menu []todayAction) {
 			actions = append(actions, d.move(r, targets[0], "Restore to "+leadsScreen.Name, "Restore "+who, idFirst, true))
 		}
 	case r.Status == store.StatusLead:
-		actions = append(actions, d.move(r, store.StatusShortlisted, "Shortlist", "Shortlist "+who, idFirst, true), dismiss)
+		actions = append(actions, d.move(r, store.StatusShortlisted, wordShortlist, wordShortlist+" "+who, idFirst, true), dismiss)
 	case r.Unsent() && schedule.Passed(r, d.env.Rules, d.env.Now):
 		date := d.changeDate(r, rowRecord, "Change date", string(tracker.KeyCloses))
 		date.Quiet = false

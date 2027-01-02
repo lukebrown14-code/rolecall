@@ -1,7 +1,7 @@
 /* The list screens' script. The address is the only state: this keeps the location bar on
    what the page shows, and mends what a swap would otherwise drop.
 
-   Markup it answers to (templates/list.html, split.html):
+   Markup it answers to (templates/lists/register.html, templates/search.html):
      [data-url]             the address of the list as it is filtered
      [data-focus-entry]     put the cursor in the search when the page opens
      [data-clear-filters]   restore the default list and focus the search */
@@ -41,13 +41,6 @@
     showAddress();
   });
 
-  document.addEventListener("htmx:afterSettle", function (event) {
-    if (event.detail.requestConfig.elt.id === "list-form" && event.target.id === "row-list" && byId("queue-results")) {
-      var count = document.querySelector("#queue-foot > span");
-      byId("queue-results").textContent = count ? count.textContent : "No matching applications";
-    }
-  });
-
   // Holding Enter to undo must not undo twice.
   document.addEventListener("keydown", function (event) {
     if (event.repeat && event.key === "Enter" && event.target.closest("#feedback button")) {
@@ -61,9 +54,12 @@
     if (clear && form && window.htmx) {
       event.preventDefault();
       byId("q").value = "";
-      form.querySelectorAll("select").forEach(function (field) {
+      form.querySelectorAll("select:not(#sort)").forEach(function (field) {
         field.value = "";
       });
+      if (byId("ask-week")) {
+        byId("ask-week").checked = false;
+      }
       window.htmx.trigger(form, "submit");
       byId("q").focus();
     }
@@ -73,5 +69,6 @@
   var entry = document.querySelector("[data-focus-entry] input[type=search]");
   if (entry) {
     entry.focus();
+    entry.select();
   }
 })();

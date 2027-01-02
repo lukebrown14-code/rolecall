@@ -448,7 +448,7 @@ func (a *app) answerAdd(w http.ResponseWriter, t *template.Template, answer addA
 	if addFromScreen(from) == leadsScreen.Path && folder != "" {
 		answer.Selection = a.addSelection(folder, from)
 	}
-	if folder != "" {
+	if folder != "" && answer.Selection == nil {
 		answer.Open = &link{Label: "Open on Leads", Href: a.path(leadsScreen.Path) + "?app=" + url.QueryEscape(a.id(folder))}
 	}
 	draw(w, t, "add-answer", answer)
@@ -470,11 +470,12 @@ func (a *app) addSelection(folder, from string) *page {
 	if state.app != "" {
 		return nil // another Application is open, and stays open
 	}
+	state.open, state.latest = id, id
 	data := a.buildList(leadsList, state, apps, env, ws)
 	if !slices.Contains(data.ids, id) {
-		data = a.buildList(leadsList, listState{}, apps, env, ws)
+		data = a.buildList(leadsList, listState{open: id, latest: id}, apps, env, ws)
 	}
-	return &page{Data: data}
+	return &page{Data: data, OOB: true}
 }
 
 // addOrigin is the screen the dialog was opened from, as a path under this run's base with

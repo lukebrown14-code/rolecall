@@ -232,8 +232,6 @@
   --motion: 140ms;
   --desk-width: var(--page-max);
   --directory: 12rem;
-  --selection-gutter: 2rem;
-  --row-compact: .34rem;
 }
 :root.large {font-size:120%}
 @media(prefers-reduced-motion:reduce){:root{--motion:0s}}
@@ -586,6 +584,10 @@ button:disabled {
   translate: none;
 }
 
+.button[hidden] {
+  display: none;
+}
+
 .button-primary, .button-solid, .button-outline {
   min-height: var(--control);
   border-radius: var(--r);
@@ -888,13 +890,13 @@ body {
   content: "";
 }
 
-.due-count sup {
+:is(.due-count, .lead-count) sup {
   color: var(--spine-2);
   font: var(--type-meta);
   font-variant-numeric: tabular-nums;
 }
 
-[aria-current="page"] .due-count sup {
+[aria-current="page"] :is(.due-count, .lead-count) sup {
   color: inherit;
 }
 
@@ -1087,36 +1089,6 @@ main:focus {
   outline: none;
 }
 
-.split {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-
-.queue {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  background: var(--index);
-}
-
-.queue-head {
-  padding: 1.1rem 1.5vw .6rem;
-}
-
-/* Today's date, or Search all's title. */
-.queue-title-block {
-  margin-bottom: 1.1rem;
-}
-
-.queue-title-block small {
-  display: block;
-  margin-top: .3rem;
-}
-
 .search-field {
   display: flex;
   align-items: center;
@@ -1147,129 +1119,6 @@ main:focus {
 
 .search-field input::placeholder {
   color: var(--gray);
-}
-
-/* Keep View, Track and Sort together below the filter. */
-.queue-head form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.queue-head .search-field {
-  flex: 1 1 10rem;
-  min-width: 0;
-}
-
-.queue-head .queue-selects {
-  min-width: 0;
-  flex-basis: 100%;
-}
-
-.queue-selects {
-  display: flex;
-  justify-content: space-between;
-  gap: .3rem;
-}
-
-.queue-selects select {
-  max-width: 38%;
-  text-overflow: ellipsis;
-  min-width: 0;
-  padding: 5px 0;
-  font-size: .875rem;
-}
-
-.queue-rows {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  scroll-padding: 5px;
-}
-
-.queue-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.queue-list > li {
-  border-top: var(--hair) solid var(--line);
-}
-
-.queue-list > li:last-child {
-  border-bottom: var(--hair) solid var(--line);
-}
-
-.queue-row {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: .2rem .55rem;
-  align-items: center;
-  padding: var(--row-y) 1.5vw;
-  color: inherit;
-  text-decoration: none;
-}
-
-.queue-row:hover {
-  color: var(--blue);
-  background: var(--hover);
-}
-
-.queue-row strong {
-  grid-column: 1;
-  font: var(--type-name);
-  overflow-wrap: anywhere;
-}
-
-.queue-tag {
-  grid-column: 2;
-  justify-self: end;
-  font-size: var(--small);
-  font-weight: bold;
-}
-
-.queue-title {
-  grid-column: 1 / -1;
-  overflow: hidden;
-  color: var(--gray);
-  font-size: .89rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.queue-task, .queue-note {
-  grid-column: 1;
-  font-size: .84rem;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.queue-task {
-  color: var(--blue);
-  font-weight: 600;
-}
-
-.queue-detail {
-  grid-column: 2;
-  justify-self: end;
-  align-self: start;
-  max-width: 10rem;
-  text-align: right;
-  overflow-wrap: anywhere;
-}
-
-.queue-foot {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: .45rem;
-  padding: .72rem 1.5vw;
-  border-top: var(--hair) solid var(--line);
-  font-size: var(--small);
 }
 
 .rail h2 {
@@ -1633,10 +1482,6 @@ input:is([type="radio"], [type="checkbox"]) {
   transform: skew(-14deg);
 }
 
-.queue-row .meter i {
-  width: 9px;
-}
-
 .meter i:nth-child(3) {
   margin-left: 3px;
 }
@@ -1879,10 +1724,6 @@ input:is([type="radio"], [type="checkbox"]) {
 /* Compact, through 98.5rem */
 @media (max-width: 98.5rem) {
 
-  .queue-title-block {
-    margin-bottom: .6rem;
-  }
-
   .copy {
     font-size: 1.14rem;
     line-height: 1.37;
@@ -1916,32 +1757,6 @@ input:is([type="radio"], [type="checkbox"]) {
 
 /* Narrow, through 64.25rem: the queue or the record, whole, with a strip to switch. */
 @media (max-width: 64.25rem) {
-
-  .split {
-    flex-direction: column;
-  }
-
-  .queue {
-    width: 100%;
-    flex: 1;
-    border-right: 0;
-  }
-
-  .queue-head {
-    padding: .5rem 1rem;
-  }
-
-  .queue-title-block small {
-    display: none;
-  }
-
-  .queue-selects {
-    margin-top: .32rem;
-  }
-
-  .queue-row {
-    padding-inline: 1rem;
-  }
 
   .state, .workspace {
     padding: 1rem;
@@ -2009,47 +1824,10 @@ input:is([type="radio"], [type="checkbox"]) {
   }
 }
 
-/* Leave room between controls and records on desktop without crowding short panes. */
-@media (min-width: 64.26rem) and (min-height: 42rem) {
-  .split .queue-title-block {
-    margin-bottom: 1.25rem;
-  }
-
-  .split .queue-head {
-    padding-block: 1.25rem 1.3125rem;
-  }
-}
-
-/* A short, narrow window gives the height to the content. */
-@media (max-height: 31rem) and (max-width: 64.25rem) {
-  .split .queue-title-block:not(:has(.queue-back)),
-  .split .queue-title-block :is(h1, small) {
-    display: none;
-  }
-
-  .queue-title-block:has(.queue-back) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin: 0;
-  }
-
-  .queue-title-block .queue-back {
-    margin: 0;
-  }
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .split :is(button, .button):not(:disabled) {
-    transition: background-color 110ms;
-  }
 
   .meter i {
     transition: transform var(--motion);
-  }
-
-  .queue-row:hover .meter .filled {
-    transform: skew(-14deg) scaleY(1.22);
   }
 }
 
@@ -2094,8 +1872,8 @@ input:is([type="radio"], [type="checkbox"]) {
   }
 }
 
-/* The count beside Today is the link's own child, so its sup sits as the design has it. */
-.due-count {
+/* The count beside Today or Leads is the link's own child, so its sup sits as the design has it. */
+.due-count, .lead-count {
   display: contents;
 }
 
@@ -2149,67 +1927,6 @@ input:is([type="radio"], [type="checkbox"]) {
   display: none;
 }
 
-.split {
-  background: var(--index);
-}
-
-.queue {
-  border-right: 0;
-}
-
-.queue-title-block h1 {
-  font: var(--type-title);
-  letter-spacing: var(--track-title);
-}
-
-@media (max-width: 64.25rem) {
-  .queue-title-block h1 {
-    font-size: 1.4rem;
-  }
-}
-
-.queue-title-block small {
-  color: var(--gray);
-  font-size: 1rem;
-}
-
-.split .search-field {
-  height: 2.5625rem;
-  font-size: .9375rem;
-}
-
-.split .queue-selects select {
-  font-size: .9375rem;
-  font-weight: 400;
-}
-
-.queue-foot > span {
-  color: var(--gray);
-}
-
-.queue-foot [data-bulk-start], .queue-back {
-  color: var(--action);
-  text-decoration: none;
-  font-weight: 600;
-}
-
-.queue-foot [data-bulk-start]:hover, .queue-back:hover {
-  text-decoration: underline;
-}
-
-.queue-head .search-field {
-  padding-inline: .7rem;
-  border: var(--hair) solid var(--edge);
-  border-radius: var(--radius-control);
-  background: var(--paper);
-}
-
-.queue-head .search-field:focus-within {
-  border-color: var(--focus);
-  outline: var(--ring) solid var(--focus);
-  outline-offset: -2px;
-}
-
 .search-field input:focus-visible {
   outline: none;
 }
@@ -2220,164 +1937,6 @@ input:is([type="radio"], [type="checkbox"]) {
   width: 1px;
   height: 1px;
   overflow: hidden;
-}
-
-.queue-selects {
-  margin-top: .25rem;
-}
-
-.queue-selects select {
-  font-weight: 500;
-}
-
-.queue-list > li, .queue-list > li:last-child {
-  border: 0;
-}
-
-.queue-list .queue-row {
-  border-radius: var(--radius-row);
-  padding: .5625rem .9375rem .5625rem 4rem;
-  row-gap: .15rem;
-}
-
-.queue-list .queue-row strong {
-  font: var(--type-name);
-}
-
-.queue-list .queue-title {
-  font-size: .9375rem;
-}
-
-.queue-list :is(.queue-tag, .queue-task, .queue-note) {
-  font-size: .875rem;
-}
-
-.queue-list .queue-tag {
-  color: var(--gray);
-}
-
-.queue-list .company-mark {
-  position: absolute;
-  top: .8rem;
-  left: .9rem;
-}
-
-.company-mark {
-  display: grid;
-  place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  border-radius: .6rem;
-  font-weight: 700;
-  background: var(--mark-sand);
-  color: var(--mark-earth);
-  font-size: 1rem;
-  letter-spacing: -.035em;
-  line-height: 1;
-}
-
-.company-mark svg {
-  width: 100%;
-  height: 100%;
-  fill: currentColor;
-}
-
-.company-mark:is([data-mark="ink"], [data-mark="arc"]) {
-  background: var(--mark-ink);
-  color: var(--mark-paper);
-}
-
-.company-mark[data-mark="iris"] {
-  background: var(--mark-iris);
-  color: var(--preparing);
-}
-
-.company-mark[data-mark="sky"] {
-  background: var(--sent-wash);
-  color: var(--sent);
-}
-
-.company-mark[data-mark="leaf"] {
-  background: var(--mark-sage);
-  color: var(--interview);
-}
-
-.company-mark[data-mark="peak"] {
-  background: var(--mark-mint);
-  color: var(--interview);
-}
-
-.queue-list .queue-detail {
-  font: 600 var(--small)/1.4 var(--sans);
-  font-variant-numeric: tabular-nums;
-}
-
-.queue-list .queue-note {
-  color: var(--gray);
-  text-wrap: pretty;
-}
-
-[data-screen="leads"] .queue-list .queue-note {
-  grid-column: 1 / -1;
-}
-
-[data-screen="leads"] .queue-row:has(.queue-note) .queue-detail {
-  grid-row: 2;
-}
-
-[data-screen="leads"] .queue-row:has(.queue-note):has(.queue-detail) .queue-title {
-  grid-column: 1;
-}
-
-.queue-list .queue-row:not(:has(.queue-tag)) strong,
-.queue-list .queue-note:last-child,
-.queue-list .queue-task:last-child {
-  grid-column: 1 / -1;
-}
-
-.queue-list .queue-tag {
-  font-weight: 600;
-}
-
-.queue-list .queue-tag:not(:has(.meter))::before {
-  content: "";
-  display: inline-block;
-  width: .5rem;
-  height: .5rem;
-  margin-right: .4rem;
-  border-radius: 50%;
-  background: var(--blue);
-}
-
-@media (min-width: 64.26rem) {
-
-  .split {
-    padding: 0;
-  }
-
-  .split .queue {
-    padding-inline: 1.1rem;
-  }
-
-  .split .queue :is(.queue-head, .queue-foot) {
-    padding-inline: .9375rem;
-  }
-}
-
-.queue-list .queue-tag:is([data-status="Interviewing"], [data-status="Accepted"])::before {
-  background: var(--interview);
-}
-
-.queue-list .queue-tag:is([data-status="Shortlisted"], [data-status="Draft"])::before {
-  background: var(--preparing);
-}
-
-.queue-list .queue-tag[data-status="Offer"]::before {
-  background: var(--offer);
-}
-
-.queue-list .queue-tag:is([data-status="Withdrawn"], [data-status="Rejected"], [data-status="Lead"])::before {
-  background: var(--neutral);
 }
 
 /* Update controls share the shell's surfaces and sit above the work area. */

@@ -714,7 +714,7 @@ func TestAddFromAnyScreenLinksToTheNewLead(t *testing.T) {
 		wantLink bool
 	}{
 		{"/today", true}, {"/preparing", true}, {"/applications?view=applied", true}, {"/search?q=x", true}, {"/stats", true}, {"", true},
-		{"/leads", true}, {"/leads?track=SWE", true},
+		{"/leads", false}, {"/leads?track=SWE", false}, // Leads opens the new one where it stands
 	}
 	for _, tc := range cases {
 		t.Run(tc.from, func(t *testing.T) {
@@ -734,6 +734,8 @@ func TestAddFromAnyScreenLinksToTheNewLead(t *testing.T) {
 			href := `href="` + r.base + `/leads?app=SWE%2Flumen-ferry-cloud-engineer-2026-12-14"`
 			if tc.wantLink {
 				says(t, message, "data-saved-lead", "data-dismiss-lead")
+			} else {
+				says(t, page, `" hx-swap-oob="true">`, `id="about-row-SWE/lumen-ferry-cloud-engineer-2026-12-14"`)
 			}
 			if got := strings.Contains(message, href); got != tc.wantLink {
 				t.Errorf("message links to the Lead on Leads = %v, want %v: %q", got, tc.wantLink, message)

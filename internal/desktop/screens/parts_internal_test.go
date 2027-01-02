@@ -13,23 +13,13 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// The showcase draws every shared part, through the shell, in the two frames. It exists
+// The showcase draws every shared part, through the shell, in the desk frame. It exists
 // only here: no route serves it. To look at it in a browser, set ROLECALL_SHOWCASE to an
 // empty folder, run this test and serve the folder:
 //
 //	ROLECALL_SHOWCASE=/tmp/showcase go test ./internal/desktop/screens -run Showcase
-//	python3 -m http.server -d /tmp/showcase   # then queue.html and desk.html
+//	python3 -m http.server -d /tmp/showcase   # then desk.html
 const showcaseEnv = "ROLECALL_SHOWCASE"
-
-type showcaseQueue struct {
-	// Never set: this is a queue, not a record or a list of work.
-	Record, Register *string
-	Head             headView
-	URL              string
-	Search           searchField
-	Selects          []selectBox
-	Rows             []queueRow
-}
 
 type showcaseDesk struct {
 	Nav     deskNav
@@ -53,16 +43,11 @@ func showcase(t *testing.T) map[string]string {
 	a := &app{workspace: &store.Store{}, postToken: strings.Repeat("0", 64)}
 	parse := func(files ...string) *template.Template {
 		tpl := a.parse(files...)
-		for _, name := range []string{"testdata/showcase_queue.html", "testdata/showcase_desk.html"} {
-			if len(files) > 0 && strings.HasSuffix(files[0], "split.html") != strings.HasSuffix(name, "queue.html") {
-				continue
-			}
-			content, err := os.ReadFile(name)
-			if err != nil {
-				t.Fatal(err)
-			}
-			template.Must(tpl.New(filepath.Base(name)).Parse(string(content)))
+		content, err := os.ReadFile("testdata/showcase_desk.html")
+		if err != nil {
+			t.Fatal(err)
 		}
+		template.Must(tpl.New("showcase_desk.html").Parse(string(content)))
 		return tpl
 	}
 	undo := &undoAction{Label: "Fern & Fig · Follow-up recorded", Href: a.path("/undo")}
@@ -78,20 +63,6 @@ func showcase(t *testing.T) map[string]string {
 
 	two := meter{Done: 1, Total: 2, Label: "1 of 2 files available"}
 	four := meter{Done: 3, Total: 4, Label: "3 of 4 steps done"}
-	page("queue.html", parse("templates/split.html"), todayScreen, showcaseQueue{
-		Search: searchField{Label: "Filter", Name: "Filter Today by company or title", Placeholder: "Company or title"},
-		Selects: []selectBox{
-			{ID: "view", Name: "view", Label: "View", Bare: true, Options: []choice{{"today", "Today"}, {"soon", "Closing soon"}}, Selected: "today"},
-			{ID: "track", Name: "track", Label: "Track", Bare: true, Options: []choice{{"", "All Tracks"}, {"SWE", "SWE"}}},
-			{ID: "sort", Name: "sort", Label: "Sort", Bare: true, Options: []choice{{"soonest", "Soonest"}, {"company", "Company"}}, Selected: "soonest"},
-		},
-		Rows: []queueRow{
-			{App: "Platform/fern-fig", Href: a.path("/today?app=Platform%2Ffern-fig"), Company: "Fern & Fig", Title: "Infrastructure Engineer", Tag: "Applied", Task: "Follow-up · 26 Nov"},
-			{App: "SWE/orbit-loom", Href: a.path("/today?app=SWE%2Forbit-loom"), Company: "Orbit Loom", Title: "Staff Software Engineer, Data Infrastructure and Developer Experience", Meter: &two, Note: "Melbourne · Hybrid", Detail: "16 Dec"},
-			{App: "SWE/paper-kite", Href: a.path("/today?app=SWE%2Fpaper-kite"), Company: "Paper Kite", Title: "API Engineer", Tag: "Good fit", Task: "Closes 19 Dec", Detail: "19 Dec"},
-		},
-	})
-
 	statuses := []choice{{"", "Choose status"}, {"Draft", "Draft"}, {"Applied", "Applied"}}
 	desk := showcaseDesk{
 		Nav: deskNav{Label: "Profile sections", Current: "Contact", Groups: []deskGroup{{Name: "About you", Links: []deskLink{
@@ -134,16 +105,6 @@ func showcase(t *testing.T) map[string]string {
 func TestShowcaseDrawsEveryPart(t *testing.T) {
 	pages := showcase(t)
 	for page, wants := range map[string][]string{
-		"queue.html": {
-			`<div class="split" data-screen="today">`, `class="search-field"`,
-			`<input type="search" id="q" name="q" value="" placeholder="Company or title" aria-label="Filter Today by company or title"`,
-			`<select id="view" name="view" aria-label="View">`, `<option value="today" selected>Today</option>`,
-			`id="row-Platform/fern-fig" href="/today?app=Platform%2Ffern-fig"`,
-			`<span class="queue-task">Follow-up · 26 Nov</span>`, `<span class="meter" role="img" aria-label="1 of 2 files available"><i class="filled"></i><i></i><b>1/2</b></span>`,
-			`data-rolecall-apps`,
-			// The counts under the queue follow a live refresh as the rows do.
-			`hx-select-oob="#queue-foot" hx-swap="innerHTML"`, `<div id="queue-foot" class="queue-foot"><span>3 applications</span>`,
-		},
 		"desk.html": {
 			`<nav class="directory desk-nav" aria-label="Profile sections">`, `<a href="#main" aria-current="page">Contact<small>Ada Quill</small></a>`, `<a href="#main">Headlines</a>`,
 			`<button type="submit" class="choice" id="theme-1" name="value" value="dark" aria-pressed="true">Dark</button>`,

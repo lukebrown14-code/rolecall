@@ -14,7 +14,7 @@ import (
 var (
 	now  = time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 	root = filepath.FromSlash("/workspace")
-	env  = tracker.Env{Root: root, Now: now, FollowUpDays: 14,
+	env  = tracker.Env{Now: now, FollowUpDays: 14,
 		Rules: store.SearchRules{MaxPostingAgeDays: 30, ExpiryWarningDays: 5}}
 )
 
@@ -61,40 +61,27 @@ func sample() []store.Application {
 	}
 }
 
-func names(rows []store.Application) []string {
+// sorted is the Leads among apps, in the order they want a decision.
+func sorted(apps []store.Application, env tracker.Env) []string {
+	var leads []tracker.Entry
+	for _, e := range tracker.Entries(apps, nil, env) {
+		if e.On(tracker.PlaceLeads, env.Now) {
+			leads = append(leads, e)
+		}
+	}
+	tracker.SortLeads(leads, env)
 	out := []string{}
-	for _, a := range rows {
-		out = append(out, filepath.Base(a.Folder))
+	for _, e := range leads {
+		out = append(out, filepath.Base(e.App.Folder))
 	}
 	return out
 }
 
-func query(p tracker.Place) tracker.Query {
-	return tracker.Query{Place: p, Env: env}
-}
-
-func check(t *testing.T, q tracker.Query, want ...string) {
-	t.Helper()
-	got := names(tracker.NewIndex(sample()).Rows(q))
-	if !slices.Equal(got, want) {
-		t.Errorf("%s: got %v, want %v", q.Place, got, want)
-	}
-}
-
-// every is all of sample, each place in its own order.
-var every = []string{"lead-ageing", "lead-soon", "lead-later", "lead-open", "lead-expired", "draft", "draft-unclear", "applied-due", "applied-new",
-	"offer", "interviewing", "withdrawn", "rejected", "dismissed", "filtered"}
-
-func TestRowsOfEveryPlace(t *testing.T) {
+func TestLeadsGoByDeadline(t *testing.T) {
 	t.Parallel()
-	check(t, query(tracker.PlaceLeads), every[:5]...)
-	check(t, query(tracker.PlacePreparing), every[5:7]...)
-	check(t, query(tracker.PlaceWaiting), every[7:9]...)
-	check(t, query(tracker.PlaceTalking), every[9:11]...)
-	check(t, query(tracker.PlaceClosed), every[11:13]...)
-	check(t, query(tracker.PlaceDismissed), "dismissed")
-	check(t, query(tracker.PlaceFiltered), "filtered")
-	check(t, query(tracker.PlaceAll), every...)
+	if got, want := sorted(sample(), env), []string{"lead-ageing", "lead-soon", "lead-later", "lead-open", "lead-expired"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
 }
 
 func TestEachStatusHasOnePlace(t *testing.T) {
@@ -111,14 +98,8 @@ func TestEachStatusHasOnePlace(t *testing.T) {
 	}
 }
 
-func TestTrackFilter(t *testing.T) {
+func TestTracksAddUpToEveryApplication(t *testing.T) {
 	t.Parallel()
-	q := query(tracker.PlaceAll)
-	q.Track = tracker.OnTrack("Platform")
-	check(t, q, "lead-open", "draft")
-	q.Track = tracker.OnTrack("") // the Applications with no Track, not All
-	check(t, q, "withdrawn")
-
 	got := tracker.Tracks(sample(), []string{"Platform"})
 	if want := []string{"Platform", "", "SWE"}; !slices.Equal(got, want) {
 		t.Errorf("Tracks: got %q, want %q", got, want)
@@ -128,65 +109,29 @@ func TestTrackFilter(t *testing.T) {
 	}
 }
 
-func TestCountLeavesOutWhatCannotBeRead(t *testing.T) {
+func TestMatches(t *testing.T) {
 	t.Parallel()
-	apps := sample()
-	apps[0].Malformed = errors.New("unreadable")
-	x := tracker.NewIndex(apps)
-	for _, p := range tracker.Places() {
-		q := query(p)
-		filtered := q
-		filtered.Track, filtered.Search = tracker.OnTrack("SWE"), "lead"
-		for _, q := range []tracker.Query{q, filtered} {
-			readable := 0
-			for _, row := range x.Rows(q) {
-				if row.Malformed == nil {
-					readable++
-				}
-			}
-			if got := x.Count(q); got != readable {
-				t.Errorf("%s search %q: counted %d, want %d", p, q.Search, got, readable)
-			}
+	for _, a := range sample() {
+		if !tracker.Matches(root, "", a) || !tracker.Matches(root, "EXAMPLE co", a) || tracker.Matches(root, "nowhere", a) {
+			t.Errorf("%s is not matched by its company and title", a.Folder)
 		}
 	}
-}
-
-func TestLeadsNewestFirstMixesExpiredBackIn(t *testing.T) {
-	t.Parallel()
-	q := query(tracker.PlaceLeads)
-	q.Sort = tracker.SortNewest
-	check(t, q, "lead-expired", "lead-open", "lead-soon", "lead-later", "lead-ageing")
-}
-
-func TestSearch(t *testing.T) {
-	t.Parallel()
-	q := query(tracker.PlaceAll)
-	q.Search = "APPLIED"
-	check(t, q, "applied-due", "applied-new")
-	q.Search = "example co"
-	check(t, q, every...)
-
-	// A malformed Application matches only by its folder, never its partial fields.
+	// One that cannot be read matches only by its folder, never its partial fields.
 	broken := role("broken", store.StatusLead, "2026-06-01", func(a *store.Application) {
 		a.Title, a.Malformed = "Partial Title", errors.New("bad meta.yml")
 	})
 	for search, want := range map[string]bool{"SWE/broken": true, "partial": false, "jobs": false} {
-		q := query(tracker.PlaceLeads)
-		q.Search = search
-		if got := len(tracker.NewIndex([]store.Application{broken}).Rows(q)) == 1; got != want || q.Matches(broken) != want {
-			t.Errorf("search %q: listed %v, Matches %v, want %v", search, got, q.Matches(broken), want)
+		if got := tracker.Matches(root, search, broken); got != want {
+			t.Errorf("search %q: %v, want %v", search, got, want)
 		}
 	}
 }
 
-func TestPostingAgeAndWarning(t *testing.T) {
+func TestAgeWarning(t *testing.T) {
 	t.Parallel()
 	a := role("aged", store.StatusLead, "2026-06-01", func(a *store.Application) { a.Posted = "2026-05-18" })
-	if got := tracker.PostedAge(a, now); got != "28d" {
-		t.Errorf("PostedAge = %q", got)
-	}
 	for posted, want := range map[string]string{
-		"2026-05-18": "expires in 2 days", "2026-05-17": "expires in 1 day", "2026-05-16": "past the age limit",
+		"2026-05-18": "Reaches your age limit in 2 days", "2026-05-17": "Reaches your age limit in 1 day", "2026-05-16": "Past your age limit",
 	} {
 		a.Posted = posted
 		if got := tracker.AgeWarning(a, env.Rules, now); got != want {
@@ -208,22 +153,14 @@ func TestLeadsPreferredPlaceBreaksDeadlineTies(t *testing.T) {
 		role("open-away", store.StatusLead, "2026-06-05", in("Melbourne", store.FitStrong)),
 		role("open-home", store.StatusLead, "2026-06-06", in("Sydney", store.FitPoor)),
 	}
-	rows := func(preferred string, s tracker.Sort) []string {
-		q := query(tracker.PlaceLeads)
-		q.Env.PreferredPlace, q.Sort = preferred, s
-		return names(tracker.NewIndex(apps).Rows(q))
-	}
-	for _, c := range []struct {
-		preferred string
-		sort      tracker.Sort
-		want      []string
-	}{
-		{"", tracker.SortDeadline, []string{"sooner-away", "same-away", "same-home", "later-home", "open-away", "open-home"}},
-		{"Sydney", tracker.SortDeadline, []string{"sooner-away", "same-home", "same-away", "later-home", "open-home", "open-away"}},
-		{"Sydney", tracker.SortNewest, []string{"open-home", "open-away", "same-home", "same-away", "later-home", "sooner-away"}},
+	for preferred, want := range map[string][]string{
+		"":       {"sooner-away", "same-away", "same-home", "later-home", "open-away", "open-home"},
+		"Sydney": {"sooner-away", "same-home", "same-away", "later-home", "open-home", "open-away"},
 	} {
-		if got := rows(c.preferred, c.sort); !slices.Equal(got, c.want) {
-			t.Errorf("preferred %q sort %d: got %v, want %v", c.preferred, c.sort, got, c.want)
+		env := env
+		env.PreferredPlace = preferred
+		if got := sorted(apps, env); !slices.Equal(got, want) {
+			t.Errorf("preferred %q: got %v, want %v", preferred, got, want)
 		}
 	}
 }

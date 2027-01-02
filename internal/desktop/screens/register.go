@@ -12,8 +12,8 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
-// The lists of work: Preparing, Waiting to hear, Interviews & offers, and All applications with
-// its Closed tab. They are one table, with the columns that suit the question each place asks.
+// The lists: Leads with its Dismissed and Filtered tabs, Preparing, Waiting to hear, Interviews &
+// offers, and All applications with its Closed tab. They are one table, with the columns that suit the question each place asks.
 // internal/tracker's Entry holds the rules; register_cells.go words the cells and
 // register_line.go the sentence at the top.
 
@@ -30,6 +30,29 @@ type register struct {
 	asks        []string
 	ticks       bool
 	wide        bool // groups, extra columns and the Filters menu
+	// decide is set for Leads: a click opens a summary under the row, a select sorts them, and
+	// each is decided where it stands. when names the column of the date.
+	decide bool
+	when   string
+}
+
+// The orders of Leads that a select offers, by what the address says.
+const (
+	sortNewest  = "newest"
+	sortCompany = "company"
+)
+
+// sorts are the orders a list's select offers, or nil for one sorted by its headings.
+func (g *register) sorts() []choice {
+	if !g.decide {
+		return nil
+	}
+	first := choice{Label: "Latest first"}
+	if g.place == tracker.PlaceLeads {
+		first.Label = "Closing first"
+	}
+	return []choice{first, {Value: tracker.ColInterest, Label: "Most interest"}, {Value: tracker.ColFit, Label: "Best fit"},
+		{Value: sortNewest, Label: "Newest"}, {Value: sortCompany, Label: "Company"}}
 }
 
 // The columns that cannot be sorted by.
@@ -39,6 +62,7 @@ const (
 	colCover   = "cover"
 	colDo      = "do"
 	colExcerpt = "excerpt"
+	colRule    = "rule" // why a Search rule set it aside
 )
 
 var (
@@ -54,11 +78,22 @@ var (
 	closedRows = register{place: tracker.PlaceClosed, class: toneClosed, placeholder: "Filter by anything you noted", ticks: true, sort: "-" + tracker.ColEnded,
 		cols: []string{tracker.ColEnded, tracker.ColRole, tracker.ColStatus, tracker.ColGot, tracker.ColReason, colExcerpt}}
 
+	decideRows = register{place: tracker.PlaceLeads, class: "leads", placeholder: findPlace, ticks: true, decide: true, sort: tracker.ColCloses,
+		cols: []string{tracker.ColCloses, tracker.ColRole, tracker.ColFit, tracker.ColInterest, tracker.ColPay, colDo}, asks: []string{tracker.AskFit, tracker.AskCloses}}
+	dismissedRows = register{place: tracker.PlaceDismissed, class: toneDismissed, placeholder: findPlace, ticks: true, decide: true, sort: "-" + tracker.ColEnded,
+		cols: []string{tracker.ColEnded, tracker.ColRole, tracker.ColFit, tracker.ColInterest, tracker.ColPay, colDo}, asks: []string{tracker.AskFit}, when: wordDismissed}
+	filteredRows = register{place: tracker.PlaceFiltered, class: "filtered", placeholder: findPlace, ticks: true, decide: true, sort: "-" + tracker.ColEnded,
+		cols: []string{tracker.ColEnded, tracker.ColRole, colRule, tracker.ColFit, tracker.ColInterest, tracker.ColPay, colDo}, asks: []string{tracker.AskFit}, when: labelFiltered}
+
 	// extraCols are the columns All applications can add.
 	extraCols = []string{tracker.ColTrack, tracker.ColLocation, tracker.ColArrangement, tracker.ColSource, tracker.ColAdded, tracker.ColApplied, tracker.ColCloses, tracker.ColMoved}
 )
 
-const findAnything = "Filter by name, person or note"
+const (
+	findAnything  = "Filter by name, person or note"
+	findPlace     = "Filter by name or place"
+	wordDismissed = "Dismissed"
+)
 
 var colLabels = map[string]string{
 	tracker.ColNext: "Next", tracker.ColRole: "Role", tracker.ColStatus: wordStatus, tracker.ColFit: "Fit", tracker.ColInterest: "Interest",
@@ -66,7 +101,7 @@ var colLabels = map[string]string{
 	tracker.ColCloses: "Closes", tracker.ColEnded: "Ended", tracker.ColGot: "Got as far as", tracker.ColReason: "Why",
 	tracker.ColTrack: wordTrack, tracker.ColLocation: "Location", tracker.ColArrangement: "Arrangement", tracker.ColSource: "Source",
 	tracker.ColAdded: "Saved on", tracker.ColApplied: "Applied on", tracker.ColMoved: "Last change",
-	colWhat: nextStepName, colResume: wordResume, colCover: "Cover letter", colExcerpt: "Your note",
+	colWhat: nextStepName, colResume: wordResume, colCover: "Cover letter", colExcerpt: "Your note", colRule: "Why",
 }
 
 // question is one thing a list can be asked. An empty answer asks nothing.
@@ -108,13 +143,17 @@ var questions = map[string]question{
 func (g *register) readState(st *listState, q url.Values) {
 	col := strings.TrimPrefix(q.Get(paramSort), "-")
 	offered := slices.Contains(g.cols, col) || g.wide && slices.Contains(extraCols, col)
-	if sort := q.Get(paramSort); offered && sortable(col) && sort != g.sort {
+	if sort := q.Get(paramSort); g.decide {
+		if slices.ContainsFunc(g.sorts(), func(c choice) bool { return c.Value == sort }) {
+			st.sort = sort
+		}
+	} else if offered && sortable(col) && sort != g.sort {
 		st.sort = sort
 	}
 	for _, ask := range g.asks {
 		want := q.Get(ask)
 		// A source is the Owner's own word; it is only ever compared.
-		known := ask == tracker.AskSource || slices.ContainsFunc(questions[ask].choices, func(c choice) bool { return c.Value == want })
+		known := ask == tracker.AskSource || slices.ContainsFunc(g.question(ask).choices, func(c choice) bool { return c.Value == want })
 		if want != "" && known {
 			if st.asks == nil {
 				st.asks = map[string]string{}
@@ -130,13 +169,30 @@ func (g *register) readState(st *listState, q url.Values) {
 			}
 		}
 	}
-	if n, err := strconv.Atoi(q.Get(paramPage)); err == nil && n > 1 {
-		st.page = n
+	if g.decide {
+		st.open = q.Get(paramOpen)
 	}
+	st.page = readPage(q)
+}
+
+// question is what a list asks. On Leads, Fit also finds those most often dismissed, and the only
+// closing date asked for is this week's.
+func (g *register) question(ask string) question {
+	q := questions[ask]
+	if !g.decide {
+		return q
+	}
+	switch ask {
+	case tracker.AskFit:
+		q.choices = append(slices.Clip(q.choices), choice{Value: tracker.AnswerWeak, Label: "Low Fit or Interest"})
+	case tracker.AskCloses:
+		q.choices = []choice{{Value: tracker.AnswerWeek, Label: "This week"}}
+	}
+	return q
 }
 
 func sortable(col string) bool {
-	return !slices.Contains([]string{colWhat, colResume, colCover, colDo, colExcerpt}, col)
+	return !slices.Contains([]string{colRule, colWhat, colResume, colCover, colDo, colExcerpt}, col)
 }
 
 // registerPage is a list of work.
@@ -150,6 +206,7 @@ type registerPage struct {
 
 	Search  searchField
 	Selects []selectBox
+	Week    *toggle // narrows to what closes within a week
 	Wide    bool
 	Grouped bool
 	Filters []selectBox
@@ -179,8 +236,16 @@ type columnChoice struct {
 // registerBulk is what the ticked rows can be told to do.
 type registerBulk struct {
 	Waiting bool
-	TickDue bool // offered before anything is ticked, on a list narrowed to those silent
+	TickAll bool // offered before anything is ticked, on a list narrowed to what suits one action
+	// Decide are the Statuses the ticked Leads can go to at once, in place of a dialog.
+	Decide []bulkChoice
+	Clear  string // takes the filters off
+	Weak   *link  // narrows Leads to those most often dismissed
 }
+
+type toggle struct{ On bool }
+
+type bulkChoice struct{ ID, Label, To string }
 
 // registerTable is the page of rows on show.
 type registerTable struct {
@@ -265,6 +330,9 @@ func (a *app) buildRegister(spec *listSpec, v viewChoice, state listState, apps 
 			d.all = append(d.all, e)
 		}
 	}
+	if state.latest != "" {
+		d.now.latest = state.latest
+	}
 	d.filter()
 	d.order()
 	data := listPageData{}
@@ -276,8 +344,15 @@ func (a *app) buildRegister(spec *listSpec, v viewChoice, state listState, apps 
 		data.Record = a.recordPage(spec, state, apps, data.ids, env, ws)
 		return data
 	}
-	pages := max(1, (len(d.shown)+pageRows-1)/pageRows)
+	pages := pagesOf(len(d.shown))
 	d.state.page = min(max(d.state.page, 1), pages)
+	if at := slices.Index(data.ids, state.latest); at >= 0 {
+		d.state.page = at/pageRows + 1
+	}
+	first := min((d.state.page-1)*pageRows, len(data.ids))
+	if !slices.Contains(data.ids[first:min(len(data.ids), first+pageRows)], d.state.open) {
+		d.state.open = ""
+	}
 	data.URL = a.address(spec.screen, d.state)
 	data.Register = d.page(tracks, pages)
 	data.Register.Unread = a.unreadLink(spec, apps)
@@ -298,11 +373,19 @@ func (d *registerDrawing) filter() {
 		if !d.now.holds(d.app.id(e.App.Folder)) && !d.answers(e) {
 			continue
 		}
-		if len(d.words) > 0 && !tracker.Found(strings.Join(append(e.Texts(d.notesOf(e)), e.App.CompanyLabel(), e.App.Title), "\n"), d.words) {
+		if len(d.words) > 0 && !tracker.Found(textOf(e.Passages(d.notesOf(e))), d.words) {
 			continue
 		}
 		d.shown = append(d.shown, e)
 	}
+}
+
+func textOf(passages []tracker.Passage) string {
+	var b strings.Builder
+	for _, p := range passages {
+		b.WriteString(p.Text + "\n")
+	}
+	return b.String()
 }
 
 func (d *registerDrawing) answers(e tracker.Entry) bool {
@@ -338,7 +421,18 @@ func (d *registerDrawing) sortedBy() (col string, down bool) {
 
 func (d *registerDrawing) order() {
 	col, down := d.sortedBy()
-	tracker.SortEntries(d.shown, col, down, d.env, d.ws.payFX)
+	switch col {
+	case sortNewest:
+		col, down = tracker.ColAdded, true
+	case sortCompany:
+		col = tracker.ColRole
+	}
+	if d.reg.place == tracker.PlaceLeads {
+		tracker.SortLeads(d.shown, d.env)
+	}
+	if d.reg.place != tracker.PlaceLeads || d.state.sort != "" {
+		tracker.SortEntries(d.shown, col, down, d.env, d.ws.payFX)
+	}
 	// A row finished on this visit holds the order, so the next one never slides under the pointer.
 	if d.now.order != nil {
 		place := func(e tracker.Entry) int {
@@ -405,7 +499,7 @@ func (d *registerDrawing) page(tracks []string, pages int) *registerPage {
 		p.Round = &todayAction{ID: "round", Label: "Go through the " + strconv.Itoa(due) + " due", Name: "Go through the " + strconv.Itoa(due) + " follow-ups due", Get: a.path(roundPath)}
 	}
 	d.toolbar(p, tracks)
-	p.Count = plural(d.still(d.all), "application", "applications")
+	p.Count = plural(d.still(d.all), d.reg.noun(), d.reg.noun()+"s")
 	if d.filtering() {
 		p.Count = strconv.Itoa(d.still(d.shown)) + " of " + p.Count
 	}
@@ -417,7 +511,7 @@ func (d *registerDrawing) page(tracks []string, pages int) *registerPage {
 	to := min(len(d.shown), from+pageRows)
 	p.Table = d.table(d.shown[from:to], pages > 1)
 	if pages > 1 {
-		p.Pages = d.pager(from, to, pages)
+		p.Pages = a.pagerOf(d.spec.screen, d.state, len(d.shown))
 	}
 	if d.reg.ticks {
 		var every []string
@@ -428,9 +522,42 @@ func (d *registerDrawing) page(tracks []string, pages int) *registerPage {
 		}
 		p.Every = strings.Join(every, "\n")
 		waiting := d.reg.place == tracker.PlaceWaiting
-		p.Bulk = &registerBulk{Waiting: waiting, TickDue: waiting && d.state.asks[tracker.AskSilent] != "" && len(every) > 0}
+		p.Bulk = &registerBulk{Waiting: waiting, TickAll: waiting && d.state.asks[tracker.AskSilent] != "" && len(every) > 0}
+		if d.reg.decide {
+			d.decideBulk(p.Bulk)
+		}
 	}
 	return p
+}
+
+// decideBulk is what the ticked Leads can be told, and what helps to tick them.
+func (d *registerDrawing) decideBulk(b *registerBulk) {
+	b.Decide = []bulkChoice{{"bulk-restore", "Restore", store.StatusLead}}
+	if d.reg.place == tracker.PlaceLeads {
+		b.Decide = []bulkChoice{{"bulk-dismiss", wordDismiss, store.StatusDismissed}, {"bulk-shortlist", wordShortlist, store.StatusShortlisted}}
+	}
+	if d.filtering() {
+		b.TickAll, b.Clear = true, d.app.address(d.spec.screen, listState{view: d.state.view, sort: d.state.sort})
+		return
+	}
+	weak := 0
+	for _, e := range d.all {
+		if e.Weak() {
+			weak++
+		}
+	}
+	if weak > 0 && d.reg.place == tracker.PlaceLeads {
+		b.Weak = &link{Label: "Show the " + strconv.Itoa(weak) + " with low Fit or Interest",
+			Href: d.app.address(d.spec.screen, listState{sort: d.state.sort, asks: map[string]string{tracker.AskFit: tracker.AnswerWeak}})}
+	}
+}
+
+// noun is what the list counts.
+func (g *register) noun() string {
+	if g.decide {
+		return store.StatusLead
+	}
+	return "application"
 }
 
 // filtering reports that the list leaves something out.
@@ -462,7 +589,7 @@ func (d *registerDrawing) due() int {
 
 func (d *registerDrawing) toolbar(p *registerPage, tracks []string) {
 	ask := func(key string) selectBox {
-		q := questions[key]
+		q := d.reg.question(key)
 		box := selectBox{ID: "ask-" + key, Name: key, Label: q.label, Selected: d.state.asks[key], Options: q.choices}
 		if key == tracker.AskSource {
 			box.Options = d.sources(box)
@@ -470,7 +597,11 @@ func (d *registerDrawing) toolbar(p *registerPage, tracks []string) {
 		return box
 	}
 	for _, key := range d.reg.asks {
-		if slices.Contains(menuAsks, key) {
+		if d.reg.decide && key == tracker.AskCloses {
+			p.Week = &toggle{On: d.state.asks[key] != ""}
+			continue
+		}
+		if d.reg.wide && slices.Contains(menuAsks, key) {
 			p.Filters = append(p.Filters, ask(key))
 			if d.state.asks[key] != "" {
 				p.Asked++
@@ -486,6 +617,10 @@ func (d *registerDrawing) toolbar(p *registerPage, tracks []string) {
 		track.Options = append(track.Options, choice{Value: trackPrefix + t, Label: tracker.TrackLabel(t)})
 	}
 	p.Selects = append(p.Selects, track)
+	if d.reg.decide {
+		p.Sort = "" // the select carries it
+		p.Selects = append(p.Selects, selectBox{ID: paramSort, Name: paramSort, Label: "Sort", Bare: true, Selected: d.state.sort, Options: d.reg.sorts()})
+	}
 	if d.reg.wide {
 		for _, col := range extraCols {
 			p.Columns = append(p.Columns, columnChoice{Key: col, Label: colLabels[col], On: slices.Contains(d.state.columns, col)})
@@ -532,7 +667,10 @@ func (d *registerDrawing) table(rows []tracker.Entry, paged bool) *registerTable
 	sorted, down := d.sortedBy()
 	for i, col := range cols {
 		h := registerHead{Key: col, Label: colLabels[col], Class: colClass(col, i)}
-		if sortable(col) {
+		if i == 0 && d.reg.when != "" {
+			h.Label = d.reg.when
+		}
+		if sortable(col) && !d.reg.decide {
 			st := d.state
 			st.page, st.sort, h.Dir = 0, col, toneNone
 			if col == sorted {
@@ -645,15 +783,17 @@ func orLast(clock string) string {
 	return clock
 }
 
-// pager offers the first page, the last, and those around this one.
-func (d *registerDrawing) pager(from, to, pages int) *pager {
-	at := d.state.page
+// pagesOf is how many pages a list of n rows has, an empty one too.
+func pagesOf(n int) int { return max(1, (n+pageRows-1)/pageRows) }
+
+// pagerOf offers the first page of a list of so many rows, the last, and those around this one.
+func (a *app) pagerOf(s screen, st listState, rows int) *pager {
+	at, pages := st.page, pagesOf(rows)
 	href := func(n int) string {
-		st := d.state
 		st.page = n
-		return d.app.address(d.spec.screen, st)
+		return a.address(s, st)
 	}
-	p := &pager{From: from + 1, To: to, Of: len(d.shown)}
+	p := &pager{From: (at-1)*pageRows + 1, To: min(rows, at*pageRows), Of: rows}
 	if at > 1 {
 		p.Previous = href(at - 1)
 	}
@@ -686,7 +826,7 @@ func (d *registerDrawing) empty(apps int) *emptyState {
 		e := &emptyState{Heading: "No matches", Text: "Nothing here matches. Try fewer words, or search everything.",
 			Clear: a.address(d.spec.screen, listState{view: d.state.view})}
 		if d.state.text != "" {
-			e.Actions = []link{{Label: "Search everything for “" + d.state.text + "”", Href: a.address(searchScreen, listState{text: d.state.text, from: d.spec.key})}}
+			e.Actions = []link{{Label: "Search everything for “" + d.state.text + "”", Href: a.address(searchScreen, listState{text: d.state.text})}}
 		}
 		return e
 	}
@@ -700,6 +840,13 @@ func (d *registerDrawing) empty(apps int) *emptyState {
 		return to("Nothing waiting", "When you record an application as sent, it waits here, and Rolecall tells you when to follow up.", "Go to Preparing", preparingScreen)
 	case tracker.PlaceTalking:
 		return to("No interviews or offers yet", "When someone asks to talk, change the application’s Status and add the date.", "Go to Waiting to hear", waitingScreen)
+	case tracker.PlaceLeads:
+		return &emptyState{Heading: "No Leads to decide", Text: "Add an ad you are looking at. If you use an AI client, the Leads it saves land here too.",
+			Primary: &emptyAction{Label: wordAddLead, Get: a.path(addPath)}}
+	case tracker.PlaceDismissed:
+		return &emptyState{Heading: "Nothing dismissed", Text: "Leads you dismiss are kept here, and can be restored."}
+	case tracker.PlaceFiltered:
+		return &emptyState{Heading: "Nothing filtered", Text: "Ads a Search rule removes are listed here with the reason."}
 	case tracker.PlaceClosed:
 		return to("Nothing closed", "Rejected and withdrawn applications are kept here with their history.", "All applications", allScreen)
 	}

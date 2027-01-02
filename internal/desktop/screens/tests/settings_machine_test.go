@@ -107,9 +107,12 @@ func TestSettingsAppearanceRowsAndRootClass(t *testing.T) {
 		if !strings.Contains(body, `class="dark large dense"`) {
 			t.Errorf("%s does not carry the theme, size and density classes: %s", screen, body)
 		}
-		sheet := "/static/screens/lists.css"
-		if screen == "/today" {
+		sheet := "/static/screens/register.css"
+		switch screen {
+		case "/today":
 			sheet = "/static/screens/today.css"
+		case "/search":
+			sheet = "/static/screens/search.css"
 		}
 		if !strings.Contains(body, sheet) {
 			t.Errorf("%s does not load %s", screen, sheet)
@@ -143,15 +146,6 @@ func TestSettingsConfigOvertakenByAHandEdit(t *testing.T) {
 	says(t, out, "This changed while you were editing", "It is now: 21")
 	if !strings.Contains(s.configText(), "follow_up_days = 21") {
 		t.Errorf("the hand edit was overwritten: %s", s.configText())
-	}
-}
-
-// Compact rows are a real rule, not only a class: the list rows draw with the compact
-// padding token when the root says dense.
-func TestSettingsDensityChangesListRows(t *testing.T) {
-	t.Parallel()
-	if css := read(t, "../static/screens/lists.css"); !strings.Contains(css, ".dense .queue-row") || !strings.Contains(css, "--row-compact") {
-		t.Errorf("lists.css has no compact-row rule:\n%s", css)
 	}
 }
 

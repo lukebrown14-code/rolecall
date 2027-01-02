@@ -1,0 +1,14 @@
+{{- /* pages (pager): the way through a long list. */}}
+{{define "pages"}}
+<nav class="pages" aria-label="Pages">
+<span class="page-count">{{.From}} to {{.To}} of {{.Of}}</span>
+{{- if .Previous}}<a class="button quiet" id="page-previous" href="{{.Previous}}" hx-get="{{.Previous}}" {{template "register-swap"}}>Previous</a>{{else}}<span class="button quiet off" aria-hidden="true">Previous</span>{{end}}
+<span class="page-nums">
+{{- range .Numbers}}{{if not .N}}<span class="gap" aria-hidden="true">…</span>{{else}}<a id="page-{{.N}}" href="{{.Href}}" hx-get="{{.Href}}" {{template "register-swap"}} aria-label="Page {{.N}}"{{if .Current}} aria-current="page"{{end}}>{{.N}}</a>{{end}}{{end -}}
+</span>
+{{- if .Next}}<a class="button quiet" id="page-next" href="{{.Next}}" hx-get="{{.Next}}" {{template "register-swap"}}>Next</a>{{else}}<span class="button quiet off" aria-hidden="true">Next</span>{{end}}
+</nav>
+{{- end}}
+
+{{- /* How a part of the page asks for the list another way. */}}
+{{define "register-swap"}}hx-target="#row-list" hx-select="#row-list" hx-select-oob="#queue-foot" hx-swap="outerHTML"{{end}}

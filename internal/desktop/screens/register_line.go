@@ -11,7 +11,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
-// What a list of work says today, in a sentence or two.
+// What a list says today, in a sentence or two.
 
 // line is the sentence, or nil for a place with nothing in it. It speaks of the whole place,
 // whatever the list is narrowed to.
@@ -26,6 +26,12 @@ func (d *registerDrawing) line() []phrase {
 		return nil
 	}
 	switch d.reg.place {
+	case tracker.PlaceLeads:
+		return d.leadsLine(all)
+	case tracker.PlaceDismissed:
+		return []phrase{words("You passed on these. Restore one and it goes back to be decided.")}
+	case tracker.PlaceFiltered:
+		return []phrase{words("Your own rules set these aside. Restore one if a rule got it wrong.")}
 	case tracker.PlacePreparing:
 		return d.preparingLine(all)
 	case tracker.PlaceWaiting:
@@ -76,6 +82,29 @@ func (d *registerDrawing) on(at time.Time) string {
 		return d.away(at)
 	}
 	return "on " + withDay(at, d.env.Now)
+}
+
+func (d *registerDrawing) leadsLine(all []tracker.Entry) []phrase {
+	var first *tracker.Entry
+	var closes time.Time
+	week := 0
+	for i, e := range all {
+		on, days, ok := schedule.DaysFrom(e.App.Closes, d.env.Now)
+		if !ok || days < 0 || days > schedule.SoonDays {
+			continue
+		}
+		week++
+		if first == nil || on.Before(closes) {
+			first, closes = &all[i], on
+		}
+	}
+	switch week {
+	case 0:
+		return []phrase{words("None closes within a week.")}
+	case 1:
+		return []phrase{d.named(*first), words(" closes first, " + d.on(closes) + ". It is the only one closing within a week.")}
+	}
+	return []phrase{d.named(*first), words(" closes first, " + d.on(closes) + ". " + upperFirst(numbered(week)) + " close within a week.")}
 }
 
 func (d *registerDrawing) preparingLine(all []tracker.Entry) []phrase {

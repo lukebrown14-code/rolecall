@@ -545,7 +545,7 @@ func TestRecordOpensEdit(t *testing.T) {
 		moveRecord{slug: "closed", company: "Globex", status: "Rejected"},
 		moveRecord{slug: "gone", company: "Initech", status: "Dismissed"})
 	for _, slug := range []string{"lead", "closed", "gone"} {
-		page := pane(t, m.get("/search?app=SWE%2F"+slug))
+		page := pane(t, m.get("/applications?app=SWE%2F"+slug))
 		if got := parse(t, address(t, page, "hx-get", "/edit")).Query().Get("app"); got != "SWE/"+slug {
 			t.Errorf("%s: Edit opens %q", slug, got)
 		}

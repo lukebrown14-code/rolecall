@@ -42,19 +42,6 @@ type selectBox struct {
 	Focus           bool
 }
 
-// queueRow is one Application in a queue. Meter, when set, takes Tag's place.
-type queueRow struct {
-	App, Href      string
-	Company, Title string
-	Tag            string // the Status, or the Fit
-	Meter          *meter
-	Task           string // what to do, in the action colour
-	Note           string // quiet metadata
-	Detail         string // a date, at the row's end
-	// Pick draws the row's bulk-selection checkbox (the work lists, bulk.go).
-	Pick bool
-}
-
 // meter is a segmented count of Done out of Total. Label says it in words.
 type meter struct {
 	Done, Total int

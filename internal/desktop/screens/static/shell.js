@@ -206,6 +206,21 @@
     }
   });
 
+  // Ctrl or Cmd with F filters the list in view, and from anywhere else opens Search.
+  document.addEventListener("keydown", function (event) {
+    if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "f" || document.querySelector("dialog[open]")) {
+      return;
+    }
+    var filter = byId("q");
+    event.preventDefault();
+    if (filter && filter.getClientRects().length) {
+      filter.focus();
+      filter.select();
+    } else {
+      document.querySelector(".spine-search").click();
+    }
+  });
+
   // A link away from unsaved text asks first.
   document.addEventListener("click", function (event) {
     var link = event.target.closest("a[href]");

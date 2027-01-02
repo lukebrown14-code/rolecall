@@ -19,7 +19,7 @@ var screenRoutes = []struct{ name, path string }{
 	{"Waiting to hear", "/waiting"},
 	{"Interviews &amp; offers", "/interviews"},
 	{"All applications", "/applications"},
-	{"Search all", "/search"},
+	{"Search", "/search"},
 	{"Stats", "/stats"},
 	{"Profile", "/profile"},
 	{"Settings", "/settings"},
@@ -46,7 +46,7 @@ func between(t *testing.T, page, from, to string) string {
 	return inside
 }
 
-// The spine holds the wordmark, Add a Lead, Search all, the lists, everything else, and at its
+// The spine holds the wordmark, Add a Lead, Search, the lists, everything else, and at its
 // foot the place for the last undoable change. Nothing is behind a menu.
 func TestSpineOrder(t *testing.T) {
 	t.Parallel()
@@ -400,21 +400,6 @@ func TestFactRowsShareTheirColumns(t *testing.T) {
 	}
 	if strings.Contains(last, "auto") || strings.Contains(last, "max-content") {
 		t.Errorf("the .fact columns the wide window ends with size a column by its content: %s", last)
-	}
-}
-
-// A narrow window's smaller list title has to come after the title's own size, as a media
-// query adds no weight: written before it, the size never applied.
-func TestTheListTitleShrinksInANarrowWindow(t *testing.T) {
-	t.Parallel()
-	css := read(t, "../static/app.css")
-	base := strings.LastIndex(css, "\n.queue-title-block h1 {")
-	narrow := regexp.MustCompile(`@media \(max-width: 64\.25rem\) \{\s*\.queue-title-block h1 \{\s*font-size: 1\.4rem;`).FindStringIndex(css)
-	if base < 0 || narrow == nil {
-		t.Fatal("app.css sets no list title, or no smaller one for a narrow window")
-	}
-	if narrow[0] < base {
-		t.Error("the list title's own size comes after the narrow window's and overrides it")
 	}
 }
 

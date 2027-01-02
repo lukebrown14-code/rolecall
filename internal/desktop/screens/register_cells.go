@@ -34,6 +34,13 @@ type registerRow struct {
 	Done  string
 	Undo  *undoAction
 	Fresh bool
+
+	// Only Leads have these. Toggle opens the summary under the row, or closes it.
+	Toggle  string
+	New     bool
+	Age     string // what the age limit says of the ad
+	Summary *leadSummary
+	Span    int // the columns the summary lies across
 }
 
 // registerCell is one cell. Kind picks how the template draws it: plain text when "".
@@ -87,6 +94,9 @@ func (d *registerDrawing) row(e tracker.Entry, cols []string, soonest bool) regi
 		row.Same = twin.Status
 	}
 	row.Hit = d.hit(e)
+	if d.reg.decide {
+		d.decideRow(&row, e)
+	}
 	for i, col := range cols {
 		c := d.cell(e, id, col, soonest)
 		c.Class = colClass(col, i)
@@ -104,19 +114,12 @@ func (d *registerDrawing) hit(e tracker.Entry) []tracker.Piece {
 	if len(d.words) == 0 || tracker.Found(e.App.CompanyLabel()+" "+e.App.Title, d.words) {
 		return nil
 	}
-	best, most := "", 0
-	for _, text := range e.Texts(d.notesOf(e)) {
-		n := 0
-		for _, w := range d.words {
-			if tracker.Found(text, []string{w}) {
-				n++
-			}
-		}
-		if n > most {
-			best, most = text, n
-		}
+	in := e.Passages(d.notesOf(e))
+	for i := range in {
+		in[i].Text = listMark.ReplaceAllString(in[i].Text, "")
 	}
-	return tracker.Snippet(listMark.ReplaceAllString(best, ""), d.words)
+	_, text := tracker.Hit(in, d.words)
+	return text
 }
 
 // dayCell is a date over how far off it is.
@@ -206,6 +209,8 @@ func (d *registerDrawing) cell(e tracker.Entry, id, col string, soonest bool) re
 		return fileCell(r, store.AttachedResume)
 	case colCover:
 		return fileCell(r, store.AttachedCoverLetter)
+	case colRule:
+		return registerCell{Top: orMuted(upperFirst(tracker.FilterReasonLabel(r.FilterReason)), notRecorded).Top, Sub: r.FilterNote}
 	case colDo:
 		c := registerCell{Kind: cellDo, Company: name(id, r), App: id}
 		c.Actions, c.Menu = d.rowActions(e, id)
@@ -346,6 +351,8 @@ func (d *registerDrawing) fold(e tracker.Entry, col string, c registerCell) regi
 	switch col {
 	case tracker.ColStatus:
 		return c
+	case colRule:
+		return registerCell{Top: cmp.Or(c.Sub, c.Top)}
 	case colWhat, tracker.ColFollow, tracker.ColPerson, tracker.ColReason:
 		if c.Muted {
 			return registerCell{}
@@ -395,6 +402,9 @@ func lastLine(notes string) string {
 // rowActions is the one thing to do about a row, and the rest under More.
 func (d *registerDrawing) rowActions(e tracker.Entry, id string) (actions, menu []todayAction) {
 	r, company := e.App, name(id, e.App)
+	if d.reg.decide {
+		return d.decideActions(e, id), nil
+	}
 	if d.reg.place == tracker.PlaceWaiting {
 		if e.Follow == nil {
 			return nil, nil

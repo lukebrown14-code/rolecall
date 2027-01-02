@@ -42,9 +42,7 @@ func TestSortUsesCurrentAssessment(t *testing.T) {
 	low.Assessment.Fit = store.RatingLow
 	high := role("B", "Lead", "2026-01-01")
 	high.Assessment.Fit = store.RatingHigh
-	q := query(tracker.PlaceAll)
-	q.Sort = tracker.SortFit
-	ordered(t, q, []store.Application{low, high}, "B", "A")
+	ordered(t, []store.Application{low, high}, "B", "A")
 }
 
 func TestCloseRequiresSent(t *testing.T) {

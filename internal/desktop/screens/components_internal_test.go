@@ -5,15 +5,13 @@ import (
 	"testing"
 )
 
-// Both row renderers must submit the same Application ID for a bulk move.
-func TestSelectionAcrossRowComponents(t *testing.T) {
+// A row submits its Application's ID for a bulk action.
+func TestARowTicksItsOwnApplication(t *testing.T) {
 	tpl := (&app{}).listTemplates()
 	for name, test := range map[string]struct {
 		data any
 		want []string
 	}{
-		"queue-row": {queueRow{App: "design/fern", Company: "Fern & Fig", Pick: true},
-			[]string{`data-mark="ink" aria-hidden="true">FF</span>`, `name="pick" value="design/fern"`, `aria-label="Select Fern &amp; Fig"`}},
 		"register-row": {registerRow{App: "design/fern", Company: "Fern & Fig", Ticks: true},
 			[]string{`data-tick value="design/fern"`, `aria-label="Tick Fern &amp; Fig"`}},
 	} {
@@ -28,25 +26,6 @@ func TestSelectionAcrossRowComponents(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestCompanyMark(t *testing.T) {
-	for name, want := range map[string]string{"Blue Fig via Northgate Talent": "BF", "Élan": "É", "港湾 鉄道": "港鉄", "Studio 42": "S4", "...": "·"} {
-		if got := companyMark(name); got != want {
-			t.Errorf("companyMark(%q) = %q, want %q", name, got, want)
-		}
-	}
-}
-
-func TestCompanyMotif(t *testing.T) {
-	for _, name := range []string{"Paperbark Software", "Tidewater Analytics", "Ironbark Energy"} {
-		if companyMotif(name) != companyMotif(strings.ToUpper(name)+" via Recruitment") {
-			t.Errorf("mark changed for %s", name)
-		}
-	}
-	if companyMotif("Paperbark Software") == companyMotif("Ironbark Energy") {
-		t.Error("example employers should have distinct marks")
 	}
 }
 

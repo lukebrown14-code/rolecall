@@ -1,0 +1,54 @@
+{{- /* Search (searchPage, search.go). What is typed stays; each answer replaces #row-list and the
+   count. lists.js keeps the address and puts the cursor in the field. */ -}}
+
+{{define "styles"}}
+<link rel="stylesheet" href="{{path "/static/screens/record.css"}}">
+<link rel="stylesheet" href="{{path "/static/screens/register.css"}}">
+<link rel="stylesheet" href="{{path "/static/screens/search.css"}}">
+<script src="{{path "/static/screens/lists.js"}}" defer></script>
+{{- end}}
+
+{{define "content"}}
+{{- with .Data}}
+<section class="search-page" aria-labelledby="search-title">
+<h1 id="search-title">Search</h1>
+<form id="list-form" role="search" method="get" action="{{.Path}}" hx-get="{{.Path}}" {{template "register-swap"}} hx-sync="this:replace" hx-trigger="input changed delay:150ms from:#q, search from:#q, submit" data-focus-entry>
+{{- template "search" .Search}}
+<p id="list-count" class="count-line" role="status">{{.Count}}</p>
+</form>
+<div id="rows" hx-get="" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-select="#row-list" hx-swap="innerHTML" hx-disinherit="*">
+{{template "search-rows" .}}
+</div>
+</section>
+{{- end}}
+{{end}}
+
+{{define "search-parts"}}
+{{- with .Data}}
+{{- template "search-rows" .}}
+<p hx-swap-oob="innerHTML:#list-count">{{.Count}}</p>
+{{- end}}
+{{end}}
+
+{{define "search-rows"}}
+<div id="row-list" data-url="{{.URL}}">
+{{- if .Blank}}
+<p class="muted">Looks through every application, open and closed: names, people, your notes, interviews, gaps, places and the ads you saved.</p>
+{{- end}}
+{{- with .Pages}}
+<section class="result-group"><h2>In Rolecall</h2>
+<ul class="page-hits">{{range .}}<li><a href="{{.Href}}">{{.Label}}</a></li>{{end}}</ul></section>
+{{- end}}
+{{- range .Groups}}
+<section class="result-group"><h2>{{.Title}} <span class="count">{{.Count}}</span></h2>
+<ul class="results">
+{{- range $row := .Rows}}
+<li><span class="found"><a id="{{.ID}}" class="row-title" href="{{.Href}}">{{.Company}}</a><span>{{.Title}}</span></span><span class="st {{.Stage}}">{{.Status}}</span>
+{{- with .Hit}}<span class="hit"><em>{{$row.Label}}</em> {{range .}}{{if .Hit}}<mark>{{.Text}}</mark>{{else}}{{.Text}}{{end}}{{end}}</span>{{end}}</li>
+{{- end}}
+</ul></section>
+{{- end}}
+{{- with .Pager}}{{template "pages" .}}{{end}}
+{{- with .Empty}}{{template "state" .}}{{end}}
+</div>
+{{- end}}

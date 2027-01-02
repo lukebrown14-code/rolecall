@@ -394,8 +394,12 @@ func TestEditAllNotes(t *testing.T) {
 
 func TestRecordOpensFromEveryList(t *testing.T) {
 	s := startLists(t, testenv.ImportedFixture(t, fixture))
-	for _, path := range []string{"/leads", "/preparing", "/applications", "/search"} {
-		row := address(t, s.get(path, ""), "href", "app=")
+	for _, path := range []string{"/leads", "/preparing", "/applications", "/search?q=a"} {
+		list := s.get(path, "")
+		if path == "/leads" { // a Lead opens in its row first, and its page from there
+			_, list = s.fetch(address(t, list, "hx-get", "open="))
+		}
+		row := address(t, list, "href", "app=")
 		_, page := s.fetch(row)
 		says(t, pane(t, page), `id="record-body"`, `id="record-back"`, `<dl class="facts">`)
 	}
