@@ -12,7 +12,7 @@
 # Verification: the archive's SHA-256 is checked against the release's checksums.txt. If cosign
 # is installed, the keyless signature on checksums.txt (checksums.txt.sigstore.json) is verified
 # too and a bad signature stops the install; without cosign the script says it checked the
-# checksum only. Debian packages always require cosign and a verified signature.
+# checksum only. System packages always require cosign and a verified signature.
 #
 # macOS desktop installs Rolecall.app from the Universal .dmg instead (see below), and:
 #   ROLECALL_APP_DIR  where to put Rolecall.app (default: /Applications if writable, else ~/Applications)
