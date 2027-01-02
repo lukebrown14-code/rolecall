@@ -236,8 +236,10 @@ Give an element an `hx-get`, `hx-trigger="rolecall:refresh"` and one of:
 - A swap is skipped while its target holds typed text or `data-draft`. Mark a refused
   draft with `data-draft`. Under `data-keep-drafts` the swap goes ahead and the forms with
   unsaved text are carried across it.
-- Choosing another row or tab does replace an unsaved inline edit. A screen with one must
-  keep the draft (DESIGN.md).
+- A form in the record with text to lose needs an `id` that names what it changes, such as
+  `event-form-12`, and a `data-draft` mark when a refusal draws it again. Then another row, tab
+  or page asks first (`#leave`), and an answer that redraws the record carries the form across.
+  If the answer brings another record, the one with the text stays.
 - Give a `details` element an `id`, and it stays open across swaps.
 
 ## Security rules

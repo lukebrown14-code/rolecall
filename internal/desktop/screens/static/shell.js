@@ -10,6 +10,7 @@
      [data-draft]           unsaved text the page must not replace or drop quietly
      form[data-answered]    set by this script: its answer, below it, is carried along too
      [data-keep-drafts]     a page of small forms: one saved leaves the others' text alone
+     #record form[id]       the same for the record's forms; without an id it holds no draft
      form[data-typed]       fields that show Save and Cancel ([data-save]) once edited; Escape
                             cancels too, unless it is "keep", for a form that holds a lot
      [data-list-box]        a list ([data-list]) a form edits before saving: [data-list-add],
@@ -62,18 +63,29 @@
         var drawn = all(field, "option").findIndex(function (o) { return o.defaultSelected; });
         return field.selectedIndex !== Math.max(drawn, 0);
       }
-      return field.value !== field.defaultValue;
+      return field.value !== drawnValue(field);
     });
+  }
+
+  // A date or time field shows nothing when it was drawn with a value it cannot hold.
+  function drawnValue(field) {
+    if (field.type !== "date" && field.type !== "time") {
+      return field.defaultValue;
+    }
+    var fresh = document.createElement("input");
+    fresh.type = field.type;
+    fresh.value = field.defaultValue;
+    return fresh.value;
   }
 
   function hasDraft(root) {
     return edited(root) || root.querySelector("[data-draft]") !== null;
   }
 
-  // The forms on a page of settings whose text is not saved.
+  // The forms on the page whose text is not saved. A form is one of them by having an id: on a
+  // page of settings, and in the record.
   function drafts() {
-    var page = document.querySelector("[data-keep-drafts]");
-    return page ? all(page, "form[id]").filter(hasDraft) : [];
+    return all(document, "[data-keep-drafts] form[id], #record form[id]").filter(hasDraft);
   }
 
   // The server did what a form asked and left the form on the page, with its answer below it.
@@ -91,23 +103,54 @@
 
   // Redrawing the page after one form is saved must not take the text out of another. htmx
   // moves an element marked hx-preserve across a swap whole, with the values its form was
-  // drawn with, so saving it later still notices a change made meanwhile. False means the new
-  // page has no place for one of them.
+  // drawn with, so saving it later still notices a change made meanwhile. False means the
+  // swap would still take one of them away.
   function keepDrafts(detail, sender) {
     var kept = drafts().concat(all(document, "form[id][data-answered]")).filter(function (form) { return form !== sender; });
     if (!kept.length) {
       return true;
     }
     var answer = new DOMParser().parseFromString(detail.serverResponse, "text/html");
-    var placed = kept.filter(function (form) {
+    var homeless = kept.filter(function (form) {
       var drawn = answer.getElementById(form.id);
-      if (drawn) {
-        drawn.setAttribute("hx-preserve", "true");
+      if (!drawn) {
+        return hasDraft(form);
       }
-      return drawn || !hasDraft(form);
+      drawn.setAttribute("hx-preserve", "true");
+      if (form.closest("details[open]")) {
+        unfold(drawn);
+      }
+      return false;
     });
+    if (homeless.some(function (form) { return form.closest("#record-body"); })) {
+      keepRecord(answer);
+    }
     detail.serverResponse = answer.body.innerHTML;
-    return placed.length === kept.length;
+    return !homeless.some(function (form) { return detail.target.contains(form); });
+  }
+
+  function unfold(element) {
+    for (var fold = element.closest("details"); fold; fold = fold.parentElement.closest("details")) {
+      fold.open = true;
+    }
+  }
+
+  // A filter, a Status change or an Undo can bring another record. The one on the page stays
+  // while it holds unsaved text, and the rows say so.
+  function keepRecord(answer) {
+    var app = byId("record-body").getAttribute("data-rolecall-app");
+    ["record", "record-body", "pane-name", "chosen-auto"].forEach(function (id) {
+      if (answer.getElementById(id)) {
+        answer.getElementById(id).remove();
+      }
+    });
+    all(answer, '.queue-row[aria-current="true"]').forEach(function (row) { row.removeAttribute("aria-current"); });
+    if (answer.getElementById("row-" + app)) {
+      answer.getElementById("row-" + app).setAttribute("aria-current", "true");
+    }
+    if (answer.getElementById("chosen")) {
+      answer.getElementById("chosen").setAttribute("value", app);
+    }
   }
 
   // What an Add form holds, by the id of each field. A fetch can take most of a minute, and the
@@ -152,14 +195,17 @@
     return all(form, "input:not([type=hidden]), textarea");
   }
 
+  // Puts a form back to what was drawn. Nothing in it is unsaved then.
+  function drop(form) {
+    form.reset();
+    all(form, "[data-list][data-draft]").forEach(function (list) { list.innerHTML = list.drawn; });
+    all(form, "[data-draft]").forEach(function (part) { part.removeAttribute("data-draft"); });
+    showSave(form);
+  }
+
   // Cancel puts a typed field back to what was drawn and takes its refusal away.
   function cancel(form) {
-    form.reset();
-    all(form, "[data-list][data-draft]").forEach(function (list) {
-      list.innerHTML = list.drawn;
-      list.removeAttribute("data-draft");
-    });
-    showSave(form);
+    drop(form);
     fieldsOf(form).forEach(function (field) {
       field.removeAttribute("aria-invalid");
       var status = byId(field.getAttribute("aria-describedby"));
@@ -259,22 +305,79 @@
     }
   });
 
-  // A link away from unsaved text asks first.
+  // The forms a click would take off the page with their text in them: those in what htmx
+  // would swap, or every one when the page itself goes.
+  function atStake(control) {
+    var boosted = control.closest("[hx-boost]");
+    if (!control.hasAttribute("hx-get") && !(boosted && boosted.getAttribute("hx-boost") === "true")) {
+      return drafts();
+    }
+    var holder = control.closest("[hx-target]");
+    var selector = holder ? holder.getAttribute("hx-target") : "";
+    var target = selector.charAt(0) === "#" && document.querySelector(selector);
+    return target ? drafts().filter(function (form) { return target.contains(form); }) : [];
+  }
+
+  // Asks before these forms lose their text. Discard drops it, then goes on.
+  function ask(forms, go) {
+    var question = byId("leave");
+    question.returnValue = "";
+    question.onclose = function () {
+      if (question.returnValue === "leave") {
+        forms.forEach(drop);
+        go();
+      }
+    };
+    question.showModal();
+  }
+
+  // Presses a control again, or what was drawn in its place meanwhile.
+  function press(control) {
+    control = control.isConnected ? control : byId(control.id);
+    if (control) {
+      control.click();
+    }
+  }
+
+  // A form whose save is not answered yet. Its text is not lost: a refusal brings it back.
+  function sending(form) {
+    return Boolean(form.xhr) && form.xhr.readyState > 0 && form.xhr.readyState < 4;
+  }
+
+  // What was pressed while a save was under way waits for the answer. The last press wins.
+  var waiting = null;
+  function pressOnceAnswered(control, form) {
+    waiting = control;
+    form.xhr.addEventListener("loadend", function () {
+      setTimeout(function () {
+        if (waiting === control) {
+          waiting = null;
+          press(control);
+        }
+      });
+    });
+  }
+
+  // A tab, a row or a link away from unsaved text asks first.
   document.addEventListener("click", function (event) {
-    var link = event.target.closest("a[href]");
-    if (!link || event.button || event.ctrlKey || event.metaKey || event.shiftKey || link.target || link.hasAttribute("download") || link.hasAttribute("data-abandon") ||
-        link.getAttribute("href").charAt(0) === "#" || !drafts().length) {
+    var control = event.target.closest("a[href], button[hx-get]");
+    if (!control || event.button || event.ctrlKey || event.metaKey || event.shiftKey || control.target ||
+        control.matches('[download], [data-abandon], [data-clear-filters], [href^="#"]')) {
+      return;
+    }
+    var forms = atStake(control);
+    var sent = forms.filter(sending);
+    forms = forms.filter(function (form) { return !sending(form); });
+    var typed = sent.find(function (form) { return form.querySelector("textarea, input:not([type=hidden])"); });
+    if (forms.length) {
+      ask(forms, press.bind(null, control));
+    } else if (typed && control.hasAttribute("hx-get")) {
+      pressOnceAnswered(control, typed);
+    } else {
       return;
     }
     event.preventDefault();
-    var ask = byId("leave");
-    ask.returnValue = "";
-    ask.onclose = function () {
-      if (ask.returnValue === "leave") {
-        window.location.assign(link.href);
-      }
-    };
-    ask.showModal();
+    event.stopImmediatePropagation();
   }, true);
 
   // Removing or renaming an entry leaves unsaved text in its other menus nowhere to go.
@@ -393,11 +496,15 @@
     if (page) {
       var row = document.activeElement.closest("[data-setting]");
       request.settingRow = row && row.getAttribute("data-setting");
-      var kept = keepDrafts(event.detail, request.elt);
     }
+    var kept = keepDrafts(event.detail, request.elt);
     // Live refresh never takes away what someone is writing.
-    if (cause && cause.type === REFRESH && (target === page ? !kept : hasDraft(target))) {
+    var refresh = cause && cause.type === REFRESH;
+    if (refresh ? target === page ? !kept : hasDraft(target) : !kept) {
       event.detail.shouldSwap = false;
+      if (!refresh) {
+        tell("The page was not redrawn, because it holds text you have not saved.");
+      }
       return;
     }
     // Menus left open stay open, unless this one is done.
@@ -641,6 +748,7 @@
     var change = event.detail.requestConfig.verb !== "get";
     var place = event.detail.target;
     form.sent = event.detail.requestConfig.parameters;
+    form.xhr = xhr;
     var from = change && sender(form);
     var gone = false;
     var request = event.detail.requestConfig;

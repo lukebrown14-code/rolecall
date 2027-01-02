@@ -16,6 +16,7 @@ const applicationEventsPath = "/record/interviews"
 type eventForm struct {
 	ID, Revision int64
 	Details      store.EventDetails
+	Refused      bool // typed, and not saved
 }
 
 func (f eventForm) Schedule() store.NextStep { return store.NextStep{At: f.Details.At} }
@@ -87,6 +88,7 @@ func (a *app) saveApplicationEvent(t *template.Template) http.HandlerFunc {
 			http.Error(w, "Could not read the event revision.", http.StatusBadRequest)
 			return
 		}
+		form.Refused = true // in every view that draws it again
 		_, err = a.workspace.SaveApplicationEvent(id, form.ID, form.Revision, form.Details)
 		view := a.applicationEvents(id)
 		if view.Loaded {
@@ -99,7 +101,8 @@ func (a *app) saveApplicationEvent(t *template.Template) http.HandlerFunc {
 			case errors.As(err, &input):
 				view.Problem, view.Draft = input.Reason, &form
 			case errors.Is(err, store.ErrApplicationEventConflict), errors.Is(err, store.ErrApplicationEventMissing):
-				view.Problem = err.Error()
+				// The form keeps the revision it was read at, so sending it again is refused again.
+				view.Problem, view.Draft = err.Error(), &form
 			default:
 				view.Problem, view.Draft = "Could not save the event. Try again.", &form
 			}

@@ -61,7 +61,7 @@ func checkInterviewPreparation(t *testing.T, root string, upgrade bool) {
 	says(t, rescheduled, "2099-12-31", "No Profile evidence for incident reviews.")
 	stale := desktop.post(save, form("fern", "event_id", id, "revision", "1",
 		"question", "Stale practice question", "gap", "Missing detail."))
-	says(t, stale, "event changed since it was read")
+	says(t, stale, "event changed since it was read", "Stale practice question", "data-draft")
 	result := call("list_interview_preparation", map[string]any{"id": restartID, "event_id": round.ID})
 	if result.IsError {
 		t.Fatalf("read preparation history: %+v", result.Content)

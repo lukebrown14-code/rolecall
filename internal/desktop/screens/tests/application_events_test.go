@@ -50,7 +50,9 @@ func TestApplicationEvents(t *testing.T) {
 		stale := desktop.post("/record/interviews", form("fern", "event_id", secondRoundID, "revision", "1",
 			"kind", "interview", "title", "Old copy"))
 		says(t, stale, "event changed since it was read", "Bring a revised portfolio")
-		if strings.Contains(stale, "Old copy") {
+		// What was typed stays in its form, and is not saved.
+		says(t, stale, `value="Old copy"`, "data-draft")
+		if strings.Contains(desktop.get("/leads?app=SWE%2Ffern&tab=interviews"), "Old copy") {
 			t.Fatal("stale edit replaced the saved event")
 		}
 	})

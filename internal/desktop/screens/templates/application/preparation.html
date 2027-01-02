@@ -13,9 +13,10 @@
 {{- if .CanPrepare}}
 <details {{if .Draft}}open{{end}}>
 <summary>Add preparation</summary>
-<form class="event-form" hx-post="{{path "/record/interviews/preparation"}}" hx-include="#application-events > input[name='app']" hx-target="#application-events" hx-swap="outerHTML" hx-disabled-elt="find button">
+<form class="event-form" id="preparation-form-{{.ID}}" hx-post="{{path "/record/interviews/preparation"}}" hx-include="#application-events > input[name='app']" hx-target="#application-events" hx-swap="outerHTML" hx-disabled-elt="find button">
 <input type="hidden" name="event_id" value="{{.ID}}">
 <input type="hidden" name="revision" value="{{.Revision}}">
+{{- if .Draft}}<span data-draft hidden></span>{{end}}
 <label class="field">Practice question <textarea name="question" rows="2" required>{{with .Draft}}{{.Question}}{{end}}</textarea></label>
 <label class="field">Example to practise <textarea name="example" rows="2">{{with .Draft}}{{.Example}}{{end}}</textarea></label>
 <label class="field">Profile evidence for the example <input name="evidence" value="{{with .Draft}}{{.Evidence}}{{end}}"></label>

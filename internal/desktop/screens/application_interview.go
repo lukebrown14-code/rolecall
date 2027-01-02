@@ -65,18 +65,17 @@ func (a *app) saveInterviewPreparation(t *template.Template) http.HandlerFunc {
 			view.PreparationSaved = true
 		} else if view.Loaded {
 			var input *store.EventInputError
+			p := view.Preparations[event.ID]
 			switch {
 			case errors.Is(err, store.ErrApplicationEventConflict), errors.Is(err, store.ErrApplicationEventMissing):
 				view.Problem = err.Error()
+			case errors.As(err, &input):
+				p.Problem = input.Reason
 			default:
-				p := view.Preparations[event.ID]
 				p.Problem = "Could not save preparation. Try again."
-				if errors.As(err, &input) {
-					p.Problem = input.Reason
-				}
-				p.Draft, p.Questions = &item, questions
-				view.Preparations[event.ID] = p
 			}
+			p.Draft, p.Questions = &item, questions
+			view.Preparations[event.ID] = p
 		}
 		draw(w, t, "application-events", view)
 	}

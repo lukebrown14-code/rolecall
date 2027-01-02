@@ -1,7 +1,8 @@
 {{define "application-event-form"}}
-<form class="event-form" hx-post="{{path "/record/interviews"}}" hx-include="#application-events > input[name='app']" hx-target="#application-events" hx-swap="outerHTML" hx-disabled-elt="find button">
+<form class="event-form" id="event-form-{{.ID}}" hx-post="{{path "/record/interviews"}}" hx-include="#application-events > input[name='app']" hx-target="#application-events" hx-swap="outerHTML" hx-disabled-elt="find button">
 <input type="hidden" name="event_id" value="{{.ID}}">
 <input type="hidden" name="revision" value="{{.Revision}}">
+{{- if .Refused}}<span data-draft hidden></span>{{end}}
 <label class="field">Kind
 <select name="kind">
 <option value="interview" {{if eq .Details.Kind "interview"}}selected{{end}}>Interview</option>

@@ -127,7 +127,7 @@ async function aSavedBackupIsNotAnUnsavedEdit() {
     await ready('document.getElementById("backup-result").textContent.trim()', "The backup was not answered");
     assert.doesNotMatch(await textOf("#backup-result"), /Backup saved/);
     assert.equal(await valueOf(folder), chosen, "A refused backup lost the chosen folder");
-    await click('.masthead-link[href$="/leads"]');
+    await click('.masthead-link[href*="/leads"]');
     await asks("A refused backup no longer counted as unsaved");
     await click('#leave [value="stay"]');
 
@@ -140,7 +140,7 @@ async function aSavedBackupIsNotAnUnsavedEdit() {
     await inPage('void (window.old = document.querySelector("[data-keep-drafts]"), htmx.trigger(window.old, "rolecall:refresh"))');
     await ready("!window.old.isConnected", "Settings was not refreshed");
     assert.match(await textOf("#backup-result"), /Backup saved/);
-    await click('.masthead-link[href$="/leads"]');
+    await click('.masthead-link[href*="/leads"]');
     await ready('!!document.querySelector("#rows .queue-row") || document.getElementById("leave")?.open', "Leads did not open");
     assert.ok(!await asked(), "A saved backup was called an unsaved edit");
   } finally {
@@ -300,6 +300,137 @@ async function aFetchedAdFillsOnlyWhatIsStillEmpty() {
   await click("#dialog [data-discard-confirm]");
 }
 
+// Presses something that leaves what is typed. Rolecall must ask, and Keep editing must keep it.
+async function keepsAfterAsking(leave, kept, what) {
+  const before = contents.getURL();
+  await click(leave);
+  await asks(`${what} dropped what was typed without asking`);
+  await click('#leave [value="stay"]');
+  await delay(200);
+  assert.ok(!await asked(), "Keep editing did not close the question");
+  assert.ok(await inPage("document.activeElement !== document.body"), "Keep editing lost the focus");
+  assert.equal(contents.getURL(), before);
+  for (const [selector, text] of Object.entries(kept)) {
+    assert.equal(await valueOf(selector), text, `Keep editing after ${what} lost the text`);
+    assert.ok(await inPage(`document.querySelector(${JSON.stringify(selector)}).checkVisibility()`), `${what} hid the text`);
+  }
+}
+
+// F2
+async function interviewTextIsNotDroppedWithoutAsking() {
+  const mallee = "SWE/mallee-robotics-software-engineer-fleet-tools-2026-11-03";
+  const title = '#application-events > details [name="title"]';
+  const notes = '#application-events > details [name="notes"]';
+  const addEvent = async () => {
+    await click("#application-events > details > summary");
+    await type(title, "Half an event");
+    await type(notes, "Half a note");
+  };
+  const half = { [title]: "Half an event", [notes]: "Half a note" };
+  const other = '#rows .queue-row:not([aria-current="true"])';
+  await open(address("submitted", mallee, "interviews"));
+
+  // Nothing typed, nothing asked.
+  await click("#application-events > details > summary");
+  await click("#tab-overview");
+  await ready(`document.querySelector("#tab-overview").getAttribute("aria-pressed") === "true"`, "A tab did not open with nothing typed");
+  await click("#tab-interviews");
+  await ready(`!!document.querySelector(${JSON.stringify(title)})`, "Interviews did not open again");
+
+  await addEvent();
+  await keepsAfterAsking("#tab-overview", half, "Another tab");
+  await keepsAfterAsking(other, half, "Another Application");
+  await keepsAfterAsking('.masthead-link[href*="/leads"]', half, "Another page");
+
+  // Saving something else redraws the record, and a filter that hides it would bring another.
+  await click("#edit-record");
+  await ready('!!document.querySelector(".edit-form")', "Edit did not open");
+  await type("#edit-location", "Example Town");
+  await click(".edit-form .button-primary");
+  await ready('!document.getElementById("dialog").open && document.getElementById("feedback").textContent.trim()', "The edit was not saved");
+  await delay(200);
+  for (const [selector, text] of Object.entries(half)) {
+    assert.equal(await valueOf(selector), text, "Saving Edit dropped what was typed in the record");
+    assert.ok(await inPage(`document.querySelector(${JSON.stringify(selector)}).checkVisibility()`), "Saving Edit folded the form away");
+  }
+  const name = await company();
+  await type("#q", "zzzz");
+  await ready('!document.querySelector("#rows .queue-row")', "The filter did nothing");
+  assert.equal(await company(), name, "A filter took the record away");
+  assert.equal(await valueOf(title), "Half an event", "A filter dropped what was typed");
+  await click("[data-clear-filters]");
+  await ready('!!document.querySelector("#rows .queue-row")', "The filter was not cleared");
+  assert.equal(await valueOf(title), "Half an event", "Clearing the filter dropped what was typed");
+  assert.equal(await inPage('document.querySelector(\'#rows .queue-row[aria-current="true"]\')?.id'), `row-${mallee}`);
+
+  // Once saved it is no longer a draft.
+  await inPage(`void (document.querySelector('#application-events > details [name="date"]').value = "2999-01-02")`);
+  await click("#application-events > details .button-primary");
+  await ready('document.getElementById("application-events").textContent.includes("Event saved")', "The event was not saved");
+
+  // One of several open forms is saved.
+  const question = '.application-event [name="question"]';
+  await click(".application-event section details:last-of-type > summary");
+  await type(question, "Half a question");
+  await click("#application-events > details > summary");
+  await type(title, "Second event");
+  await click("#application-events > details .button-primary");
+  await ready('document.querySelectorAll("article.application-event").length === 2', "The second event was not saved");
+  await delay(200);
+  assert.equal(await inPage(`[...document.querySelectorAll('${question}')].map((field) => field.value).join()`), "Half a question",
+    "Saving one event dropped the preparation typed for another");
+  // A refused save draws the text again, and it is still not saved.
+  await click("#application-events > details > summary");
+  await type(title, "No date");
+  await inPage(`void (document.querySelector('#application-events > details [name="time"]').value = "10:00")`);
+  await click("#application-events > details .button-primary");
+  await ready('!!document.querySelector("#application-events > [role=alert]")', "A time without a date was not refused");
+  await delay(200);
+  await inPage(`void (document.querySelector('${question}').form.reset())`);
+  await keepsAfterAsking("#tab-overview", { [title]: "No date" }, "A tab after a refusal");
+
+  // Discard goes where it was asked to.
+  await click("#tab-overview");
+  await asks("The second time, nothing was asked");
+  await click('#leave [value="leave"]');
+  await ready('document.querySelector("#tab-overview").getAttribute("aria-pressed") === "true"', "Discard did not open the tab");
+  await click("#tab-interviews");
+  await ready(`!!document.querySelector(${JSON.stringify(title)})`, "Interviews did not open again");
+  await addEvent();
+  await click('.masthead-link[href*="/leads"]');
+  await asks("Another page was not asked about");
+  await click('#leave [value="leave"]');
+  await ready('location.pathname.endsWith("/leads")', "Discard did not open Leads");
+}
+
+// F2. A tab pressed while an event is being saved opens once the save is answered, and asks if
+// it was refused.
+async function aTabWaitsForAnEventBeingSaved() {
+  const title = '#application-events > details [name="title"]';
+  const save = "#application-events > details .button-primary";
+  const overview = 'document.querySelector("#tab-overview").getAttribute("aria-pressed") === "true"';
+  await open(address("submitted", "SWE/paperbark-software-backend-engineer-2026-10-22", "interviews"));
+  for (const refused of [true, false]) {
+    await inPage('void (document.querySelector("#application-events > details").open = true)');
+    await type(title, "Slow event");
+    await inPage(`void (document.querySelector('#application-events > details [name="time"]').value = "${refused ? "10:00" : ""}")`);
+    const saving = await hold("/record/interviews");
+    await click(save);
+    await saving.sent();
+    await click("#tab-overview");
+    await delay(300);
+    assert.ok(!await inPage(overview) && !await asked(), "The tab did not wait for the save");
+    await saving.release();
+    if (refused) {
+      await asks("A refused event was dropped without asking");
+      await click('#leave [value="stay"]');
+      assert.equal(await valueOf(title), "Slow event");
+    } else {
+      await ready(overview, "The tab did not open after the save");
+    }
+  }
+}
+
 async function test(window) {
   contents = window.webContents;
   await ready('document.querySelector("h1")?.textContent.trim() === "Today"', "Today did not load");
@@ -308,7 +439,8 @@ async function test(window) {
     theListStaysWhereItWasOnALiveRefresh, aReadingTabOpensNearItsTop,
     aSavedBackupIsNotAnUnsavedEdit,
     aFormSentBeforeItIsReadyIsSentOnce, aDoubleClickChangesOneApplication,
-    aFetchedAdFillsOnlyWhatIsStillEmpty]) {
+    aFetchedAdFillsOnlyWhatIsStillEmpty, interviewTextIsNotDroppedWithoutAsking,
+    aTabWaitsForAnEventBeingSaved]) {
     if (only && !task.name.match(only)) continue;
     try {
       await task();
