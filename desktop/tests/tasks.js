@@ -1,10 +1,10 @@
 // The main tasks, worked as an Owner works them: with a real mouse, in the real window. Each case
 // is a fault that an Owner met (issue #567). smoke.sh runs this in Electron, on the hidden display.
 const assert = require("node:assert/strict");
-const { cpSync, writeFileSync } = require("node:fs");
+const { cpSync, existsSync, mkdirSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { app } = require("electron");
+const { app, dialog } = require("electron");
 const { asClient, until, waitFor } = require("./page");
 
 // Its own Workspace: the tests before this one have changed theirs.
@@ -43,6 +43,11 @@ function clickAt(place, count = 1) {
   }
 }
 const click = async (selector) => clickAt(await middle(selector));
+
+const textOf = (selector) => inPage(`document.querySelector(${JSON.stringify(selector)})?.textContent.replace(/\\s+/g, " ").trim() || ""`);
+const valueOf = (selector) => inPage(`document.querySelector(${JSON.stringify(selector)}).value`);
+const asked = () => inPage('document.getElementById("leave").open');
+const asks = (message) => ready('document.getElementById("leave").open', message);
 
 const scrolled = (selector) => inPage(`document.querySelector(${JSON.stringify(selector)}).scrollTop`);
 
@@ -99,11 +104,53 @@ async function aReadingTabOpensNearItsTop() {
   assert.equal(await scrolled("#record"), 900, "A live refresh lost the place in the record");
 }
 
+// F10
+async function aSavedBackupIsNotAnUnsavedEdit() {
+  const parent = path.join(__dirname, "..", "tasks-workspace-backups");
+  mkdirSync(parent);
+  const pick = dialog.showOpenDialog;
+  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [parent] });
+  try {
+    await open("settings?page=backup-and-export");
+    const folder = "#backup-destination";
+    const choose = () => click('[hx-post*="field=backup-destination"]');
+    await choose();
+    await ready(`document.querySelector("${folder}").value`, "No backup folder was chosen");
+    const chosen = await valueOf(folder);
+    // Someone else takes the name first, so the backup is refused.
+    mkdirSync(chosen);
+    await click("#f-backup [type=submit]");
+    await ready('document.getElementById("backup-result").textContent.trim()', "The backup was not answered");
+    assert.doesNotMatch(await textOf("#backup-result"), /Backup saved/);
+    assert.equal(await valueOf(folder), chosen, "A refused backup lost the chosen folder");
+    await click('.masthead-link[href$="/leads"]');
+    await asks("A refused backup no longer counted as unsaved");
+    await click('#leave [value="stay"]');
+
+    await choose();
+    await ready(`document.querySelector("${folder}").value !== ${JSON.stringify(chosen)}`, "No second folder was chosen");
+    await click("#f-backup [type=submit]");
+    await ready('document.getElementById("backup-result").textContent.includes("Backup saved")', "The backup was not saved");
+    assert.ok(existsSync(await valueOf(folder)), "The page no longer says where the backup is");
+    // What the backup said outlives a live refresh.
+    await inPage('void (window.old = document.querySelector("[data-keep-drafts]"), htmx.trigger(window.old, "rolecall:refresh"))');
+    await ready("!window.old.isConnected", "Settings was not refreshed");
+    assert.match(await textOf("#backup-result"), /Backup saved/);
+    await click('.masthead-link[href$="/leads"]');
+    await ready('!!document.querySelector("#rows .queue-row") || document.getElementById("leave")?.open', "Leads did not open");
+    assert.ok(!await asked(), "A saved backup was called an unsaved edit");
+  } finally {
+    dialog.showOpenDialog = pick;
+  }
+}
+
 async function test(window) {
   contents = window.webContents;
   await ready('document.querySelector("h1")?.textContent.trim() === "Today"', "Today did not load");
   const only = process.env.ROLECALL_TEST_ONLY; // for working on one case
-  for (const task of [theListStaysWhereItWasOnALiveRefresh, aReadingTabOpensNearItsTop]) {
+  for (const task of [
+    theListStaysWhereItWasOnALiveRefresh, aReadingTabOpensNearItsTop,
+    aSavedBackupIsNotAnUnsavedEdit]) {
     if (only && !task.name.match(only)) continue;
     try {
       await task();

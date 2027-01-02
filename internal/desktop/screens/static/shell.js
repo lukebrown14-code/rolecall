@@ -8,6 +8,7 @@
      [data-focus-record]    the record alone, the queue hidden
      #dialog-body           a swap opens the dialog, an empty one closes it
      [data-draft]           unsaved text the page must not replace or drop quietly
+     form[data-answered]    set by this script: its answer, below it, is carried along too
      [data-keep-drafts]     a page of small forms: one saved leaves the others' text alone
      form[data-typed]       fields that show Save and Cancel ([data-save]) once edited; Escape
                             cancels too, unless it is "keep", for a form that holds a lot
@@ -60,12 +61,25 @@
     return page ? all(page, "form[id]").filter(hasDraft) : [];
   }
 
+  // The server did what a form asked and left the form on the page, with its answer below it.
+  // What was sent is no draft now. What was typed since still is.
+  document.addEventListener("rolecall:kept", function (event) {
+    var form = event.target;
+    Array.from(form.elements).forEach(function (field) {
+      if (field.name && form.sent.get(field.name) === field.value) {
+        field.defaultValue = field.value;
+        field.removeAttribute("data-draft");
+      }
+    });
+    form.setAttribute("data-answered", "");
+  });
+
   // Redrawing the page after one form is saved must not take the text out of another. htmx
   // moves an element marked hx-preserve across a swap whole, with the values its form was
   // drawn with, so saving it later still notices a change made meanwhile. False means the new
   // page has no place for one of them.
   function keepDrafts(detail, sender) {
-    var kept = drafts().filter(function (form) { return form !== sender; });
+    var kept = drafts().concat(all(document, "form[id][data-answered]")).filter(function (form) { return form !== sender; });
     if (!kept.length) {
       return true;
     }
@@ -75,7 +89,7 @@
       if (drawn) {
         drawn.setAttribute("hx-preserve", "true");
       }
-      return drawn;
+      return drawn || !hasDraft(form);
     });
     detail.serverResponse = answer.body.innerHTML;
     return placed.length === kept.length;
@@ -565,6 +579,7 @@
     var form = event.detail.elt;
     var change = event.detail.requestConfig.verb !== "get";
     var place = event.detail.target;
+    form.sent = event.detail.requestConfig.parameters;
     var from = change && sender(form);
     var gone = false;
     function read() {

@@ -126,6 +126,9 @@ What `shell.js` does for these forms:
 | `data-abandon` | A link that may leave unsaved text behind |
 | `data-field` | On a refusal: the one field at fault |
 
+A form that stays on the page once it has worked, such as Save backup, answers with
+`answersDraft`, so what it sent no longer counts as unsaved.
+
 A live refresh with no place for a draft (its job was removed elsewhere) waits.
 
 ## Fragments
