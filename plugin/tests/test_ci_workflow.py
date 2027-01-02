@@ -68,3 +68,13 @@ def test_go_never_reuses_test_results():
     commands = [line for line in WORKFLOW.splitlines() if re.search(r"\bgo test ", line) and not line.lstrip().startswith("#")]
     assert commands
     assert all("-count=1" in line for line in commands)
+
+
+def test_arch_tester_packages_require_manual_opt_in():
+    assert re.search(r"^  workflow_dispatch:\n    inputs:\n      arch_packages:\n(?:        .*\n)*?        default: false$", WORKFLOW, re.M)
+    assert job_condition("linux-arch") == "github.event_name == 'workflow_dispatch' && inputs.arch_packages"
+    block = job_block("linux-arch")
+    assert "runner: ubuntu-24.04\n            arch: amd64" in block
+    assert "runner: ubuntu-24.04-arm\n            arch: arm64" in block
+    assert "name: tester-rolecall-arch-${{ matrix.arch }}" in block
+    assert "run: scripts/arch-runner.sh" in block

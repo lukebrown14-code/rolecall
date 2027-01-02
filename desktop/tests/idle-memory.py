@@ -23,10 +23,17 @@ def fields(content):
 
 
 def check_sandbox(browser, renderer, expected_profile):
-    profile = root_output("cat", f"/proc/{browser}/attr/current")
-    assert profile.startswith(f"{expected_profile} "), f"Wrong AppArmor profile: {profile}"
-    browser_status = fields(Path(f"/proc/{browser}/status").read_text())
-    renderer_status = fields(Path(f"/proc/{renderer}/status").read_text())
+    if expected_profile is None:
+        profile = "not checked"
+        read_proc = lambda path: Path(path).read_text()
+        read_link = lambda *paths: subprocess.check_output(["readlink", *paths], text=True)
+    else:
+        profile = root_output("cat", f"/proc/{browser}/attr/current")
+        read_proc = lambda path: root_output("cat", path)
+        read_link = lambda *paths: root_output("readlink", *paths)
+        assert profile.startswith(f"{expected_profile} "), f"Wrong AppArmor profile: {profile}"
+    browser_status = fields(read_proc(f"/proc/{browser}/status"))
+    renderer_status = fields(read_proc(f"/proc/{renderer}/status"))
     assert renderer_status["Seccomp"].strip() == "2", "Renderer lacks a seccomp filter"
     assert int(renderer_status["Seccomp_filters"]) > int(browser_status["Seccomp_filters"]), (
         "Renderer lacks a Chromium seccomp filter"
@@ -34,7 +41,7 @@ def check_sandbox(browser, renderer, expected_profile):
     assert renderer_status["NoNewPrivs"].strip() == "1", "Renderer can gain privileges"
     namespaces = {}
     for kind in ("user", "pid", "net"):
-        outer, inner = root_output("readlink", f"/proc/{browser}/ns/{kind}", f"/proc/{renderer}/ns/{kind}").splitlines()
+        outer, inner = read_link(f"/proc/{browser}/ns/{kind}", f"/proc/{renderer}/ns/{kind}").splitlines()
         assert outer != inner, f"Renderer shares browser's {kind} namespace"
         namespaces[kind] = [outer, inner]
     print("Sandbox:", json.dumps({
