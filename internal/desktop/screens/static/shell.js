@@ -356,7 +356,9 @@
 
   // Presses a control again, or what was drawn in its place meanwhile.
   function press(control) {
-    control = control.isConnected ? control : byId(control.id);
+    if (!control.isConnected) {
+      control = byId(control.id) || all(document, control.localName).find(control.isEqualNode.bind(control));
+    }
     if (control) {
       control.click();
     }
@@ -545,8 +547,45 @@
     }
   });
 
+  // Rows that are drawn again stay where they were on the screen, whatever was added above
+  // them. The same scroll position would show others: new rows have a guessed height, until the
+  // browser draws those near the window. So they are put back for a few frames.
+  var places = []; // where the rows on the screen were, before the first of several swaps
+  var framesLeft = 0;
+  function holdRows() {
+    var rows = byId("rows");
+    if (!rows || rows.closest('[data-screen="pipeline"]')) { // which keeps its own place
+      return;
+    }
+    if (!framesLeft) {
+      var box = rows.getBoundingClientRect();
+      places = all(rows, ".queue-row[id]").map(function (row) {
+        return { id: row.id, top: row.getBoundingClientRect().top };
+      }).filter(function (place) { return place.top >= box.top && place.top < box.bottom; });
+      rows.setAttribute("data-swapping", "");
+      setTimeout(putBack, 0, rows); // once the swap is done
+    }
+    framesLeft = 4;
+  }
+
+  function putBack(rows) {
+    var place = places.find(function (place) { return byId(place.id); });
+    if (place) {
+      rows.scrollTop += byId(place.id).getBoundingClientRect().top - place.top;
+    }
+    framesLeft--;
+    if (framesLeft) {
+      requestAnimationFrame(putBack.bind(null, rows));
+    } else {
+      rows.removeAttribute("data-swapping");
+    }
+  }
+
   document.addEventListener("htmx:beforeSwap", function (event) {
     var request = event.detail.requestConfig;
+    if (request.elt.id !== "list-form") {
+      holdRows();
+    }
     var cause = request.triggeringEvent;
     var page = document.querySelector("[data-keep-drafts]");
     var target = event.detail.target;

@@ -20,18 +20,24 @@ const company = () => inPage('document.querySelector("#record-body h1")?.textCon
 // Opens a page afresh, with nothing typed in it.
 async function open(page) {
   await inPage(`void (window.rolecallUnsaved?.(true), window.old = true, location.assign(${JSON.stringify(page)}))`);
-  await ready("!window.old && !!window.htmx", `${page} did not load`);
-  // Chromium drops a click on a page that it has not drawn yet.
-  await inPage("new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))");
+  await ready("!window.old && !!window.htmx && document.readyState === 'complete'", `${page} did not load`);
 }
 
-// Where the middle of an element is, once it has been scrolled to.
-const middle = (selector) => ready(`(() => {
-  const element = document.querySelector(${JSON.stringify(selector)});
-  if (!element) return null;
-  element.scrollIntoView({ block: "nearest" });
-  const { x, y, width, height } = element.getBoundingClientRect();
-  return width && { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
+// Where the middle of an element is, once it has been scrolled to. Chromium drops a click on what
+// it has not drawn yet, so the element must be in the same place two frames later.
+const middle = (selector) => ready(`(async () => {
+  const find = () => document.querySelector(${JSON.stringify(selector)});
+  const place = () => {
+    const { x, y, width, height } = find()?.getBoundingClientRect() ?? {};
+    return width ? { x: Math.round(x + width / 2), y: Math.round(y + height / 2) } : null;
+  };
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  find()?.scrollIntoView({ block: "nearest" });
+  const before = place();
+  await frame();
+  await frame();
+  const now = place();
+  return now && now.x === before?.x && now.y === before.y ? now : null;
 })()`, `${selector} did not appear`);
 
 // A real click. count is 2 for the second of a double-click, as Chromium counts it.
@@ -47,11 +53,24 @@ const valueOf = (selector) => inPage(`document.querySelector(${JSON.stringify(se
 const asked = () => inPage('document.getElementById("leave").open');
 const asks = (message) => ready('document.getElementById("leave").open', message);
 
-const type = async (selector, text) => {
+// A live refresh can redraw a field just before it is typed in, so that the click or the text
+// misses it, or fold an empty form away. Try again.
+const type = (selector, text) => until(async () => {
+  const field = `document.querySelector(${JSON.stringify(selector)})`;
+  await inPage(`${field}?.closest("details")?.setAttribute("open", "")`);
   await click(selector);
-  await ready(`document.activeElement === document.querySelector(${JSON.stringify(selector)})`, `${selector} did not take the focus`);
+  await delay(50);
+  if (!await inPage(`document.activeElement === ${field}`)) return false;
   await contents.insertText(text);
-};
+  return inPage(`${field}?.value.includes(${JSON.stringify(text)})`);
+}, `${selector} could not be typed in`);
+
+// For a press that may be repeated: a live refresh can redraw the button just as it is pressed.
+const press = (selector, expression, message) => until(async () => {
+  await click(selector);
+  for (let i = 0; i < 40; i++, await delay(50)) if (await inPage(expression)) return true;
+  return false;
+}, message);
 
 const scrolled = (selector) => inPage(`document.querySelector(${JSON.stringify(selector)}).scrollTop`);
 
@@ -67,11 +86,21 @@ const captureLeads = (names) => asClient(async (call) => {
   }
 });
 
+// The same, seen in Leads. Waiting for it there keeps its live refresh from redrawing a row just
+// as the test clicks it.
+async function openLeadsWith(names) {
+  await open("leads");
+  await captureLeads(names);
+  for (const name of names) {
+    await ready(`[...document.querySelectorAll("#rows .queue-row")].some((row) => row.textContent.includes("Example Company ${name}"))`,
+      `${name} did not appear in Leads`);
+  }
+  await delay(500);
+}
+
 // F8
 async function theListStaysWhereItWasOnALiveRefresh() {
-  await captureLeads(Array.from({ length: 80 }, (_, i) => `list-${i}`));
-  await open("leads");
-  await ready('document.querySelectorAll("#rows .queue-row").length > 80', "The Leads did not appear");
+  await openLeadsWith(Array.from({ length: 80 }, (_, i) => `list-${i}`));
   await inPage('void (document.getElementById("rows").scrollTop = 1500)');
   // A row in the middle of what is on the screen.
   await inPage(`void (() => {
@@ -80,18 +109,18 @@ async function theListStaysWhereItWasOnALiveRefresh() {
       .find((row) => row.getBoundingClientRect().top > list.top + list.height / 2).setAttribute("data-test-row", "");
   })()`);
   await click("[data-test-row]");
-  await ready(`document.querySelector('#rows .queue-row[aria-current="true"]')?.getBoundingClientRect().top > 0`, "No row was chosen");
-  const before = await scrolled("#rows");
-  await captureLeads(["elsewhere"]);
-  await ready('document.getElementById("rows").textContent.includes("Example Company elsewhere")', "The list was not refreshed");
+  const chosen = `document.querySelector('#rows .queue-row[aria-current="true"]')?.getBoundingClientRect().top`;
+  await ready(`${chosen} > 0`, "No row was chosen");
+  const before = await inPage(chosen);
+  await captureLeads(["elsewhere", "a-first"]); // one of them above it
+  await ready('document.getElementById("rows").textContent.includes("Example Company a-first")', "The list was not refreshed");
   await delay(300);
-  assert.ok(Math.abs(await scrolled("#rows") - before) < 150, `The list went from ${before} to ${await scrolled("#rows")}`);
+  assert.ok(Math.abs(await inPage(chosen) - before) < 5, `The chosen row went from ${before} to ${await inPage(chosen)}`);
 }
 
 // F8
 async function aReadingTabOpensNearItsTop() {
-  await captureLeads(["reading"]);
-  await open("leads");
+  await openLeadsWith(["reading"]);
   await click('[id^="row-SWE/example-company-reading-"]');
   await ready('document.querySelector("#record-body h1")?.textContent.includes("reading")', "The record did not open");
   await inPage('void (document.getElementById("record").scrollTop = 60)');
@@ -117,9 +146,8 @@ async function aSavedBackupIsNotAnUnsavedEdit() {
   try {
     await open("settings?page=backup-and-export");
     const folder = "#backup-destination";
-    const choose = () => click('[hx-post*="field=backup-destination"]');
-    await choose();
-    await ready(`document.querySelector("${folder}").value`, "No backup folder was chosen");
+    const choose = '[hx-post*="field=backup-destination"]';
+    await press(choose, `!!document.querySelector("${folder}").value`, "No backup folder was chosen");
     const chosen = await valueOf(folder);
     // Someone else takes the name first, so the backup is refused.
     mkdirSync(chosen);
@@ -131,8 +159,7 @@ async function aSavedBackupIsNotAnUnsavedEdit() {
     await asks("A refused backup no longer counted as unsaved");
     await click('#leave [value="stay"]');
 
-    await choose();
-    await ready(`document.querySelector("${folder}").value !== ${JSON.stringify(chosen)}`, "No second folder was chosen");
+    await press(choose, `document.querySelector("${folder}").value !== ${JSON.stringify(chosen)}`, "No second folder was chosen");
     await click("#f-backup [type=submit]");
     await ready('document.getElementById("backup-result").textContent.includes("Backup saved")', "The backup was not saved");
     assert.ok(existsSync(await valueOf(folder)), "The page no longer says where the backup is");
@@ -155,8 +182,7 @@ async function aDoubleClickChangesOneApplication() {
     ["leads", "#record-dismiss", "Dismissed"],
     ["today?sort=company", "#record-followed-up", "ollow"],
   ]) {
-    await captureLeads(page === "leads" ? ["double-0", "double-1"] : []);
-    await open(page);
+    await (page === "leads" ? openLeadsWith(["double-0", "double-1"]) : open(page));
     await inPage(`void (window.sends = [], document.addEventListener("htmx:beforeSend", (event) =>
       event.detail.requestConfig.verb === "post" && window.sends.push(event.detail.pathInfo.requestPath)))`);
     const sends = () => inPage("window.sends.length");
@@ -464,6 +490,9 @@ async function profileTextIsNotDroppedWithoutAsking() {
   for (const view of ["evidence", "private"]) {
     await click(summary);
     await asks(`${view} lost the text before it`);
+    // A live refresh draws the link again while the question is open. Discard still follows it.
+    await inPage('void (window.old = document.querySelector("[data-keep-drafts]"), htmx.trigger(window.old, "rolecall:refresh"))');
+    await ready("!window.old.isConnected", "The page was not refreshed");
     await click('#leave [value="leave"]');
     await ready(onSummary, "Discard did not open Summary");
     await open(`profile?view=${view}`);
@@ -535,19 +564,20 @@ async function goingBackAsksFirst() {
     await click("#application-events > details > summary");
     await type(title, "Half an event");
   };
-  const overview = 'document.querySelector("#tab-overview")?.getAttribute("aria-pressed") === "true"';
+  // Back loads the page again, and a button works once htmx has read it.
+  const overview = `document.querySelector("#tab-overview")?.getAttribute("aria-pressed") === "true" &&
+    !!window.htmx && document.readyState === "complete"`;
   await open("leads");
   await click("#rows .queue-row:not([aria-current])"); // Chromium goes back only to a page that was used
   await delay(500);
   await open(address("submitted", "SWE/mallee-robotics-software-engineer-fleet-tools-2026-11-03"));
-  await click("#tab-interviews");
-  await ready(`!!document.querySelector(${JSON.stringify(title)})`, "Interviews did not open");
+  const interviews = `!!document.querySelector(${JSON.stringify(title)})`;
+  await press("#tab-interviews", interviews, "Interviews did not open");
 
   // Nothing typed, nothing asked. This Back stays within the page.
   await mouse("back");
   await ready(overview, "Back did not open Overview with nothing typed");
-  await click("#tab-interviews");
-  await ready(`!!document.querySelector(${JSON.stringify(title)})`, "Interviews did not open again");
+  await press("#tab-interviews", interviews, "Interviews did not open again");
   await addEvent();
   await keepsAfterAsking(() => mouse("back"), half, "Back to another tab");
   await keepsAfterAsking(() => contents.reload(), half, "A reload");

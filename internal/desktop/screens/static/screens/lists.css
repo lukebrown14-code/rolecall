@@ -398,6 +398,10 @@
   display: block;
 }
 
+.split[data-screen="pipeline"] .queue-rows {
+  overflow-anchor: none;
+}
+
 .split[data-screen="pipeline"] #row-list:has(.pipeline) {
   padding-inline: var(--pipeline-gutter);
 }
