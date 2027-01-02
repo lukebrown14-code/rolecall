@@ -281,7 +281,8 @@ Once v1.1 has Mac files, `install.sh` moves Macs to it by itself, and `0.x` gets
 ### Adding a 0.x release to the old-install list
 
 V1 removes an old 0.x program from a Linux home folder only if its files match a list of everything
-Rolecall released. A 0.x release that is not in the list stays on people's computers beside V1, so
+Rolecall released. The `.deb`, the Arch package and the build without a window carry that list as
+`old-install-files.txt`. A 0.x release that is not in the list stays on people's computers beside V1, so
 **add each new 0.x release with Linux files before the next V1 release**, by pull request to the branch
 V1 is released from (`v1`, until it is merged into `main`):
 

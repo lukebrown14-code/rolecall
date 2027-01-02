@@ -53,6 +53,23 @@ On 0.x Linux machines with 8 GiB of RAM or less, Rolecall defaults to software r
 - **0.x release tarballs:** [GitHub Releases][releases] provides `rolecall_linux_<arch>.tar.gz` (desktop + MCP + `.desktop` entry + SVG icon) and `rolecall_nogui_linux_<arch>.tar.gz` (headless MCP + [browser mode](browser-mode.md)). Keep `rolecall` beside `plugin/` when extracting manually.
 - **Build the Arch package from source:** From the repository root, run `cd packaging/arch && ROLECALL_SOURCE_DIR="$(git rev-parse --show-toplevel)" makepkg -si` as a regular user ([packaging/arch/PKGBUILD](../../../packaging/arch/PKGBUILD)). The package builds Rolecall and bundles the locked Electron runtime.
 
+## Upgrade from 0.x on Linux
+
+Run the install command again, as yourself and without `sudo`. Once the 1.0 package is installed, the script removes the program that a 0.x script put in `~/.local` (or in `ROLECALL_PREFIX`), so `rolecall` starts the new version. It does not touch your Workspace, Rolecall settings or AI client settings.
+
+It removes only files that are unchanged from a 0.x release, and it says what it did:
+
+| You see | What happened | What to do |
+| --- | --- | --- |
+| `Removed: …` | That part of the old program is gone | Nothing |
+| `Kept: …` | You added or changed that file | Keep it, move it or delete it yourself |
+| `Kept: …/plugin, the whole folder, because these still lead to it:` | Your AI client or a setting may still use the old Plugin | Point what is listed at the new Plugin, then delete the old folder yourself. Running the script again will not remove it |
+| `Nothing was removed: …` | The message says why: for example, Rolecall is running or the program was changed | Fix that, then run the command again |
+
+The new Plugin is in `/opt/rolecall/plugin` on Ubuntu and Debian, and in `/usr/lib/rolecall/plugin` on Arch. If an AI client starts Rolecall by the full path `~/.local/bin/rolecall`, change it to `rolecall`.
+
+With `ROLECALL_VARIANT=nogui`, the new version goes into the same folder as the old one. The script stops and changes nothing if that folder holds files that you added or changed. Move them somewhere else, then run it again.
+
 ## PDF build tools
 
 Building resumes and cover letters through `rolecall mcp` requires `pandoc` and `typst` on `PATH`, and uses `pdftotext` (`poppler`) for ATS contact verification when present.

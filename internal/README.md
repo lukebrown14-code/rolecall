@@ -22,6 +22,7 @@ exercise the whole flow.
 | Replacing or deleting a file safely | [Confirmed copies](store/replace.go) | [Another program's save at the same moment](store/outside_save.go) |
 | Workspace creation, migration or backup | [Setup](store/workspace_init.go), [migration](store/cutover.go) and [backup](store/backup.go) | [Recovery screen](desktop/screens/recovery.go) |
 | What happens when another program replaces the database or old records | [Database](store/database_file.go) and [old records](store/old_records.go) | [Notices](desktop/screens/templates/shared/replaced-files.html) |
+| Removing a 0.x Linux install | [What may be removed](oldinstall/remove.go) | [Install script](../scripts/install.sh), [the released files](../scripts/tests/testdata/old-install/README.md) and [tests](../scripts/tests/old_install_linux_test.go) |
 | Proof that an upgrade loses nothing | [Comparison](testenv/upgrade/compare.go) | [Old Workspaces](../fixtures/old-releases/README.md) |
 | Live refresh | [Filesystem watcher](watch/watch.go) | [Server events](desktop/screens/live_refresh.go) and [browser updates](desktop/screens/static/live-refresh.js) |
 | How a release is signed and trusted | [Release signature](releasesig/releasesig.go) | [Signer](../cmd/rolecall-update-signer/main.go), [update check](desktop/screens/update_prepare.go) and [release workflow](../.github/workflows/release.yml) |
