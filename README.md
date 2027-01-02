@@ -48,6 +48,8 @@ The app and an AI client can run at the same time. Each locks the Workspace whil
 
 Rolecall 1.0 runs on Linux. **Macs stay on 0.x until v1.1**: the same command installs the newest 0.x release there, with its security and data fixes. On Windows, use WSL.
 
+For the Rolecall 1.0 desktop on Ubuntu 24.04 or later and Debian 13, [install Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) first. Run `cosign version` to check that it’s on your `PATH`. The installer verifies the signed checksums and the `.deb` file before asking for administrator access.
+
 **Linux or macOS:**
 
 ```sh
@@ -56,7 +58,7 @@ curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scri
 
 Make sure `~/.local/bin` is on your `PATH`. Run the same command again to update.
 
-**Linux first:** install GTK4 and WebKitGTK 6.0.
+For the older 0.x Linux desktop, install GTK4 and WebKitGTK 6.0.
 
 | Distribution | Command |
 | --- | --- |

@@ -222,3 +222,25 @@ func TestInstallDebReadsAptPromptFromTerminal(t *testing.T) {
 		t.Fatalf("apt must receive the controlling terminal through a piped install: %v\n%s", err, out)
 	}
 }
+
+func TestInstallDebExplainsMissingCosignBeforeDownload(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.linuxRelease("debian", "13")
+	e.publish("rolecall_linux_amd64.deb", []byte("fake package"))
+	// Restrict PATH so this also tests a missing cosign on developer machines that have it.
+	for _, name := range []string{"awk", "curl", "mktemp", "rm", "touch"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(path, filepath.Join(e.stubs, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.stub("sudo", `touch "$HOME/sudo-called"; exit 99`)
+	out, err := e.run("ROLECALL_VERSION=v1.0.0", "PATH="+e.stubs)
+	if err == nil || !strings.Contains(out, "https://docs.sigstore.dev/cosign/") ||
+		strings.Contains(out, "Downloading rolecall_linux") || exists(filepath.Join(e.home, "sudo-called")) {
+		t.Fatalf("expected Cosign instructions before package download or sudo: %v\n%s", err, out)
+	}
+}

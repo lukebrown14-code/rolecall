@@ -4,19 +4,21 @@ Rolecall 1.0 runs on Linux (`amd64` and `arm64`). **Macs stay on Rolecall 0.x un
 
 ## Quick install
 
-On Linux desktops, install the GTK4 and WebKitGTK 6.0 packages [listed below](#linux) first. Then run the installer:
+For the Rolecall 1.0 desktop on Ubuntu 24.04 or later and Debian 13, [install Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) first. Run `cosign version` to check that it’s on your `PATH`. The installer verifies the signed checksums and the `.deb` file before asking for administrator access.
+
+Run the installer on Linux or macOS.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh
 ```
 
-Confirm the install with `rolecall --version` and `rolecall doctor`. Re-run the same command to update: the script unpacks the new release beside your current install, checks `rolecall --version` and `plugin/`, and swaps it into place atomically. Never store a Workspace inside `Rolecall.app` or `~/.local/share/rolecall`; the installer aborts rather than overwriting user data there.
+Confirm the install with `rolecall --version` and `rolecall doctor`. Run the same command to update. On Ubuntu and Debian, APT installs the 1.0 desktop system-wide. Use `/usr/bin/rolecall --version` if an older copy appears first on your `PATH`. Never store a Workspace inside `Rolecall.app` or `~/.local/share/rolecall`; the installer aborts rather than overwriting user data there.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `ROLECALL_VARIANT` | `desktop` | Set `nogui` for the pure-Go headless binary (no GTK or WebKit dependency) |
 | `ROLECALL_VERSION` | latest release; on macOS, the newest with a Mac download | Pin an exact release tag, such as `v0.11.2` |
-| `ROLECALL_PREFIX` | `~/.local` | Prefix for `bin/rolecall` and (on Linux or `nogui`) `share/rolecall` |
+| `ROLECALL_PREFIX` | `~/.local` | Install prefix for archives. The system `.deb` ignores this setting. |
 | `ROLECALL_APP_DIR` | `/Applications` (or `~/Applications`) | Target folder for `Rolecall.app` on macOS desktop installs |
 
 ## macOS
@@ -35,7 +37,7 @@ Releases carry ad-hoc signatures rather than Apple notarization. Installing with
 
 ## Linux
 
-Install GTK4 and WebKitGTK 6.0 before running the desktop binary, or pass `ROLECALL_VARIANT=nogui` on headless servers and bare WSL.
+The 1.0 desktop package installs its runtime libraries through APT. For 0.x, install GTK4 and WebKitGTK 6.0 before running the desktop binary. Pass `ROLECALL_VARIANT=nogui` on headless servers and bare WSL.
 
 | Distribution | Runtime command |
 | --- | --- |
@@ -43,10 +45,10 @@ Install GTK4 and WebKitGTK 6.0 before running the desktop binary, or pass `ROLEC
 | Ubuntu 24.04+ / Debian 13+ | `sudo apt install libgtk-4-1 libwebkitgtk-6.0-4` |
 | Fedora | `sudo dnf install gtk4 webkitgtk6.0` |
 
-On Linux machines with 8 GiB of RAM or less, Rolecall defaults to software rendering to cut graphics memory; run `GSK_RENDERER=gl rolecall` to try hardware rendering.
+On 0.x Linux machines with 8 GiB of RAM or less, Rolecall defaults to software rendering to cut graphics memory; run `GSK_RENDERER=gl rolecall` to try hardware rendering.
 
 - **Headless install:** `curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | ROLECALL_VARIANT=nogui sh`
-- **Release tarballs:** [GitHub Releases][releases] provides `rolecall_linux_<arch>.tar.gz` (desktop + MCP + `.desktop` entry + SVG icon) and `rolecall_nogui_linux_<arch>.tar.gz` (headless MCP + [browser mode](browser-mode.md)). Keep `rolecall` beside `plugin/` when extracting manually.
+- **0.x release tarballs:** [GitHub Releases][releases] provides `rolecall_linux_<arch>.tar.gz` (desktop + MCP + `.desktop` entry + SVG icon) and `rolecall_nogui_linux_<arch>.tar.gz` (headless MCP + [browser mode](browser-mode.md)). Keep `rolecall` beside `plugin/` when extracting manually.
 - **Arch Linux `PKGBUILD`:** Run `cd packaging/arch && makepkg -si` from a clone ([packaging/arch/PKGBUILD](../../../packaging/arch/PKGBUILD)); check `pkgver` first if you want a newer tag than the pinned release.
 
 ## PDF build tools
@@ -59,7 +61,7 @@ brew install pandoc typst poppler   # macOS (or install via your Linux package m
 
 ## Verify a download
 
-`install.sh` verifies every archive against `checksums.txt` and checks its keyless `cosign` signature automatically when `cosign` is installed. Releases from `v0.8.0` onward ship `checksums.txt.sigstore.json`, build provenance attestations, and `<archive>.sbom.json`.
+`install.sh` verifies every archive against `checksums.txt` and checks its keyless `cosign` signature when `cosign` is installed. For `.deb` installs, the script stops if Cosign or the signature is missing. Releases from `v0.8.0` onward ship `checksums.txt.sigstore.json`, build provenance attestations, and `<archive>.sbom.json`.
 
 Verify build provenance with the GitHub CLI:
 

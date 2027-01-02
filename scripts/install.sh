@@ -12,7 +12,7 @@
 # Verification: the archive's SHA-256 is checked against the release's checksums.txt. If cosign
 # is installed, the keyless signature on checksums.txt (checksums.txt.sigstore.json) is verified
 # too and a bad signature stops the install; without cosign the script says it checked the
-# checksum only.
+# checksum only. Debian packages always require cosign and a verified signature.
 #
 # macOS desktop installs Rolecall.app from the Universal .dmg instead (see below), and:
 #   ROLECALL_APP_DIR  where to put Rolecall.app (default: /Applications if writable, else ~/Applications)
@@ -331,6 +331,8 @@ To stay on 0.x, keep your current install or set ROLECALL_VERSION to a 0.x relea
 install_linux_deb() {
   expected=$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/checksums.txt")
   [ -n "$expected" ] || no_linux_desktop_package
+  command -v cosign >/dev/null 2>&1 || fail "The .deb installer requires cosign to verify the release before sudo.
+Install Cosign from https://docs.sigstore.dev/cosign/system_config/installation/ and run this script again."
   echo "Downloading $archive ($version)..."
   download "$base/$archive" "$tmp/$archive" || fail "could not download $base/$archive"
   [ "$(sha256 "$tmp/$archive")" = "$expected" ] || fail "checksum mismatch for $archive"
