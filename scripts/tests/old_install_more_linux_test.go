@@ -69,6 +69,8 @@ var archCases = map[string]func(*testing.T){
 	"TellsFullPathClientsWhatToDo":                TestOldInstallTellsFullPathClientsWhatToDo,
 	"StaysWhileAHardLinkRuns":                     TestOldInstallStaysWhileAHardLinkRuns,
 	"NoguiStoppedPartwayFinishesNextTime":         TestOldInstallNoguiStoppedPartwayFinishesNextTime,
+	"NoguiKeepsAFileSavedInALeftover":             TestOldInstallNoguiKeepsAFileSavedInALeftover,
+	"NoguiKeepsAFileChangedAsItDeletes":           TestOldInstallNoguiKeepsAFileChangedAsItDeletes,
 }
 
 // TestOldInstallArch runs each case for the Arch package. See newOldMachine.
@@ -504,8 +506,8 @@ func TestOldInstallNoguiDistrustsAStaleNote(t *testing.T) {
 	t.Parallel()
 	m := newOldMachine(t)
 	m.installOld("v0.11.2", smallRelease...)
-	write(t, m.program("notes.md"), "mine", 0o644)
-	write(t, m.program("installed-files.txt"), fmt.Sprintf("%x  notes.md\n%x  rolecall\n", sha256.Sum256([]byte("mine")), sha256.Sum256([]byte("another program"))), 0o644)
+	write(t, m.program("plugin/templates/mine.typ"), "mine", 0o644)
+	write(t, m.program("installed-files.txt"), fmt.Sprintf("%x  plugin/templates/mine.typ\n%x  rolecall\n", sha256.Sum256([]byte("mine")), sha256.Sum256([]byte("another program"))), 0o644)
 	m.publishNogui()
 	before := m.snapshot()
 	out, err := m.installV1("ROLECALL_VARIANT=nogui")
@@ -513,5 +515,5 @@ func TestOldInstallNoguiDistrustsAStaleNote(t *testing.T) {
 		t.Errorf("want the update to stop\n%s", out)
 	}
 	m.assertSame(before, out)
-	m.assertNamed(m.program("notes.md"), out)
+	m.assertNamed(m.program("plugin/templates/mine.typ"), out)
 }

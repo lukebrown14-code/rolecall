@@ -109,6 +109,7 @@ func TestOldInstallNoguiNeedsTheListOfAV1Release(t *testing.T) {
 var neverReleased = []string{
 	"notes.md", "config.toml", "rolecall.sqlite.bak", "jobs/example-co/cv.md", "plugin/config.toml",
 	"plugin/templates/rolecall.sqlite-wal", "plugin/skills/workspace-backup-v5/cv.md", "plugin/mine/cv.md",
+	"plugin/templates/config.toml", "plugin/skills/workspace.json",
 }
 
 func listLine(content, path string) string {
@@ -509,6 +510,85 @@ func TestOldInstallNoguiStoppedPartwayFinishesNextTime(t *testing.T) {
 					}
 				})
 			}
+		})
+	}
+}
+
+// A file saved in a folder that the update is about to clear is the Owner's.
+func TestOldInstallNoguiKeepsAFileSavedInALeftover(t *testing.T) {
+	t.Parallel()
+	keeps := func(t *testing.T, m *oldMachine, saved, out string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Errorf("want the update to stop\n%s", out)
+		}
+		if got, err := os.ReadFile(saved); err != nil || string(got) != "mine\n" {
+			t.Fatalf("the saved file is gone: %q %v\n%s", got, err, out)
+		}
+		m.assertNamed(filepath.Dir(saved), out)
+		if got, err := m.byName(); err != nil || got != "rolecall v0.11.2" {
+			t.Errorf("rolecall by name gives %q, %v\n%s", got, err, out)
+		}
+	}
+	onMove := func(m *oldMachine, to, script string) {
+		m.stub("mv", `case "$2" in `+to+`) `+script+` ;; esac
+exec `+realTool(m.t, "mv")+` "$@"`)
+	}
+	t.Run("the staged folder, as the program is put back", func(t *testing.T) {
+		t.Parallel()
+		m := newOldMachine(t)
+		m.installOld("v0.11.2", smallRelease...)
+		m.leave("rolecall.new", "v0.11.2", smallRelease...)
+		// As a stop between the two renames leaves it.
+		must(t, os.Rename(m.program(""), m.program("")+".previous"))
+		onMove(m, "*/share/rolecall", `echo mine > "$2.new/notes.md"`)
+		out, err := m.upgradeNogui(newVersion)
+		keeps(t, m, m.program("")+".new/notes.md", out, err)
+	})
+	t.Run("a previous folder that appears before the swap", func(t *testing.T) {
+		t.Parallel()
+		m := newOldMachine(t)
+		m.installOld("v0.11.2", smallRelease...)
+		previous := m.program("") + ".previous"
+		onMove(m, "*/installed-files.txt", `mkdir -p '`+previous+`' && echo mine > '`+previous+`/notes.md'`)
+		out, err := m.upgradeNogui(newVersion)
+		keeps(t, m, previous+"/notes.md", out, err)
+	})
+}
+
+// Each file of the previous install is checked again just before it goes.
+func TestOldInstallNoguiKeepsAFileChangedAsItDeletes(t *testing.T) {
+	t.Parallel()
+	for name, start := range noguiStarts {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			prepare := func() *oldMachine {
+				m := newOldMachine(t)
+				start(m)
+				m.stopAt(0, "")
+				return m
+			}
+			m := prepare()
+			if out, err := m.upgradeNogui(newVersion); err != nil {
+				t.Fatalf("install: %v\n%s", err, out)
+			}
+			first := m.program("") + ".previous/LICENSE"
+			at := 1 + slices.IndexFunc(m.stepsTaken(), func(step []string) bool { return slices.Contains(step, first) })
+			if at == 0 {
+				t.Fatalf("no step deletes %s: %v", first, m.stepsTaken())
+			}
+			m = prepare()
+			changed := m.program("") + ".previous/README.md"
+			m.meanwhile(`cp "$new" '`+changed+`'`, "mine")
+			m.stopAt(at, "after")
+			out, err := m.upgradeNogui(newVersion)
+			if err != nil {
+				t.Fatalf("install: %v\n%s", err, out)
+			}
+			if got, err := os.ReadFile(changed); err != nil || string(got) != "mine" {
+				t.Fatalf("the changed file is gone: %q %v\n%s", got, err, out)
+			}
+			m.assertNamed(changed, out)
 		})
 	}
 }

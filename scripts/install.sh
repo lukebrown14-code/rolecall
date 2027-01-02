@@ -86,8 +86,12 @@ MCP-only build with ROLECALL_VARIANT=nogui."
 swap_into_place() {
   new="$1"
   dest="$2"
-  # A checked update has no $dest.previous, and deletes nothing here.
-  [ -n "${checked:-}" ] || rm -rf "$dest.previous"
+  # A checked update deletes nothing here, and stops if $dest.previous has come back.
+  if [ -z "${checked:-}" ]; then
+    rm -rf "$dest.previous"
+  elif [ -e "$dest.previous" ] || [ -L "$dest.previous" ]; then
+    fail "$dest.previous is there again. Move it somewhere else, then run this again."
+  fi
   if [ -e "$dest" ]; then
     mv "$dest" "$dest.previous" || fail "could not move the existing install aside; it was left in place"
   fi
