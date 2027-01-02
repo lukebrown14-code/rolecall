@@ -187,9 +187,13 @@
   }
 
   // Whether an answer would draw over a dialog that is no longer the one it was asked from: that
-  // one was closed, and another may be open.
+  // one was discarded, or another is open. One closed without the question comes back.
   function dialogMovedOn(request) {
-    return request.fromDialog ? !request.elt.isConnected : byId("dialog").open && hasDraft(byId("dialog"));
+    var open = byId("dialog").open;
+    if (!request.fromDialog) {
+      return open && hasDraft(byId("dialog"));
+    }
+    return !request.elt.isConnected && (open || request.elt.closest("[data-discarded]") !== null);
   }
 
   function showSave(form) {
@@ -770,6 +774,9 @@
 
   document.addEventListener("submit", function (event) { // Close and Cancel
     var discard = event.submitter && event.submitter.hasAttribute("data-discard-confirm");
+    if (discard) {
+      Array.from(byId("dialog-body").children).forEach(function (part) { part.setAttribute("data-discarded", ""); });
+    }
     if (event.target.id === "dialog-close" && !discard && askBeforeClosing(event.target.closest("dialog"))) {
       event.preventDefault();
     }
