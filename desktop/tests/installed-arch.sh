@@ -8,12 +8,13 @@ old=$(realpath "$1")
 new=$(realpath "$2")
 cd "$(dirname "$0")/../.."
 
-package_name() { pacman -Qp --qf '%n' "$1"; }
-package_version() { pacman -Qp --qf '%v' "$1"; }
+package_info() { bsdtar -xOf "$1" .PKGINFO; }
+package_name() { package_info "$1" | sed -n 's/^pkgname = //p'; }
+package_version() { package_info "$1" | sed -n 's/^pkgver = //p'; }
 for package in "$old" "$new"; do
     test "$(package_name "$package")" = rolecall
-    test "$(pacman -Qp --qf '%a' "$package")" = "$(uname -m)"
-    if pacman -Qp --depends "$package" | grep -Eiq 'gtk4|webkitgtk'; then
+    test "$(package_info "$package" | sed -n 's/^arch = //p')" = "$(uname -m)"
+    if package_info "$package" | grep -Eiq '^depend = .*(gtk4|webkitgtk)'; then
         echo "the Arch desktop package must not depend on GTK4 or WebKitGTK" >&2
         exit 1
     fi
@@ -25,10 +26,11 @@ if pacman -Q rolecall >/dev/null 2>&1; then
 fi
 
 scratch=$(mktemp -d)
-test_user="rolecall-smoke-$$"
+smoke_home=$(mktemp -d)
 cleanup() {
-    pacman -R --noconfirm rolecall >/dev/null 2>&1 || true
-    userdel --remove "$test_user" >/dev/null 2>&1 || true
+    env HOME="$owner" XDG_CONFIG_HOME="$owner/.config" \
+        pacman -R --noconfirm rolecall >/dev/null 2>&1 || true
+    rm -rf "$smoke_home"
     rm -rf "$scratch"
 }
 trap cleanup EXIT
@@ -50,8 +52,11 @@ unchanged() {
     diff -r --no-dereference "$scratch/before" "$owner"
     echo "$1 preserved the Workspace, backup, settings and old home-folder install."
 }
+as_owner() {
+    env HOME="$owner" XDG_CONFIG_HOME="$owner/.config" "$@"
+}
 installed() {
-    test "$(pacman -Q --qf '%v' rolecall)" = "$(package_version "$1")"
+    test "$(pacman -Q rolecall | awk '{print $2}')" = "$(package_version "$1")"
     test "$(readlink -f /usr/bin/rolecall)" = /usr/lib/rolecall/rolecall
     test "$(/usr/bin/rolecall --version)" = "rolecall v$(package_version "$1" | sed 's/-[^-]*$//')"
     test -x /usr/lib/rolecall/rolecall-desktop
@@ -73,18 +78,21 @@ removed() {
     test ! -e /usr/share/applications/dev.rolecall.Rolecall.desktop
 }
 
-pacman -U --noconfirm "$old"
+as_owner pacman -U --noconfirm "$old"
 installed "$old"
-pacman -U --noconfirm "$new"
+as_owner pacman -U --noconfirm "$new"
 installed "$new"
-useradd --system --create-home --shell /usr/bin/nologin "$test_user"
-runuser -u "$test_user" -- env ROLECALL_TEST_ELECTRON=/usr/lib/rolecall/rolecall-desktop \
-    desktop/tests/smoke.sh
-pacman -R --noconfirm rolecall
+chown nobody:nobody "$smoke_home"
+xvfb-run -a sh -c '
+    chmod 755 "$(dirname "$XAUTHORITY")"
+    chmod 644 "$XAUTHORITY"
+    exec python3 "$1" "$2" --arch "$3"
+' sh desktop/tests/installed-deb.py "$smoke_home" /usr/lib/rolecall/rolecall-desktop
+as_owner pacman -R --noconfirm rolecall
 removed
 unchanged Removal
-pacman -U --noconfirm "$new"
+as_owner pacman -U --noconfirm "$new"
 installed "$new"
-pacman -R --noconfirm rolecall
+as_owner pacman -R --noconfirm rolecall
 removed
 unchanged 'Direct removal'

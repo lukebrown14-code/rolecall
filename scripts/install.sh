@@ -326,7 +326,7 @@ supports_linux_deb() {
 supports_linux_arch() {
   cat /etc/os-release | awk -F= '
     $1 == "ID" { gsub(/"/, "", $2); id = $2 }
-    END { exit !(id == "arch") }'
+    END { exit !(id == "arch" || id == "archarm") }'
 }
 
 no_linux_desktop_package() {
@@ -335,25 +335,26 @@ To install the build without a window, set ROLECALL_VARIANT=nogui and run this s
 To stay on 0.x, keep your current install or set ROLECALL_VERSION to a 0.x release tag."
 }
 
-install_linux_deb() {
+verify_linux_package() {
   expected=$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/checksums.txt")
   [ -n "$expected" ] || no_linux_desktop_package
-  command -v cosign >/dev/null 2>&1 || fail "The .deb installer requires cosign to verify the release before sudo.
+  command -v cosign >/dev/null 2>&1 || fail "The system package installer requires cosign to verify the release before sudo.
 Install Cosign from https://docs.sigstore.dev/cosign/system_config/installation/ and run this script again."
   echo "Downloading $archive ($version)..."
   download "$base/$archive" "$tmp/$archive" || fail "could not download $base/$archive"
   [ "$(sha256 "$tmp/$archive")" = "$expected" ] || fail "checksum mismatch for $archive"
   verify_signature || fail "installing a system package requires cosign and a verified release signature"
-  command -v apt-get >/dev/null 2>&1 || fail "apt-get is required to install this package"
-  echo "Installing the Rolecall system package. sudo may ask for your administrator password."
-  # In curl | sh, stdin is the script. Give sudo and apt the terminal
-  # for their prompts when there is one.
+}
+
+install_with_sudo() {
   if ( : </dev/tty ) 2>/dev/null; then
-    sudo apt-get install "$tmp/$archive" </dev/tty || fail "could not install the Rolecall system package"
+    sudo "$@" </dev/tty || fail "could not install the Rolecall system package"
   else
-    sudo apt-get install "$tmp/$archive" || fail "could not install the Rolecall system package"
+    sudo "$@" || fail "could not install the Rolecall system package"
   fi
-  echo "Installed Rolecall. Run /usr/bin/rolecall to open it."
+}
+
+warn_legacy_linux_install() {
   legacy_entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/$app_id.desktop"
   if [ -f "$legacy_entry" ]; then
     echo "The older launcher at $legacy_entry may hide /usr/share/applications/$app_id.desktop."
@@ -369,27 +370,24 @@ Install Cosign from https://docs.sigstore.dev/cosign/system_config/installation/
   fi
 }
 
+install_linux_deb() {
+  verify_linux_package
+  command -v apt-get >/dev/null 2>&1 || fail "apt-get is required to install this package"
+  echo "Installing the Rolecall system package. sudo may ask for your administrator password."
+  # In curl | sh, stdin is the script. Give the package manager the terminal
+  # for its prompts when there is one.
+  install_with_sudo apt-get install "$tmp/$archive"
+  echo "Installed Rolecall. Run /usr/bin/rolecall to open it."
+  warn_legacy_linux_install
+}
+
 install_linux_arch() {
-  expected=$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/checksums.txt")
-  [ -n "$expected" ] || no_linux_desktop_package
-  command -v cosign >/dev/null 2>&1 || fail "The Arch package installer requires cosign to verify the release before sudo.
-Install Cosign from https://docs.sigstore.dev/cosign/system_config/installation/ and run this script again."
-  echo "Downloading $archive ($version)..."
-  download "$base/$archive" "$tmp/$archive" || fail "could not download $base/$archive"
-  [ "$(sha256 "$tmp/$archive")" = "$expected" ] || fail "checksum mismatch for $archive"
-  verify_signature || fail "installing a system package requires cosign and a verified release signature"
+  verify_linux_package
   command -v pacman >/dev/null 2>&1 || fail "pacman is required to install this package"
   echo "Installing the Rolecall system package. sudo may ask for your administrator password."
-  if ( : </dev/tty ) 2>/dev/null; then
-    sudo pacman -U --needed "$tmp/$archive" </dev/tty || fail "could not install the Rolecall system package"
-  else
-    sudo pacman -U --needed "$tmp/$archive" || fail "could not install the Rolecall system package"
-  fi
+  install_with_sudo pacman -U --needed "$tmp/$archive"
   echo "Installed Rolecall. Run /usr/bin/rolecall to open it."
-  legacy_bin=$(command -v rolecall || true)
-  if [ -n "$legacy_bin" ] && [ "$legacy_bin" != /usr/bin/rolecall ]; then
-    echo "Your PATH resolves rolecall to $legacy_bin. Use /usr/bin/rolecall and update your AI client to that path."
-  fi
+  warn_legacy_linux_install
 }
 
 main() {

@@ -4,7 +4,7 @@ Rolecall 1.0 runs on Linux (`amd64` and `arm64`). **Macs stay on Rolecall 0.x un
 
 ## Quick install
 
-For the Rolecall 1.0 desktop on Ubuntu 24.04 or later, Debian 13, and Arch Linux, [install Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) first. Run `cosign version` to check that it’s on your `PATH`. The installer verifies the signed checksums and system package before asking for administrator access.
+For the Rolecall 1.0 desktop on Ubuntu 24.04 or later, Debian 13, Arch Linux, or Arch Linux ARM, [install Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) first. Run `cosign version` to check that it’s on your `PATH`. The installer verifies the signed checksums and system package before asking for administrator access.
 
 Run the installer on Linux or macOS.
 

@@ -60,15 +60,16 @@ sandbox enabled. Verify renderer isolation on Ubuntu 24.04 using the
 The Arch package bundles the Electron version pinned in `desktop/package-lock.json`. Build the
 checked-out source with `ROLECALL_SOURCE_DIR=/absolute/path/to/rolecall makepkg -si` from
 `packaging/arch`, or build a released tag with `makepkg -si`. It needs Node.js and npm at build
-time. The installed app uses GTK 3 and Electron's Linux libraries; it does not need GTK 4 or
-WebKitGTK 6.0.
+time. The Electron executable uses GTK 3 and Electron's Linux libraries. The PKGBUILD still lists
+the previous GTK 4 and WebKitGTK 6.0 requirements until the runtime dependency change is approved.
 
 Keep Electron's Chromium sandbox enabled. The package removes the setuid sandbox helper, so
 Chromium uses the Linux user namespace sandbox. On a disposable Arch VM or container, run
 `desktop/tests/installed-arch.sh OLD.pkg.tar.zst NEW.pkg.tar.zst` as root. It checks package
 install, upgrade, removal, Electron fuse settings, and renderer isolation under Xvfb using the
 installed Electron binary. The test uses a copied fictional Workspace and checks that its files,
-backup, settings, and old home-folder install stay unchanged.
+backup, settings, and old home-folder install stay unchanged. Its package metadata check will
+pass once the approved runtime list replaces the legacy dependency line.
 
 ## Linux tester packages
 
