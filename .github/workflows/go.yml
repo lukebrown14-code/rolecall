@@ -176,6 +176,57 @@ jobs:
           ROLECALL_UNSYNCED_TEST_FS: "1"
         run: desktop/tests/smoke.sh
 
+  linux-deb:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install headless display tools
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth
+      - name: Build the candidate and its upgrade baseline
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          scripts/package-deb.sh "1.0.0-preview.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}" "$ARCH" tester
+          scripts/package-deb.sh 1.0.0-preview.0 "$ARCH" baseline
+          npm ci --prefix desktop --no-audit --no-fund
+      - name: Check install, upgrade, sandbox and removal
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          desktop/tests/installed-deb.sh "baseline/rolecall_linux_$ARCH.deb" "tester/rolecall_linux_$ARCH.deb"
+      - name: Prepare the tester download
+        working-directory: tester
+        run: |
+          sha256sum ./*.deb > checksums.txt
+          printf '%s\n' 'Rolecall preview. Use fictional data or a copy of your Workspace.' > README.txt
+          cat README.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: tester-rolecall-linux-${{ matrix.arch }}
+          path: tester/
+          if-no-files-found: error
+          compression-level: 0
+
   # Pure-Go MCP-only builds need no GTK or WebKit packages installed.
   nogui:
     needs: changes

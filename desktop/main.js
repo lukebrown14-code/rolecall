@@ -438,6 +438,7 @@ function openWindow(origin, hold, sessionEnded, linkSignal) {
     webPreferences: {
       contextIsolation: true,
       sandbox: true,
+      devTools: !app.isPackaged,
       nodeIntegration: false,
       navigateOnDragDrop: false,
       webviewTag: false,
@@ -519,6 +520,7 @@ function openNotice(title, text) {
     webPreferences: {
       contextIsolation: true,
       sandbox: true,
+      devTools: !app.isPackaged,
       nodeIntegration: false,
       javascript: false,
       partition: "notice",

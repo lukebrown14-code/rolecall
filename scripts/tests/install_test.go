@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -63,11 +64,25 @@ func (e *installEnv) publish(name string, content []byte) {
 
 func (e *installEnv) run(extra ...string) (string, error) {
 	e.t.Helper()
+	return e.runWithInput("", extra...)
+}
+
+func (e *installEnv) runWithInput(input string, extra ...string) (string, error) {
+	e.t.Helper()
 	cmd := exec.Command("sh", "../install.sh")
+	if input != "" && runtime.GOOS == "linux" {
+		cmd = exec.Command("setsid", "--wait", "sh", "../install.sh")
+	}
+	return e.runCommand(cmd, input, extra...)
+}
+
+func (e *installEnv) runCommand(cmd *exec.Cmd, input string, extra ...string) (string, error) {
+	e.t.Helper()
+	cmd.Stdin = strings.NewReader(input)
 	cmd.Env = append(os.Environ(),
 		"PATH="+e.stubs+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"HOME="+e.home,
-		"ROLECALL_VERSION=v9.9.9",
+		"ROLECALL_VERSION=v0.99.9",
 		"ROLECALL_BASE_URL=file://"+e.release,
 		"ROLECALL_PREFIX="+filepath.Join(e.home, ".local"),
 	)

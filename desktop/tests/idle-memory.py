@@ -22,27 +22,9 @@ def fields(content):
     return dict(line.split(":", 1) for line in content.splitlines() if ":" in line)
 
 
-def snapshot(browser, renderer, home):
-    rows = subprocess.check_output(["ps", "-e", "-o", "pid=,ppid=,sid=,args="], text=True)
-    processes = {}
-    for row in rows.splitlines():
-        pid, parent, session, command = row.split(maxsplit=3)
-        processes[int(pid)] = (int(parent), int(session), command)
-    family = {browser}
-    while True:
-        children = {
-            pid for pid, (parent, session, command) in processes.items()
-            if parent in family or session == browser
-            or (command.startswith("/opt/rolecall-506/") and str(home) in command)
-        }
-        if children <= family:
-            break
-        family |= children
-
-    assert renderer in family, "Today renderer missing from the process tree"
-    assert any(processes[pid][2].split()[:2] == [GO, "desktop-pipe"] for pid in family), "Go child missing"
+def check_sandbox(browser, renderer, expected_profile):
     profile = root_output("cat", f"/proc/{browser}/attr/current")
-    assert profile.startswith("rolecall-506 "), f"Wrong AppArmor profile: {profile}"
+    assert profile.startswith(f"{expected_profile} "), f"Wrong AppArmor profile: {profile}"
     browser_status = fields(Path(f"/proc/{browser}/status").read_text())
     renderer_status = fields(Path(f"/proc/{renderer}/status").read_text())
     assert renderer_status["Seccomp"].strip() == "2", "Renderer lacks a seccomp filter"
@@ -62,6 +44,28 @@ def snapshot(browser, renderer, home):
         "no_new_privs": renderer_status["NoNewPrivs"].strip(),
         "namespaces_browser_renderer": namespaces,
     }), flush=True)
+
+
+def snapshot(browser, renderer, home):
+    rows = subprocess.check_output(["ps", "-e", "-o", "pid=,ppid=,sid=,args="], text=True)
+    processes = {}
+    for row in rows.splitlines():
+        pid, parent, session, command = row.split(maxsplit=3)
+        processes[int(pid)] = (int(parent), int(session), command)
+    family = {browser}
+    while True:
+        children = {
+            pid for pid, (parent, session, command) in processes.items()
+            if parent in family or session == browser
+            or (command.startswith("/opt/rolecall-506/") and str(home) in command)
+        }
+        if children <= family:
+            break
+        family |= children
+
+    assert renderer in family, "Today renderer missing from the process tree"
+    assert any(processes[pid][2].split()[:2] == [GO, "desktop-pipe"] for pid in family), "Go child missing"
+    check_sandbox(browser, renderer, "rolecall-506")
 
     pss = swapped = 0
     for pid in sorted(family):
