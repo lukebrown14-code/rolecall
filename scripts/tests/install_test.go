@@ -21,6 +21,7 @@ type installEnv struct {
 	home    string
 	release string
 	stubs   string
+	script  string
 }
 
 func newInstallEnv(t *testing.T, uname, machine string) *installEnv {
@@ -29,7 +30,7 @@ func newInstallEnv(t *testing.T, uname, machine string) *installEnv {
 	if _, err := exec.LookPath("curl"); err != nil {
 		t.Skip("curl is required")
 	}
-	e := &installEnv{t: t, home: t.TempDir(), release: t.TempDir(), stubs: t.TempDir()}
+	e := &installEnv{t: t, home: t.TempDir(), release: t.TempDir(), stubs: t.TempDir(), script: "../install.sh"}
 	e.stub("uname", fmt.Sprintf("case \"$1\" in -s) echo %s ;; -m) echo %s ;; esac", uname, machine))
 	return e
 }
@@ -69,9 +70,9 @@ func (e *installEnv) run(extra ...string) (string, error) {
 
 func (e *installEnv) runWithInput(input string, extra ...string) (string, error) {
 	e.t.Helper()
-	cmd := exec.Command("sh", "../install.sh")
+	cmd := exec.Command("sh", e.script)
 	if input != "" && runtime.GOOS == "linux" {
-		cmd = exec.Command("setsid", "--wait", "sh", "../install.sh")
+		cmd = exec.Command("setsid", "--wait", "sh", e.script)
 	}
 	return e.runCommand(cmd, input, extra...)
 }
@@ -546,7 +547,7 @@ func TestInstallVerifiesTheSignatureWhenCosignIsPresent(t *testing.T) {
 		t.Fatalf("output should say the signature was verified\n%s", out)
 	}
 	args, _ := os.ReadFile(log)
-	for _, want := range []string{"verify-blob", "--bundle", "release\\.yml@refs/tags/v", "https://token.actions.githubusercontent.com"} {
+	for _, want := range []string{"verify-blob", "--bundle", "release.yml@refs/tags/v0.99.9", "https://token.actions.githubusercontent.com"} {
 		if !strings.Contains(string(args), want) {
 			t.Errorf("cosign was not called with %q: %s", want, args)
 		}

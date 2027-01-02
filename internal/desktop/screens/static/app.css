@@ -2760,8 +2760,9 @@ input:is([type="radio"], [type="checkbox"]) {
   }
 }
 
-.update-card-notes .update-command-instructions {
-  margin: 1rem 0 0;
+.update-command-steps {
+  margin: .3rem 0;
+  padding-inline-start: 1.5em;
 }
 
 /* Keep enough room below the masthead for the card at high zoom on a narrow screen. */
