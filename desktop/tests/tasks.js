@@ -19,10 +19,8 @@ const company = () => inPage('document.querySelector("#record-body h1")?.textCon
 
 // Opens a page afresh, with nothing typed in it.
 async function open(page) {
-  const loaded = new Promise((resolve) => contents.once("did-finish-load", resolve));
-  await inPage(`void location.assign(${JSON.stringify(page)})`);
-  await loaded;
-  await ready("!!window.htmx", `${page} did not load`);
+  await inPage(`void (window.old = true, location.assign(${JSON.stringify(page)}))`);
+  await ready("!window.old && !!window.htmx", `${page} did not load`);
   // Chromium drops a click on a page that it has not drawn yet.
   await inPage("new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))");
 }
@@ -149,6 +147,42 @@ async function aSavedBackupIsNotAnUnsavedEdit() {
   }
 }
 
+// F1. Chromium counts the second click of a double-click as 2, however much has changed under
+// the pointer in between. The clicks here carry the count, so nothing hangs on the timing.
+async function aDoubleClickChangesOneApplication() {
+  for (const [page, button, done] of [
+    ["leads", "#record-dismiss", "Dismissed"],
+    ["today?sort=company", "#record-followed-up", "ollow"],
+  ]) {
+    await captureLeads(page === "leads" ? ["double-0", "double-1"] : []);
+    await open(page);
+    await inPage(`void (window.sends = [], document.addEventListener("htmx:beforeSend", (event) =>
+      event.detail.requestConfig.verb === "post" && window.sends.push(event.detail.pathInfo.requestPath)))`);
+    const sends = () => inPage("window.sends.length");
+    const next = (now) => ready(`document.querySelector("#record-body h1").textContent !== ${JSON.stringify(now)} && !!document.querySelector("${button}")`,
+      `${button} did not bring the next Application`);
+    const first = await company();
+    await click(button);
+    await next(first);
+    const second = await company();
+    clickAt(await middle(button), 2);
+    clickAt(await middle(button), 3);
+    await delay(500);
+    assert.equal(await company(), second, `The second click of a double-click on ${button} changed the next Application`);
+    assert.equal(await sends(), 1);
+    assert.match(await textOf("#feedback"), new RegExp(done));
+    // A click of its own still works at once, and so does the keyboard.
+    await click(button);
+    await ready(`window.sends.length === 2 && document.querySelector("#record-body h1").textContent !== ${JSON.stringify(second)}`,
+      `A separate click on ${button} did nothing`);
+  }
+  await open("leads");
+  const first = await company();
+  await inPage('document.getElementById("record-dismiss").focus()');
+  for (const type of ["keyDown", "char", "keyUp"]) contents.sendInputEvent({ type, keyCode: type === "char" ? "\r" : "Enter" });
+  await ready(`document.querySelector("#record-body h1").textContent !== ${JSON.stringify(first)}`, "Enter no longer dismisses");
+}
+
 // Opens the Add dialog with these fields typed, and waits until it can be sent.
 async function addDialog(page, fields) {
   await open(page);
@@ -193,7 +227,7 @@ async function test(window) {
   for (const task of [
     theListStaysWhereItWasOnALiveRefresh, aReadingTabOpensNearItsTop,
     aSavedBackupIsNotAnUnsavedEdit,
-    aFormSentBeforeItIsReadyIsSentOnce]) {
+    aFormSentBeforeItIsReadyIsSentOnce, aDoubleClickChangesOneApplication]) {
     if (only && !task.name.match(only)) continue;
     try {
       await task();

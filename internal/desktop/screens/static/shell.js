@@ -34,6 +34,21 @@
     return document.getElementById(id);
   }
 
+  // The second click of a double-click is meant for what the first one hit. A button can be
+  // redrawn for the next Application by then, in the same place, so a click counted as a
+  // repeat does nothing to a button the first click did not hit. Keys count no clicks. A list
+  // edited before it is saved moves its own buttons about, and changes nothing else.
+  var firstHit = null;
+  document.addEventListener("click", function (event) {
+    var hit = event.target.closest("button, a[href]");
+    if (event.detail < 2) {
+      firstHit = hit;
+    } else if (hit && hit !== firstHit && !hit.closest("[data-list-box]")) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+
   // Whether anyone has typed or chosen something in root that the server did not draw.
   function edited(root) {
     return all(root, "input, textarea, select").some(function (field) {
