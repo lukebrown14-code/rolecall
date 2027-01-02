@@ -712,7 +712,7 @@ func TestHtmxSettings(t *testing.T) {
 	rec := startRecovery(t, screens.Recovery{Kind: screens.RecoveryDefaultConflict, Home: t.TempDir(), Path: t.TempDir()})
 	_, _, recovery := rec.signedRecovery(t)
 	want := map[string]any{
-		"historyCacheSize": 0.0, "refreshOnHistoryMiss": true, "allowEval": false,
+		"historyCacheSize": 0.0, "defaultSettleDelay": 0.0, "refreshOnHistoryMiss": true, "allowEval": false,
 		"allowScriptTags": false, "includeIndicatorStyles": false, "selfRequestsOnly": true,
 		"attributesToSettle": []any{"class", "width", "height"},
 	}
@@ -759,7 +759,11 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 	checkedAssets := make(map[string]bool)
 	for _, s := range screenRoutes {
 		status, page := get(s.path)
-		if status != http.StatusOK || !strings.Contains(page, "<h1>"+s.name+"</h1>") {
+		heading := "<h1>" + s.name + "</h1>"
+		if s.path == "/today" {
+			heading = `<header class="day-title">` // its heading is the date
+		}
+		if status != http.StatusOK || !strings.Contains(page, heading) {
 			t.Errorf("%s: status %d, or no heading", s.name, status)
 		}
 		// An open list's own link is empty: the address it is on, filters and all.

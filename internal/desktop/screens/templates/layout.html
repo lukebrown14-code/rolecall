@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Screen.Name}} - Rolecall</title>
 {{- /* htmx keeps no copy of a page in browser storage, and runs no code or script from markup.
+   It takes over what it draws at once: with its usual 20 ms wait, a form sent in that moment
+   after a live refresh went as a plain page load, and what it saved was lost.
    It settles no style attribute: an inline style that an extension set through CSSOM would be
    written back with setAttribute, which the Content-Security-Policy refuses. */}}
 {{template "htmx-config"}}
