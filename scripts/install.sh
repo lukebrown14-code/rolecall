@@ -251,7 +251,8 @@ verify_signature() {
     return 1
   fi
   if ! download "$base/checksums.txt.sigstore.json" "$tmp/checksums.txt.sigstore.json" 2>/dev/null; then
-    echo "This release has no checksums.txt.sigstore.json (releases before v0.8.0 are unsigned, and a mirror may omit it)."
+    echo "Could not download the signature, checksums.txt.sigstore.json. Check your internet connection."
+    echo "  Releases before v0.8.0 have none, and a mirror may omit it."
     echo "  Only the SHA-256 checksum from the release was checked, so the signature was NOT verified."
     return 1
   fi

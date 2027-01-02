@@ -547,14 +547,22 @@ def temporary_folder(scratch, *options):
 def check_real_cosign(owner, machine, scratch):
     script = (SOURCE / "scripts/install.sh").read_text()
     assert script.endswith('\n{ main "$@"; }')
-    with temporary_folder(scratch) as temporary:
-        # The real internet, without the stand-in for GitHub.
-        env = {"HOME": str(owner.home), "LANG": "C.UTF-8"} | owner.without_cosign | temporary
-        real = subprocess.run(["sh", "-c", script.removesuffix('{ main "$@"; }') + REAL_CHECK % machine], env=env,
-                              preexec_fn=owner.become, text=True, stdin=subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    assert real.returncode == 0 and "downloads Cosign v" in real.stdout, real.stdout
-    assert real.stdout.count("Verified the release signature") == 1 and "did not verify" in real.stdout, real.stdout
+    accepted = "Verified the release signature"
+    refused = "no matching CertificateIdentity found"
+    # GitHub or Sigstore can be down for a moment. Anything but the two right answers fails in the end.
+    for last in (False, False, True):
+        with temporary_folder(scratch) as temporary:
+            # The real internet, without the stand-in for GitHub.
+            env = {"HOME": str(owner.home), "LANG": "C.UTF-8"} | owner.without_cosign | temporary
+            real = subprocess.run(["timeout", "180", "sh", "-c", script.removesuffix('{ main "$@"; }') + REAL_CHECK % machine],
+                                  env=env, preexec_fn=owner.become, text=True, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if real.returncode == 0 and real.stdout.count(accepted) == 1 and refused in real.stdout:
+            break
+        assert not last, f"the real Cosign check failed three times, so GitHub or Sigstore may be down:\n{real.stdout}"
+        print(f"{real.stdout}the real Cosign check failed, trying again", flush=True)
+        time.sleep(20)
+    assert "downloads Cosign v" in real.stdout, real.stdout
     print(real.stdout + "ok: the real Cosign accepts v0.12.0, and refuses it as another version", flush=True)
 
 
