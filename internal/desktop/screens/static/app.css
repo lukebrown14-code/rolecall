@@ -891,6 +891,13 @@ main:focus {
   font-size: .875rem;
 }
 
+/* A swap puts the new rows or record in before it takes the old ones out. Scroll anchoring would
+   follow the old ones down, and leave the Owner far from their place. */
+.queue-rows,
+.record {
+  overflow-anchor: none;
+}
+
 .queue-rows {
   flex: 1;
   min-height: 0;

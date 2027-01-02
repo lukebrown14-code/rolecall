@@ -53,5 +53,7 @@ timeout 90s xvfb-run -a -s '-screen 0 1440x1000x24' \
 wait "$reader"
 timeout 90s xvfb-run -a -s '-screen 0 1440x1000x24' \
   "$electron/dist/electron" "$@" "$scratch/app/tests/refusal.js"
+timeout 240s xvfb-run -a -s '-screen 0 1440x1000x24' \
+  "$electron/dist/electron" "$@" "$scratch/app/tests/tasks.js"
 timeout 420s xvfb-run -a -s '-screen 0 1440x1000x24' \
   node "$scratch/app/tests/lifecycle.js"
