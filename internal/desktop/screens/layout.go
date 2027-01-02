@@ -3,13 +3,9 @@ package screens
 import (
 	"bytes"
 	"embed"
-	"hash/fnv"
 	"html/template"
 	"net/http"
-	"slices"
-	"strings"
 	"sync"
-	"unicode"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -26,73 +22,31 @@ const (
 )
 
 // parse reads the layout and the shared parts together with a screen's own files, which
-// define "content", or a frame such as templates/split.html and what it asks for. All of
+// define "content", or a frame such as templates/desk.html and what it asks for. All of
 // them have path, which builds addresses (routes.go), and hasHost, which reports whether
-// a native Desktop host is present (host.go). With no files it is the shell alone, with
-// its placeholder content. Call it once, when the route is registered: templates are
+// a native Desktop host is present (host.go). With no files it is the shell alone. Call it once, when the route is registered: templates are
 // embedded, so one that fails to parse is a bug.
 func (a *app) parse(files ...string) *template.Template {
 	files = append([]string{"templates/layout.html", "templates/parts.html", "templates/shared/*.html", "templates/handoff-status.html"}, files...)
 	return template.Must(template.New("layout.html").Funcs(template.FuncMap{
-		"path":         a.path,
-		"companyMark":  companyMark,
-		"companyMotif": companyMotif,
-		"hasHost":      a.hasHost,
+		"path":    a.path,
+		"hasHost": a.hasHost,
 	}).ParseFS(templateFiles, files...))
-}
-
-// Derive a decorative mark locally so sorting, filtering and recruiter changes
-// never alter an employer's appearance or require a network lookup.
-func companyMotif(company string) string {
-	name, _, _ := strings.Cut(company, " via ")
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(strings.ToLower(strings.TrimSpace(name))))
-	motifs := [...]string{"ink", "sand", "iris", "peak", "leaf", "sand", "sky", "arc"}
-	return motifs[h.Sum32()%uint32(len(motifs))]
-}
-
-const maxInitials = 2
-
-// companyMark gives an employer the same monogram across views, without a logo lookup.
-func companyMark(company string) string {
-	name, _, _ := strings.Cut(company, " via ")
-	var letters [maxInitials]rune
-	count := 0
-	gotWord := false
-	for _, r := range name {
-		if unicode.IsSpace(r) {
-			gotWord = false
-			continue
-		}
-		if !gotWord && (unicode.IsLetter(r) || unicode.IsNumber(r)) {
-			letters[count] = unicode.ToUpper(r)
-			count++
-			gotWord = true
-			if count == maxInitials {
-				break
-			}
-		}
-	}
-	if count == 0 {
-		return "·"
-	}
-	return string(letters[:count])
 }
 
 // page is what the layout draws. Data is the screen's own, for its "content".
 type page struct {
-	Screen     screen
-	Work, More []screen
-	Search     screen
-	Profile    screen
-	Theme      *choiceControl // the theme buttons under More; nil leaves them out
-	InMore     bool           // Screen is under More
-	DueToday   int            // beside Today in the masthead; 0 shows nothing
-	Handoff    handoffStatus
-	Undo       *undoAction // under More; nil keeps its place hidden
-	Workspace  string
-	PostToken  string
-	Updates    *updateView
+	Screen    screen
+	Work      []screen // the lists
+	Second    []screen // everything else the spine links to
+	Search    screen
+	DueToday  int // beside Today in the spine; 0 shows nothing
+	Leads     int // beside Leads, the same
+	Handoff   handoffStatus
+	Undo      *undoAction // at the foot of the spine; nil keeps its place hidden
+	Workspace string
+	PostToken string
+	Updates   *updateView
 	// FirstBackup is where the backup taken before the first open is, until the Owner
 	// dismisses the notice that says so.
 	FirstBackup *store.FirstOpen
@@ -104,19 +58,33 @@ type page struct {
 	// the Owner dismisses them.
 	OldRecords oldRecordsNotice
 	Version    string // what live refresh's stream takes as already shown (versionHeader)
-	// RootClass is the theme, text size and density the root element carries, from
-	// config.toml: "dark" or "light", "large" for 120%, "dense" for compact rows. Empty
+	// RootClass is the theme and text size the root element carries, from
+	// config.toml: "dark" or "light", "large" for 120%. Empty
 	// draws the defaults. The server sets it, so no page flashes the wrong theme.
 	RootClass string
 	Data      any
 	// OOB marks a list screen's parts for the out-of-band swap a POST answers with.
 	OOB bool
 
-	hrefs map[string]string // where each screen's masthead link goes, by its path
+	hrefs map[string]string // where each screen's spine link goes, by its path
 }
 
-// Href is where the masthead's link for a screen goes.
+// Title is the page in the window's title: what it is about, or its screen.
+func (p page) Title() string {
+	if d, ok := p.Data.(interface{ PageTitle() string }); ok && d.PageTitle() != "" {
+		return d.PageTitle()
+	}
+	return p.Screen.Name
+}
+
+// Href is where the spine's link for a screen goes.
 func (p page) Href(s screen) string { return p.hrefs[s.Path] }
+
+// AsksInPage reports that the page itself asks whether to look for updates, so no band does.
+func (p page) AsksInPage() bool {
+	today, ok := p.Data.(todayPage)
+	return ok && today.Welcome != nil
+}
 
 // DueCount is DueToday for the "due-count" template.
 func (p page) DueCount() int { return p.DueToday }
@@ -138,36 +106,33 @@ func (a *app) renderPart(w http.ResponseWriter, t *template.Template, name strin
 		handoff = a.handoffStatus()
 	}
 	draw(w, t, name, page{
-		Screen: s, Work: workScreens, Search: searchScreen, Profile: profileScreen, Theme: a.themeChoice(), More: moreScreens, InMore: slices.Contains(moreScreens, s),
+		Screen: s, Work: workScreens, Second: secondScreens, Search: searchScreen,
 		Undo: undo, Handoff: handoff, Workspace: a.workspace.Root(), PostToken: a.postToken, Data: data,
 		Version:   w.Header().Get(versionHeader),
 		RootClass: a.rootClass(),
 		Updates:   a.updateView(), FirstBackup: a.firstBackupNotice(), PrivacyNotes: a.workspace.NewPrivacyNotes(),
 		DatabaseReplaced: a.workspace.DatabaseReplaced(), OldRecords: a.oldRecordsNotice(),
-		DueToday: a.cachedDueToday(), hrefs: a.mastheadLinks(s),
+		DueToday: a.cachedDueToday(), Leads: a.leadCount(), hrefs: a.spineLinks(s, data),
 	})
 }
 
-// mastheadLinks is where each masthead link goes from the current screen. A list comes
+// spineLinks is where each spine link goes from the current screen. A list comes
 // back as it was left, and Today starts fresh. The open list's own link is empty, which a
 // browser reads as the address it is on, filters changed since the page loaded and all.
-// Search all is told where the Owner was.
-func (a *app) mastheadLinks(current screen) map[string]string {
+// Search starts fresh too. From a record, its list's link goes back to the list.
+func (a *app) spineLinks(current screen, data any) map[string]string {
 	links := map[string]string{}
+	list, _ := data.(listPageData)
 	for _, s := range workScreens {
 		links[s.Path] = a.href(s)
-		if s == current && s != todayScreen {
+		if s == current && s != todayScreen && list.Record == nil {
 			links[s.Path] = ""
 		}
 	}
 	links[todayScreen.Path] = a.path(todayScreen.Path)
-	switch current {
-	case searchScreen:
+	links[searchScreen.Path] = a.path(searchScreen.Path)
+	if current == searchScreen {
 		links[searchScreen.Path] = ""
-	case todayScreen:
-		links[searchScreen.Path] = a.path(searchScreen.Path) // back to Today is its default
-	default:
-		links[searchScreen.Path] = a.address(searchScreen, listState{from: strings.TrimPrefix(current.Path, "/")})
 	}
 	return links
 }

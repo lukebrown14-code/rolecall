@@ -52,11 +52,6 @@ type editorButton struct {
 	Name  string // the file, for the accessible name alone
 }
 
-// editorTabFiles maps a reading tab to the Markdown file it shows, for the button that opens
-// the open tab in the Editor. A tab whose file is not a Markdown one (Overview, Activity)
-// is not here, and so draws no button.
-var editorTabFiles = map[string]string{tabJD: fileJD, tabFit: fileFit, tabGaps: fileGaps, tabNotes: fileNotes}
-
 // openButton is the button for one file of an Application, or nil when nothing names it.
 func (a *app) openButton(id, kind, name, document string, line int) *editorButton {
 	if name == "" && document == "" {

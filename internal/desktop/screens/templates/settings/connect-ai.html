@@ -1,21 +1,29 @@
+{{- /* settings-connect-ai (*connectAIView): the last connection, and how to add Rolecall to an AI
+   client, as rows of settings. */}}
 {{define "settings-connect-ai"}}
-<section class="ai-connection">
-<h3>Last connection</h3>
+<section class="setting">
+<div class="setting-words"><h3 class="setting-label">Last connection</h3></div>
+<div class="setting-body">
 {{- if .Last}}
 <p><bdi>{{.Last.Name}}</bdi> connected on <time datetime="{{.ISOTime}}">{{.ConnectedAt}}</time>.</p>
 {{- else}}
 <p>No client has connected yet</p>
 {{- end}}
-<a class="link" href="{{.StatusURL}}">Refresh connection status</a>
+<div class="setting-controls"><a class="button button-outline" href="{{.StatusURL}}">Refresh connection status</a></div>
+</div>
 </section>
-<section class="ai-connection">
-<h3>Choose your AI client</h3>
-<nav class="cluster cluster-wrap ai-clients" aria-label="AI clients">
-{{range .Clients}}<a class="link" href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
+<section class="setting">
+<div class="setting-words"><h3 class="setting-label">Your AI client</h3><p class="setting-why">The steps below are for this one.</p></div>
+<div class="setting-body">
+<nav class="choices joined" aria-label="AI clients">
+{{- range .Clients}}<a class="choice" href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>{{end -}}
 </nav>
-<p>Run these commands in {{.Shell}}. The server will use this Workspace from any folder.</p>
+</div>
+</section>
+<section class="setting">
+<div class="setting-words"><h3 class="setting-label">Add the Rolecall server</h3><p class="setting-why">Run this in {{.Shell}}. The server will use this Workspace from any folder.</p></div>
+<div class="setting-body">
 <p class="ai-path"><code>{{.Workspace}}</code></p>
-<h4>Add the MCP server</h4>
 {{- if .OpenCode}}
 <p>These commands require opencode 2.</p>
 {{- end}}
@@ -25,22 +33,30 @@
 {{- if .Fallback}}
 <p class="warning">This Workspace’s path cannot go in a safe Windows command, because the path contains <code>%</code> or ends with <code>\</code>. Add the MCP server in your client’s settings file instead. <a class="link" href="{{.GuideURL}}">Read the entries to write in the guide</a>.</p>
 {{- else}}
-<pre class="ai-command" id="ai-mcp-command"><code>{{.MCP}}</code></pre>
-<button type="button" class="button-outline" data-ai-copy="ai-mcp-command">Copy MCP command</button>
+<pre class="ai-command" id="ai-mcp-command" tabindex="0"><code>{{.MCP}}</code></pre>
+<div class="setting-controls"><button type="button" class="button-primary" data-ai-copy="ai-mcp-command">Copy MCP command</button></div>
 <p class="setting-status" id="ai-mcp-command-status" role="status" aria-atomic="true"></p>
 {{- end}}
 {{- if .Claude}}
-<p>To switch Workspaces, run <code class="ai-path">claude mcp remove --scope user rolecall</code> before adding the new entry. If you used Rolecall’s old first-run command, run <code class="ai-path">claude mcp remove --scope local rolecall</code> from the folder where you added it.</p>
+<p class="setting-why">To switch Workspaces, run <code class="ai-path">claude mcp remove --scope user rolecall</code> before adding the new entry. If you used Rolecall’s old first-run command, run <code class="ai-path">claude mcp remove --scope local rolecall</code> from the folder where you added it.</p>
 {{- end}}
-<h4>Install the Rolecall skill</h4>
+</div>
+</section>
+<section class="setting">
+<div class="setting-words"><h3 class="setting-label">Add the Rolecall skill</h3><p class="setting-why">It teaches the client how to use the server.</p></div>
+<div class="setting-body">
 {{- if .Skill}}
 <p>The command links the installed skill into <code>{{.SkillDir}}</code>. If Rolecall is already installed there, check the existing entry before replacing it.</p>
-<pre class="ai-command" id="ai-skill-command"><code>{{.Skill}}</code></pre>
-<button type="button" class="button-outline" data-ai-copy="ai-skill-command">Copy skill command</button>
+<pre class="ai-command" id="ai-skill-command" tabindex="0"><code>{{.Skill}}</code></pre>
+<div class="setting-controls"><button type="button" class="button-outline" data-ai-copy="ai-skill-command">Copy skill command</button></div>
 <p class="setting-status" id="ai-skill-command-status" role="status" aria-atomic="true"></p>
 {{- else}}
 <p class="warning">The Rolecall skill was not found in the Plugin. Reinstall the Plugin or set <code>ROLECALL_PLUGIN</code> to the Plugin folder{{with .Config}}, or set <code>plugin</code> in <code class="ai-path">{{.}}</code>{{end}}. Reopen Rolecall and try again.</p>
 {{- end}}
-<p>Start a new session in your AI client, then ask it to list your saved Leads.</p>
+</div>
+</section>
+<section class="setting">
+<div class="setting-words"><h3 class="setting-label">Then</h3></div>
+<div class="setting-body"><p>Start a new session in your AI client, then ask it to list your saved Leads.</p></div>
 </section>
 {{end}}

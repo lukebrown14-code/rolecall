@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
@@ -16,7 +17,7 @@ import (
 
 type versionRow struct {
 	store.DocumentVersion
-	Compare, Download, Word, Open, Reveal, Restore, Text string
+	Compare, Download, Word, Open, Reveal, Restore, Text, Says, When string
 }
 type historyView struct {
 	Title, Comparison string
@@ -29,6 +30,22 @@ func historyLabel(name string) string {
 		return "Attached " + documentLabels[strings.TrimSuffix(path.Base(name), ".pdf")]
 	}
 	return path.Base(name)
+}
+
+// versionSays is who made a version and why. An imported one has no known author.
+func versionSays(v store.DocumentVersion) string {
+	if v.Actor == "" || v.Actor == "Unknown" {
+		return v.Reason
+	}
+	return v.Actor + ": " + v.Reason
+}
+
+func (a *app) versionWhen(v store.DocumentVersion) string {
+	at, err := time.Parse(time.RFC3339Nano, v.Recorded)
+	if err != nil {
+		return v.Recorded
+	}
+	return at.In(a.clock().Location()).Format(fullDate + ", 15:04")
 }
 
 func versionID(q *http.Request, key string) int64 {
@@ -50,13 +67,13 @@ func (a *app) history(t *template.Template) http.HandlerFunc {
 			http.NotFound(w, q)
 			return
 		}
-		v := historyView{Title: "History · " + historyLabel(name)}
+		v := historyView{Title: "Versions of " + historyLabel(name)}
 		selected := versionID(q, "version")
 		for i, item := range versions {
 			href := func(route string, args ...string) string {
 				return a.dialogHref("/files/"+route, id, append([]string{fieldName, name, "version", fmt.Sprint(item.ID)}, args...)...)
 			}
-			row := versionRow{DocumentVersion: item, Compare: href("history"), Download: href("version"), Open: href("open-version"), Reveal: href("open-version", "reveal", "1")}
+			row := versionRow{DocumentVersion: item, Says: versionSays(item), When: a.versionWhen(item), Compare: href("history"), Download: href("version"), Open: href("open-version"), Reveal: href("open-version", "reveal", "1")}
 			if wordLabels[name] != "" {
 				row.Word = href("word")
 			}

@@ -3,11 +3,10 @@
 module.exports = {
   'Shell and navigation': [
     ['today', '.split', 'split.html', 'Queue and record'],
-    ['today', '.masthead', 'masthead', 'Masthead'],
+    ['today', '.spine', 'spine', 'Spine'],
     ['today', '.wordmark', 'icon-logo', 'Wordmark'],
-    ['today', '.masthead-nav', 'masthead', 'Work navigation'],
-    ['today', '.masthead-search', 'masthead', 'Global search'],
-    ['more', '#more-panel', 'more-menu', 'More menu'],
+    ['today', '.spine-nav', 'spine', 'Work navigation'],
+    ['today', '.spine-search', 'spine', 'Global search'],
     ['dark', '.split', 'layout.html', 'Dark appearance'],
     ['narrow', '.pane-switch', 'split.html', 'Narrow window switch'],
     ['narrow', '.queue', 'split.html', 'List only'],
@@ -18,7 +17,7 @@ module.exports = {
     ['today', '.queue', 'split.html', 'Today queue'],
     ['today', '.queue-head', 'queue-head', 'Queue header'],
     ['today', '.search-field', 'search', 'Filter by company or title'],
-    ['today', '.queue-add', 'queue-add', 'Add a lead'],
+    ['today', '.spine-add', 'spine', 'Add a lead'],
     ['today', '#selects', 'queue-selects', 'View, track and sort'],
     ['today', '#view', 'select', 'View selector'],
     ['today', '.queue-row', 'queue-row', 'Selected application'],

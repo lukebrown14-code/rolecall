@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -83,7 +84,7 @@ func TestAFullDiskIsNotReportedAsADamagedDatabase(t *testing.T) {
 		})
 		t.Run(name+"/first open", func(t *testing.T) {
 			root := currentDatabase(t)
-			execAll(t, root, oldSkipShape, "PRAGMA user_version=3")
+			execAll(t, root, append(slices.Clone(newColumns), oldSkipShape, "PRAGMA user_version=3")...)
 			if err := Unopen(root, 3); err != nil {
 				t.Fatal(err)
 			}

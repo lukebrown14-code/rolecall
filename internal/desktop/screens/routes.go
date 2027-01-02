@@ -36,6 +36,8 @@ type app struct {
 	now      func() time.Time
 	snapshot snapshot
 	lists    listMemory
+	visit    todayVisit
+	held     heldRows
 	// setup and lookup are what the first-run summary checks (internal/doctor): the
 	// Workspace's Plugin, Harness and Editor settings, and how a command is resolved.
 	setup  doctor.Setup
@@ -102,20 +104,10 @@ func (a *app) addressOf(path string, more ...string) string {
 	return a.path(path) + "?" + q.Encode()
 }
 
-// applicationHref is a saved Application as the pages name it, on the screen that lists
-// its Status: the README's /<screen>?app=<id>.
-func (a *app) applicationHref(x store.Application) string {
-	screen := pipelineScreen.Path
-	switch x.Status {
-	case store.StatusLead:
-		screen = leadsScreen.Path
-	case store.StatusDraft:
-		screen = draftsScreen.Path
-	}
-	return a.path(screen) + "?app=" + url.QueryEscape(a.id(x.Folder))
-}
+// applicationHref is a saved Application as the pages name it, on the list that holds it.
+func (a *app) applicationHref(x store.Application) string { return a.home(x).Href }
 
-// screen is one entry in the masthead. Path is what path takes, not a whole address.
+// screen is one entry in the spine. Path is what path takes, not a whole address.
 type screen struct {
 	Name, Path string
 	// Rescan is the label of the button that re-reads the Workspace, on the screens that
@@ -127,18 +119,19 @@ type screen struct {
 var (
 	todayScreen     = screen{Name: "Today", Path: "/today"}
 	leadsScreen     = screen{Name: "Leads", Path: "/leads"}
-	draftsScreen    = screen{Name: "Drafts", Path: "/drafts"}
-	submittedScreen = screen{Name: "Submitted", Path: "/submitted"}
-	pipelineScreen  = screen{Name: "Pipeline", Path: "/pipeline"}
-	searchScreen    = screen{Name: "Search all", Path: "/search"}
-	statsScreen     = screen{Name: "Stats", Path: "/stats"}
+	preparingScreen = screen{Name: string(tracker.PlacePreparing), Path: "/preparing"}
+	waitingScreen   = screen{Name: string(tracker.PlaceWaiting), Path: "/waiting"}
+	talkingScreen   = screen{Name: string(tracker.PlaceTalking), Path: "/interviews"}
+	allScreen       = screen{Name: "All applications", Path: "/applications"}
+	searchScreen    = screen{Name: "Search", Path: "/search"}
+	statsScreen     = screen{Name: "How it’s going", Path: "/stats"}
 	profileScreen   = screen{Name: "Profile", Path: "/profile", Rescan: "Refresh"}
 	settingsScreen  = screen{Name: "Settings", Path: "/settings"}
 	helpScreen      = screen{Name: "Help", Path: "/help"}
 
-	// The masthead's two groups; Search all and Profile stand between them.
-	workScreens = []screen{todayScreen, leadsScreen, draftsScreen, submittedScreen, pipelineScreen}
-	moreScreens = []screen{settingsScreen, statsScreen, helpScreen}
+	// The spine's two groups. Search stands above them, beside Add a Lead.
+	workScreens   = []screen{todayScreen, leadsScreen, preparingScreen, waitingScreen, talkingScreen, allScreen}
+	secondScreens = []screen{statsScreen, profileScreen, settingsScreen, helpScreen}
 )
 
 // router registers routes by method. A pattern without a method would also answer GET,
@@ -193,8 +186,10 @@ func (a *app) routes() http.Handler {
 
 	a.reminderRoutes(r)
 	a.handoffRoutes(r)
-	a.listRoutes(r, settingsT) // Today, Leads, Drafts, Submitted, Pipeline and Search all
-	stats := a.parse("templates/stats.html", "templates/stats/*.html")
+	a.todayRoutes(r)
+	a.listRoutes(r, settingsT) // Leads, the lists of work and Search
+	a.compareRoutes(r)
+	stats := a.parse("templates/stats.html", "templates/empty.html")
 	r.get(statsScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.statsPage(w, q, stats) })
 
 	// Profile shares the desk frame with Settings.
@@ -248,7 +243,7 @@ func (a *app) routes() http.Handler {
 	r.post(backupPickPath, a.pickBackupFolder(settingsT))
 	r.post(settingsWorkspaceSwitchPath, a.switchWorkspace(settingsT))
 
-	a.helpRoutes(r, a.parse("templates/desk.html", "templates/help.html"))
+	a.helpRoutes(r, a.parse("templates/help.html"))
 
 	a.editorRoutes(r, partsT) // open one file of an Application in the Owner's Editor
 	downloadsT := a.parse("templates/downloads.html")

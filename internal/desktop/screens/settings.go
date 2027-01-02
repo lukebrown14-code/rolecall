@@ -15,7 +15,7 @@ import (
 )
 
 // Settings is a directory of pages with the current value under each name, and one page of
-// settings changed in place (DESIGN.md, "Secondary workspaces"). Each page builds its own
+// settings changed in place (docs/reference/spec.md, "Settings"). Each page builds its own
 // settings; the controls they are made of are in settings_controls.go.
 
 // The pages, as their addresses name them.
@@ -32,6 +32,7 @@ const (
 	pageFiles      = "folders-and-editor"
 	pageBackup     = "backup-and-export"
 	pageWhatsNew   = "whats-new"
+	pageAboutAI    = "about-your-ai"
 )
 
 // settingsPageSpec is one page of the directory: how it is named, what it says at the top,
@@ -44,29 +45,40 @@ type settingsPageSpec struct {
 	Build   func(*app, *settingsPage, *settingsRead) error
 }
 
-// settingsSections are the directory's two groups: what the search does, which moves with
-// the Workspace, then this computer's own.
-var settingsSections = []struct {
+// settingsSection is one group of the directory. AI marks the one that only matters to an
+// Owner who uses an AI client: it folds away while none has connected.
+type settingsSection struct {
 	Name  string
+	AI    bool
 	Pages []settingsPageSpec
-}{
-	{"Your search", []settingsPageSpec{
-		{Slug: pageJobSearch, Name: "Job search", Value: (*app).jobSearchValue, Build: (*app).jobSearchPage},
-		{Slug: pageJobBoards, Name: "Job boards", Intro: "Where your AI client looks for roles.", Value: (*app).jobBoardsValue, Build: (*app).jobBoardsPage},
-		{Slug: pageLimits, Name: "Listing limits", Intro: "Which ads to skip. Changing these leaves the roles you already have alone.", Value: (*app).limitsValue, Build: (*app).limitsPage},
+}
+
+// groupAI is the group Settings and Profile both end with.
+const groupAI = "What your AI uses"
+
+var settingsSections = []settingsSection{
+	{Name: "Your job search", Pages: []settingsPageSpec{
 		{Slug: pageTracks, Name: "Tracks", Intro: "A Track groups similar roles. Each one can search differently.", Value: (*app).tracksValue, Build: (*app).tracksPage},
-		{Slug: pageDocuments, Name: "Documents", Intro: "Rolecall warns you when a document it builds goes outside these limits.", Value: (*app).documentsValue, Build: (*app).documentsPage},
-		{Slug: pageGuardrails, Name: "AI guardrails", Intro: "What your AI client may change. Block refuses a change, Ask each time has the client ask you first, and Allow lets it go ahead. Each one starts at Ask each time. A new choice applies to the next change. Your AI client’s everyday work, such as saving Leads and writing Documents, always goes ahead.",
-			Value: (*app).guardrailsValue, Build: (*app).guardrailsPage},
+		{Slug: pageReminders, Name: "Reminders", Machine: true, Intro: "When Rolecall reminds you on this computer.", Value: (*app).remindersValue, Build: (*app).remindersPage},
 	}},
-	{"This computer", []settingsPageSpec{
-		{Slug: pageConnectAI, Name: "Connect your AI client", Value: func(*app, *settingsRead) string { return "MCP server and Rolecall skill" }},
-		{Slug: pageAppearance, Name: "Appearance", Machine: true, Intro: "How Rolecall looks on this computer.", Value: (*app).appearanceValue, Build: (*app).appearancePage},
-		{Slug: pageReminders, Name: "Reminders", Machine: true, Intro: "When Rolecall prompts you on this computer.", Value: (*app).remindersValue, Build: (*app).remindersPage},
-		{Slug: pageFiles, Name: "Folders and editor", Machine: true, Intro: "What Rolecall opens and where it saves on this computer.", Value: (*app).filesValue, Build: (*app).filesPage},
-		{Slug: pageWhatsNew, Name: "What's new", Machine: true, Intro: "Release notes for this version and earlier releases.", Value: (*app).whatsNewValue, Build: (*app).whatsNewPage},
-		{Slug: pageBackup, Name: "Backup and export", Intro: "Both copies contain private data and are not encrypted. Keep them somewhere private.",
-			Value: func(*app, *settingsRead) string { return "Back up, restore, export" }, Build: (*app).backupPage},
+	{Name: "This computer", Pages: []settingsPageSpec{
+		{Slug: pageAppearance, Name: "Appearance", Machine: true, Value: (*app).appearanceValue, Build: (*app).appearancePage},
+		{Slug: pageFiles, Name: "Folders and editor", Machine: true, Value: (*app).filesValue, Build: (*app).filesPage},
+		{Slug: pageBackup, Name: "Backup and export", Value: func(*app, *settingsRead) string { return "Back up, restore, export" }, Build: (*app).backupPage},
+		{Slug: pageWhatsNew, Name: "Updates", Machine: true, Value: (*app).whatsNewValue, Build: (*app).whatsNewPage},
+	}},
+	{Name: groupAI, AI: true, Pages: []settingsPageSpec{
+		{Slug: pageAboutAI, Name: "About your AI", Value: func(*app, *settingsRead) string { return "What it can read" }, Build: (*app).aboutAIPage,
+			Intro: "Rolecall has no AI of its own. You can connect one you already use, such as Claude or Codex, to find jobs, judge your fit and write documents."},
+		{Slug: pageConnectAI, Name: "Connect your AI", Value: (*app).connectAIValue,
+			Intro: "Optional. Rolecall works fully without one. An AI client can save Leads, assess Fit and write documents."},
+		{Slug: pageGuardrails, Name: "What it may change", Value: (*app).guardrailsValue, Build: (*app).guardrailsPage,
+			Intro: "What your AI client may change. Block refuses it. Ask each time has the client ask you first. Allow lets it go ahead. Saving Leads and writing documents always goes ahead."},
+		{Slug: pageJobSearch, Name: "Job search", Value: (*app).jobSearchValue, Build: (*app).jobSearchPage,
+			Intro: "Used when your AI client, or a sweep, looks for roles. It never hides what you have already saved."},
+		{Slug: pageJobBoards, Name: "Job boards", Intro: "Where roles are looked for. Turning one off keeps what you already saved from it.", Value: (*app).jobBoardsValue, Build: (*app).jobBoardsPage},
+		{Slug: pageLimits, Name: "Ads to skip", Intro: "Which ads your AI client leaves out when it searches. Roles you already have stay.", Value: (*app).limitsValue, Build: (*app).limitsPage},
+		{Slug: pageDocuments, Name: "Document limits", Intro: "Rolecall warns you when a document it builds goes outside these limits.", Value: (*app).documentsValue, Build: (*app).documentsPage},
 	}},
 }
 
@@ -85,7 +97,6 @@ func settingsSpec(slug string) settingsPageSpec {
 // settingsView is which part of Settings is open: a page and, on Tracks, one Track.
 type settingsView struct{ Page, Track, SourceHow, SourceKind, Client string }
 
-const paramPage = "page"
 const paramClient = "client"
 
 // settingsHref is a view's address.
@@ -122,8 +133,13 @@ type settingsPage struct {
 	Settings      []setting
 	SourceFilters *sourceFilters
 	ConnectAI     *connectAIView
-	Updates       *updateView
-	ReleaseNotes  []releaseNote
+	AboutAI       []aiReads
+	// Connected reports that an AI client has used this Workspace.
+	Connected bool
+	Updates   *updateView
+	// Releases is the Updates page, with the notes of this version and earlier ones.
+	Releases     bool
+	ReleaseNotes []releaseNote
 	// Empty says what a page with nothing in it holds and how to add the first, or "".
 	Empty string
 	// Add is the button under the settings that adds one more, or nil.
@@ -153,9 +169,21 @@ type deskNav struct {
 	Groups         []deskGroup
 }
 
+// deskGroup is a group of the directory. One with a Note folds away, and starts Open or not.
 type deskGroup struct {
-	Name  string
-	Links []deskLink
+	Name, Note string
+	Open       bool
+	Links      []deskLink
+}
+
+// foldAI folds the group that only an AI client uses, unless one has connected or a page of
+// it is open. skip is what the note says to an Owner who does without one.
+func (g *deskGroup) foldAI(connected bool, skip string) {
+	g.Note = "Not in use. Skip it"
+	if connected {
+		g.Note = skip
+	}
+	g.Open = connected || slices.ContainsFunc(g.Links, func(l deskLink) bool { return l.Current })
 }
 
 type deskLink struct {
@@ -198,11 +226,10 @@ type settingsForm struct {
 // hiddenField is a form value the Owner never sees.
 type hiddenField struct{ Name, Value string }
 
-// settingsAnswer is a POST's successful reply: the redrawn page when Settings is open, the
-// theme buttons under More when the theme changed, and the message.
+// settingsAnswer is a POST's successful reply: the redrawn page when Settings is open,
+// and the message.
 type settingsAnswer struct {
 	Page     *settingsPage
-	Theme    *choiceControl
 	Feedback feedback
 }
 
@@ -234,21 +261,24 @@ func (a *app) buildSettings(view settingsView) (*settingsPage, error) {
 	}
 	spec := settingsSpec(view.Page)
 	view.Page = spec.Slug
-	page := &settingsPage{View: view, Title: spec.Name, Intro: spec.Intro, Nav: a.settingsNav(read, spec), Updates: a.updateView()}
+	page := &settingsPage{View: view, Title: spec.Name, Intro: spec.Intro, Nav: a.settingsNav(read, spec), Connected: a.aiConnected()}
 	switch {
+	case spec.Slug == pageAboutAI:
+		return page, spec.Build(a, page, read)
 	case spec.Slug == pageConnectAI:
 		page.ConnectAI, err = a.connectAIPage(view.Client, read)
 		return page, err
 	case spec.Slug == pageWhatsNew:
+		page.Updates, page.Releases = a.updateView(), true
 		return page, a.whatsNewPage(page, read)
 	case spec.Machine:
-		page.Saved = savedIn{"In config.toml on this computer. It does not move with the Workspace.", a.configFile()}
+		page.Saved = savedIn{"Kept on this computer. It does not move with your Workspace.", a.configFile()}
 		if read.cfgErr != nil {
 			page.Error = a.configProblem(read.cfgErr)
 			return page, nil
 		}
 	case spec.Slug != pageBackup:
-		page.Saved = savedIn{"In this Workspace’s database, so it moves with the Workspace.", a.workspace.Root()}
+		page.Saved = savedIn{"Kept in your Workspace, so it moves with it.", a.workspace.Root()}
 		if read.ws.Err != nil {
 			page.Error = &errorState{
 				Heading: configCouldNotReload,
@@ -306,6 +336,9 @@ func (a *app) settingsNav(read *settingsRead, current settingsPageSpec) deskNav 
 			group.Links = append(group.Links, deskLink{Name: spec.Name, Value: value,
 				Href: a.settingsHref(settingsView{Page: spec.Slug}), Current: spec.Slug == current.Slug})
 		}
+		if section.AI {
+			group.foldAI(a.aiConnected(), "Skip it if you do it all yourself")
+		}
 		nav.Groups = append(nav.Groups, group)
 	}
 	return nav
@@ -345,7 +378,7 @@ const (
 // yesNo is a Yes/No setting as it reads.
 func yesNo(on bool) string {
 	if on {
-		return "Yes"
+		return labelYes
 	}
 	return "No"
 }
@@ -480,7 +513,7 @@ func (a *app) undo(t, settingsT *template.Template) http.HandlerFunc {
 		if restyled {
 			a.sendAppearance(w)
 		}
-		// The button under More goes once there is nothing left to undo.
+		// The button in the spine goes once there is nothing left to undo.
 		spent := func() {
 			if a.undoLog.current() == nil {
 				draw(w, t, "undo-clear", nil)
@@ -493,11 +526,10 @@ func (a *app) undo(t, settingsT *template.Template) http.HandlerFunc {
 		}
 		a.dropSnapshot(cmp.Or(about.moved, about.followedUp))
 		fb := feedback{Message: "Undone · " + label, Where: a.undoneTo(r, about.moved)}
-		// Restore the due row only when it belongs to the current Today view.
-		if id := about.followedUp; id != "" {
-			if view := a.viewing(r); view != nil && view.spec == todayList && slices.Contains(view.rows, id) {
-				view.state.app, view.state.auto, view.state.packet = id, false, false
-				w.Header().Set("HX-Trigger-After-Settle", "rolecall:follow-up-restored")
+		// Today puts the row back as it was.
+		if id := cmp.Or(about.moved, about.followedUp, about.edited); id != "" {
+			view := a.viewing(r)
+			if a.takenBack(view, id) {
 				a.answerChange(w, t, view, fb)
 				spent()
 				return
@@ -510,9 +542,6 @@ func (a *app) undo(t, settingsT *template.Template) http.HandlerFunc {
 			a.answerSettings(w, r, settingsT, view, fb)
 		} else {
 			draw(w, t, "feedback", fb)
-		}
-		if restyled {
-			draw(w, t, "theme-swap", a.themeChoice())
 		}
 		spent()
 	}

@@ -13,14 +13,14 @@ import (
 var errStaleUndo = errors.New("that change is no longer the last one; nothing was undone")
 
 // undoTarget keeps the record id with the operation under the same lock.
-// Moves can leave the current list. Undone follow-ups can return to Today. setting is the
+// Moves can leave the current list. A row finished on Today returns to it. setting is the
 // row on a page that offers the Undo beside itself.
 type undoTarget struct {
-	moved, followedUp, setting string
+	moved, followedUp, edited, setting string
 }
 
 // undoHolder remembers the last undoable change for the whole server, so the Undo button
-// under More works from any tab (the Owner decided Undo is shared across tabs). It holds a
+// in the spine works from any tab (the Owner decided Undo is shared across tabs). It holds a
 // change's name and how to undo it, nothing about Settings, so a move (W5) uses it too. A
 // concurrent record is serialized; the newer change wins, and an older page's button is
 // refused rather than allowed to undo it.
@@ -84,7 +84,7 @@ func (h *undoHolder) changeOf(target undoTarget, write func() (label string, und
 func (h *undoHolder) hold(label string, undo undoFunc) *undoAction {
 	h.seq++
 	h.undo, h.about = undo, undoTarget{}
-	h.action = &undoAction{Label: label, Href: h.path("/undo") + "?n=" + strconv.FormatUint(h.seq, 10)}
+	h.action = &undoAction{seq: h.seq, Label: label, Href: h.path("/undo") + "?n=" + strconv.FormatUint(h.seq, 10)}
 	return h.action
 }
 
@@ -93,6 +93,16 @@ func (h *undoHolder) hold(label string, undo undoFunc) *undoAction {
 func (h *undoHolder) current() *undoAction {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.action
+}
+
+// followUpOf is the Undo button while the last change is the follow-up recorded for id, else nil.
+func (h *undoHolder) followUpOf(id string) *undoAction {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.action == nil || h.about.followedUp != id {
+		return nil
+	}
 	return h.action
 }
 

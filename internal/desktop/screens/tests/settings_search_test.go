@@ -16,7 +16,7 @@ func TestSettingsPlacesAndRemote(t *testing.T) {
 	}
 	// One place or several can be added at once; one already there is not added twice.
 	out := places("add", "Sydney, APAC")
-	says(t, out, "Saved · Places", ">Job search<small>Australia &#43;2</small>")
+	says(t, out, "Saved · Places", ">Job search<small>Australia and 2 more</small>")
 	places("add", "Sydney")
 	says(t, s.file(), "\"places\": [\n      \"Australia\",\n      \"Sydney\",\n      \"APAC\"\n    ]")
 	out = places("remove", "Sydney")
@@ -69,7 +69,7 @@ func TestSettingsRuleWritesAndRefusals(t *testing.T) {
 	const visa = "visa-needs_sponsorship"
 	says(t, rule(visa, "false"), "Saved · I need visa sponsorship: No")
 	says(t, s.file(), `"needs_sponsorship": false`)
-	if got := pressed(settingRow(t, s.get("/settings"), visa)); got != "No" {
+	if got := pressed(settingRow(t, s.get("/settings?page=job-search"), visa)); got != "No" {
 		t.Errorf("sponsorship shows %q, want No", got)
 	}
 	says(t, rule("nonsense", "1"), "no such setting")
@@ -112,7 +112,7 @@ func TestListingLimitPlaceholders(t *testing.T) {
 	page := s.get("/settings?page=listing-limits")
 	const placeholder = `placeholder="Lead, Staff, Principal"`
 	says(t, settingRow(t, page, "rule-"+store.RuleExcludeTitles), placeholder)
-	for _, key := range []string{store.RuleMaxPostingAge, store.RuleExpiryWarning, store.RuleMaxContract} {
+	for _, key := range []string{store.RuleMaxPostingAge, store.RuleMaxContract} {
 		if row := settingRow(t, page, "rule-"+key); strings.Contains(row, placeholder) {
 			t.Errorf("numeric rule %s has the title placeholder", key)
 		}
@@ -174,7 +174,7 @@ func TestSettingsPreferredPlace(t *testing.T) {
 		}
 		return out
 	}
-	says(t, settingRow(t, s.get("/settings"), "preferred"), ">None</button>", ">Melbourne</button>", "It never hides a role")
+	says(t, settingRow(t, s.get("/settings?page=job-search"), "preferred"), ">None</button>", ">Melbourne</button>", "It never hides a role")
 	save("Sydney", "Saved · Preferred place: Sydney")
 	undo(save("", "Saved · Preferred place: None"))
 	if preferred() != "Sydney" {

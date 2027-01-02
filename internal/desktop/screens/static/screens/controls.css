@@ -1,60 +1,137 @@
 /* The controls that change something where it is shown, for Settings and Profile. Colours come
    from the tokens only (app.css). */
 
-/* One setting: what it is, why it matters, its controls, and the line that answers them. */
+/* One setting: what it is and why it matters, then its controls and the line that answers. */
 .setting {
-  padding: .9rem 0;
-  border-top: var(--rule) solid var(--line);
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+  gap: var(--s-2) var(--s-6);
+  padding: var(--s-4) 0;
+  border-top: 1px solid var(--rule);
 }
 
-.setting-top {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: start;
-  gap: .4rem 1rem;
+.setting.wide {
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.setting-top > div {
-  flex: 1 1 14rem;
-  min-width: 0;
+.setting.wide > .setting-words {
+  display: none;
 }
 
 .setting-label {
-  font-size: 1rem;
-  font-weight: 600;
-  letter-spacing: normal;
+  margin: 0;
+  font: var(--type-section);
+}
+
+.setting-why, .group-about {
+  color: var(--ink-3);
+  font: var(--type-meta);
 }
 
 .setting-why {
+  margin-top: var(--s-0);
+}
+
+.group-about {
   max-width: 62ch;
-  color: var(--gray);
-  font-size: .9375rem;
+  margin-bottom: var(--s-3);
+}
+
+.settings-group {
+  margin: var(--s-6) 0 var(--s-2);
+  font: var(--type-section);
+}
+
+.setting-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--s-3);
+  min-width: 0;
+}
+
+.setting-body > :is(p, ul) {
+  max-width: 62ch;
 }
 
 .setting-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: .4rem .6rem;
-  margin-top: .5rem;
+  gap: var(--s-2);
 }
 
 .setting-controls ul {
   margin: 0;
-  padding-left: 1.2rem;
+  padding-left: 1.1rem;
 }
 
 .setting-note {
   flex-basis: 100%;
-  font-size: .9375rem;
+}
+
+/* What Rolecall found when it last tried a board. */
+.setting-tag {
+  padding: var(--s-0) var(--s-2);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  color: var(--ink-2);
+  font: var(--type-meta);
+}
+
+.setting-tag.good {
+  border-color: currentColor;
+  color: var(--talk);
+}
+
+/* A job board: its name, its switch, then what it holds. */
+.setting.board {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s-1) var(--s-4);
+}
+
+.setting.board .setting-label {
+  font: var(--type-name);
+}
+
+.setting.board > .setting-body {
+  grid-column: 1 / -1;
+  gap: var(--s-1);
+}
+
+.setting-more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: var(--control-s);
+  color: var(--act);
+  font: var(--type-label);
+  list-style: none;
+}
+
+.setting-more > summary svg {
+  width: .75rem;
+  height: .75rem;
+  rotate: -90deg;
+}
+
+.setting-more[open] > summary svg {
+  rotate: 0deg;
+}
+
+.setting-more > .setting-controls {
+  padding: var(--s-1) 0 var(--s-2);
 }
 
 /* Settings that belong to the one above them. */
 .setting-inside {
-  margin-top: .8rem;
-  padding-inline-start: 1rem;
-  border-inline-start: var(--divider) solid var(--line);
+  padding-inline-start: var(--s-4);
+  border-inline-start: 1px solid var(--rule);
+}
+
+.setting-inside > .setting {
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--s-3) 0;
 }
 
 .setting-inside > .setting:first-child {
@@ -72,37 +149,49 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: .4rem .5rem;
+  gap: var(--s-2);
   max-width: 100%;
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
+  gap: var(--s-0);
   max-width: 100%;
-  padding-inline-start: .7rem;
-  border: 1px solid var(--gray);
-  border-radius: var(--radius-control);
-  font-size: .9375rem;
-  font-weight: 600;
+  min-height: 1.75rem;
+  padding-inline-start: var(--s-2);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  background: var(--sheet);
   overflow-wrap: anywhere;
 }
 
 .chip button {
-  min-width: 2.2rem;
+  min-width: 1.75rem;
+  min-height: 1.625rem;
+  padding: 0;
+  color: var(--ink-3);
+  font: var(--type-body);
 }
 
-:is(.chips-add, .typed) input, .setting select {
-  min-height: 2.4rem;
+:is(.chips-add, .typed) :is(input, textarea), .setting select {
+  min-height: var(--control);
   max-width: 100%;
-  padding: .4rem .65rem;
-  border: 1px solid var(--gray);
-  border-radius: var(--radius-control);
-  background: var(--paper);
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  background-color: var(--sheet);
+  font: var(--type-body);
 }
 
-:is(.chips-add, .typed) input {
-  width: 16rem;
+.chips-add {
+  flex: 1 1 100%;
+  max-width: 36rem;
+}
+
+.chips-add input {
+  flex: 1 1 12rem;
+  min-width: 0;
 }
 
 .typed input:not(.number) {
@@ -110,8 +199,9 @@
 }
 
 .typed input.number {
-  width: 4.8rem;
+  width: 5.5rem;
   font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .setting-controls:has(textarea), .typed:has(textarea) {
@@ -119,15 +209,16 @@
 }
 
 .typed textarea {
+  width: 100%;
   max-width: 40rem;
 }
 
 :is(.chips-add, .typed) ::placeholder {
-  color: var(--gray);
+  color: var(--ink-3);
   opacity: 1;
 }
 
-.typed [aria-invalid="true"] {
+:is(.typed, .profile-editor, .entry-form, .chips-add) [aria-invalid="true"] {
   border: 2px solid var(--red);
 }
 
@@ -135,7 +226,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: .4rem .7rem;
+  gap: var(--s-2);
 }
 
 .typed-save[hidden] {
@@ -143,89 +234,89 @@
 }
 
 .typed:has(textarea) .typed-save:not([hidden]) {
-  margin-top: .5rem;
-}
-
-.setting :is(.button-primary, .button-outline) {
-  min-height: 2.4rem;
-  padding: .3rem .85rem;
-  font-size: .9375rem;
-}
-
-.setting .link {
-  font-size: .9375rem;
+  margin-top: var(--s-2);
 }
 
 .switch {
-  gap: .55rem;
-  padding-inline: .3rem;
+  gap: var(--s-2);
+  padding-inline: var(--s-1);
+  font: var(--type-meta);
 }
 
 .switch i {
   position: relative;
   flex: none;
-  width: 2.5rem;
-  height: 1.45rem;
-  border: 2px solid var(--gray);
+  width: 2.25rem;
+  height: 1.25rem;
+  border: 1px solid var(--edge);
   border-radius: 1rem;
+  background: var(--sunk);
 }
 
 .switch i::after {
   position: absolute;
-  top: 50%;
-  left: 3px;
-  width: .85rem;
-  height: .85rem;
+  top: 2px;
+  left: 2px;
+  width: calc(1.25rem - 6px);
+  height: calc(1.25rem - 6px);
   border-radius: 50%;
-  background: var(--gray);
-  translate: 0 -50%;
+  background: var(--ink-3);
   content: "";
 }
 
 .switch[aria-checked="true"] i {
-  border-color: var(--action);
-  background: var(--action);
+  border-color: var(--act);
+  background: var(--act);
 }
 
 .switch[aria-checked="true"] i::after {
-  background: var(--paper);
-  translate: 1.02rem -50%;
+  background: var(--on-act);
+  translate: 1rem 0;
 }
 
 .check {
   display: inline-flex;
   align-items: center;
-  gap: .45rem;
-  min-height: 2.2rem;
-  font-size: .9375rem;
+  gap: var(--s-2);
+  min-height: var(--control-s);
+  font: var(--type-body);
   cursor: pointer;
 }
 
 .check input {
-  width: 1.1rem;
-  height: 1.1rem;
-  accent-color: var(--action);
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--act);
 }
 
 /* What came of a change, beside the setting it was made to. */
 
+.setting-status:empty {
+  display: none;
+}
+
 .setting-status > * {
-  margin-top: .45rem;
-  font-size: .9375rem;
-  font-weight: 600;
+  font: var(--type-label);
 }
 
 .setting-status .link {
-  color: var(--link);
+  color: var(--act);
   font-weight: 600;
 }
 
 .setting-conflict {
   max-width: 40rem;
-  padding: .7rem .85rem;
-  border: 1px solid var(--gray);
-  border-radius: var(--radius-control);
-  font-weight: 400;
+  padding: var(--s-3);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  font: var(--type-body);
+}
+
+/* What someone else wrote meanwhile may be a whole section. */
+.setting-conflict > p {
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-line;
 }
 
 /* The two answers to it take the place of Save. */
@@ -235,13 +326,31 @@
 
 .setting-warning {
   max-width: 62ch;
-  margin-top: .6rem;
-  font-size: .9375rem;
+  margin-top: 0;
+}
+
+@container sheet (max-width: 42rem) {
+  .setting:not(.board) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A joined row of choices that would wrap is a column instead. */
+@container sheet (max-width: 21rem) {
+  .choices.joined {
+    display: grid;
+    width: 100%;
+  }
+
+  .choices.joined .choice {
+    margin: -1px 0 0;
+    border-radius: 0;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .switch i::after {
-    transition: translate var(--motion);
+    transition: translate var(--settle);
   }
 }
 
@@ -251,7 +360,7 @@
     forced-color-adjust: none;
   }
 
-  .typed [aria-invalid="true"] {
+  :is(.typed, .profile-editor, .entry-form) [aria-invalid="true"] {
     border-width: 3px;
   }
 }

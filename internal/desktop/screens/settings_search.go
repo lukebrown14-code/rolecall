@@ -15,7 +15,7 @@ import (
 )
 
 // Job search is what the Owner is looking for: where, how, for how much and what to keep.
-// Listing limits are the rules an ad is skipped by.
+// Ads to skip are the rules an ad is skipped by.
 
 // everywhere is what no Places means.
 const everywhere = "Everywhere"
@@ -27,14 +27,13 @@ func (a *app) jobSearchValue(read *settingsRead) string {
 	}
 	first := read.ws.Places[0]
 	if more := len(read.ws.Places) - 1; more > 0 {
-		first += " +" + strconv.Itoa(more)
+		first += " and " + strconv.Itoa(more) + " more"
 	}
 	return first
 }
 
 // jobSearchPage is what every Track searches by unless it says otherwise.
 func (a *app) jobSearchPage(page *settingsPage, read *settingsRead) error {
-	page.Intro = searchSentence(read.prefs.Effective)
 	add := func(rows ...setting) { page.Settings = append(page.Settings, rows...) }
 
 	area := a.preferenceSettings(read.prefs, store.PreferenceLocation)
@@ -47,33 +46,10 @@ func (a *app) jobSearchPage(page *settingsPage, read *settingsRead) error {
 			add(a.ruleSetting(read.ws, rule))
 		}
 	}
-	keep := a.preferenceSettings(read.prefs, store.PreferenceThresholds)
-	keep[0].Heading = "What to keep"
-	add(keep...)
+	add(a.preferenceSettings(read.prefs, store.PreferenceThresholds)...)
 	add(a.preferenceSettings(read.prefs, store.PreferenceSearch)...)
 	add(a.blockerSetting())
 	return nil
-}
-
-// searchSentence says in one line what the whole page adds up to.
-func searchSentence(v store.SearchPreferenceValues) string {
-	where := "every location"
-	if len(v.Location.Places) > 0 {
-		where = joinWords(v.Location.Places)
-	}
-	arrangement := "any arrangement"
-	if chosen := *v.Arrangement; len(chosen) > 0 {
-		arrangement = strings.Join(chosen, " or ") + " only"
-	}
-	fit := "Fit " + string(v.Thresholds.MinimumFit) + " or higher"
-	if v.Thresholds.MinimumFit == store.RatingHigh {
-		fit = "High Fit only"
-	}
-	salary := "No salary limit."
-	if *v.Salary != "" {
-		salary = "Salary: " + strings.TrimSuffix(*v.Salary, ".") + "."
-	}
-	return "Looking in " + where + ", " + arrangement + ", " + fit + ". " + salary
 }
 
 // The preferred place's label, form field and empty choice.
@@ -90,7 +66,7 @@ func (a *app) preferredSetting(ws store.WorkspaceSettings) setting {
 	for _, place := range ws.Places {
 		options = append(options, choice{Value: place, Label: place})
 	}
-	return setting{ID: idPreferred, Label: labelPreferredPlace, Why: "Its roles are listed first. It never hides a role.",
+	return setting{ID: idPreferred, Label: labelPreferredPlace, Why: "Listed first. It never hides a role.",
 		Controls: []control{choices(post{ID: idPreferred, Action: a.path(preferredPath)}, labelPreferredPlace, preferredField, options, ws.PreferredPlace)}}
 }
 
@@ -118,7 +94,7 @@ func (a *app) savePreferred(t *template.Template) http.HandlerFunc {
 // blockerSetting lists what rules an ad out by itself. The list can be read here but not
 // changed: your AI client applies it, and there is no editor for it yet.
 func (a *app) blockerSetting() setting {
-	row := setting{ID: "blockers", Label: "Automatic rule-outs", Why: "Rolecall drops an ad that says any of these. View only for now."}
+	row := setting{ID: "blockers", Label: "Automatic rule-outs", Why: "An ad that says any of these is dropped. View only here."}
 	labels, err := a.workspace.BlockerLabels(sweep.BlockerLabels)
 	switch {
 	case err != nil:
@@ -147,8 +123,8 @@ type searchRule struct {
 var searchRules = []searchRule{
 	{Key: store.VisaNeedsSponsorship, Label: "I need visa sponsorship", Visa: true},
 	{Key: store.VisaMaxContract, Label: "Longest contract my visa allows", Why: "Leave empty if there is no limit.", Unit: "months", Visa: true},
-	{Key: store.RuleMaxPostingAge, Label: "Skip ads older than", Why: "Leave empty for no limit.", Unit: "days"},
-	{Key: store.RuleExpiryWarning, Label: "Warn before an ad expires", Why: "Shown on Leads.", Unit: "days before", Default: store.DefaultExpiryWarningDays},
+	{Key: store.RuleMaxPostingAge, Label: "Skip ads older than", Why: "Leave empty for no limit. This one works without AI too: a Lead shows a warning as its ad nears the limit, set under Reminders.", Unit: "days"},
+	{Key: store.RuleExpiryWarning, Label: "Warn before an ad expires", Why: "Marks a Lead as its ad nears the age limit you set under Ads to skip.", Unit: "days before", Default: store.DefaultExpiryWarningDays},
 	{Key: store.RuleMaxContract, Label: "Longest contract", Why: "Longer contracts are filtered out. Leave empty for no limit.", Unit: "months"},
 	{Key: store.RuleExcludeTitles, Label: "Skip titles with these words", Why: "Separate words or phrases with commas. Leave empty to clear.", Text: true},
 }
@@ -181,7 +157,7 @@ func (a *app) ruleSetting(ws store.WorkspaceSettings, rl searchRule) setting {
 		if value == "" {
 			row.Why = "Not answered yet."
 		}
-		row.Controls = []control{choices(p, rl.Label, fieldValue, []choice{{Value: "true", Label: "Yes"}, {Value: "false", Label: "No"}}, value)}
+		row.Controls = []control{choices(p, rl.Label, fieldValue, []choice{{Value: "true", Label: labelYes}, {Value: "false", Label: "No"}}, value)}
 		return row
 	}
 	input := typedInput{Value: ruleShown(ws, rl), Label: rl.Label, Unit: rl.Unit, Number: !rl.Text}
@@ -217,8 +193,11 @@ func (a *app) saveRule(t *template.Template) http.HandlerFunc {
 			return
 		}
 		home := settingsView{Page: pageLimits}
-		if rl.Visa {
+		switch {
+		case rl.Visa:
 			home.Page = pageJobSearch
+		case rl.Key == store.RuleExpiryWarning:
+			home.Page = pageReminders
 		}
 		a.answerSaved(w, r, t, home, saved{ID: rl.ID(), Message: "Saved · " + rl.Label + ": " + ruleWords(rl, value),
 			Undo: rl.Label + " back to " + ruleWords(rl, was),
@@ -266,18 +245,18 @@ func ruleWords(rl searchRule, value string) string {
 	return value + " " + rl.Unit
 }
 
-// Listing limits
+// Ads to skip
 
 func (a *app) limitsValue(read *settingsRead) string {
 	if days := read.ws.Rules.MaxPostingAgeDays; days > 0 {
-		return "Up to " + strconv.Itoa(days) + " " + daysUnit(days) + " old"
+		return "Older than " + strconv.Itoa(days) + " " + daysUnit(days)
 	}
 	return "No age limit"
 }
 
 func (a *app) limitsPage(page *settingsPage, read *settingsRead) error {
 	for _, rule := range searchRules {
-		if !rule.Visa {
+		if !rule.Visa && rule.Key != store.RuleExpiryWarning {
 			page.Settings = append(page.Settings, a.ruleSetting(read.ws, rule))
 		}
 	}
@@ -287,7 +266,7 @@ func (a *app) limitsPage(page *settingsPage, read *settingsRead) error {
 
 const (
 	idAges     = "ages"
-	labelAges  = "Unclear ad ages"
+	labelAges  = "Vague ad ages"
 	agePath    = "/settings/age"
 	fieldLabel = "label"
 )
@@ -297,7 +276,7 @@ var ageActions = []choice{{Value: store.LabelKeep, Label: "Keep"}, {Value: store
 
 // agesSetting is one line per vague age: what to do with it, and a way to forget it.
 func (a *app) agesSetting(ws store.WorkspaceSettings) setting {
-	row := setting{ID: idAges, Label: labelAges, Why: "Some job boards give only a vague age. Choose what to do with each one."}
+	row := setting{ID: idAges, Label: labelAges, Why: "Some boards only say “30+ days ago”. Choose what to do with each wording."}
 	for _, label := range slices.Sorted(maps.Keys(ws.Rules.AmbiguousAgeLabels)) {
 		p := post{ID: idAges + "-" + cssID(label), Action: a.path(agePath), Hidden: []hiddenField{{Name: fieldLabel, Value: label}}}
 		line := setting{ID: p.ID, Label: "“" + label + "”",

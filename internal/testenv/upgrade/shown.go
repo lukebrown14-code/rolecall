@@ -187,7 +187,7 @@ func applicationFields(f facts, rel string, a store.Application) {
 	}
 	set("extension", a.Extension)
 	set("sponsorship", a.Sponsorship)
-	for field, value := range map[string]*float64{"pay_min": a.PayMin, "pay_max": a.PayMax, "salary_expected": a.SalaryExpected} {
+	for field, value := range map[string]*float64{"pay_min": a.PayMin, "pay_max": a.PayMax, "salary_expected": a.SalaryExpected, "offer_pay": a.OfferPay} {
 		if value != nil {
 			set(field, strconv.FormatFloat(*value, 'f', -1, 64))
 		}
@@ -211,7 +211,7 @@ func applicationFields(f facts, rel string, a store.Application) {
 		f.add(entry(c.Name, c.Role, c.Email, c.URL), "application", rel, "contacts")
 	}
 	for _, e := range a.StatusLog {
-		f.add(entry(e.Status, e.At, e.Approx), "application", rel, "statuses")
+		f.add(entry(e.Status, e.At, e.Approx, e.Corrects), "application", rel, "statuses")
 	}
 	f.set(assessment(a.Assessment.Fit, a.Assessment.FitEvidence, a.Assessment.TransferableSkills, a.Assessment.Gaps,
 		a.Assessment.Uncertainty, a.Assessment.PredictedInterest, a.Assessment.InterestReasoning), "assessment", rel)

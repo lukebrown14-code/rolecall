@@ -61,7 +61,7 @@ TMPDIR="$TMPDIR_CHECK" /tmp/rolecall --dir "$WS"
   - Confirm `class: dev.rolecall.Rolecall` (matching `dev.rolecall.Rolecall.desktop` for
     Linux packaging in #384).
 - [ ] **Every screen and navigation**
-  - Switch across Today, Leads, Drafts, Submitted, Pipeline, Search all, Profile, Stats, Settings, and Help.
+  - Switch across Today, Leads, Preparing, Waiting to hear, Interviews & offers, All applications, Search, How it's going, Profile, Settings, and Help.
   - Open an Application detail screen and switch tabs (Overview, Description, Fit, Gaps, Notes,
     Activity, Interviews).
 - [ ] **AI guardrails warning**
@@ -150,7 +150,7 @@ TMPDIR="$TMPDIR_CHECK" /tmp/rolecall --dir "$WS"
     Cmd+Z (and Shift+Cmd+Z) all work.
   - Cmd+M minimises the window and Cmd+H hides the app.
 - [ ] **Every screen and navigation**
-  - Switch across Today, Leads, Drafts, Submitted, Pipeline, Search all, Profile, Stats, Settings, and Help.
+  - Switch across Today, Leads, Preparing, Waiting to hear, Interviews & offers, All applications, Search, How it's going, Profile, Settings, and Help.
   - Open an Application detail screen and switch tabs (Overview, Description, Fit, Gaps, Notes,
     Activity, Interviews).
 - [ ] **AI guardrails warning**
@@ -217,7 +217,7 @@ Needs a signed-in client, so a person runs it. Use a copy of `examples/workspace
 real Workspace. For each of Claude Code, Claude Desktop, Codex CLI, Cursor, VS Code, opencode
 and Gemini CLI:
 
-- [ ] Set a Guardrail to **Block** under **Settings → AI guardrails** and ask the client to make
+- [ ] Set a Guardrail to **Block** under **Settings → What it may change** and ask the client to make
   a change it covers. Nothing is written, and the refusal says where to change the mode.
 - [ ] Set it to **Ask each time**. Approve once and decline once. Only the approval writes.
 - [ ] Set it to **Allow**. The change is made without a question.

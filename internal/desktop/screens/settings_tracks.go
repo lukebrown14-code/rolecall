@@ -125,7 +125,7 @@ func (a *app) trackRemoveAction(name string, inUse bool) rowAction {
 
 // trackBreakdown is how a Track's count adds up, so the number matches the lists and the
 // rename dialog: ": 9 active, 2 closed, 2 dismissed, 1 unreadable". Closed is Rejected
-// or Withdrawn, as the Pipeline screen's Closed view holds them; an unreadable meta.yml is
+// or Withdrawn, as the Closed tab holds them; an unreadable meta.yml is
 // counted by its raw Track. Applications the lists do not hold (archived) stay in active,
 // as the use count has them. "" while nothing is known of the Track.
 func trackBreakdown(track string, use int, apps []store.Application) string {
@@ -153,7 +153,7 @@ func trackBreakdown(track string, use int, apps []store.Application) string {
 	for _, part := range []struct {
 		n     int
 		label string
-	}{{closed, "closed"}, {dismissed, "dismissed"}, {unreadable, "unreadable"}} {
+	}{{closed, toneClosed}, {dismissed, toneDismissed}, {unreadable, "unreadable"}} {
 		if part.n > 0 {
 			out += ", " + strconv.Itoa(part.n) + " " + part.label
 		}
@@ -235,7 +235,7 @@ func (a *app) trackInUse(track string, use int, apps []store.Application) trackI
 		includes = append(includes, strconv.Itoa(archived)+" archived")
 	}
 	view := trackInUseView{Title: "Track in use", Text: text + ". Move them to another Track before removing it.",
-		ViewHref: a.address(searchScreen, listState{track: trackPrefix + track})}
+		ViewHref: a.address(allScreen, listState{track: trackPrefix + track})}
 	if len(includes) > 0 {
 		view.Includes = "Includes " + strings.Join(includes, ", ") + "."
 	}

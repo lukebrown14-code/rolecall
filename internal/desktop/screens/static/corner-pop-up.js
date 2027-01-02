@@ -5,13 +5,6 @@
   const notices = document.getElementById("corner-pop-ups");
   if (!notices) return;
 
-  const masthead = document.querySelector(".masthead");
-  if (masthead) {
-    const measure = () => document.documentElement.style.setProperty("--corner-masthead-height", masthead.offsetHeight + "px");
-    measure();
-    new ResizeObserver(measure).observe(masthead);
-  }
-
   const announcement = document.getElementById("corner-announcement");
   const storageKey = "rolecall.corner-pop-up";
   let closeCurrent;

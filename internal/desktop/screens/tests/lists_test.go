@@ -67,7 +67,7 @@ func facts(t *testing.T, root string) ([]store.Application, tracker.Env, []strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := tracker.Env{Root: workspace.Root(), Rules: settings.Rules, Now: listNow, FollowUpDays: 14}
+	env := tracker.Env{Rules: settings.Rules, Now: listNow, FollowUpDays: 14}
 	return apps, env, tracker.Tracks(apps, settings.Tracks)
 }
 
@@ -83,12 +83,13 @@ func ids(root string, apps []store.Application) []string {
 	return out
 }
 
-var rowID = regexp.MustCompile(`id="row-([^"]*)" href=`)
+// A row of a queue is a link, and a row of a list of work a table row.
+var rowID = regexp.MustCompile(`id="row-([^"]*)"(?: href=| data-row| class="done)`)
 
 // listed is the rows a list screen shows, then those in its expired group.
 func listed(t *testing.T, page string) (rows, expired []string) {
 	t.Helper()
-	list := between(t, page, `<div id="row-list"`, `<div id="queue-foot"`)
+	list := between(t, page, `<div id="row-list"`, `id="queue-foot"`)
 	list, rest, _ := strings.Cut(list, `<details id="expired"`)
 	find := func(part string) (out []string) {
 		for _, m := range rowID.FindAllStringSubmatch(part, -1) {
@@ -99,175 +100,116 @@ func listed(t *testing.T, page string) (rows, expired []string) {
 	return find(list), find(rest)
 }
 
-// viewCounts is the number beside each choice of the View select.
-func viewCounts(t *testing.T, page string) map[string]int {
-	t.Helper()
-	options := between(t, page, `<select id="view" name="view" aria-label="View">`, `</select>`)
-	out := map[string]int{}
-	for _, m := range regexp.MustCompile(`<option value="([^"]*)"[^>]*>[^<]* · (\d+)</option>`).FindAllStringSubmatch(options, -1) {
-		out[m[1]], _ = strconv.Atoi(m[2])
+var leadViews = map[string]tracker.Place{"": tracker.PlaceLeads, "dismissed": tracker.PlaceDismissed, "filtered": tracker.PlaceFiltered}
+
+// onList is what a place holds among apps.
+func onList(apps []store.Application, place tracker.Place, env tracker.Env) []tracker.Entry {
+	return slices.DeleteFunc(tracker.Entries(apps, nil, env), func(e tracker.Entry) bool { return !e.On(place, env.Now) })
+}
+
+func appsOf(entries []tracker.Entry) []store.Application {
+	var out []store.Application
+	for _, e := range entries {
+		out = append(out, e.App)
 	}
 	return out
 }
 
-func readable(apps []store.Application) (n int) {
-	for _, a := range apps {
-		if a.Malformed == nil {
-			n++
-		}
-	}
-	return n
-}
-
-func footCount(n int) string {
-	if n == 1 {
-		return "<span>1 application</span>"
-	}
-	return "<span>" + strconv.Itoa(n) + " applications</span>"
-}
-
-type listedView struct {
-	value string
-	view  tracker.View
-}
-
-var listScreens = []struct {
-	path   string
-	screen tracker.Screen
-	views  []listedView
-}{
-	{"/leads", tracker.Leads, []listedView{{"", tracker.ViewLeads}, {"dismissed", tracker.ViewDismissed}, {"filtered", tracker.ViewFiltered}}},
-	{"/drafts", tracker.Drafts, []listedView{{"", tracker.ViewDrafts}, {"deadlines", tracker.ViewDeadlines}}},
-	{"/pipeline", tracker.Pipeline, []listedView{{"", tracker.ViewCombined}, {"applied", tracker.ViewApplied}, {"interviewing", tracker.ViewInterviewing},
-		{"offer", tracker.ViewOffer}, {"closed", tracker.ViewClosed}, {"follow-ups", tracker.ViewFollowUps}}},
-}
-
-func TestEveryViewListsAndCountsWhatTheRulesDo(t *testing.T) {
+// Each tab of Leads holds its own, in its own order, and narrows and sorts as it is asked.
+func TestEveryTabOfLeadsListsWhatTheRulesDo(t *testing.T) {
 	t.Parallel()
 	root := testenv.ImportedFixture(t, fixture)
 	s := startLists(t, root)
 	apps, env, tracks := facts(t, root)
-	x := tracker.NewIndex(apps)
-	sorts := map[string]tracker.Sort{"": tracker.SortDeadline, "soonest": tracker.SortSoonest, "company": tracker.SortCompany, "fit": tracker.SortFit, "coverage": tracker.SortCoverage}
-	filters := []struct{ track, text string }{{}, {track: "none"}, {text: "docs"}, {text: "no such thing"}}
-	for _, name := range tracks {
-		filters = append(filters, struct{ track, text string }{track: "t:" + name})
-	}
 	shown := 0
-	for _, screen := range listScreens {
-		for _, v := range screen.views {
-			for _, f := range filters {
-				for sortName, sort := range sorts {
-					params := url.Values{"view": {v.value}, "q": {f.text}, "sort": {sortName}}
-					q := tracker.Query{Env: env, Screen: screen.screen, View: v.view, Search: f.text, Sort: sort}
-					if name, ok := strings.CutPrefix(f.track, "t:"); ok {
-						q.Track = tracker.OnTrack(name)
-						params.Set("track", f.track)
-					}
-					page := s.get(screen.path+"?"+params.Encode(), "")
-					want := x.Rows(q)
-					got, _ := listed(t, page)
-					if !slices.Equal(got, ids(root, want)) {
-						t.Errorf("%s?%s lists %v, want %v", screen.path, params.Encode(), got, ids(root, want))
-					}
-					shown += len(got)
-					if foot := footCount(readable(want)); !strings.Contains(page, foot) {
-						t.Errorf("%s?%s: the foot does not say %s", screen.path, params.Encode(), foot)
-					}
-					counts := viewCounts(t, page)
-					for _, other := range screen.views {
-						q.View = other.view
-						if count := readable(x.Rows(q)); counts[other.value] != count {
-							t.Errorf("%s?%s counts %d in %q, want %d", screen.path, params.Encode(), counts[other.value], other.view, count)
-						}
-					}
+	for view, place := range leadViews {
+		for _, track := range append([]string{"any"}, tracks...) {
+			for sort, col := range map[string]string{"": tracker.ColEnded, "interest": tracker.ColInterest, "fit": tracker.ColFit, "newest": tracker.ColAdded, "company": tracker.ColRole} {
+				params := url.Values{"view": {view}, "sort": {sort}}
+				want := onList(apps, place, env)
+				if track != "any" {
+					params.Set("track", "t:"+track)
+					want = slices.DeleteFunc(want, func(e tracker.Entry) bool { return e.App.Track != track })
 				}
+				if place == tracker.PlaceLeads {
+					tracker.SortLeads(want, env)
+				}
+				if place != tracker.PlaceLeads || sort != "" {
+					tracker.SortEntries(want, col, sort == "" || sort == "newest", env, nil)
+				}
+				page := s.get("/leads?"+params.Encode(), "")
+				got, _ := listed(t, page)
+				if !slices.Equal(got, ids(root, appsOf(want[:min(len(want), 20)]))) {
+					t.Errorf("/leads?%s lists %v, want %v", params.Encode(), got, ids(root, appsOf(want)))
+				}
+				shown += len(got)
 			}
 		}
 	}
 	if shown == 0 {
-		t.Fatal("no view listed anything")
+		t.Fatal("no tab listed anything")
 	}
-}
-
-func TestSearchAllListsEveryGroupAndGoesBack(t *testing.T) {
-	t.Parallel()
-	root := testenv.ImportedFixture(t, fixture)
-	s := startLists(t, root)
-	apps, env, _ := facts(t, root)
-	x := tracker.NewIndex(apps)
-	for _, needle := range []string{"", "fictional"} {
-		for _, group := range append([]tracker.Group{tracker.GroupAll}, tracker.Groups()...) {
-			want := x.SearchAll(tracker.Query{Env: env, Search: needle}, group)
-			got, _ := listed(t, s.get("/search?"+url.Values{"view": {strings.ToLower(string(group))}, "q": {needle}}.Encode(), ""))
-			if !slices.Equal(got, ids(root, want)) {
-				t.Errorf("%q in %q lists %v, want %v", needle, group, got, ids(root, want))
-			}
+	page := s.get("/leads", "")
+	for view, place := range leadViews {
+		label := map[string]string{"": "To decide", "dismissed": "Dismissed", "filtered": "Filtered"}[view]
+		if want := label + ` <span class="count">` + strconv.Itoa(len(onList(apps, place, env))) + "</span>"; !strings.Contains(page, want) {
+			t.Errorf("Leads does not say %s", want)
 		}
 	}
-	s.get("/drafts?view=deadlines", "")
-	page := s.get("/search?from=drafts", "")
-	want := `href="` + s.base + `/drafts?app=`
-	back := between(t, page, `<a class="link queue-back"`, `</a>`)
-	if !strings.Contains(back, want) || !strings.Contains(back, "view=deadlines") || !strings.Contains(back, "Back to Drafts") {
-		t.Errorf("back = %q, want Drafts as it was left", back)
-	}
-	for _, from := range []string{"", "nowhere", "//example.test"} {
-		page := s.get("/search?from="+url.QueryEscape(from), "")
-		if back := between(t, page, `<a class="link queue-back"`, `</a>`); !strings.Contains(back, `href="`+s.base+`/today"`) {
-			t.Errorf("from %q: back = %q, want Today", from, back)
-		}
+	if spine := between(t, page, `class="lead-count"`, "</a>"); !strings.Contains(spine, ">"+strconv.Itoa(len(onList(apps, tracker.PlaceLeads, env)))+"<") {
+		t.Errorf("the spine counts %q Leads", spine)
 	}
 }
 
 func TestTodayListsWhatTheRulesDo(t *testing.T) {
 	t.Parallel()
 	root := testenv.ImportedFixture(t, fixture)
+	if err := another(t, root).Patch(filepath.Join(root, "jobs/SWE/status-draft"), map[string]string{"closes": listNow.Format(time.DateOnly)}); err != nil {
+		t.Fatal(err)
+	}
 	s := startLists(t, root)
 	apps, env, _ := facts(t, root)
-	today := tracker.TodayFor(apps, env)
-	of := func(items []tracker.TodayItem) []string {
-		var out []store.Application
-		for _, i := range items {
-			out = append(out, i.App)
-		}
-		return ids(root, out)
-	}
-	if len(today.Due) == 0 || len(today.Expired) == 0 {
-		t.Fatal("the fixture gives this day nothing due, or nothing expired")
+	today := tracker.TodayFor(apps, nil, env)
+	due := today.Due(env.Now)
+	if due == 0 || len(today.Missed) == 0 || len(today.FollowUps) == 0 {
+		t.Fatalf("the fixture gives this day %d due, %d missed and %d to follow up", due, len(today.Missed), len(today.FollowUps))
 	}
 	page := s.get("/today", "")
-	due, expired := listed(t, page)
-	if !slices.Equal(due, of(today.Due)) || !slices.Equal(expired, of(today.Expired)) {
-		t.Errorf("Today lists %v and %v, want %v and %v", due, expired, of(today.Due), of(today.Expired))
+	missed := between(t, page, `id="missed"`, "</details>")
+	for _, item := range today.Missed {
+		if !strings.Contains(missed, url.QueryEscape(ids(root, []store.Application{item.App})[0])) {
+			t.Errorf("Missed lacks %s", item.App.Folder)
+		}
 	}
-	if !strings.Contains(page, `href="`+s.base+`/today?app=`+url.QueryEscape(due[0])+`" aria-current="true"`) {
-		t.Errorf("the first due item, %s, is not chosen", due[0])
+	follow := between(t, page, `id="follow-ups"`, "</section>")
+	for i, f := range today.FollowUps {
+		if i < 5 && !strings.Contains(follow, url.QueryEscape(ids(root, []store.Application{f.App})[0])) {
+			t.Errorf("Follow-ups due lacks %s", f.App.Folder)
+		}
 	}
 	count := `<span class="due-count"`
-	if badge := between(t, page, count, "</a>"); !strings.Contains(badge, ">"+strconv.Itoa(len(today.Due))+"<") {
-		t.Errorf("the masthead counts %q, want %d", badge, len(today.Due))
+	if badge := between(t, page, count, "</a>"); !strings.Contains(badge, ">"+strconv.Itoa(due)+"<") {
+		t.Errorf("the spine counts %q, want %d", badge, due)
 	}
-	if fragment := s.get("/today/count", "count"); !strings.Contains(fragment, ">"+strconv.Itoa(len(today.Due))+"<") {
-		t.Errorf("/today/count = %q, want %d", fragment, len(today.Due))
+	if fragment := s.get("/today/count", "count"); !strings.Contains(fragment, ">"+strconv.Itoa(due)+"<") {
+		t.Errorf("/today/count = %q, want %d", fragment, due)
 	}
 }
 
-func TestAnUnreadableApplicationKeepsItsPlaceAndNoCount(t *testing.T) {
+// A record that cannot be read is out of the list and its counts. Search finds it by its folder.
+func TestAnUnreadableLeadIsNotCountedAndIsFound(t *testing.T) {
 	t.Parallel()
 	root := testenv.ImportedFixture(t, fixture)
 	s := startLists(t, root)
+	before, _ := listed(t, s.get("/leads", ""))
 	damage(t, root, "SWE/fern")
-	page := s.get("/leads?app=SWE%2Ffern", "")
+	page := s.get("/leads", "")
 	rows, _ := listed(t, page)
-	if !slices.Contains(rows, "SWE/fern") {
-		t.Fatalf("Leads lists %v without the unreadable one", rows)
+	if slices.Contains(rows, "SWE/fern") || len(rows) != len(before)-1 {
+		t.Fatalf("Leads lists %v, want %v without the unreadable one", rows, before)
 	}
-	for _, want := range []string{"Can’t read", "jobs/SWE/fern", "1 can’t be read", footCount(len(rows) - 1)} {
-		if !strings.Contains(page, want) {
-			t.Errorf("the page lacks %q", want)
-		}
-	}
+	says(t, page, strconv.Itoa(len(rows))+" Leads")
+	says(t, s.get("/search?q=fern", ""), `id="found-SWE/fern"`, "Can’t be read", "/unreadable")
 }
 
 // write makes a fictional Application under a temp Workspace.
@@ -309,7 +251,10 @@ func TestIDsFromTheAddressNeverLeaveJobs(t *testing.T) {
 	}
 	for _, id := range []string{"../profile", "SWE/../../profile", outside, "SWE/out", "SWE/profile", "SWE/borrowed", "SWE\\acme", "SWE/acme\x00", `"><script>`} {
 		for _, screen := range []string{"/leads", "/search", "/today"} {
-			page := s.get(screen+"?app="+url.QueryEscape(id), "")
+			res, page := s.fetch(s.base + screen + "?app=" + url.QueryEscape(id))
+			if code := res.StatusCode; code != http.StatusOK && code != http.StatusSeeOther {
+				t.Errorf("%s?app=%q: status %d", screen, id, res.StatusCode)
+			}
 			for _, secret := range []string{"Outsidecompany", "Profilecompany", "<script>"} {
 				if strings.Contains(page, secret) {
 					t.Errorf("%s?app=%q shows %q", screen, id, secret)
@@ -318,66 +263,44 @@ func TestIDsFromTheAddressNeverLeaveJobs(t *testing.T) {
 		}
 	}
 	page := s.get("/leads?app=SWE%2Facme", "")
-	if !strings.Contains(page, "Acme Example") || strings.Contains(page, "javascript:") {
+	if !strings.Contains(page, "Acme Example") || len(addresses(page, "href", "javascript:")) > 0 {
 		t.Error("the record is missing, or links an address that is not a web one")
 	}
 }
 
-func TestLiveRefreshReadsAgainAndSaysWhyTheRecordChanged(t *testing.T) {
+// A record that leaves the list it was opened from stays open, and says what it is now.
+func TestLiveRefreshKeepsTheRecordThatLeftTheList(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	write(t, filepath.Join(root, "jobs", "SWE", "acme", "meta.yml"), meta("Acme Example", "Lead"))
 	write(t, filepath.Join(root, "jobs", "SWE", "beta", "meta.yml"), meta("Beta Example", "Lead"))
 	s := startLists(t, root)
-	s.get("/leads?app=SWE%2Facme", "")
+	says(t, pane(t, s.get("/leads?app=SWE%2Facme", "")), "1 of 2", "Now Lead")
 	moveOn(t, root, "SWE/acme", "Applied")
 
 	// htmx's request reads what the watcher vouches for, so it sees the change once that
 	// has been told.
-	var page string
 	for wait := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		page = s.get("/leads?app=SWE%2Facme", "record-body")
-		if rows, _ := listed(t, page); slices.Equal(rows, []string{"SWE/beta"}) {
+		if rows, _ := listed(t, s.get("/leads", "row-list")); slices.Equal(rows, []string{"SWE/beta"}) {
 			break
 		}
 		if time.Now().After(wait) {
 			t.Fatal("the list never saw the change")
 		}
 	}
-	if !strings.Contains(page, "Acme Example is no longer in this list · now in") || !strings.Contains(page, `data-rolecall-app="SWE/beta"`) {
-		t.Error("the record changed with no reason given")
-	}
-	// It says where the record went, and links to it there.
-	if !regexp.MustCompile(`now in <a class="link" href="/[^"]*/pipeline\?app=SWE%2Facme&amp;view=applied">Pipeline › Applied</a>`).MatchString(page) {
-		t.Errorf("the notice does not link to where the record went:\n%s", between(t, page, `class="record-notice"`, "</p>"))
-	}
+	record := s.get("/leads?app=SWE%2Facme", "record-body")
+	says(t, record, `data-rolecall-app="SWE/acme"`, "Now Applied", "1 of 2", `aria-label="Next: Beta Example"`)
 }
 
-// Stats links to /<screen>?app=<id>: each of those addresses shows that Application.
-func TestEveryStatsLinkSelectsItsApplication(t *testing.T) {
+// TestLeadsOmitOnlyRedundantAnnualPay pins that a yearly estimate shows only when it adds something.
+func TestLeadsOmitOnlyRedundantAnnualPay(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	add := func(name, status string, lines ...string) {
-		write(t, filepath.Join(root, "jobs", "SWE", name, "meta.yml"), meta(name, status, lines...))
-	}
-	add("first", "Lead")
-	add("closing-lead", "Lead", "closes: 2026-11-03")
-	add("closing-draft", "Draft", "closes: 2026-11-04")
-	add("sent", "Applied")
-	add("booked-lead", "Lead", "next_step: {at: 2026-11-02, what: Call}")
-	add("interviewing", "Interviewing", "next_step: {at: 2026-11-05, what: Panel}")
-	s := startLists(t, root)
-
-	links := regexp.MustCompile(`<a class="now-row" href="([^"]*)"`).FindAllStringSubmatch(s.get("/stats", ""), -1)
-	if len(links) < 5 {
-		t.Fatalf("Stats links %d Applications, want every one that is due", len(links))
-	}
-	for _, m := range links {
-		target := strings.TrimPrefix(html.UnescapeString(m[1]), s.base)
-		id := parse(t, target).Query().Get("app")
-		page := s.get(target, "")
-		if !strings.Contains(page, `data-rolecall-app="`+id+`"`) || !strings.Contains(page, `data-pane="record"`) {
-			t.Errorf("%s does not show %s", target, id)
-		}
+	m := moveStart(t,
+		moveRecord{slug: "local", company: "Aster", status: "Lead", lines: []string{"pay_min: 110000", "pay_unit: year", "currency: AUD"}},
+		moveRecord{slug: "contract", company: "Azalea", status: "Lead", lines: []string{"pay_min: 900", "pay_unit: day", "currency: AUD"}},
+		moveRecord{slug: "overseas", company: "Fern", status: "Lead", lines: []string{"pay_min: 100000", "pay_unit: year", "currency: USD"}},
+	)
+	for id, want := range map[string]string{"local": "$110,000/year AUD<", "contract": "$900/day AUD · ~A$207k/yr", "overseas": "$100,000/year USD · ~A$155k/yr"} {
+		says(t, between(t, m.get("/leads?open=SWE%2F"+id), `class="summary-row"`, "</tr>"), want)
 	}
 }

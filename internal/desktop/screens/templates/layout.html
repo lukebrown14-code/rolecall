@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Screen.Name}} - Rolecall</title>
+<title>{{.Title}} - Rolecall</title>
 {{- /* htmx keeps no copy of a page in browser storage, and runs no code or script from markup.
+   It takes over what it draws at once: with its usual 20 ms wait, a form sent in that moment
+   after a live refresh went as a plain page load, and what it saved was lost.
    It settles no style attribute: an inline style that an extension set through CSSOM would be
    written back with setAttribute, which the Content-Security-Policy refuses. */}}
 {{template "htmx-config"}}
@@ -15,6 +17,7 @@
 {{- /* Live refresh: our own EventSource client, since htmx 2 has no SSE support. */}}
 <script src="{{path "/static/live-refresh.js"}}" data-events="{{path "/events"}}" data-version="{{.Version}}" defer></script>
 <script src="{{path "/static/shell.js"}}" defer></script>
+<script src="{{path "/static/add-lead.js"}}" defer></script>
 {{with .Updates}}
 <script src="{{path "/static/corner-pop-up.js"}}" defer></script>
 <script src="{{path "/static/updates.js"}}" defer></script>
@@ -22,33 +25,18 @@
 </head>
 <body hx-headers='{"X-Rolecall-Token":"{{.PostToken}}"}'>
 <a class="skip-link" href="#main">Skip to content</a>
-{{template "masthead" .}}
-{{template "handoff-status" .Handoff}}
-{{template "more-menu" .}}
-{{with .Updates}}{{template "update-notice" .}}
-<div id="update-corner" data-card-url="{{path "/updates/card"}}" data-pop-up-url="{{path "/updates/pop-up"}}" data-after-open-url="{{path "/updates/after-open"}}" data-claim-url="{{path "/updates/notice/claim"}}" data-post-token="{{$.PostToken}}"></div>
-<div id="corner-pop-ups"></div>
-<div id="corner-announcement" role="status" class="visually-hidden"></div>{{end}}
+{{template "spine" .}}
+{{- /* News, one band at a time (app.css): the next shows when one is put away. */}}
 {{if .DatabaseReplaced}}{{template "database-replaced-notice"}}{{end}}
 {{with .OldRecords}}{{if .All}}{{template "old-records-notice" .}}{{end}}{{end}}
 {{with .FirstBackup}}{{template "first-backup-notice" .}}{{end}}
 {{with .PrivacyNotes}}{{template "privacy-notice" .}}{{end}}
+{{with .Updates}}{{if not $.AsksInPage}}{{template "update-notice" .}}{{end}}
+<div id="update-corner" data-card-url="{{path "/updates/card"}}" data-pop-up-url="{{path "/updates/pop-up"}}" data-after-open-url="{{path "/updates/after-open"}}" data-claim-url="{{path "/updates/notice/claim"}}" data-post-token="{{$.PostToken}}"></div>
+<div id="corner-pop-ups"></div>
+<div id="corner-announcement" role="status" class="visually-hidden"></div>{{end}}
 <main id="main" tabindex="-1">
-{{- block "content" .}}
-{{- /* A screen that is not built yet. */}}
-<div class="scroll">
-<div class="workspace">
-<div class="desk-head">
-<h1>{{.Screen.Name}}</h1>
-{{- with .Screen.Rescan}}{{template "rescan" .}}{{end}}
-</div>
-<p>This screen is not built yet. Run <code>rolecall</code> in a terminal to work with your Applications.</p>
-{{- if eq .Screen.Name "Settings"}}
-<p class="muted">Workspace: {{.Workspace}}</p>
-{{- end}}
-</div>
-</div>
-{{- end}}
+{{- block "content" .}}{{end}}
 </main>
 <div id="feedback" class="feedback" role="status"></div>
 {{template "dialog-host" .}}

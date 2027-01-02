@@ -34,6 +34,14 @@ const (
 	fieldNewAt         = "new_at"
 	fieldNewWhat       = "new_what"
 
+	fieldReplyDay = "reply_day"
+	fieldSentOn   = "sent_on"
+	// fieldOpened says how the dialog was opened: modeOnly for the one Status a button named, and
+	// modeReply for the Owner's answer to an offer.
+	fieldOpened = "opened"
+	modeOnly    = "only"
+	modeReply   = "reply"
+
 	planKeep       = "keep"
 	planReschedule = "reschedule"
 	planClear      = "clear"
@@ -49,31 +57,21 @@ const unseen = "Nothing was changed · that form is out of date. Reload the page
 // moveRoutes registers the Status changes. t draws the list screens, whose parts a change
 // answers with.
 func (a *app) moveRoutes(r router, t *template.Template) {
-	r.get("/move", func(w http.ResponseWriter, q *http.Request) { a.moveDialog(w, q, t) })
+	r.get(movePath, func(w http.ResponseWriter, q *http.Request) { a.moveDialog(w, q, t) })
 	r.get("/move/when", a.moveWhen)
-	r.post("/move", func(w http.ResponseWriter, q *http.Request) { a.move(w, q, t) })
+	r.post(movePath, func(w http.ResponseWriter, q *http.Request) { a.move(w, q, t) })
+	r.post(correctPath, func(w http.ResponseWriter, q *http.Request) { a.correct(w, q, t) })
 	r.post("/move/dismiss", func(w http.ResponseWriter, q *http.Request) { a.dismiss(w, q, t) })
 	r.post("/move/followed-up", func(w http.ResponseWriter, q *http.Request) { a.followedUp(w, q, t) })
 }
 
-// CanDismiss reports that the record takes Dismiss, a Lead or Draft.
-func (v recordView) CanDismiss() bool { return v.App != nil && v.App.Unsent() }
-
-// CanFollowUp reports that the record takes a follow-up.
-func (v recordView) CanFollowUp() bool { return v.App != nil && schedule.FollowUpStatus(v.App.Status) }
-
-// Seen is the Status the record shows, as Dismiss carries it back (moveForm.Seen).
-func (v recordView) Seen() string { return seenAt(v.ID, v.App.Status) }
-
-// FollowUpIsDue reports that the record's main date is a follow-up that is due.
-func (v recordView) FollowUpIsDue() bool { return v.Timing.Heading == followUpDue }
-
 // The values of the Move dialog's parts. The targets, the close reason and the sent files
 // each stand alone, for a dialog about several Applications too.
 
-// moveOption is one Status a move can go to. Href draws the dialog again for it.
+// moveOption is one Status a move can go to, and what it means. Href draws the dialog again
+// for it.
 type moveOption struct {
-	Status, Href, Label string
+	Status, Href, Means string
 	Checked             bool
 }
 
@@ -84,21 +82,21 @@ type moveTargets struct {
 	OtherOpen     bool
 }
 
-func stageTarget(status string) string {
-	if status == store.StatusDraft {
-		return status
-	}
-	if store.ClosedStatus(status) {
-		return "Closed · " + status
-	}
-	return tracker.Stage(store.Application{Status: status})
+var statusMeans = map[string]string{
+	store.StatusLead: "Worth a look; not decided", store.StatusShortlisted: "You mean to apply", store.StatusDraft: "Preparing documents",
+	store.StatusApplied: "You sent it", store.StatusInterviewing: "They asked to talk", store.StatusOffer: "They made an offer",
+	store.StatusAccepted: "You said yes", store.StatusRejected: "They said no, or never replied", store.StatusWithdrawn: "You pulled out",
+	store.StatusDismissed: "Not pursuing; kept and restorable",
 }
+
+// replyMeans are the two answers to an offer.
+var replyMeans = map[string]string{store.StatusAccepted: "You said yes", store.StatusWithdrawn: "You said no"}
 
 // targetsOf marks chosen among likely and other; href is the dialog's own address.
 func targetsOf(likely, other []string, chosen, href string) moveTargets {
 	mark := func(statuses []string) (out []moveOption) {
 		for _, s := range statuses {
-			out = append(out, moveOption{Status: s, Label: stageTarget(s), Href: href, Checked: s == chosen})
+			out = append(out, moveOption{Status: s, Means: statusMeans[s], Href: href, Checked: s == chosen})
 		}
 		return out
 	}
@@ -182,6 +180,9 @@ func seenStep(n *store.NextStep) string { return n.At + " " + n.What }
 // moveForm is the Move dialog of one Application.
 type moveForm struct {
 	Title, App, Current, Target string
+	// Mode is how the dialog was opened (fieldOpened). Back is the Status it would return to had
+	// this one been recorded by mistake, or "".
+	Mode, Back string
 	// Seen is the Status the dialog shows, carried back as the bulk dialog carries its
 	// picks', so a move of one that changed since is refused. ReasonSeen is the close
 	// reason it opened with, so one changed since is not written over.
@@ -191,6 +192,9 @@ type moveForm struct {
 	ApplicationID    *field
 	Reason           *closeReasonInput
 	Appointment      *appointmentInput
+	// More is what the new Status wants to know, all of it optional, under MoreHead.
+	MoreHead string
+	More     []recordField
 	// Carried is what was typed for another target, kept until that one is chosen again.
 	Carried []hiddenField
 	Typed   bool // carried text that closing asks about
@@ -231,12 +235,31 @@ func (a *app) moveFormFor(now store.Application, values url.Values, refusal stri
 	company := name(id, now)
 	likely, other := offered(now)
 	all := slices.Concat(likely, other)
-	target := values.Get(fieldTo)
-	if !slices.Contains(all, target) && len(all) > 0 {
-		target = all[0]
+	mode, target := values.Get(fieldOpened), values.Get(fieldTo)
+	if mode == modeReply && now.Status == store.StatusOffer {
+		likely, other = []string{store.StatusAccepted, store.StatusWithdrawn}, nil
 	}
-	f := moveForm{Title: "Move " + company, App: id, Current: now.Status, Target: target, Seen: seenAt(id, now.Status),
-		Targets: targetsOf(likely, other, target, a.path("/move")), Actions: dialogActions{Commit: "Move to " + target, Error: refusal}}
+	if !slices.Contains(all, target) {
+		target = "" // nothing is chosen for the Owner
+	}
+	f := moveForm{Title: "Change the Status of " + company, App: id, Current: now.Status, Target: target, Mode: mode, Seen: seenAt(id, now.Status),
+		Targets: targetsOf(likely, other, target, a.path(movePath)), Actions: dialogActions{Commit: wordSave, Error: refusal}}
+	if target != "" {
+		f.Actions.Commit = "Move to " + target
+	}
+	switch {
+	case mode == modeReply:
+		f.Title, f.Actions.Commit = "Your reply to "+company, wordSave
+		for i := range f.Targets.Likely {
+			f.Targets.Likely[i].Means = replyMeans[f.Targets.Likely[i].Status]
+		}
+	case mode == modeOnly && target == store.StatusRejected:
+		f.Title, f.Actions.Commit = company+" said no", wordSave
+	case target == "":
+		if back, ok := tracker.CorrectTo(now); ok {
+			f.Back = back
+		}
+	}
 	if f.ReasonSeen = values.Get(fieldReasonSeen); !values.Has(fieldReasonSeen) && store.ClosedStatus(now.Status) {
 		f.ReasonSeen = now.CloseReason
 	}
@@ -244,10 +267,13 @@ func (a *app) moveFormFor(now store.Application, values url.Values, refusal stri
 		f.Focus = focusTarget
 	}
 	if target == store.StatusApplied {
-		f.Actions.Commit = "Mark as applied"
+		f.Actions.Commit = wordApplied
+		if mode == modeOnly {
+			f.Title = "Record " + company + " as applied"
+		}
 		plan := sentPlanOf(now)
 		f.Sent = &plan
-		f.ApplicationID = &field{ID: "move-application-id", Name: fieldApplicationID, Label: "Employer’s application ID · optional",
+		f.ApplicationID = &field{ID: "move-application-id", Name: fieldApplicationID, Optional: true, Label: "Employer’s application ID",
 			Value: values.Get(fieldApplicationID)}
 	}
 	if store.ClosedStatus(target) {
@@ -257,10 +283,21 @@ func (a *app) moveFormFor(now store.Application, values url.Values, refusal stri
 		}
 		f.Reason = closeReasonOf(reason)
 	}
-	for _, typed := range []struct {
+	f.MoreHead, f.More = a.moreFor(now, target)
+	shown := make(map[string]bool, len(f.More))
+	for i := range f.More {
+		x := &f.More[i]
+		x.Value, shown[x.Name] = values.Get(x.Name), true
+	}
+	type typed struct {
 		name  string
 		shown bool
-	}{{fieldApplicationID, f.ApplicationID != nil}, {fieldCloseReason, f.Reason != nil}} {
+	}
+	fields := []typed{{fieldApplicationID, f.ApplicationID != nil}, {fieldCloseReason, f.Reason != nil}}
+	for _, n := range moreNames {
+		fields = append(fields, typed{n, shown[n]})
+	}
+	for _, typed := range fields {
 		value := values.Get(typed.name)
 		f.Typed = f.Typed || value != ""
 		if value != "" && !typed.shown {
@@ -285,6 +322,184 @@ func (a *app) moveFormFor(now store.Application, values url.Values, refusal stri
 		f.Appointment = in
 	}
 	return f
+}
+
+// moreNames are the fields moreFor can ask.
+var moreNames = []string{fieldDay, fieldClock, fieldTitle, fieldPlace, fieldReplyDay, fieldSentOn, string(tracker.KeyOfferPay), fieldNote}
+
+// moreFor is what the new Status wants to know, asked in the same place.
+func (a *app) moreFor(now store.Application, to string) (head string, fields []recordField) {
+	if !a.keepsEvents(now) {
+		return "", nil
+	}
+	switch to {
+	case store.StatusApplied:
+		if schedule.AppliedDate(now) != nil {
+			return "", nil // the day it was first sent is known
+		}
+		return "", []recordField{hinted(optional(dayField("move-sent-on", fieldSentOn, "Sent on", "")), "Leave it empty if you sent it today.")}
+	case store.StatusInterviewing:
+		if schedule.NextStepBooked(now, a.clock()) {
+			return "", nil // the appointment is asked about instead
+		}
+		when := dayField("move-talk-day", fieldDay, "Day", "")
+		when.Clash = a.dialogHref(clashPath, a.id(now.Folder))
+		clock := timeField("move-talk-time", fieldClock, "Time", "")
+		clock.Optional = false
+		what := paired(textField("move-talk-what", fieldTitle, "What it is", ""))
+		what.Placeholder = "Phone screen"
+		return "When do you talk?", []recordField{when, clock, what, paired(textField("move-talk-place", fieldPlace, "Place or link", ""))}
+	case store.StatusOffer:
+		pay := paired(textField("move-offer-pay", string(tracker.KeyOfferPay), "Offered pay, a year", ""))
+		pay.Placeholder = "172,000"
+		return "The offer", []recordField{hinted(dayField("move-reply-day", fieldReplyDay, "Reply by", ""), "Leave it empty if they gave no date."), pay}
+	}
+	if store.ClosedStatus(to) {
+		return "", []recordField{optional(boxField("move-note", fieldNote, "A note for later", ""))}
+	}
+	return "", nil
+}
+
+// moveExtra is what the Owner told the dialog beside the Status: each part is saved after the
+// move, and taken back with it.
+type moveExtra struct {
+	event *store.EventDetails
+	pay   string
+	note  string
+	// sentOn is the earlier day it was sent, saved with the move itself.
+	sentOn string
+	// step books what was told, in place of anything booked before.
+	step *tracker.NextStepChange
+	// was is the appointment booked before the move and now what the Owner chose for it, nil
+	// when it is cleared.
+	was, now *store.NextStep
+}
+
+// readMore reads moreFor's fields. why is set, with the field it is about, for one that cannot
+// be read.
+func (a *app) readMore(r *http.Request, now store.Application, to string) (x moveExtra, why, about string) {
+	value := func(name string) string { return strings.TrimSpace(r.PostForm.Get(name)) }
+	_, asked := a.moreFor(now, to)
+	if len(asked) == 0 {
+		return x, "", ""
+	}
+	switch to {
+	case store.StatusApplied:
+		if value(fieldSentOn) == "" {
+			return x, "", ""
+		}
+		today := store.Today(a.clock()).Format(time.DateOnly)
+		at, ok := a.readWhen(value(fieldSentOn), "")
+		switch {
+		case !ok || len(at) != len(time.DateOnly):
+			return x, notADate, fieldSentOn
+		case at > today:
+			return x, "That day has not come yet.", fieldSentOn
+		case at < today:
+			x.sentOn = at
+		}
+	case store.StatusInterviewing:
+		if value(fieldDay) == "" {
+			if value(fieldClock)+value(fieldTitle)+value(fieldPlace) != "" {
+				return x, "Say which day.", fieldDay
+			}
+			return x, "", ""
+		}
+		at, ok := a.readWhen(value(fieldDay), value(fieldClock))
+		if !ok {
+			return x, notADate, fieldDay
+		}
+		x.event = &store.EventDetails{Kind: eventInterview, Title: cmp.Or(value(fieldTitle), labelInterview), At: at, Place: value(fieldPlace)}
+		x.step = &tracker.NextStepChange{To: &store.NextStep{At: at, What: x.event.Title}}
+	case store.StatusOffer:
+		if value(fieldReplyDay) != "" {
+			at, ok := a.readWhen(value(fieldReplyDay), "")
+			if !ok {
+				return x, notADate, fieldReplyDay
+			}
+			x.step = &tracker.NextStepChange{To: &store.NextStep{At: at, What: replyStep}}
+		}
+		x.pay = strings.NewReplacer(",", "", "$", "", " ", "").Replace(value(string(tracker.KeyOfferPay)))
+		if n, err := strconv.ParseFloat(x.pay, 64); x.pay != "" && (err != nil || n <= 0) {
+			return x, "Pay is a number, such as 172,000.", string(tracker.KeyOfferPay)
+		}
+	default:
+		x.note = value(fieldNote)
+	}
+	return x, "", ""
+}
+
+// saveMore saves what readMore read, for an Application that has just moved.
+func (a *app) saveMore(r *http.Request, id string, x moveExtra) (undoFunc, error) {
+	now, problem := a.current(id)
+	if problem != "" {
+		return nil, errors.New(problem)
+	}
+	var backs []undoFunc
+	var errs []error
+	add := func(back undoFunc, err error) { backs, errs = append(backs, back), append(errs, err) }
+	if x.was != nil {
+		add(a.keepAppointment(r, now, x.was, x.now))
+	}
+	if x.event != nil {
+		add(a.saveEventAs(r, now, recordEvent{}, *x.event, nil))
+	}
+	if x.pay != "" {
+		add(a.saveMeta(r, now, one(tracker.KeyOfferPay, x.pay)))
+	}
+	if x.note != "" {
+		notes, err := a.workspace.ReadNotes(now.Folder)
+		if err != nil {
+			add(nil, err)
+		} else {
+			before, wrote, err := a.workspace.AddNote(now.Folder, a.clock().Format(fullDate), x.note, notes.Revision())
+			var back undoFunc
+			if err == nil || store.Made(err) {
+				back = a.notesBack(now.Folder, before, wrote)
+			}
+			add(back, err)
+		}
+	}
+	return backwards(backs...), errors.Join(errs...)
+}
+
+// keepsEvents reports that now's dates can be kept as events.
+func (a *app) keepsEvents(now store.Application) bool {
+	return a.workspace.Imported() && !a.workspace.ArchivedApplication(now.Folder)
+}
+
+// keepAppointment does to the event that holds the appointment was what the move did to the
+// next step. An offer's next step is its answer, so an appointment still to come gets an event.
+func (a *app) keepAppointment(r *http.Request, now store.Application, was, to *store.NextStep) (undoFunc, error) {
+	events, err := a.workspace.ApplicationEvents(a.id(now.Folder))
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(events, func(e store.ApplicationEvent) bool { return e.Outcome == "" && mirrors(was, cmp.Or(e.At, e.Deadline)) })
+	if i < 0 {
+		if now.Status != store.StatusOffer || to == nil {
+			return nil, nil
+		}
+		return a.saveEventAs(r, now, recordEvent{}, store.EventDetails{Kind: eventInterview, Title: cmp.Or(to.What, labelInterview), At: to.At}, nil)
+	}
+	e := recordEvent{ApplicationEvent: events[i]}
+	details := e.EventDetails
+	switch {
+	case to == nil && store.ClosedStatus(now.Status):
+		return nil, nil // the record says it is not happening
+	case to == nil:
+		details.Outcome = "Cancelled"
+	case to.At == was.At && to.What == was.What:
+		return nil, nil
+	default:
+		details.Title = cmp.Or(to.What, details.Title)
+		if details.At != "" {
+			details.At = to.At
+		} else {
+			details.Deadline = to.At
+		}
+	}
+	return a.saveEventAs(r, now, e, details, nil)
 }
 
 // current reads the Application an id names, as it is on disk now. problem says why it
@@ -425,14 +640,31 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 		if focus == fieldNewAt && f.Appointment != nil {
 			f.Appointment.At.Error = why
 		}
+		for i := range f.More {
+			if f.More[i].Name == focus {
+				f.More[i].Error, f.Actions.Error = why, ""
+			}
+		}
 		f.Focus = focus
 		draw(w, t, "move-dialog", f)
+	}
+	if to == "" {
+		refuse("Choose a Status first.", focusTarget)
+		return
 	}
 	if likely, other := offered(now); !slices.Contains(likely, to) && !slices.Contains(other, to) {
 		refuse(company+" can’t move to that Status. Only Leads and Drafts can be dismissed.", focusTarget)
 		return
 	}
-	booking, why, newAt := a.bookingChoice(now, r)
+	more, why, about := a.readMore(r, now, to)
+	if why != "" {
+		refuse(why, about)
+		return
+	}
+	booking, newAt := more.step, false
+	if booking == nil || schedule.NextStepBooked(now, a.clock()) {
+		booking, why, newAt = a.bookingChoice(now, r)
+	}
 	if why != "" {
 		focus := focusPlan
 		if newAt {
@@ -441,9 +673,24 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 		refuse(why, focus)
 		return
 	}
+	cleared := booking != nil && booking.To == nil
+	moved := booking != nil && booking.To != nil && more.step == nil
+	if a.keepsEvents(now) && schedule.NextStepBooked(now, a.clock()) {
+		more.was, more.now = now.NextStep, now.NextStep
+		if booking != nil {
+			more.now = booking.To
+		}
+		if to == store.StatusOffer { // whose next step is the day it needs an answer
+			booking = &tracker.NextStepChange{}
+		}
+	}
+	if more.step != nil {
+		booking = more.step
+	}
 	options := tracker.MoveOptions{
 		Force:         r.PostFormValue(fieldForce) != "",
 		ApplicationID: strings.TrimSpace(r.PostFormValue(fieldApplicationID)),
+		SentOn:        more.sentOn,
 		NextStep:      booking,
 	}
 	if to != store.StatusApplied {
@@ -451,7 +698,7 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 	}
 
 	var result store.MoveResult
-	var err, reasonErr error
+	var err, reasonErr, moreErr error
 	undo := a.undoLog.changeOf(undoTarget{moved: id}, func() (string, undoFunc) {
 		result, err = a.session.Move(shown, to, options)
 		if !result.Wrote {
@@ -469,7 +716,13 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 				_, reasonErr = a.session.SetCloseReason([]store.Application{now}, reason)
 			}
 		}
-		return company + " · Moved to " + to, a.sessionUndo(company)
+		moveBack := a.sessionUndo(company)
+		if more.event == nil && more.pay == "" && more.note == "" && more.was == nil {
+			return company + " · Moved to " + to, moveBack
+		}
+		var back undoFunc
+		back, moreErr = a.saveMore(r, id, more)
+		return company + " · Moved to " + to, backwards(moveBack, back)
 	})
 
 	var changed *tracker.ChangedError
@@ -493,7 +746,11 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 		return
 	}
 
-	message := company + " · Moved to " + to
+	message, said := company+" · Moved to "+to, ""
+	if more.sentOn != "" {
+		message += " · sent " + a.dayWords(more.sentOn)
+		said = "Applied " + a.dayWords(more.sentOn) + "."
+	}
 	if result.KeptSent {
 		message += " (earlier sent copy kept, as it has the same files)"
 	}
@@ -503,16 +760,60 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 	switch {
 	case err != nil && !store.Made(err):
 		message += " · the appointment was not changed: " + a.problem(err)
-	case booking != nil && booking.To == nil:
+	case more.step != nil && to == store.StatusOffer:
+		message += " · reply by " + a.dayWords(more.step.To.At)
+	case more.step != nil:
+		message += " · " + a.dayWords(more.step.To.At)
+	case cleared:
 		message += " · appointment cleared"
-	case booking != nil:
+	case moved:
 		message += " · appointment moved"
 	}
 	if reasonErr != nil && !store.Made(reasonErr) {
 		message += " · close reason not saved: " + a.problem(reasonErr)
 	}
-	message += cmp.Or(a.warning(reasonErr), a.warning(err))
-	a.answerChange(w, t, before, feedback{Message: message, Undo: undo, moved: id})
+	if moreErr != nil && !store.Made(moreErr) {
+		message += " · not all you typed was saved: " + a.problem(moreErr)
+	}
+	message += cmp.Or(a.warning(reasonErr), a.warning(err), a.warning(moreErr))
+	a.answerChange(w, t, before, feedback{Message: message, Undo: undo, moved: id, said: said})
+}
+
+const correctPath = "/move/correct"
+
+// correct is POST /move/correct: the Status was recorded by mistake, so it goes back to the one
+// before. The history keeps both.
+func (a *app) correct(w http.ResponseWriter, r *http.Request, t *template.Template) {
+	before := a.viewing(r)
+	now, problem := a.current(r.PostFormValue(fieldApp))
+	if problem != "" {
+		a.answerChange(w, t, before, feedback{Message: problem})
+		return
+	}
+	id := a.id(now.Folder)
+	company := name(id, now)
+	shown, seen := shownAt(now, id, seenStatuses(r.PostFormValue(fieldSeen)))
+	switch {
+	case !seen:
+		a.answerChange(w, t, before, feedback{Message: unseen})
+		return
+	case shown.Status != now.Status:
+		a.answerChange(w, t, before, feedback{Message: changedElsewhere("Not put back", now.Status, company)})
+		return
+	}
+	var to string
+	var err error
+	undo := a.undoLog.changeOf(undoTarget{moved: id}, func() (string, undoFunc) {
+		if to, err = a.session.Correct(shown); to == "" {
+			return "", nil
+		}
+		return company + " · Put back to " + to, a.sessionUndo(company)
+	})
+	if to == "" {
+		a.answerChange(w, t, before, feedback{Message: company + " · Not put back · " + a.problem(cmp.Or(err, tracker.ErrNothingToCorrect))})
+		return
+	}
+	a.answerChange(w, t, before, feedback{Message: company + " is back at " + to + ". The history shows both steps." + a.warning(err), Undo: undo, moved: id})
 }
 
 // changedElsewhere is the answer to a change refused because another program changed the
@@ -598,7 +899,7 @@ func (a *app) followedUp(w http.ResponseWriter, r *http.Request, t *template.Tem
 	id := r.PostFormValue(fieldApp)
 	now, problem := a.current(id)
 	if problem != "" {
-		a.answerChange(w, t, before, feedback{Message: problem, failedFollowUp: id})
+		a.answerChange(w, t, before, feedback{Message: problem})
 		return
 	}
 	company := name(a.id(now.Folder), now)
@@ -613,16 +914,16 @@ func (a *app) followedUp(w http.ResponseWriter, r *http.Request, t *template.Tem
 	})
 	switch {
 	case err != nil && !store.Made(err):
-		a.answerChange(w, t, before, feedback{failedFollowUp: id, Message: company + " · Follow-up not recorded · " + a.problem(err)})
+		a.answerChange(w, t, before, feedback{Message: company + " · Follow-up not recorded · " + a.problem(err)})
 	case !recorded:
 		a.answerChange(w, t, before, feedback{Message: company + " · A follow-up is already recorded today."})
 	default:
 		message := company + " · Follow-up recorded"
-		if before != nil && before.spec == todayList && !a.followUpsLeft(id) {
+		if before != nil && before.today && !a.followUpsLeft(id) {
 			message += " · All follow-ups recorded"
 		}
 		message += a.warning(err)
-		a.answerChange(w, t, before, feedback{Message: message, Undo: undo})
+		a.answerChange(w, t, before, feedback{Message: message, Undo: undo, changed: id})
 	}
 }
 
@@ -634,7 +935,7 @@ func (a *app) followUpsLeft(changedID string) bool {
 		return true // nothing is claimed about what could not be read
 	}
 	env, _ := a.env()
-	return slices.ContainsFunc(tracker.TodayFor(apps, env).Due, func(i tracker.TodayItem) bool { return i.Kind == tracker.TodayFollowUp })
+	return len(tracker.TodayFor(apps, nil, env).FollowUps) > 0
 }
 
 // sessionUndo takes back the Session's last change, which is the one just made about who.
@@ -672,8 +973,10 @@ func (a *app) sessionUndo(who string) undoFunc {
 	}
 }
 
-// viewed is the list the Owner was on when they made a change, and the rows it showed.
+// viewed is the page the Owner was on when they made a change: Today, an Application's own, or a
+// list and the rows it showed.
 type viewed struct {
+	today bool
 	spec  *listSpec
 	state listState
 	rows  []string // Application ids, in the order shown
@@ -686,6 +989,9 @@ func (a *app) viewing(r *http.Request) *viewed {
 	if err != nil {
 		return nil
 	}
+	if u.Path == a.path(todayScreen.Path) {
+		return &viewed{today: true}
+	}
 	i := slices.IndexFunc(listSpecs, func(s *listSpec) bool { return a.path(s.screen.Path) == u.Path })
 	if i < 0 {
 		return nil
@@ -696,54 +1002,28 @@ func (a *app) viewing(r *http.Request) *viewed {
 	}
 	v := &viewed{spec: listSpecs[i], state: listSpecs[i].readState(u.Query())}
 	env, ws := a.env()
-	data := a.buildList(v.spec, v.state, apps, env, ws, listParts{Queue: true}, false)
-	v.rows = rowIDs(data)
-	v.state.app, v.state.auto = data.Record, data.Head.Auto
+	if v.state.app == "" {
+		v.rows = a.buildList(v.spec, v.state, apps, env, ws).ids
+	}
 	return v
-}
-
-func rowIDs(data listPageData) (ids []string) {
-	for _, row := range slices.Concat(data.Rows, data.Expired) {
-		ids = append(ids, row.App)
-	}
-	if data.ClosedOpen {
-		for _, row := range data.Closed {
-			ids = append(ids, row.App)
-		}
-	}
-	return ids
-}
-
-// neighbour is the row to choose when chosen has left the list: the first after it in the
-// old order that is still there, else the nearest before it, else "".
-func neighbour(was, is []string, chosen string) string {
-	at := slices.Index(was, chosen)
-	if at < 0 {
-		return ""
-	}
-	for _, id := range was[at+1:] {
-		if slices.Contains(is, id) {
-			return id
-		}
-	}
-	for i := at - 1; i >= 0; i-- {
-		if slices.Contains(is, was[i]) {
-			return was[i]
-		}
-	}
-	return ""
 }
 
 // moveAnswer is a POST's reply: the list as it is now, out of band, and the message.
 type moveAnswer struct {
 	Page     *page
+	Today    *page // the same, for a change made on Today
 	Feedback feedback
 }
 
-// answerChange writes a POST's reply: the list the Owner was on with its filters, the next
-// sensible row chosen when theirs has left it, and the message. The reply's own target is
-// left empty, which closes the dialog.
+// answerChange writes a POST's reply: the page the Owner was on, redrawn, and the message. An
+// Application stays open when a change takes it out of its list. The reply's own target is left
+// empty, which closes the dialog.
 func (a *app) answerChange(w http.ResponseWriter, t *template.Template, before *viewed, fb feedback) {
+	draw(w, t, "move-answer", a.redrawn(before, fb))
+}
+
+// redrawn is the page the Owner was on as it is after a change, and the message.
+func (a *app) redrawn(before *viewed, fb feedback) moveAnswer {
 	a.dropSnapshot(fb.moved)
 	// The watcher tells every page of a write. Telling them here too would have this page
 	// ask for its old address while this reply is still on its way.
@@ -751,29 +1031,69 @@ func (a *app) answerChange(w http.ResponseWriter, t *template.Template, before *
 		a.hub.broadcast(fullRefresh)
 	}
 	answer := moveAnswer{Feedback: fb}
-	if before != nil {
-		apps, err := a.applications(false)
-		if err == nil {
-			env, ws := a.env()
-			state := before.state
-			data := a.buildList(before.spec, state, apps, env, ws, wholeList, false)
-			if ids := rowIDs(data); state.app != "" && !slices.Contains(ids, state.app) {
-				if next := neighbour(before.rows, ids, state.app); next != "" {
-					state.app, state.auto = next, false
-					data = a.buildList(before.spec, state, apps, env, ws, wholeList, false)
-				}
-			}
-			if fb.failedFollowUp != "" && data.Record == fb.failedFollowUp && data.Pane.CanFollowUp() {
-				data.Pane.FollowUpError = fb.Message
-				answer.Feedback.Message = ""
-			}
-			answer.Page = &page{Screen: before.spec.screen, Data: data, OOB: true}
-			if id := fb.moved; id != "" && slices.Contains(before.rows, id) {
-				answer.Feedback.Where = a.listedElsewhere(id, rowIDs(data))
-			}
+	if before == nil {
+		return answer
+	}
+	done := finishedRow{moved: fb.moved != "", said: fb.said}
+	about := cmp.Or(fb.changed, fb.moved)
+	kept := about != "" && fb.Undo != nil // its row says what happened, with its own Undo
+	if kept {
+		done.seq = fb.Undo.seq
+	}
+	if before.today {
+		if kept {
+			a.visit.finish(about, done)
+		}
+		if today, err := a.todayPage(false, true); err == nil {
+			answer.Today = &page{Screen: todayScreen, Data: today, OOB: true}
+			answer.Feedback.Quiet = fb.Undo != nil
+		}
+		return answer
+	}
+	if kept = kept && before.spec == waitingList && slices.Contains(before.rows, about); kept {
+		a.held.finish(about, done, before.rows)
+	}
+	apps, err := a.applications(false)
+	if err != nil {
+		return answer
+	}
+	env, ws := a.env()
+	if before.spec == leadsList && fb.moved != "" {
+		before.state.nextLead(before.rows, fb.moved)
+	}
+	data := a.buildList(before.spec, before.state, apps, env, ws)
+	if len(data.ids) == 0 && before.spec == leadsList && before.state.asks[tracker.AskFit] == tracker.AnswerWeak {
+		delete(before.state.asks, tracker.AskFit) // the last of those with low Fit or Interest went
+		data = a.buildList(before.spec, before.state, apps, env, ws)
+	}
+	a.held.seen()
+	answer.Page = &page{Screen: before.spec.screen, Data: data, OOB: true}
+	switch {
+	case kept:
+		answer.Feedback.Quiet = true
+	case fb.moved != "" && slices.Contains(before.rows, fb.moved):
+		// A Lead dismissed is now in Dismissed, which the message says already.
+		if where := a.listedElsewhere(fb.moved, data.ids); where == nil || where.Label != wordDismissed {
+			answer.Feedback.Where = where
 		}
 	}
-	draw(w, t, "move-answer", answer)
+	return answer
+}
+
+// nextLead goes on from a Lead just decided to the one after it, or the one before it at the end of
+// the list. A summary that was open opens there.
+func (st *listState) nextLead(rows []string, decided string) {
+	at := slices.Index(rows, decided)
+	if at < 0 || len(rows) < 2 {
+		return
+	}
+	if at++; at == len(rows) {
+		at -= 2
+	}
+	st.latest = rows[at]
+	if st.open == decided {
+		st.open = st.latest
+	}
 }
 
 // listedElsewhere is where the Application id is listed now, when rows, the list the Owner
@@ -797,7 +1117,7 @@ func (a *app) undoneTo(r *http.Request, id string) *link {
 		return nil
 	}
 	view := a.viewing(r)
-	if view == nil {
+	if view == nil || view.today || view.state.app != "" {
 		return nil
 	}
 	return a.listedElsewhere(id, view.rows)

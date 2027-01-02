@@ -1,8 +1,4 @@
-/* The Move dialog and the record's Status buttons (templates/application/move-dialog.html). */
 
-.lede-actions .row-action {
-  margin: 0;
-}
 
 .move-form > p,
 .move-block {
@@ -32,7 +28,7 @@
   justify-content: space-between;
   gap: .75rem;
   padding: .4rem 0;
-  border-bottom: var(--rule) solid var(--line);
+  border-bottom: 1px solid var(--rule);
 }
 
 .move-files dt {
@@ -62,4 +58,20 @@
 
 .move-when {
   font-weight: 600;
+}
+
+.move-targets .option > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s-3);
+}
+
+.move-targets .option strong {
+  font-weight: 600;
+}
+
+.mistake {
+  margin-top: var(--s-4);
+  color: var(--ink-2);
 }

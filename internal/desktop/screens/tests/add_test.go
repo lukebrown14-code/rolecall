@@ -146,9 +146,9 @@ func TestAddDialogRendersInternalAppsFields(t *testing.T) {
 	r, cookie, _ := addServer(t, addWS)
 	_, page := addDialog(t, r, cookie)
 	for _, want := range []string{
-		`name="url"`, `name="title"`, `name="company"`, `name="track"`, `name="closes"`, `name="fit"`,
-		`<label for="add-url">URL</label>`, `<label for="add-title">Title</label>`, `<label for="add-company">Company</label>`,
-		"<legend>Role</legend>", "Fetch the ad", "Add Lead", `name="jd"`,
+		`name="line"`, `name="title"`, `name="company"`, `name="track"`, `name="closes"`, `name="fit"`,
+		`<label for="add-line">In one line, or a link to the ad`, `<label for="add-title">Title</label>`, `<label for="add-company">Company</label>`,
+		`>High</option>`, `>Medium</option>`, `>Low</option>`, "Fetch the ad", "Add Lead", `name="jd"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the dialog lacks %q", want)
@@ -156,18 +156,13 @@ func TestAddDialogRendersInternalAppsFields(t *testing.T) {
 	}
 }
 
-func TestQueueAddButtonOpensTheDialog(t *testing.T) {
+func TestAddOpensFromEveryPage(t *testing.T) {
 	t.Parallel()
 	r, cookie, _ := addServer(t, addWS)
-	for _, screen := range []string{"/today", "/leads", "/drafts", "/pipeline", "/search"} {
+	for _, screen := range []string{"/today", "/leads", "/applications", "/applications", "/search", "/profile", "/settings", "/stats", "/help"} {
 		page := body(t, r.send(http.MethodGet, screen, func(q *http.Request) { q.AddCookie(cookie) }))
-		if !strings.Contains(page, `hx-get="`+r.base+`/leads/add"`) || !strings.Contains(page, "queue-add") {
-			t.Errorf("%s has no Add button beside the filter", screen)
-		}
-		// The list form carries hx-select and hx-swap; the button must not inherit them,
-		// or the dialog's form is selected away and the swap target disappears.
-		if !strings.Contains(page, `hx-disinherit="*"`) {
-			t.Errorf("%s: the Add button inherits the filter form's htmx attributes", screen)
+		if !strings.Contains(between(t, page, "<header", "</header>"), `class="spine-add" hx-get="`+r.base+`/leads/add" hx-target="#dialog-body"`) {
+			t.Errorf("%s has no Add a Lead in the spine", screen)
 		}
 	}
 }
@@ -466,7 +461,7 @@ func TestAddPostNeedsThePagesToken(t *testing.T) {
 	}
 }
 
-func TestAddSelectsTheNewLeadOnLeads(t *testing.T) {
+func TestAddShowsTheNewLeadOnLeads(t *testing.T) {
 	t.Parallel()
 	r, cookie, root := addServer(t, addWS)
 	token := addToken(t, r, cookie)
@@ -479,8 +474,8 @@ func TestAddSelectsTheNewLeadOnLeads(t *testing.T) {
 		t.Fatalf("no Lead was created")
 	}
 	id := "SWE/lumen-ferry-cloud-engineer-2026-12-14"
-	if !strings.Contains(page, `data-rolecall-app="`+id+`"`) || !strings.Contains(page, "hx-swap-oob") {
-		t.Errorf("the Leads screen was not told to select %s: %q", id, page)
+	if !strings.Contains(page, `id="row-`+id+`"`) || !strings.Contains(page, "hx-swap-oob") {
+		t.Errorf("the Leads screen was not sent %s: %q", id, page)
 	}
 }
 
@@ -512,15 +507,15 @@ func inputTag(page, id string) string {
 	return m
 }
 
-func TestAddDialogIsTitledAndOpensOnTheURL(t *testing.T) {
+func TestAddDialogIsTitledAndOpensOnTheLine(t *testing.T) {
 	t.Parallel()
 	r, cookie, _ := addServer(t, addWS)
 	_, page := addDialog(t, r, cookie)
 	if !strings.Contains(page, `<h2 id="dialog-title">Add a Lead</h2>`) {
 		t.Errorf("the dialog is not titled \"Add a Lead\"")
 	}
-	if !strings.Contains(inputTag(page, "add-url"), "autofocus") {
-		t.Errorf("the dialog does not open on the URL: %s", inputTag(page, "add-url"))
+	if !strings.Contains(inputTag(page, "add-line"), "autofocus") {
+		t.Errorf("the dialog does not open on the line: %s", inputTag(page, "add-line"))
 	}
 	for _, id := range []string{"add-title", "add-company", "add-track", "add-closes", "add-jd"} {
 		if strings.Contains(inputTag(page, id), "autofocus") {
@@ -539,14 +534,14 @@ func TestAddFocusGoesToTheRefusalOrTheDuplicateBox(t *testing.T) {
 	form.Set("nonce", nonce)
 	form.Set("title", "")
 	page := body(t, addPost(r, cookie, token, "/leads/add", form))
-	if strings.Contains(inputTag(page, "add-url"), "autofocus") || !strings.Contains(inputTag(page, "add-title"), "autofocus") {
-		t.Errorf("a refused Title does not take the focus from the URL")
+	if strings.Contains(inputTag(page, "add-line"), "autofocus") || !strings.Contains(inputTag(page, "add-title"), "autofocus") {
+		t.Errorf("a refused Title does not take the focus from the line")
 	}
 
 	form = validAdd()
 	form.Set("nonce", nonce)
 	page = body(t, addPost(r, cookie, token, "/leads/add", form))
-	if strings.Contains(inputTag(page, "add-url"), "autofocus") || !strings.Contains(page, `name="override" value="1" autofocus`) {
+	if strings.Contains(inputTag(page, "add-line"), "autofocus") || !strings.Contains(page, `name="override" value="1" autofocus`) {
 		t.Errorf("the duplicate warning does not take the focus to its box: %q", page)
 	}
 }
@@ -718,8 +713,8 @@ func TestAddFromAnyScreenLinksToTheNewLead(t *testing.T) {
 		from     string
 		wantLink bool
 	}{
-		{"/today", true}, {"/drafts", true}, {"/pipeline?view=applied", true}, {"/search?q=x", true}, {"/stats", true}, {"", true},
-		{"/leads", false}, {"/leads?track=SWE", false},
+		{"/today", true}, {"/preparing", true}, {"/applications?view=applied", true}, {"/search?q=x", true}, {"/stats", true}, {"", true},
+		{"/leads", false}, {"/leads?track=SWE", false}, // Leads opens the new one where it stands
 	}
 	for _, tc := range cases {
 		t.Run(tc.from, func(t *testing.T) {
@@ -739,6 +734,8 @@ func TestAddFromAnyScreenLinksToTheNewLead(t *testing.T) {
 			href := `href="` + r.base + `/leads?app=SWE%2Flumen-ferry-cloud-engineer-2026-12-14"`
 			if tc.wantLink {
 				says(t, message, "data-saved-lead", "data-dismiss-lead")
+			} else {
+				says(t, page, `" hx-swap-oob="true">`, `id="about-row-SWE/lumen-ferry-cloud-engineer-2026-12-14"`)
 			}
 			if got := strings.Contains(message, href); got != tc.wantLink {
 				t.Errorf("message links to the Lead on Leads = %v, want %v: %q", got, tc.wantLink, message)
@@ -757,7 +754,7 @@ func TestAddFromAnotherScreenLinkOpensTheLeadOnLeads(t *testing.T) {
 	nonce, _ := addDialog(t, r, cookie)
 	form := validAdd()
 	form.Set("nonce", nonce)
-	form.Set("from", "/drafts")
+	form.Set("from", "/preparing")
 	page := body(t, addPost(r, cookie, token, "/leads/add", form))
 	m := regexp.MustCompile(`href="([^"]*/leads\?app=[^"]*)"`).FindStringSubmatch(page)
 	if m == nil {

@@ -32,9 +32,10 @@ type derivedConformance struct {
 		FollowedUp string `json:"followed_up"`
 		NextStep   string `json:"next_step"`
 		StatusLog  []struct {
-			Status string
-			At     string
-			Approx bool
+			Status   string
+			At       string
+			Approx   bool
+			Corrects string
 		} `json:"status_log"`
 		Want struct {
 			From     string
@@ -106,11 +107,14 @@ func TestFollowUpMatchesTheSharedConformanceFixture(t *testing.T) {
 		}
 		text += "status_log:\n"
 		for _, e := range v.StatusLog {
-			approx := ""
+			more := ""
 			if e.Approx {
-				approx = ", approx: true"
+				more = ", approx: true"
 			}
-			text += "  - {status: " + e.Status + ", at: " + e.At + approx + "}\n"
+			if e.Corrects != "" {
+				more += ", corrects: " + e.Corrects
+			}
+			text += "  - {status: " + e.Status + ", at: " + e.At + more + "}\n"
 		}
 		folder := filepath.Join(root, "jobs", "SWE", fmt.Sprintf("follow-up-%d", i))
 		if err := os.MkdirAll(folder, 0o700); err != nil {

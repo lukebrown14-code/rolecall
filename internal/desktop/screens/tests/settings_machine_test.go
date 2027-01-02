@@ -75,12 +75,12 @@ func TestSettingsAppearanceRowsAndRootClass(t *testing.T) {
 	t.Parallel()
 	s := startMachineSettings(t)
 	page := s.get("/settings?page=appearance")
-	for id, want := range map[string]string{"config-theme": "System", "config-text_size": "100%", "config-compact_rows": "Comfortable"} {
+	for id, want := range map[string]string{"config-theme": "Match the system", "config-text_size": "Standard"} {
 		if got := pressed(settingRow(t, page, id)); got != want {
 			t.Errorf("%s shows %q as chosen, want %q", id, got, want)
 		}
 	}
-	says(t, page, "Where this is saved", s.configPath)
+	says(t, page, "Kept on this computer.", s.configPath)
 	// The default theme draws no root class: the system setting decides.
 	if today := s.get("/today"); !strings.Contains(today, `<html lang="en">`) {
 		t.Errorf("the default page does not carry the bare root: %s", today)
@@ -90,8 +90,7 @@ func TestSettingsAppearanceRowsAndRootClass(t *testing.T) {
 	if got := res.Header().Get("HX-Trigger"); got != `{"rolecall:appearance":{"root":"dark"}}` {
 		t.Errorf("the theme write restyles the page with %q", got)
 	}
-	// Settings and the buttons under More both show it.
-	says(t, res.Body.String(), "Dark theme", `<div hx-swap-oob="outerHTML:#more-theme">`)
+	says(t, res.Body.String(), ">Appearance<small>Dark</small>")
 	if got := pressed(settingRow(t, res.Body.String(), "config-theme")); got != "Dark" {
 		t.Errorf("the theme shows %q as chosen", got)
 	}
@@ -102,41 +101,37 @@ func TestSettingsAppearanceRowsAndRootClass(t *testing.T) {
 		t.Errorf("the dark theme is not on the root: %s", today)
 	}
 	s.post("/settings/config", url.Values{"key": {"text_size"}, "value": {"120"}})
-	s.post("/settings/config", url.Values{"key": {"compact_rows"}, "value": {"true"}})
-	for _, screen := range []string{"/today", "/leads", "/drafts", "/pipeline", "/search"} {
+	for _, screen := range []string{"/today", "/leads", "/preparing", "/applications", "/search"} {
 		body := s.get(screen)
-		if !strings.Contains(body, `class="dark large dense"`) {
-			t.Errorf("%s does not carry the theme, size and density classes: %s", screen, body)
+		if !strings.Contains(body, `class="dark large"`) {
+			t.Errorf("%s does not carry the theme and size classes: %s", screen, body)
 		}
-		if !strings.Contains(body, "/static/screens/lists.css") {
-			t.Errorf("%s does not load the list stylesheet", screen)
+		sheet := "/static/screens/register.css"
+		switch screen {
+		case "/today":
+			sheet = "/static/screens/today.css"
+		case "/search":
+			sheet = "/static/screens/search.css"
+		}
+		if !strings.Contains(body, sheet) {
+			t.Errorf("%s does not load %s", screen, sheet)
 		}
 	}
 }
 
-// The theme can be changed under More from any screen, and undone, without leaving it.
-func TestThemeUnderMoreFromAnotherScreen(t *testing.T) {
+// Undoing a theme change from another screen restyles that page, without sending it Settings.
+func TestUndoingTheThemeFromAnotherScreen(t *testing.T) {
 	t.Parallel()
 	s := startMachineSettings(t)
-	menu := between(t, s.get("/today"), `<div id="more-theme"`, "</form>")
-	if got := pressed(menu); got != "System" {
-		t.Errorf("More shows %q as the theme", got)
-	}
 	req := s.request("/settings/config", url.Values{"key": {"theme"}, "value": {"light"}})
 	req.Header.Set("HX-Current-URL", "http://"+s.host+s.base+"/today")
 	out := s.do(req)
-	if got := pressed(between(t, out, `<div id="more-theme"`, "</form>")); got != "Light" {
-		t.Errorf("More shows %q after the change", got)
-	}
 	if strings.Contains(out, "settings-desk") {
 		t.Error("Today was sent the Settings page")
 	}
 	undone := s.answer(s.request("/undo?n="+undoSeq(t, out), nil))
 	if got := undone.Header().Get("HX-Trigger"); got != `{"rolecall:appearance":{"root":""}}` {
 		t.Errorf("the undo restyles the page with %q", got)
-	}
-	if got := pressed(between(t, undone.Body.String(), `<div id="more-theme"`, "</form>")); got != "System" {
-		t.Errorf("More shows %q after the undo", got)
 	}
 }
 
@@ -150,15 +145,6 @@ func TestSettingsConfigOvertakenByAHandEdit(t *testing.T) {
 	says(t, out, "This changed while you were editing", "It is now: 21")
 	if !strings.Contains(s.configText(), "follow_up_days = 21") {
 		t.Errorf("the hand edit was overwritten: %s", s.configText())
-	}
-}
-
-// Compact rows are a real rule, not only a class: the list rows draw with the compact
-// padding token when the root says dense.
-func TestSettingsDensityChangesListRows(t *testing.T) {
-	t.Parallel()
-	if css := read(t, "../static/screens/lists.css"); !strings.Contains(css, ".dense .queue-row") || !strings.Contains(css, "--row-compact") {
-		t.Errorf("lists.css has no compact-row rule:\n%s", css)
 	}
 }
 
@@ -229,7 +215,7 @@ func TestSettingsEditorWarnsOfTerminalEditors(t *testing.T) {
 		return startMachineSettingsWith(t, "editor = "+strconv.Quote(editor)+"\n", onPath).get("/settings?page=folders-and-editor")
 	}
 	windowed := page("code")
-	says(t, windowed, "Folders and editor<small>Editor: code</small>")
+	says(t, windowed, "Folders and editor<small>code</small>")
 	if row := settingRow(t, windowed, "config-editor"); strings.Contains(row, "setting-warning") {
 		t.Errorf("a windowed Editor carries a warning: %s", row)
 	}
@@ -291,7 +277,7 @@ func TestSettingsInvalidConfigValuesFallBack(t *testing.T) {
 	s := startMachineSettings(t)
 	s.setConfig("workspace = " + strconv.Quote(s.root) + "\ntheme = \"blue\"\ntext_size = 99\nfollow_up_days = 200\nnotes = \"keep me\"\n")
 	page := s.get("/settings?page=appearance")
-	if !strings.Contains(page, "System") || !strings.Contains(page, "100%") {
+	if !strings.Contains(page, "Match the system") || !strings.Contains(page, "Standard") {
 		t.Errorf("Appearance did not fall back to the defaults: %s", page)
 	}
 	if !strings.Contains(page, "is not system, light or dark") || !strings.Contains(page, "is not 100 or 120") {

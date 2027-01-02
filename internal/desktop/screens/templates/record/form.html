@@ -1,0 +1,47 @@
+{{- /* record-form (recordForm): every small dialog of a record. */ -}}
+{{define "record-form"}}
+<form class="record-form{{if .Wide}} wide{{end}}" hx-post="{{.Action}}" hx-target="#dialog-body" hx-disabled-elt="find .button-primary" hx-disinherit="hx-disabled-elt">
+{{- template "dialog-head" .Title}}
+{{- range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+{{- with .Note}}<p class="muted">{{.}}</p>{{end}}
+<div class="form-fields">
+{{- range .Fields}}{{template "record-field" .}}{{end}}
+</div>
+{{- with .Earlier}}
+<details class="fold small"><summary><h3>Before your edits</h3></summary><ol class="log">{{range .}}<li class="lines">{{.}}</li>{{end}}</ol></details>
+{{- end}}
+{{- if .Refused}}<span data-draft hidden></span>{{end}}
+{{- template "dialog-refusal" .Actions}}
+<div class="dialog-end">
+{{- with .Remove}}<button type="button" class="dialog-remove" hx-post="{{$.Action}}" hx-vals='{"remove":"1"}'>{{.}}</button>{{end}}
+<button type="submit" form="dialog-close">Cancel</button>
+<button type="submit" class="button-primary">{{.Actions.Commit}}</button>
+</div>
+</form>
+{{- end}}
+
+{{define "record-field"}}
+{{- if .Check}}
+<label class="pick"><input type="checkbox" id="{{.ID}}" name="{{.Name}}" value="1"{{if .Value}} checked{{end}}>{{.Label}}</label>
+{{- else}}
+<div class="field{{if .Pair}} half{{end}}">
+<label for="{{.ID}}">{{.Label}}{{if .Optional}} <span class="muted">optional</span>{{end}}</label>
+{{- if .Options}}
+<select id="{{.ID}}" name="{{.Name}}"{{template "record-field-marks" .}}>
+{{- range .Options}}<option value="{{.Value}}"{{if eq .Value $.Value}} selected{{end}}>{{.Label}}</option>{{end -}}
+</select>
+{{- else if .Rows}}
+<textarea id="{{.ID}}" name="{{.Name}}" rows="{{.Rows}}"{{template "record-field-marks" .}}>
+{{.Value}}</textarea>
+{{- else}}
+<input id="{{.ID}}" name="{{.Name}}" type="{{or .Kind "text"}}" value="{{.Value}}" placeholder="{{.Placeholder}}" autocomplete="off"{{template "record-field-marks" .}}
+{{- if .Clash}} hx-get="{{.Clash}}" hx-trigger="change" hx-target="#{{.ID}}-clash" hx-swap="innerHTML"{{end}}>
+{{- end}}
+{{- if .Error}}<span class="error-text" id="{{.ID}}-error">{{.Error}}</span>
+{{- else if .Hint}}<small class="field-hint" id="{{.ID}}-hint">{{.Hint}}</small>{{end}}
+{{- if .Clash}}<small class="clash" id="{{.ID}}-clash" role="status"></small>{{end}}
+</div>
+{{- end}}
+{{- end}}
+
+{{define "record-field-marks"}}{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error" autofocus{{else}}{{if .Hint}} aria-describedby="{{.ID}}-hint"{{end}}{{if .Autofocus}} autofocus{{end}}{{end}}{{end}}

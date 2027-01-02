@@ -1,7 +1,7 @@
 # Workspace schema
 
 Desktop and MCP share `rolecall.sqlite`. Its schema version is SQLite's
-`user_version`, currently 5. [ADR 0018](../adr/0018-schema-version-ladder.md)
+`user_version`, currently 6. [ADR 0018](../adr/0018-schema-version-ladder.md)
 describes the upgrade steps and what an older or newer build does with it.
 It owns Applications, append-only Status history, sent-file references,
 Tracks, settings, Profile records and reusable answers. Managed Documents,
@@ -405,7 +405,7 @@ files:
   - {path: "attached/cover-letter/Letter to Acme.docx", bytes: 18230}
 ```
 
-`at` is the time of the `Applied` entry. `url`, `source` and the `salary_*` lines are
+`at` is when the copy was made: the time of the `Applied` entry, unless the Owner gave an earlier day. `url`, `source` and the `salary_*` lines are
 `meta.yml`'s values at that moment, and `application_id` is the employer's reference supplied in Desktop or through MCP. `attempt` is the browser submission the Owner finished themselves (`owner_submitted`), so that a repeated call is matched to it; any other `sent/` has none. A value that is not known has no line. `files` lists every
 copied file by its path in `sent/` with its size; with none it is `files: []`.
 
@@ -568,12 +568,13 @@ status_log:
 | `listing` | enum | — | whether the ad was still up when last checked: `live` · `gone` · `closed` |
 | `listing_checked` | date `YYYY-MM-DD` | — | when `listing` was last checked (`check_listings`) |
 | `followed_up` | date `YYYY-MM-DD` | — | the day the Owner last followed up on a sent Application without its Status changing. Written by the desktop app (the Owner's action; its undo removes it or puts back the day before). Follow-up due counts from the later of this and the last change. A value that is not a date reads as unset (the file is not malformed). Not the legacy `followup` key |
-| `next_step` | flow map `{at, what}` | — | what the Owner does next and when. `at` is `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM` (local time, no zone) and required; `what` is text, quoted when it holds a comma, brace or `#`. One line, as a `status_log` entry is. Empty or missing = none. A map without a valid `at` makes the file malformed. Shown on Applied, Interviewing and Offer rows, in Stats → Now and on the detail Overview; `rolecall export` reads it |
+| `next_step` | flow map `{at, what}` | — | what the Owner does next and when. `at` is `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM` (local time, no zone) and required; `what` is text, quoted when it holds a comma, brace or `#`. One line, as a `status_log` entry is. Empty or missing = none. A map without a valid `at` makes the file malformed. Shown on Applied, Interviewing and Offer rows and on the record; `rolecall export` reads it |
 | `contacts` | list of flow maps | — | the people to write to, one `  - {name, role, email, url}` line each, indented two spaces below `contacts:` (as `status_log` is). Each needs a `name`, an `email` or a `url`; `role` is optional; other inner keys are ignored. `contacts: []` or no key = none. The first is who a follow-up addresses. The old single `contact` still reads, as the one Contact, until the Owner saves a list |
-| `close_reason` | string | — | why a Rejected or Withdrawn Application ended. Suggested values: `no-response` · `after-screen` · `after-interview` · `salary` · `role-closed` · `other`; free text is allowed. Set from the Move pop-up when the move is to Rejected or Withdrawn (optional, skippable), or later from Edit. Shown only while the Status is Rejected or Withdrawn; the desktop app removes it when the Application leaves them (an undo included), and an undo of that move puts it back. Stats shows where Applications dropped off by it |
+| `close_reason` | string | — | why a Rejected or Withdrawn Application ended. Suggested values: `no-response` · `after-screen` · `after-interview` · `salary` · `role-closed` · `took-offer` · `other`; free text is allowed. Set from the Move pop-up when the move is to Rejected or Withdrawn (optional, skippable), or later from Edit. Shown only while the Status is Rejected or Withdrawn; the desktop app removes it when the Application leaves them (an undo included), and an undo of that move puts it back. How it's going shows why Applications ended by it |
 | `salary_expected` | number ≥ 0 | — | the expected salary the Owner gave this employer, as one figure in plain digits (`160000`). Left out when they gave only a range or words |
 | `salary_basis` | enum | — | what that salary covers: `base` · `incl_super` (including superannuation) |
 | `salary_stated_as` | string | — | exactly what was typed or picked on the form (`$150k - $160k`) |
+| `offer_pay` | number > 0 | — | the pay the employer offered, in plain digits (`165000`), per `pay_unit` and in `currency`, or a year when the ad gives no unit |
 | `status_log` | list | ✅ | append-only history (below). The current Status is the last entry |
 
 Readers estimate an annual AUD pay figure as pay × the unit's multiplier (hour 1976, day
@@ -643,6 +644,9 @@ Every writer must preserve unknown keys, byte for byte. Legacy keys from the das
 (`applied`, `applied_approx`, `followup`, `contact`, `salary`, `outcome`, `outcome_date`,
 `rejection_reason`) fall under this rule. No writer adds them. The legacy `followup` is unrelated to `followed_up` and is never read.
 
+`offer_pay` is what they offered, apart from the ad's `pay_*` and what the Owner asked. 0 and words
+make the file malformed. Version 6 of the database added it.
+
 The three `salary_*` keys are the Owner's own answer, apart from the ad's `pay_*`. Each is
 optional on its own, no writer works one out or suggests one, and the detail card shows what
 is recorded as `YOU ASKED`. An invalid `salary_expected` or `salary_basis` makes the file
@@ -668,12 +672,17 @@ Each entry is a flow map on one line:
 
 ```yaml
   - {status: <Status>, at: <RFC 3339 UTC, Z suffix>}
+  - {status: Applied, at: <YYYY-MM-DD>}                         # the earlier day it was sent
   - {status: <Status>, at: <date or timestamp>, approx: true}   # migration only
+  - {status: <Status>, at: <RFC 3339 UTC>, corrects: <Status>}  # the entry before was a mistake
 ```
 
 - Status values: `Lead` · `Shortlisted` · `Draft` · `Applied` · `Interviewing` · `Offer` · `Accepted` · `Rejected` ·
   `Withdrawn` · `Dismissed`. Case-sensitive.
 - Pipeline displays `Draft` as Preparing and `Interviewing` as Interview. Ready is derived from current PDFs before submission. Rejected and Withdrawn appear as Closed.
+- An `Applied` entry has a date only when the Owner says it was sent on an earlier day (**Sent on** in the
+  app). That day can be before the entry above it, as for a job saved after it was sent. It is never after
+  today. Undo of that move marks its entry with `corrects`, because a date has no time to compare.
 - The log is append only: entries are never edited or removed. Undo appends the earlier Status again.
 - An entry is never appended if it repeats the current Status.
 - An exact repeat (same Status and `at`) is never written: a write that replaces the whole
@@ -692,6 +701,12 @@ Each entry is a flow map on one line:
   timestamp's day is its date in the Owner's time zone; a date-only entry and `followed_up`
   keep the day written. It is due `follow_up_days` after that day and on every day after,
   for Applied and Interviewing only, except while `next_step` is on or after today.
+- `corrects` marks an entry that puts the Application back because the Status before it, the one
+  it names, was recorded by mistake (`recorded by mistake` in the app; database version 6). Counts,
+  dates and follow-ups leave the mistake out, however old it is: an entry with `corrects` takes out
+  the entry before it, and stays itself only when it goes to another Status than the entry then
+  last. A correction right after another that goes back to the corrected Status puts that entry
+  back, with its own date. The history shows both.
 - `approx: true` marks a date rebuilt by migration. Readers show it with a `~` prefix.
 
 ### Who may change what
@@ -1217,7 +1232,7 @@ screen edits its keys in place and keeps comments.
 | `plugin` | string | `""` | Path to `rolecall/plugin` (`~` expanded); empty falls back to `$ROLECALL_PLUGIN`, then a bundled `plugin` beside the binary |
 | `theme` | string | `system` | `system`, `light` or `dark`. Unknown values fall back to `system` with a warning |
 | `text_size` | int | `100` | Base type size: `100` or `120` (percent). Other values fall back to `100` with a warning |
-| `compact_rows` | bool | `false` | `true` draws one-line list rows at wide window sizes |
+| `compact_rows` | bool | `false` | Not used since 1.0.0. Older versions drew one-line list rows; the key is left as it is |
 | `follow_up_days` | int | `14` | Follow-up threshold in days (`1`–`90`; out-of-range values clamp with a warning) |
 | `deadline_alert` | string | `"off"` | Lead time in minutes (`"off"`, `"0"`, `"15"`, `"60"`, `"1440"`) for closing dates and posting-age expiry |
 | `follow_up_alert` | string | `"off"` | Lead time (`"off"`, `"0"`, `"15"`, `"60"`, `"1440"`) for overdue follow-ups |
@@ -1430,7 +1445,7 @@ tests both load it. Any change to this file updates the fixtures in the same com
 
 `fixtures/v0.11-workspace/` is a SQLite Workspace (version 3) exactly as v0.11.2 left it: two example
 Applications with stand-in PDFs, a Profile and a CV, imported by that release's `rolecall mcp`. It
-tests the upgrade to version 5. `fixtures/v0.12-workspace/` is the same Workspace after `main` at
+tests the upgrade to version 6. `fixtures/v0.12-workspace/` is the same Workspace after `main` at
 `2041f6e4`, just before v0.12, opened it: the last format before V1. It tests what V1 does with a
 current Workspace it has never opened. Never open either in place or remake it with a newer Rolecall.
 

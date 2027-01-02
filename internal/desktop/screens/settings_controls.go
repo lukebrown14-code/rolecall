@@ -19,12 +19,16 @@ type setting struct {
 	// and starts the id of every control in it.
 	ID         string
 	Heading    string // a section heading above the row, when set
+	About      string // what the heading is for
 	Label, Why string
 	Switch     *switchControl // at the end of the label's line
 	Controls   []control
 	// Inside are settings that belong to the choice above them, drawn under it.
 	Inside  []setting
 	Warning string
+	// More are the controls few need, folded under MoreTitle.
+	More      []control
+	MoreTitle string
 	// Saved is the Undo for the change this row just made, or nil.
 	Saved *undoAction
 }
@@ -39,6 +43,14 @@ type control struct {
 	Actions []rowAction
 	Items   []string // a list to read, not change
 	Note    string
+	// Tags are short states before the actions.
+	Tags []tag
+}
+
+// tag is a short state; Good colours it as one that works.
+type tag struct {
+	Text string
+	Good bool
 }
 
 // post is where a control's form goes and what it carries unseen. Row is the setting it is
@@ -57,6 +69,8 @@ type choiceControl struct {
 	post
 	Label   string // the group's accessible name
 	Options []choiceOption
+	// Several is a set that allows more than one, drawn as separate boxes rather than joined.
+	Several bool
 }
 
 type choiceOption struct {
@@ -131,7 +145,7 @@ func choices(p post, label, name string, options []choice, selected string) cont
 
 // toggles is a several-of control: pressing an option adds or removes it.
 func toggles(p post, label string, options []choice, on func(string) bool) control {
-	c := &choiceControl{post: p, Label: label}
+	c := &choiceControl{post: p, Label: label, Several: true}
 	for i, o := range options {
 		name := fieldAdd
 		if on(o.Value) {

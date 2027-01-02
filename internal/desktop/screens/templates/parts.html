@@ -1,18 +1,6 @@
 {{- /* The parts screens share. Each takes one value of the type named beside it (parts.go).
    How to use them: ../README.md. */ -}}
 
-{{- /* meter (meter): done of total. */}}
-{{- define "meter"}}<span class="meter" role="img" aria-label="{{.Label}}">{{range .Segments}}<i{{if .}} class="filled"{{end}}></i>{{end}}<b>{{.Done}}/{{.Total}}</b></span>{{end}}
-
-{{- /* report-row (reportRow): a label, a strip and the count. The strip says nothing the count does not. */}}
-{{- define "report-row"}}
-<div class="report-row">
-<b>{{.Label}}</b>
-<span class="strip" aria-hidden="true">{{range .Segments}}<i{{if not .}} class="off"{{end}}></i>{{end}}</span>
-<strong>{{.Count}}</strong>
-</div>
-{{- end}}
-
 {{- /* state (emptyState): nothing to show, and what to do about it. */}}
 {{- define "state"}}
 <div class="state">
@@ -21,7 +9,6 @@
 {{- with .Primary}}{{template "state-action" .}}{{end}}
 {{- with .Clear}}<a class="button button-outline" href="{{.}}" data-clear-filters>Clear filters</a>{{end}}
 {{- template "state-actions" .Actions}}
-{{- with .Setup}}{{template "setup-summary" .}}{{end}}
 </div>
 {{- end}}
 

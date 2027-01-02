@@ -1,0 +1,78 @@
+{
+ "T1": {
+  "ok": true,
+  "interactions": 0,
+  "note": "3 of 3 facts on the first screen",
+  "err": ""
+ },
+ "T2": {
+  "ok": true,
+  "interactions": 2,
+  "err": ""
+ },
+ "T3": {
+  "ok": true,
+  "interactions": 3,
+  "err": ""
+ },
+ "T4": {
+  "ok": true,
+  "interactions": 5,
+  "err": ""
+ },
+ "T5": {
+  "ok": true,
+  "interactions": 2,
+  "note": "files listed: true",
+  "err": ""
+ },
+ "T6": {
+  "ok": true,
+  "interactions": 1,
+  "note": "5 of 5 facts on screen (missing: none)",
+  "err": ""
+ },
+ "T7": {
+  "ok": true,
+  "interactions": 2,
+  "note": "5 of 5 pay and date facts on screen",
+  "err": ""
+ },
+ "T8": {
+  "ok": true,
+  "interactions": 2,
+  "note": "Heron & Pike is first",
+  "err": ""
+ },
+ "T9": {
+  "ok": true,
+  "interactions": 4,
+  "err": ""
+ },
+ "T10": {
+  "ok": true,
+  "interactions": 4,
+  "err": ""
+ },
+ "T11": {
+  "ok": true,
+  "interactions": 3,
+  "err": ""
+ },
+ "T12": {
+  "ok": true,
+  "interactions": 1,
+  "note": "2 of 2 rates on screen",
+  "err": ""
+ },
+ "T13": {
+  "ok": true,
+  "interactions": 5,
+  "err": ""
+ },
+ "T14": {
+  "ok": true,
+  "interactions": 4,
+  "err": ""
+ }
+}

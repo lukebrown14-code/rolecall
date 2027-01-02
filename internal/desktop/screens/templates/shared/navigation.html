@@ -1,45 +1,44 @@
-{{define "masthead"}}
-<header class="masthead">
-<div class="wordmark">{{template "icon-logo"}}Rolecall</div>
-<nav class="masthead-nav" aria-label="Work">
+{{- /* spine (page): the one way around, down the left of every page. In a narrow window its
+   names shorten, and every destination stays in view. */}}
+{{define "spine"}}
+<header class="spine">
+<a class="wordmark" href="{{path "/today"}}" aria-label="Rolecall, go to Today">{{template "icon-logo"}}Rolecall</a>
+<div class="spine-actions">
+<button type="button" class="spine-add" hx-get="{{path "/leads/add"}}" hx-target="#dialog-body" aria-label="Add a Lead">{{template "icon-plus"}}<span class="long">Add a Lead</span><span class="short">Add</span></button>
+{{- with .Search}}
+<a class="button spine-search" href="{{$.Href .}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}} aria-label="{{.Name}}">{{template "icon-search"}}<span class="long">{{.Name}}</span><span class="short">Search</span></a>
+{{- end}}
+</div>
+<nav class="spine-nav" aria-label="Work">
 {{- range .Work}}
-<a class="masthead-link" href="{{$.Href .}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{.Name}}
-{{- if eq .Name "Today"}}{{template "due-count" $.DueCount}}{{end}}</a>
+<a class="spine-link" href="{{$.Href .}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{.Name}}
+{{- if eq .Name "Today"}}{{template "due-count" $.DueCount}}{{else if eq .Name "Leads"}}{{template "lead-count" $.Leads}}{{end}}</a>
 {{- end}}
 </nav>
-<div hx-get="{{path "/reminders"}}" data-rolecall-reminders hx-trigger="rolecall:refresh" aria-live="polite"></div>
-<div class="masthead-end">
+<nav class="spine-nav" aria-label="You and Rolecall">
+{{- range .Second}}
+<a class="spine-link" href="{{path .Path}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{.Name}}</a>
+{{- end}}
+</nav>
+<div class="spine-foot">
+{{template "handoff-status" .Handoff}}
 {{with .Updates}}{{template "update-button" .}}{{end}}
-{{- with .Search}}
-<a class="masthead-link masthead-search" aria-label="{{.Name}}" title="{{.Name}}" href="{{$.Href .}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{template "icon-search"}}<span>{{.Name}}</span></a>
-{{- end}}
-{{- with .Profile}}
-<a class="masthead-link" href="{{path .Path}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{.Name}}</a>
-{{- end}}
-<button type="button" class="masthead-link masthead-more" popovertarget="more-panel"{{if .InMore}} data-current{{end}}>More{{template "icon-chevron"}}</button>
+<div hx-get="{{path "/reminders"}}" data-rolecall-reminders hx-trigger="rolecall:refresh" aria-live="polite"></div>
+{{template "undo-slot" .Undo}}
+<p class="private">Stays on this computer.</p>
 </div>
 </header>
 {{end}}
 
-{{define "more-menu"}}
-{{- /* A native popover: Enter or Space opens it, Escape closes it and gives focus back. */}}
-<div id="more-panel" class="more-panel" popover>
-<nav aria-label="More screens">
-{{- range $i, $screen := .More}}
-<a href="{{path $screen.Path}}"{{if eq $screen.Path $.Screen.Path}} aria-current="page"{{end}}{{if eq $i 0}} autofocus{{end}}>{{$screen.Name}}{{if eq $screen.Name "Settings"}}<small>Search, reminders, appearance</small>{{end}}</a>
-{{- end}}
-</nav>
-{{template "theme-slot" .Theme}}
-{{template "undo-slot" .Undo}}
-</div>
-{{end}}
-
-{{- /* due-count (dueCount): beside Today in the masthead. It follows live refresh. */}}
+{{- /* due-count (dueCount): beside Today in the spine. It follows live refresh. */}}
 {{- define "due-count"}}<span class="due-count" hx-get="{{path "/today/count"}}" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-swap="outerHTML">{{if .}}<sup>{{.}}<span class="visually-hidden"> due</span></sup>{{end}}</span>{{end}}
 
+{{- /* lead-count (int): beside Leads, how many wait for a decision. */}}
+{{- define "lead-count"}}<span class="lead-count" hx-get="{{path "/leads/count"}}" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-swap="outerHTML">{{if .}}<sup>{{.}}<span class="visually-hidden"> to decide</span></sup>{{end}}</span>{{end}}
+
 {{define "reminders"}}{{if .}}
-<button class="masthead-link" type="button" popovertarget="reminder-panel">Reminders ({{len .}})</button>
-<div id="reminder-panel" class="more-panel" popover>
+<button class="reminders-open" type="button" popovertarget="reminder-panel">Reminders ({{len .}})</button>
+<div id="reminder-panel" popover>
 <nav aria-label="Reminders">{{range .}}<a href="{{.Href}}">{{.Label}}{{if .Unavailable}} · Desktop notification unavailable{{end}}</a>{{end}}</nav>
 </div>
 {{end}}{{end}}

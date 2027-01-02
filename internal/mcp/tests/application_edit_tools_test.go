@@ -108,7 +108,7 @@ func TestEveryApplicationKeyCanBeEditedAndRestored(t *testing.T) {
 		"pay_min": 95.5, "pay_max": 110, "pay_unit": "hour", "currency": "AUD", "closes_unclear": true,
 		"jd_completeness": "full", "search_query": "platform engineer", "listing": "closed",
 		"listing_checked": "2026-12-02", "filter_note": "A fictional note", "followed_up": "2026-12-03",
-		"close_reason": "salary", "salary_expected": 160000, "salary_basis": "base", "salary_stated_as": "160k",
+		"close_reason": "salary", "salary_expected": 160000, "salary_basis": "base", "salary_stated_as": "160k", "offer_pay": 165000,
 		"next_step": map[string]any{"at": "2027-01-05T10:30", "what": "Call, then {notes}"},
 		"contacts": []any{
 			map[string]any{"name": "Sam Lee", "role": "Recruiter", "email": "sam.lee@example.test"},

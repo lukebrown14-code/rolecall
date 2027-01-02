@@ -2,11 +2,28 @@
    them. */}}
 {{define "setting"}}
 {{- with .Heading}}<h3 class="settings-group">{{.}}</h3>{{end}}
-<div class="setting" data-setting="{{.ID}}">
-{{- if .Switch}}
-<div class="setting-top"><div>{{template "setting-words" .}}</div>{{template "switch-control" .Switch}}</div>
-{{- else}}{{template "setting-words" .}}{{end}}
-{{- range .Controls}}
+{{- with .About}}<p class="group-about">{{.}}</p>{{end}}
+<div class="setting{{if .Switch}} board{{else if not .Label}} wide{{end}}" data-setting="{{.ID}}">
+<div class="setting-words">{{template "setting-words" .}}</div>
+{{- with .Switch}}<div class="setting-switch">{{template "switch-control" .}}</div>{{end}}
+<div class="setting-body">
+{{- range .Controls}}{{template "setting-control" .}}{{end}}
+{{- with .More}}
+<details class="setting-more" id="more-{{$.ID}}">
+<summary>{{template "icon-chevron"}}{{$.MoreTitle}}</summary>
+{{- range .}}{{template "setting-control" .}}{{end}}
+</details>
+{{- end}}
+{{- with .Warning}}<p class="warning setting-warning">{{.}}</p>{{end}}
+<div class="setting-status" id="status-{{.ID}}">
+{{- with .Saved}}<p class="setting-saved">Saved. <button type="button" class="link" hx-post="{{.Href}}" hx-swap="none" aria-label="Undo: {{.Label}}">Undo</button></p>{{end -}}
+</div>
+{{- with .Inside}}<div class="setting-inside">{{range .}}{{template "setting" .}}{{end}}</div>{{end}}
+</div>
+</div>
+{{end}}
+
+{{define "setting-control"}}
 <div class="setting-controls">
 {{- with .Note}}<span class="setting-note">{{.}}</span>{{end}}
 {{- with .Choice}}{{template "choice-control" .}}{{end}}
@@ -15,19 +32,13 @@
 {{- with .Select}}{{template "select-control" .}}{{end}}
 {{- with .Check}}{{template "check-control" .}}{{end}}
 {{- with .Items}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{- range .Tags}}<span class="setting-tag{{if .Good}} good{{end}}">{{.Text}}</span>{{end}}
 {{- range .Actions}}{{template "row-action" .}}{{end}}
 </div>
 {{- end}}
-{{- with .Warning}}<p class="warning setting-warning">{{.}}</p>{{end}}
-<div class="setting-status" id="status-{{.ID}}">
-{{- with .Saved}}<p class="setting-saved">Saved. <button type="button" class="link" hx-post="{{.Href}}" hx-swap="none" aria-label="Undo: {{.Label}}">Undo</button></p>{{end -}}
-</div>
-{{- with .Inside}}<div class="setting-inside">{{range .}}{{template "setting" .}}{{end}}</div>{{end}}
-</div>
-{{end}}
 
 {{define "setting-words"}}
-{{- with .Label}}<div class="setting-label">{{.}}</div>{{end}}
+{{- with .Label}}<h4 class="setting-label">{{.}}</h4>{{end}}
 {{- with .Why}}<p class="setting-why">{{.}}</p>{{end}}
 {{- end}}
 
@@ -74,7 +85,7 @@
 <span class="typed-save" data-save hidden>
 {{- if .Commit}}{{range .Commit}}<button type="submit" class="button-outline" id="{{.ID}}" name="{{.Name}}" value="{{.Value}}">{{.Label}}</button>{{end}}
 {{- else}}<button type="submit" class="button-primary">Save</button>{{end}}
-<button type="button" class="link" data-cancel>Cancel</button></span></form>
+<button type="button" class="button quiet" data-cancel>Cancel</button></span></form>
 {{end}}
 
 {{- /* switch-control (switchControl): on or off, said in words beside it. */}}
@@ -98,7 +109,7 @@
 {{- /* row-action (rowAction): a page it goes to, a dialog it opens, or a POST it sends with the
    row's identity in a hidden field. */}}
 {{define "row-action"}}
-{{- $class := "button-outline"}}{{if .Quiet}}{{$class = "link"}}{{end}}
+{{- $class := "button-outline"}}{{if .Quiet}}{{$class = "button quiet"}}{{end}}
 {{- if .Link}}<a class="{{$class}}{{if not .Quiet}} button{{end}}" id="{{.ID}}" href="{{.Href}}">{{.Label}}</a>
 {{- else if .Post}}<form hx-post="{{.Href}}" hx-swap="none"{{with .Indicator}} hx-indicator="#{{.}}"{{end}}>{{if .Field}}<input type="hidden" name="{{.Field}}" value="{{.Value}}">{{end}}<button type="submit" class="{{$class}}" id="{{.ID}}"{{with .AccessibleName}} aria-label="{{.}}"{{end}}>{{.Label}}</button></form>{{with .Progress}}<span class="settings-progress" id="{{$.Indicator}}" role="status">{{.}}</span>{{end}}
 {{- else}}<button type="button" class="{{$class}}" id="{{.ID}}"{{with .AccessibleName}} aria-label="{{.}}"{{end}} hx-get="{{.Href}}" hx-target="#dialog-body" hx-swap="innerHTML">{{.Label}}</button>{{end}}

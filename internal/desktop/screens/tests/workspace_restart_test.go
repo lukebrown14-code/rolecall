@@ -168,7 +168,7 @@ func TestOpeningAnOlderWorkspaceAddsCoverLetterRequirement(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec("ALTER TABLE applications DROP COLUMN cover_letter_requirement; PRAGMA user_version=1"); err != nil {
+	if _, err := db.Exec("ALTER TABLE applications DROP COLUMN cover_letter_requirement; ALTER TABLE applications DROP COLUMN offer_pay; ALTER TABLE status_history DROP COLUMN corrects; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	put(t, meta, "retired metadata\n")
@@ -231,7 +231,7 @@ func TestApplicationsArchive(t *testing.T) {
 	put(t, filepath.Join(dir, "meta.yml"), "invalid\n")
 	ws := migratedStore(t, root)
 	desktop := signedInMover(t, startWithStore(t, ws), root)
-	says(t, desktop.get("/record/ad?app=_archive%2Fold"), "Old Systems")
+	says(t, desktop.get("/files/all?app=_archive%2Fold"), "Old Systems")
 	result := restartClient(t, migratedStore(t, root))("get_application", map[string]any{"id": "_archive/old"})
 	says(t, result.Content[0].(*sdk.TextContent).Text, contact)
 	if err := ws.Patch(dir, map[string]string{"title": "Changed"}); err == nil {
@@ -365,7 +365,7 @@ func TestApplicationsCapture(t *testing.T) {
 	if _, err = ws.Move(folder, "Draft", now); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := ws.MoveWithID(folder, "Applied", now, "REF-1"); err != nil || !r.MadeSent || r.SetAside == "" {
+	if r, err := ws.MoveWith(folder, "Applied", now, store.MoveDetails{ApplicationID: "REF-1"}); err != nil || !r.MadeSent || r.SetAside == "" {
 		t.Fatalf("Move = %+v, %v", r, err)
 	}
 	check()

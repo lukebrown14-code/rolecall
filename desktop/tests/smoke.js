@@ -11,7 +11,7 @@ const { app, crashReporter, dialog, nativeTheme, shell, session } = require("ele
 
 const lead = "Observatory Systems Engineer <b>Lead</b>";
 const company = "Example Observatory <img src=x onerror=window.adRan=true>";
-const leadLink = `[...document.querySelectorAll("a.queue-row")].find(a =>
+const leadRow = `[...document.querySelectorAll("tr[data-row]")].find(a =>
   a.textContent.includes(${JSON.stringify(lead)}) && a.textContent.includes(${JSON.stringify(company)}))`;
 const compareAccelerationOn = !!process.env.ROLECALL_TEST_IDLE && process.env.ROLECALL_TEST_ENABLE_GPU === "1";
 const disableHardwareAcceleration = app.disableHardwareAcceleration.bind(app);
@@ -105,8 +105,9 @@ async function waitFor(contents, expression, message) {
 // Clicks in the same step as the check, so that a live refresh cannot replace the button between them.
 const clickWhenReady = (contents, selector) => waitFor(contents, `(() => {
   const button = document.querySelector(${JSON.stringify(selector)});
-  button?.click();
-  return Boolean(button);
+  if (!button || document.readyState !== "complete") return false; // its scripts are not in yet
+  button.click();
+  return true;
 })()`, `${selector} did not appear`);
 
 async function until(check, message, limit = 15_000) {
@@ -237,7 +238,7 @@ async function switchWorkspace(window) {
   } finally {
     releaseLate();
   }
-  await waitFor(contents, 'document.querySelector("h1")?.textContent.trim() === "Today"',
+  await waitFor(contents, '(document.querySelector("#today") ? "Today" : document.querySelector("h1")?.textContent.trim()) === "Today"',
     "Today did not load after switching Workspace");
   contents.off("did-start-navigation", record);
   assert.ok(signedIn, "Reload did not use a sign-in link");
@@ -421,42 +422,44 @@ async function openJobLink(contents) {
 
 async function changeTheme(window, mode) {
   const contents = window.webContents;
-  await clickWhenReady(contents, `#more-theme button[value="${mode}"]`);
+  await clickWhenReady(contents, `#f-config-theme button[value="${mode}"]`);
   await until(async () => nativeTheme.themeSource === mode &&
     await contents.executeJavaScript(`document.documentElement.classList.contains(${JSON.stringify(mode)}) === ${mode !== "system"}`),
   `The window did not apply the ${mode} theme`);
   const dark = mode === "dark" || mode === "system" && nativeTheme.shouldUseDarkColors;
-  assert.equal(window.getBackgroundColor().toLowerCase(), dark ? "#222528" : "#fffefa",
+  assert.equal(window.getBackgroundColor().toLowerCase(), dark ? "#1d211f" : "#fbfaf3",
     `The window background did not follow the ${mode} theme`);
 }
 
 async function downloadFiles(window) {
   const contents = window.webContents;
-  await contents.executeJavaScript('document.querySelector(\'nav[aria-label="Work"] a[href$="/submitted"]\').click()');
-  await waitFor(contents, 'document.querySelector("h1")?.textContent.trim() === "Submitted"',
-    "Submitted did not load");
+  await contents.executeJavaScript('document.querySelector(\'nav[aria-label="Work"] a[href$="/preparing"]\').click()');
+  await waitFor(contents, 'document.querySelector("h1")?.textContent.trim() === "Preparing"', "Preparing did not load");
   const href = await contents.executeJavaScript(`(async () => {
-    for (const row of document.querySelectorAll("a.queue-row")) {
+    for (const row of document.querySelectorAll("#row-list a[href*='app=']")) {
       const response = await fetch(row.href);
       const html = await response.text();
-      if (html.includes('id="download-all-pdfs"') && html.includes('Download the built')) return row.href;
+      if (html.includes('id="download-every-pdf"')) return row.href;
     }
     return "";
   })()`);
   assert.ok(href, "No fictional Application with built PDFs was available");
   await contents.executeJavaScript(`location.assign(${JSON.stringify(href)})`);
-  await waitFor(contents, '!!document.querySelector("#download-all-pdfs")', "The Application PDFs did not load");
+  const builtPDF = '#documents .menu-list button[hx-post*="/files/download?"][hx-post*="kind=pdf"]';
+  await waitFor(contents, `!!document.querySelector('${builtPDF}')`, "The Application PDFs did not load");
   const details = await contents.executeJavaScript(`(() => {
-    const button = document.querySelector('#application-files button[aria-label^="Download the built"]');
-    const name = button?.closest(".file")?.querySelector(".filename span")?.textContent.trim();
-    return button && name ? { name, href: button.getAttribute("hx-post") } : null;
+    const button = document.querySelector('${builtPDF}');
+    return { name: button.title, href: button.getAttribute("hx-post") };
   })()`);
-  assert.ok(details, "There was no built PDF to download");
+  assert.ok(details.name, "There was no built PDF to download");
   const selected = process.env.ROLECALL_TEST_DOWNLOADS;
-  const builtPDF = '#application-files button[aria-label^="Download the built"]';
+  const downloadPDF = async () => {
+    await contents.executeJavaScript(`void (document.querySelector('${builtPDF}').closest("details").open = true)`);
+    await clickWhenReady(contents, builtPDF);
+  };
 
   // A missing folder gives a clear reason and offers the native folder picker.
-  await clickWhenReady(contents, builtPDF);
+  await downloadPDF();
   await waitFor(contents, '!!document.querySelector("#dialog-body .error-text")', "The missing Downloads folder was not explained");
   const folderError = await contents.executeJavaScript('document.querySelector("#dialog-body .error-text").textContent');
   assert.match(folderError, /does not exist/);
@@ -468,14 +471,14 @@ async function downloadFiles(window) {
   await waitFor(contents, 'document.querySelector("#feedback")?.textContent.includes("Saved Downloads:")',
     "The Downloads folder picker did not save the chosen folder");
   const savedPath = path.join(selected, details.name);
-  await clickWhenReady(contents, builtPDF);
+  await downloadPDF();
   await until(() => existsSync(savedPath), "The chosen folder did not receive the PDF");
   await waitFor(contents, 'document.querySelector("#feedback")?.textContent.includes("Saved ")',
     "The downloaded PDF did not report a save");
   const original = readFileSync(savedPath);
 
   // A clash pauses for the Owner and Skip keeps the existing bytes.
-  await clickWhenReady(contents, builtPDF);
+  await downloadPDF();
   await waitFor(contents, 'document.querySelector("#dialog-body")?.textContent.includes("already exists")',
     "A single-file name clash was not shown");
   await clickWhenReady(contents, '#dialog-body button[name="action"][value="skip"]');
@@ -484,7 +487,8 @@ async function downloadFiles(window) {
   assert.deepEqual(readFileSync(savedPath), original, "Skip replaced the existing file");
 
   // Download all warns about the same name, then records the Owner's choice.
-  await clickWhenReady(contents, "#download-all-pdfs");
+  await contents.executeJavaScript('void (document.getElementById("all-files").open = true)');
+  await clickWhenReady(contents, "#download-every-pdf");
   await waitFor(contents, 'document.querySelector("#dialog-body")?.textContent.includes("already exists")',
     "Download all did not warn about a name clash");
   await clickWhenReady(contents, '#dialog-body button[name="action"][value="skip"]');
@@ -513,7 +517,7 @@ async function downloadFiles(window) {
       } else callback({});
     });
   });
-  await clickWhenReady(contents, builtPDF);
+  await downloadPDF();
   release = await held;
   const closed = once(window, "closed");
   window.close();
@@ -567,11 +571,7 @@ async function readAd(contents, href) {
     event.preventDefault();
     downloads.push(true);
   });
-  await contents.executeJavaScript(`void (() => {
-    const url = new URL(${JSON.stringify(href)});
-    url.searchParams.set("tab", "jd");
-    location.assign(url);
-  })()`);
+  await contents.executeJavaScript(`void location.assign(${JSON.stringify(href)})`);
   const ad = '[...document.querySelectorAll(".prose")].find(el => el.innerText.includes("EndOfFictionalAd508"))';
   await waitFor(contents, '!!' + ad, "The full job ad did not load");
   const before = contents.getURL();
@@ -738,20 +738,25 @@ async function test(window) {
   assert.equal(app.commandLine.getSwitchValue("host-resolver-rules"), "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1");
   assert.equal(accelerationDisabled, !compareAccelerationOn, "Hardware acceleration must default to off");
   const contents = window.webContents;
-  const screen = (name) => `document.querySelector("h1")?.textContent.trim() === ${JSON.stringify(name)}`;
+  // Today's own heading is the date.
+  const screen = (name) => `(document.querySelector("#today") ? "Today" : document.querySelector("h1")?.textContent.trim()) === ${JSON.stringify(name)}`;
   await waitFor(contents, screen("Today"), "Today did not load");
   assert.equal(nativeTheme.themeSource, "dark", "The saved theme was not set before the window opened");
-  assert.equal(window.getBackgroundColor(), "#222528", "The dark window background flashed light");
+  assert.equal(window.getBackgroundColor().toLowerCase(), "#1d211f", "The dark window background flashed light");
+  await contents.executeJavaScript('void location.assign("settings?page=appearance")');
+  await waitFor(contents, screen("Settings"), "Settings did not load");
   await changeTheme(window, "light");
   await changeTheme(window, "system");
   await changeTheme(window, "dark");
+  await contents.executeJavaScript('void location.assign("today")');
+  await waitFor(contents, screen("Today"), "Today did not load again");
   // Exercise the same nativeTheme event Electron receives when the system appearance changes.
   nativeTheme.themeSource = "light";
   nativeTheme.emit("updated");
-  assert.equal(window.getBackgroundColor().toLowerCase(), "#fffefa", "The system theme update did not refresh the window background");
+  assert.equal(window.getBackgroundColor().toLowerCase(), "#fbfaf3", "The system theme update did not refresh the window background");
   nativeTheme.themeSource = "dark";
   nativeTheme.emit("updated");
-  assert.equal(window.getBackgroundColor().toLowerCase(), "#222528", "The dark system update did not refresh the window background");
+  assert.equal(window.getBackgroundColor().toLowerCase(), "#1d211f", "The dark system update did not refresh the window background");
   assert.ok(await contents.executeJavaScript('typeof require === "undefined" && typeof process === "undefined"'),
     "The page has access to Node");
   const { sandbox, contextIsolation, nodeIntegration, webviewTag } = contents.getLastWebPreferences();
@@ -784,13 +789,15 @@ async function test(window) {
   await waitFor(contents, screen("Leads"), "Navigation to Leads did not work");
   console.log("Navigated to Leads.");
 
-  const hasLead = `Boolean(${leadLink})`;
+  const hasLead = `Boolean(${leadRow})`;
   assert.ok(!await contents.executeJavaScript(hasLead), "The fictional Lead already exists");
   await checkNetwork(window);
   await checkPeerTraffic(contents);
   await captureLead();
-  const href = await waitFor(contents, `${leadLink}?.href`, "The Lead link did not appear through live refresh");
+  await waitFor(contents, hasLead, "The Lead did not appear through live refresh");
   console.log("Leads refreshed after an MCP write.");
+  await contents.executeJavaScript(`${leadRow}.querySelector("button.row-title").click()`);
+  const href = await waitFor(contents, 'document.querySelector(".summary > a")?.href', "The Lead did not open in its row");
   await readAd(contents, href);
   contents.emit("before-input-event", {}, { type: "keyDown", key: "Enter", isAutoRepeat: false });
   await contents.executeJavaScript('document.querySelector(\'nav[aria-label="Work"] a[href$="/today"]\').click()');

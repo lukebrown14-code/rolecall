@@ -1,0 +1,143 @@
+{{- /* Beside a record (recordSide): what was sent or is ready to send, people, prompts, history. */ -}}
+{{define "record-side"}}
+<aside class="record-side" aria-label="Files, people and history">
+{{- if .WasSent}}
+<section class="side-block" aria-labelledby="sent-heading">
+<h2 id="sent-heading">What you sent</h2>
+{{- if and .Sent .Sent.Rows}}
+{{template "sent-files" .Sent}}
+{{- with .SentNote}}<p class="hint">{{.}}</p>{{end}}
+{{- else}}
+<p class="muted">No files were recorded for this one.</p>
+{{- end}}
+</section>
+{{- else}}
+<section class="side-block" id="documents" aria-labelledby="documents-heading">
+<h2 id="documents-heading">Documents</h2>
+{{template "record-slots" .Files}}
+<p class="hint">{{with .Need}}{{.}} {{end}}Your AI client writes these. You can also attach a file, or drop one here.</p>
+</section>
+{{- end}}
+<section class="side-block">
+<details class="fold" id="all-files">
+<summary id="all-files-toggle"><h2>All files</h2>{{with .Count}} <span class="count">{{.}}</span>{{end}}</summary>
+{{- if .WasSent}}{{template "record-slots" .Files}}{{end}}
+<ul class="files">
+{{- range .Files.Pages}}
+<li>{{template "icon-doc"}}<button type="button" class="filename" hx-get="{{.Read}}" hx-target="#dialog-body">{{.Name}}</button></li>
+{{- end}}
+</ul>
+<p class="hint">{{if .WasSent}}These can still change. The copy you sent cannot.{{else}}Kept as Markdown in your Workspace.{{end}}</p>
+<button type="button" class="button quiet" id="inventory" hx-get="{{.Files.All}}" hx-target="#dialog-body">Every file and its versions</button>
+{{- with .Files.DownloadAll}}<button type="button" class="button quiet" id="download-every-pdf" hx-post="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">Download every PDF</button>{{end}}
+</details>
+</section>
+<section class="side-block" aria-labelledby="people-heading">
+<h2 id="people-heading">People</h2>
+{{- if .People}}
+<ul class="people">
+{{- range $i, $p := .People}}
+<li><div><strong>{{.Name}}</strong>{{with .Detail}}<span>{{.}}</span>{{end}}{{template "person-reach" .}}</div>
+{{- with .Edit}}<button type="button" id="edit-person-{{$i}}" class="button quiet" hx-get="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Edit {{$p.Name}}" title="Edit">{{template "icon-edit"}}</button>{{end}}</li>
+{{- end}}
+</ul>
+{{- else}}
+<p class="muted">No one recorded.</p>
+{{- end}}
+{{- with .AddPerson}}<button type="button" id="add-person" class="button quiet" hx-get="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">{{template "icon-plus"}}Add a person</button>{{end}}
+</section>
+<section class="side-block" aria-labelledby="ask-heading">
+<h2 id="ask-heading">Ask your AI client</h2>
+<p class="hint">It works outside Rolecall. Copy a prompt into it.</p>
+<ul class="prompts">
+{{- range .Prompts}}<li>{{template "copy-prompt" .}}</li>{{end}}
+<li><a class="button quiet" id="record-handoff" href="{{.Handoff}}">{{template "icon-move"}}Send a task to your AI client…</a></li>
+</ul>
+</section>
+<section class="side-block">
+<details class="fold" id="full-history">
+<summary id="full-history-toggle"><h2>Full history</h2> <span class="count">{{len .History}}</span></summary>
+<ol class="log">{{range .History}}<li><span class="on">{{.On}}</span><span>{{.Text}}</span></li>{{end}}</ol>
+<p class="hint">Rolecall only ever adds to this.</p>
+</details>
+</section>
+{{- if or .Old .OldWhy}}
+<section class="side-block">
+<details class="fold" id="old-details">
+<summary id="old-details-toggle"><h2>Old details</h2></summary>
+<p class="hint">Lines in meta.yml that Rolecall does not use.</p>
+{{- with .Old}}<pre class="prose plain old-details" hx-disable>{{.}}</pre>{{end}}
+{{- with .OldWhy}}<p class="muted">{{.}}</p>{{end}}
+</details>
+</section>
+{{- end}}
+</aside>
+{{- end}}
+
+{{define "person-reach"}}
+{{- if .Href}}<span class="reach"><a href="{{.Href}}"{{if ne (slice .Href 0 7) "mailto:"}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Reach}}</a></span>
+{{- else if .Reach}}<span class="reach">{{.Reach}}</span>{{end}}
+{{- end}}
+
+{{- /* copy-prompt (copyPrompt): when the clipboard refuses, the prompt is shown to select. */}}
+{{define "copy-prompt"}}<button type="button" class="button quiet" data-copy="{{.Text}}" data-copied="{{.Label}} prompt copied." aria-label="Copy the prompt: {{.Label}}">{{template "icon-copy"}}{{.Label}}</button><span class="copy-fallback" data-copy-fallback hidden>{{.Text}}</span>{{end}}
+
+{{define "sent-files"}}
+<ul class="files">
+{{- range .Rows}}
+<li>{{template "icon-doc"}}<div>
+{{- if .File.Read}}<button type="button" class="filename" hx-get="{{.File.Read}}" hx-target="#dialog-body" aria-label="Read the {{.Label}} you sent">{{.Label}}</button>
+{{- else if hasHost}}<button type="button" class="filename" hx-post="{{.File.Download}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Download the {{.Label}} you sent">{{.Label}}</button>
+{{- else}}<a class="filename" href="{{.File.Download}}" download aria-label="Download the {{.Label}} you sent">{{.Label}}</a>{{end}}
+<span class="file-name">{{.File.Name}}</span></div></li>
+{{- end}}
+</ul>
+{{- end}}
+
+{{- /* record-slots (filesView): one place for each Document. */}}
+{{define "record-slots"}}
+<ul class="slots">
+{{- range .Slots}}
+{{- $slot := .}}
+<li class="slot" data-slot="{{.Document}}">
+<form hx-post="{{.Upload}}" hx-encoding="multipart/form-data" hx-trigger="change" hx-swap="none" data-max-bytes="{{$.MaxBytes}}" hidden><input type="file" id="attach-{{.Document}}" name="file" accept="{{$.Accept}}" aria-label="{{.Label}} file"></form>
+<div class="slot-what"><strong>{{.Label}}</strong><span class="tone {{.Tone}}">{{if eq .Tone "ok"}}{{template "icon-tick"}}{{end}}{{.State}}</span>
+{{- with .Attached}}<span class="file-name">{{.Name}}</span>{{end}}</div>
+<div class="slot-do">
+{{- if .Attached}}
+<button type="button" class="button button-outline" id="pick-{{.Document}}" data-pick="attach-{{.Document}}" aria-label="Replace the {{.Label}} file">Replace</button>
+{{- else if .Page}}
+<button type="button" class="button button-outline" id="read-{{.Document}}" hx-get="{{.Page.Read}}" hx-target="#dialog-body" aria-label="Read the {{.Label}}">Read</button>
+{{- else}}
+<button type="button" class="button button-outline" id="pick-{{.Document}}" data-pick="attach-{{.Document}}" aria-label="Attach a {{.Label}} file">Attach</button>
+{{- end}}
+{{- if or .Attached .Page .PDFs .History}}
+<details class="menu right">
+<summary id="slot-menu-{{.Document}}" class="button" aria-label="More for the {{.Label}}" title="More">{{template "icon-more"}}</summary>
+<div class="menu-list">
+{{- with .Attached}}
+{{- with .Read}}<button type="button" hx-get="{{.}}" hx-target="#dialog-body">Read your file</button>{{end}}
+{{- with .Download}}{{if hasHost}}<button type="button" hx-post="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">Download your file</button>{{else}}<a class="button" href="{{.}}" download>Download your file</a>{{end}}{{end}}
+{{- with .Open}}<button type="button" hx-post="{{.}}" hx-swap="none">Open in your editor</button>{{end}}
+<button type="button" id="remove-{{$slot.Document}}" hx-get="{{$slot.Remove}}" hx-target="#dialog-body">Remove the file</button>
+{{- end}}
+{{- range .PDFs}}
+{{- if hasHost}}<button type="button" hx-post="{{.Download}}" hx-target="#dialog-body" hx-swap="innerHTML" title="{{.Name}}">Download the PDF</button>{{else}}<a class="button" href="{{.Download}}" download title="{{.Name}}">Download the PDF</a>{{end}}
+{{- end}}
+{{- if and .Page (not .Attached)}}
+<button type="button" data-pick="attach-{{.Document}}">Attach your own instead</button>
+{{- end}}
+{{- with .Page}}
+{{- if $slot.Attached}}<button type="button" hx-get="{{.Read}}" hx-target="#dialog-body">Read the working copy</button>{{end}}
+{{- with .Open}}<button type="button" hx-post="{{.}}" hx-swap="none">Open the working copy in your editor</button>{{end}}
+{{- end}}
+{{- with .Word}}{{if hasHost}}<button type="button" hx-post="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">Download as Word</button>{{else}}<a class="button" href="{{.}}" download>Download as Word</a>{{end}}{{end}}
+{{- with .History}}<button type="button" hx-get="{{.}}" hx-target="#dialog-body">Earlier versions</button>{{end}}
+</div>
+</details>
+{{- end}}
+</div>
+</li>
+{{- end}}
+</ul>
+{{- end}}

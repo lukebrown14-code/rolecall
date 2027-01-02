@@ -30,7 +30,7 @@ func TestBrowserSubmissionReviewInDesktop(t *testing.T) {
 	if _, err = ws.BrowserSubmission(folder, store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true, FormRevision: testenv.ReviewedForm(t, ws, folder)}); err != nil {
 		t.Fatal(err)
 	}
-	says(t, desktop.get(page), "Check the submission with your Harness")
+	says(t, desktop.get(page), "Check the submission with your AI client")
 }
 
 func TestConcurrentApprovalAfterUpgrade(t *testing.T) {

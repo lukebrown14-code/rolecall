@@ -38,7 +38,7 @@ the Workspace is lost: calls under way end as cancelled ones do.
 ## Connecting a client
 
 The server is the only way an AI client works with a Workspace (ADR-0013). The Owner adds
-the server under **Settings → Connect your AI client**, which the first-run summary links to.
+the server under **Settings → Connect your AI**, which the first page links to.
 It provides commands to add the MCP server from any folder and install the skill from the
 local Plugin. The server command names the open Workspace with `--dir`. See
 [Connect a Harness](../harnesses.md) for headless setup.
@@ -50,8 +50,8 @@ An unavailable record does not interfere with MCP requests.
 ### Opt-in Desktop handoff
 
 Set `ROLECALL_HANDOFF_ADAPTER` to the absolute path of an executable you trust before
-starting Desktop. Select an Application, open **Harness handoff** in its side rail,
-and choose a task. If the adapter is unavailable, the handoff page links back to the
+starting Desktop. Select an Application, choose **Send a task to your AI client** beside it,
+and pick a task. If the adapter is unavailable, that page links back to the
 Application and shows its ID for use with a manually connected Harness.
 
 #### Use the bundled Codex adapter
@@ -191,8 +191,8 @@ local user and may use your Harness's provider according to that Harness's setti
 
 ## Guardrails
 
-The Owner sets a mode on each of six Guardrails, per Workspace, in Desktop under **Settings → AI
-guardrails** (ADR-0024). The server checks the mode on every call of a tool the table covers:
+The Owner sets a mode on each of six Guardrails, per Workspace, in Desktop under **Settings → What
+it may change** (ADR-0024). The server checks the mode on every call of a tool the table covers:
 
 | Mode | `get_settings` | The call |
 |---|---|---|
@@ -217,9 +217,9 @@ A Guardrail's refusal has the code `refused` and a message that starts with one 
 
 | Outcome | Why nothing was written | What the client does |
 |---|---|---|
-| `blocked:` | the mode is Block, or became Block while the Owner decided | tells the Owner, who can change it under Settings → AI guardrails |
+| `blocked:` | the mode is Block, or became Block while the Owner decided | tells the Owner, who can change it under Settings → What it may change |
 | `declined:` | the Owner declined, dismissed the prompt or did not answer within 5 minutes | stops, unless the Owner now asks for the change |
-| `cannot_ask:` | the client has no form elicitation, or failed to show the prompt | tells the Owner, who can change the mode under Settings → AI guardrails |
+| `cannot_ask:` | the client has no form elicitation, or failed to show the prompt | tells the Owner, who can change the mode under Settings → What it may change |
 | `changed:` | the item changed between the prompt and the approval | reads the item again and checks with the Owner |
 | `unapproved:` | the answer matches no waiting prompt: it was used already, came too late, or came with other arguments | stops, unless the Owner now asks for the change |
 
@@ -703,7 +703,7 @@ Only current fact text appears in the optional `evidence` field of
 `rolecall://profile`. It supports Document fact checks and grants no permission
 to fetch links. The Owner edits, removes and restores records in Desktop; a client
 retires and restores them with the Profile tools (below).
-Keep private advice in Private context and preferences in Settings.
+Keep private advice in Private notes and preferences in Settings.
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
@@ -715,7 +715,7 @@ Keep private advice in Private context and preferences in Settings.
 | `set_template_preset` | `preset`, `expected_revision` | empty success | `destructiveHint`. Save `large_text` or restore the shipped Template with `default`. Use the revision from `get_template_settings` |
 | `profile_drift` | `id?` | Resumes and Cover letters of Leads and Drafts that break the fact rules | read-only; no URL check |
 
-The Resume page target defaults to 2. Edit it in Desktop under Settings → Documents,
+The Resume page target defaults to 2. Edit it in Desktop under Settings → Document limits,
 or pass a target from 1 to 10 for one build. Overruns appear in the gate results when
 PDF text extraction is available. They leave formatting and publication alone.
 
@@ -780,7 +780,7 @@ fetched by the builds until the Owner trusts it in Desktop (Profile → Links to
 | `restore_profile_version` | `file?`, `was`, `version`, `confirmed?` | `record`, `version`, `summary` | `destructiveHint`. Appends `version`'s text as the newest. `was` must be the newest version of that file, or of a fact when `file` is omitted; anything else is `refused` |
 
 Removing a claim from a file leaves any professional fact that states it, which Documents still
-use: retire that fact too. Private context is outside these tools. `profile_history` and
+use: retire that fact too. Private notes are outside these tools. `profile_history` and
 `restore_profile_version` also take `form-answers.yml`; a restore that would change a consents,
 declarations, diversity or common question answer is `refused` without `confirmed: true`.
 

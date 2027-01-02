@@ -83,8 +83,8 @@ func TestEachFieldAcceptsAndRefuses(t *testing.T) {
 	first := tracker.AddFields(nil, fieldClock)
 	const (
 		urlErr   = "URL must start with https://"
-		dateHelp = tracker.DateHint
-		stepHelp = tracker.DateHint + " · with a time: fri 9:00"
+		dateHelp = "Not a date. Try one of these: " + tracker.DateHint
+		stepHelp = dateHelp + " · with a time: fri 9:00"
 	)
 	for _, tc := range []struct {
 		fields []tracker.Field
@@ -106,7 +106,7 @@ func TestEachFieldAcceptsAndRefuses(t *testing.T) {
 		{edit, tracker.KeyNextAt, []string{"", "tomorrow 14:30", "fri 9:00", "30 Nov", "2026-10-04T10:30"},
 			map[string]string{"someday": stepHelp, "fri 25:00": "Next step isn't a real date or time", "2026-02-30T10:00": "Next step isn't a real date or time"}},
 		{edit, tracker.KeyNextWhat, []string{"", "Phone screen, with Sam"}, nil},
-		{edit, tracker.KeyCloseReason, []string{"", "no-response", "after-screen", "after-interview", "salary", "role-closed", "other", "moved_interstate"},
+		{edit, tracker.KeyCloseReason, []string{"", "no-response", "after-screen", "after-interview", "salary", "role-closed", "took-offer", "other", "moved_interstate"},
 			map[string]string{"ghosted": "Reason is not one of the choices"}},
 	} {
 		f := fieldByKey(t, tc.fields, tc.key)

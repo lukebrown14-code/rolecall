@@ -1,63 +1,38 @@
-/* Help's own styles. Colours come from the tokens only (app.css). */
-
-/* Help has no rail, so its page takes the whole sheet. */
-.help-sheet {
-  display: block;
-}
-
-/* The Words and Glyphs blocks: a label and its meaning, aligned in two columns. */
-.help-terms {
+/* Help: a term and its meaning on each ruled line. */
+.help {
   display: grid;
-  grid-template-columns: minmax(6rem, 25%) minmax(0, 1fr);
-  gap: .6rem 1.25rem;
+  gap: var(--s-6);
+  max-width: 60rem;
+  padding: var(--s-5) var(--pad) var(--s-7);
 }
 
-.help-tips {
-  padding-bottom: .2rem;
+.help h2 {
+  padding-bottom: var(--s-2);
+  border-bottom: 1px solid var(--ink);
 }
 
-/* Each row's dt and dd take the columns above. */
-.help-term {
-  display: contents;
-}
-
-.help-terms dt {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.help-terms :is(dt, dd) {
-  line-height: 1.42;
-}
-
-.help-terms dd {
+.help dl {
   margin: 0;
-  color: var(--gray);
 }
 
-.help-tips dd {
-  color: var(--ink);
+.help dl > div {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: var(--s-1) var(--s-4);
+  padding: var(--s-2) 0;
+  border-bottom: 1px solid var(--rule);
 }
 
-/* A glyph is drawn as the frame draws it: one mark, its meaning beside it in words. */
-.help-mark {
-  font-family: var(--mono);
-  font-size: 1.1rem;
+.help dt {
+  font-weight: 600;
 }
 
-@media (max-width: 34rem) {
-  .help-terms {
-    grid-template-columns: 1fr;
-    gap: .55rem;
-  }
+.help dd {
+  margin: 0;
+}
 
-  .help-term {
-    display: grid;
-    gap: .15rem;
-  }
-
-  .help-meters .help-term {
-    grid-template-columns: 6rem 1fr;
-    align-items: baseline;
+@container desk (max-width: 34rem) {
+  .help dl > div {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

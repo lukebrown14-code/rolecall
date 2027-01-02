@@ -12,10 +12,10 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
-const oldDetailsHeading = "Old details Rolecall does not use (from meta.yml)"
+const oldDetailsHeading = `id="old-details"`
 
 func recordPage(folder string) string {
-	return "/search?app=" + url.QueryEscape(strings.TrimPrefix(folder, "jobs/"))
+	return "/applications?app=" + url.QueryEscape(strings.TrimPrefix(folder, "jobs/"))
 }
 
 // The Application page shows the old lines as plain text, word for word (#636).

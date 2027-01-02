@@ -1,6 +1,7 @@
 package screens_test
 
 import (
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -45,23 +46,47 @@ func checkInterviewPreparation(t *testing.T, root string, upgrade bool) {
 	}
 
 	desktop := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
-	const interviews = "/leads?app=SWE%2Ffern&tab=interviews"
-	says(t, desktop.get(interviews), "Technical round", "Built a release test harness.",
-		"Owner-only note: practise the trade-offs.", "Explain the release verification trade-offs.")
-	const save = "/record/interviews/preparation"
-	rejected := desktop.post(save, form("fern", "event_id", id, "revision", "1", "question", "Unsupported example?",
-		"example", "I led incident reviews.", "gap", "No evidence for this."))
-	says(t, rejected, "sourced example or an explicit evidence gap")
-	savedInDesktop := desktop.post(save, form("fern", "event_id", id, "revision", "1", "question", "Have you led incident reviews?",
-		"gap", "No Profile evidence for incident reviews.", "employer_questions", "How does the team handle incident follow-up?"))
-	says(t, savedInDesktop, "Preparation saved.", "No Profile evidence for incident reviews.", "Built a release test harness.")
+	brief := "/leads?app=SWE%2Ffern&brief=" + id
+	page := desktop.get(brief)
+	says(t, page, "Technical round", "How did you verify releases?", "Built a release test harness.", "From your Profile, release project",
+		"Private: Owner-only note: practise the trade-offs.", "Wednesday 30 December 2099")
 
-	rescheduled := desktop.post("/record/interviews", form("fern", "event_id", id, "revision", "1",
-		"kind", "interview", "title", "Technical round", "date", "2099-12-31"))
-	says(t, rescheduled, "2099-12-31", "No Profile evidence for incident reviews.")
-	stale := desktop.post(save, form("fern", "event_id", id, "revision", "1",
-		"question", "Stale practice question", "gap", "Missing detail."))
-	says(t, stale, "event changed since it was read")
+	// ask works the briefing's dialog for one question, n, or for a new one.
+	ask := func(n string, set ...string) string {
+		t.Helper()
+		target := "/record/practice?app=SWE%2Ffern&event=" + id
+		if n != "" {
+			target += "&n=" + n
+		}
+		values := hiddenValues(desktop.get(target))
+		for i := 0; i < len(set); i += 2 {
+			values.Set(set[i], set[i+1])
+		}
+		return desktop.postFrom(brief, target, values)
+	}
+	says(t, ask("", "question", ""), "Write the question.")
+	says(t, ask("", "question", "Led incidents?", "example", "I led them.", "gap", "No evidence."), "Keep either the example or the gap.")
+	added := ask("", "question", "Have you led incident reviews?", "gap", "No Profile evidence for incident reviews.")
+	says(t, added, "Question added.", "Have you led incident reviews?", "A gap.", "Built a release test harness.")
+	says(t, desktop.undo(added), "Undone")
+	silent(t, desktop.get(brief), ">Have you led incident reviews?</h3>")
+	ask("", "question", "Have you led incident reviews?", "gap", "No Profile evidence for incident reviews.")
+
+	// What to ask them is saved beside it, and a page a version behind changes nothing.
+	asked := func(page string) url.Values { return hiddenValues(between(t, page, `id="ask-form"`, `</form>`)) }
+	before := asked(desktop.get(brief))
+	before.Set("question", "How does the team handle incident follow-up?")
+	target := "/record/ask?app=SWE%2Ffern&event=" + id
+	says(t, desktop.postFrom(brief, target, before), "Question to ask added.", "How does the team handle incident follow-up?")
+	before.Set("question", "A stale question")
+	says(t, desktop.postFrom(brief, target, before), "The briefing changed since you opened this.", `value="A stale question"`)
+
+	// Another day keeps the briefing.
+	when := "/record/event/when?app=SWE%2Ffern&event=" + id
+	values := hiddenValues(desktop.get(when))
+	values.Set("day", "2099-12-31")
+	says(t, desktop.postFrom(brief, when, values), "Thursday 31 December 2099", "No Profile evidence for incident reviews.")
+
 	result := call("list_interview_preparation", map[string]any{"id": restartID, "event_id": round.ID})
 	if result.IsError {
 		t.Fatalf("read preparation history: %+v", result.Content)
@@ -69,11 +94,13 @@ func checkInterviewPreparation(t *testing.T, root string, upgrade bool) {
 	history := eventOutput[struct {
 		Versions []store.InterviewPreparationVersion
 	}](t, result.StructuredContent).Versions
-	if len(history) != 2 || history[0].Practice[0].Gap != "No Profile evidence for incident reviews." ||
-		history[1].Practice[0].Rationale != "Owner-only note: practise the trade-offs." || history[0].EventRevision != 1 {
+	// Every save is kept: the AI client's, the one undone, its Undo, the one that stayed and the
+	// question to ask.
+	if len(history) != 5 || len(history[0].Practice) != 2 || history[0].Practice[1].Gap != "No Profile evidence for incident reviews." ||
+		len(history[0].QuestionsForEmployer) != 1 || len(history[4].Practice) != 1 || history[4].Practice[0].Rationale != "Owner-only note: practise the trade-offs." {
 		t.Fatalf("unexpected preparation history: %+v", history)
 	}
-	for _, route := range []string{"/profile", "/leads?app=SWE%2Ffern&tab=docs", "/leads?app=SWE%2Ffern&tab=jd"} {
+	for _, route := range []string{"/profile", "/leads?app=SWE%2Ffern", "/today"} {
 		if strings.Contains(desktop.get(route), "Owner-only note") {
 			t.Fatalf("private preparation visible at %s", route)
 		}

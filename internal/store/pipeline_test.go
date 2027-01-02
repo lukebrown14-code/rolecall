@@ -15,7 +15,7 @@ func TestPipelineUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	legacy := strings.NewReplacer("'Shortlisted',", "", "'Accepted',", "").Replace(applicationSchema)
+	legacy := strings.NewReplacer("'Shortlisted',", "", "'Accepted',", "").Replace(strings.TrimSuffix(applicationSchema, offerSchema))
 	if _, err = db.Exec(legacy); err != nil {
 		t.Fatal(err)
 	}

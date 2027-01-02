@@ -671,11 +671,49 @@ type SentUndo struct {
 	sent                 string // sentPrint of sent/
 	earlier, earlierSent string // the folder set aside, and its sentPrint
 	err                  error  // why sent/ could not be read
+	corrects             string // the Status the Undo marks as recorded by mistake, or ""
+}
+
+// CorrectStatus puts the Application in folder back to status, because wrong, the Status it is
+// at, was recorded by mistake. The history keeps both and marks the new entry, so counts and dates
+// leave the mistake out. With neverSent the Application was not sent after all, and its sent/ is
+// set aside as an Undo sets it aside. undo takes the correction back with UndoMove.
+func (s *Store) CorrectStatus(folder, status, wrong string, at time.Time, neverSent bool) (wrote bool, undo SentUndo, err error) {
+	if !validStatus(wrong) || status == wrong {
+		return false, undo, fmt.Errorf("invalid Status %q to correct", wrong)
+	}
+	_, err = writing(s, func(s *Store) (bool, error) {
+		sent := filepath.Join(folder, sentDir)
+		there, err := lexists(sent)
+		if err != nil {
+			return false, err
+		}
+		now := SentUndo{corrects: wrong}
+		if neverSent && there {
+			now.made = true
+			if now.sent, now.err = sentPrint(sent); now.err != nil {
+				return false, now.err
+			}
+		}
+		var aside string
+		if wrote, aside, err = s.undoMove(folder, status, at, now); err != nil {
+			return false, err
+		}
+		undo = SentUndo{corrects: status, earlier: aside}
+		if undo.sent, undo.err = sentPrint(sent); undo.err == nil && aside != "" {
+			undo.earlierSent, undo.err = sentPrint(filepath.Join(folder, aside))
+		}
+		return wrote, nil
+	})
+	return wrote, undo, err
 }
 
 // SentAfter is the SentUndo of the move of the Application in folder that gave r just now.
 func (s *Store) SentAfter(folder string, r MoveResult) SentUndo {
 	u := SentUndo{made: r.MadeSent, kept: r.KeptSent, recorded: r.recorded, earlier: r.SetAside}
+	if r.dated {
+		u.corrects = StatusApplied // how long ago it was recorded cannot be read from a day
+	}
 	u.sent, u.err = sentPrint(filepath.Join(folder, sentDir))
 	if u.earlier != "" && u.err == nil {
 		u.earlierSent, u.err = sentPrint(filepath.Join(folder, u.earlier))
@@ -714,53 +752,61 @@ func (s *Store) UndoMove(folder, status string, at time.Time, u SentUndo) (wrote
 		return false, fmt.Errorf("invalid Status %q", status)
 	}
 	return writing(s, func(s *Store) (bool, error) {
-		if err := s.applicationRecord(folder); err != nil {
-			return false, err
-		}
-		if u.made || u.kept || status == StatusApplied {
-			if err := u.still(folder); err != nil {
-				return false, err
-			}
-		}
-		if !u.made && !u.recorded {
-			return s.editRecord(folder, "", statusChange(status, at))
-		}
-		var renames []sentRename
-		if u.made {
-			undone, err := s.freeSentName(folder, sentUndonePrefix, at)
-			if err != nil {
-				return false, err
-			}
-			renames = append(renames, sentRename{sentDir, undone})
-		}
-		if u.earlier != "" {
-			renames = append(renames, sentRename{u.earlier, sentDir})
-		}
-		was, err := s.sentStateOf(folder)
-		if err != nil {
-			return false, err
-		}
-		want := was.renamed(renames...).moved(status, nil)
-		if u.recorded {
-			delete(want.digests, sentDir)
-		}
-		wrote, err := s.editRecord(folder, "", statusChange(status, at), func(tx *sql.Tx) error {
-			if u.recorded {
-				in := s.relativePath(filepath.Join(folder, sentDir)) + "/"
-				_, err := tx.Exec("DELETE FROM application_sent_files WHERE instr(path,?)=1", in)
-				return err
-			}
-			return s.carrySent(tx, folder, renames...)
-		})
-		if err != nil {
-			kept, back := s.carriedBack(folder, was, want, renames...)
-			if !kept {
-				return false, errors.Join(err, back)
-			}
-			s.opened.keptAnyway(err)
-			wrote = true
-		}
-		s.noteIfUnrecorded(folder)
-		return wrote, nil
+		wrote, _, err := s.undoMove(folder, status, at, u)
+		return wrote, err
 	})
+}
+
+// undoMove is UndoMove with the Workspace lock held. aside is the folder it set sent/ aside to.
+func (s *Store) undoMove(folder, status string, at time.Time, u SentUndo) (wrote bool, aside string, err error) {
+	if err := s.applicationRecord(folder); err != nil {
+		return false, "", err
+	}
+	if u.made || u.kept || u.earlier != "" || u.corrects == "" && status == StatusApplied {
+		if err := u.still(folder); err != nil {
+			return false, "", err
+		}
+	}
+	change := correction(status, u.corrects, at)
+	if !u.made && !u.recorded && u.earlier == "" {
+		wrote, err = s.editRecord(folder, "", change)
+		return wrote, "", err
+	}
+	var renames []sentRename
+	if u.made {
+		aside, err = s.freeSentName(folder, sentUndonePrefix, at)
+		if err != nil {
+			return false, "", err
+		}
+		renames = append(renames, sentRename{sentDir, aside})
+	}
+	if u.earlier != "" {
+		renames = append(renames, sentRename{u.earlier, sentDir})
+	}
+	was, err := s.sentStateOf(folder)
+	if err != nil {
+		return false, "", err
+	}
+	want := was.renamed(renames...).moved(status, nil)
+	if u.recorded {
+		delete(want.digests, sentDir)
+	}
+	wrote, err = s.editRecord(folder, "", change, func(tx *sql.Tx) error {
+		if u.recorded {
+			in := s.relativePath(filepath.Join(folder, sentDir)) + "/"
+			_, err := tx.Exec("DELETE FROM application_sent_files WHERE instr(path,?)=1", in)
+			return err
+		}
+		return s.carrySent(tx, folder, renames...)
+	})
+	if err != nil {
+		kept, back := s.carriedBack(folder, was, want, renames...)
+		if !kept {
+			return false, "", errors.Join(err, back)
+		}
+		s.opened.keptAnyway(err)
+		wrote = true
+	}
+	s.noteIfUnrecorded(folder)
+	return wrote, aside, nil
 }

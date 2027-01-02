@@ -46,25 +46,21 @@ func TestStatsFunnelOverFixtures(t *testing.T) {
 	//     status-offer, whose Offer implies it                                  = 4
 	//   Offer: docs-partial, status-offer                                       = 2
 	want := []struct {
-		status           string
-		count, through   int
-		skipped, percent int
+		status string
+		count  int
 	}{
-		{store.StatusLead, 7, 0, 0, 0},
-		// Neither Draft was a Lead first.
-		{store.StatusDraft, 2, 0, 2, 0},
-		// status-draft went Applied then Draft, so its Draft came after: no Applied came
-		// from a Draft.
-		{store.StatusApplied, 11, 0, 11, 0},
-		{store.StatusInterviewing, 4, 4, 0, 36},
-		{store.StatusOffer, 2, 2, 0, 50},
+		{store.StatusLead, 7},
+		{store.StatusDraft, 2},
+		{store.StatusApplied, 11},
+		{store.StatusInterviewing, 4},
+		{store.StatusOffer, 2},
 	}
 	if len(got.Funnel) != len(want) {
 		t.Fatalf("funnel has %d steps, want %d: %+v", len(got.Funnel), len(want), got.Funnel)
 	}
 	for i, w := range want {
 		s := got.Funnel[i]
-		if s.Status != w.status || s.Count != w.count || s.Through != w.through || s.Skipped != w.skipped || s.Conversion != w.percent {
+		if s.Status != w.status || s.Count != w.count {
 			t.Errorf("funnel step %d = %+v, want %+v", i, s, w)
 		}
 	}
@@ -211,46 +207,6 @@ func TestStatsEmptyResponseIsDash(t *testing.T) {
 	}
 }
 
-// A rung counts every Application that ever reached it, so it can rise: Applications
-// that started later in the pipeline are counted as skipping the rung before, and the
-// conversion counts only those that reached both.
-func TestStatsFunnelThroughAndSkipped(t *testing.T) {
-	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.Local)
-	old := now.AddDate(0, 0, -40)
-	apps := []store.Application{
-		statsApp("drafted", "SWE", at(store.StatusDraft, old), at(store.StatusApplied, old)),
-		statsApp("straight", "SWE", at(store.StatusApplied, old)),
-		statsApp("again", "SWE", at(store.StatusApplied, old), at(store.StatusInterviewing, old)),
-		statsApp("stuck", "SWE", at(store.StatusDraft, old)),
-	}
-	got := reporting.Build(apps, now, 14)
-	applied, interviewing := got.Funnel[2], got.Funnel[3]
-	if applied.Count != 3 || applied.Through != 1 || applied.Skipped != 2 || !applied.ConversionOK || applied.Conversion != 50 {
-		t.Errorf("Applied = %+v, want 3 with 1 from Draft (50%%) and 2 skipped", applied)
-	}
-	if interviewing.Count != 1 || interviewing.Through != 1 || interviewing.Skipped != 0 || interviewing.Conversion != 33 {
-		t.Errorf("Interviewing = %+v, want 1 of 3 Applied (33%%)", interviewing)
-	}
-	if lead, draft := got.Funnel[0], got.Funnel[1]; lead.ConversionOK || draft.ConversionOK || draft.Skipped != 2 {
-		t.Errorf("Lead = %+v, Draft = %+v: want no conversion from an empty rung and 2 skipped Lead", lead, draft)
-	}
-}
-
-// A move back is counted in log order: an Application that went Applied then Draft did
-// not reach Applied from a Draft.
-func TestStatsFunnelRespectsLogOrder(t *testing.T) {
-	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.Local)
-	old := now.AddDate(0, 0, -40)
-	apps := []store.Application{
-		statsApp("back", "SWE", at(store.StatusApplied, old), at(store.StatusDraft, old.AddDate(0, 0, 1))),
-		statsApp("forward", "SWE", at(store.StatusDraft, old), at(store.StatusApplied, old.AddDate(0, 0, 1))),
-	}
-	applied := reporting.Build(apps, now, 14).Funnel[2]
-	if applied.Count != 2 || applied.Through != 1 || applied.Skipped != 1 || applied.Conversion != 50 {
-		t.Fatalf("Applied = %+v, want 2 with 1 from Draft (50%%) and 1 not a Draft first", applied)
-	}
-}
-
 // A later Status implies the earlier ones it cannot happen without, so an Application
 // whose log starts at Interviewing, Offer, Rejected or Withdrawn counts as Applied, and
 // an Offer as Interviewing too.
@@ -264,13 +220,13 @@ func TestStatsLaterStatusImpliesApplied(t *testing.T) {
 		statsApp("withdrawn", "SWE", at(store.StatusWithdrawn, old)),
 	}
 	got := reporting.Build(apps, now, 14)
-	if applied := got.Funnel[2]; applied.Count != 4 || applied.Through != 1 || applied.Skipped != 3 {
+	if applied := got.Funnel[2]; applied.Count != 4 {
 		t.Errorf("Applied = %+v, want 4, one from Draft", applied)
 	}
-	if iv := got.Funnel[3]; iv.Count != 2 || iv.Through != 2 || iv.Conversion != 50 {
+	if iv := got.Funnel[3]; iv.Count != 2 {
 		t.Errorf("Interviewing = %+v, want 2 of 4 Applied", iv)
 	}
-	if offer := got.Funnel[4]; offer.Count != 1 || offer.Through != 1 || offer.Skipped != 0 {
+	if offer := got.Funnel[4]; offer.Count != 1 {
 		t.Errorf("Offer = %+v, want 1 through Interviewing", offer)
 	}
 	if got.Response.Applied != 4 || got.Response.Reached != 2 || got.Tracks[0].Applied != 4 {

@@ -1,24 +1,4 @@
-/* The Edit dialog (templates/application/edit.html) and the pencils that open it. */
 
-.edit-open {
-  display: inline-flex;
-  align-items: center;
-  gap: .4rem;
-}
-
-.edit-open svg,
-.edit-pencil svg {
-  width: 1rem;
-  height: 1rem;
-}
-
-.edit-pencil {
-  display: inline-grid;
-  place-items: center;
-  min-width: var(--target);
-  min-height: var(--target);
-  float: right;
-}
 
 .edit-form .edit-echo {
   font-weight: 600;
@@ -30,7 +10,7 @@
 
 .edit-person {
   padding: .75rem 0;
-  border-bottom: var(--rule) solid var(--line);
+  border-bottom: 1px solid var(--rule);
 }
 
 .edit-person-fields {
@@ -57,7 +37,7 @@
   flex-wrap: wrap;
   gap: .25rem .75rem;
   padding: .35rem 0;
-  border-bottom: var(--rule) solid var(--line);
+  border-bottom: 1px solid var(--rule);
 }
 
 .edit-changes dt {

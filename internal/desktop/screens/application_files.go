@@ -1,7 +1,6 @@
 package screens
 
 import (
-	"bytes"
 	"errors"
 	"html/template"
 	"io"
@@ -29,8 +28,6 @@ const (
 	attachPath = "/files/attach"
 	// maxUploadBytes is the largest attached file and the form around it.
 	maxUploadBytes = store.MaxAttachedSize + 64<<10
-	// Comparing large PDFs on a record refresh would make navigation wait.
-	maxComparedPDFBytes = 2 << 20
 
 	// The kinds of file a download names.
 	kindAttached = "attached"
@@ -38,7 +35,7 @@ const (
 	kindSent     = "sent"
 )
 
-var documentLabels = map[string]string{store.AttachedResume: "Resume", store.AttachedCoverLetter: "Cover letter"}
+var documentLabels = map[string]string{store.AttachedResume: wordResume, store.AttachedCoverLetter: "Cover letter"}
 
 var documentFiles = map[string]string{store.AttachedResume: fileResume, store.AttachedCoverLetter: fileLetter}
 
@@ -53,25 +50,23 @@ type slotView struct {
 	Attached        *fileLink
 	Remove          string     // opens the question
 	PDFs            []fileLink // built, shown while nothing is attached
+	// State is what there is to send, and Tone how far along that is: ok, part or none.
+	State, Tone string
+	// Page is the text an AI client or the Owner wrote, Word its download as Word, and History
+	// its earlier versions. Each is "" or nil when there is none.
+	Page          *fileLink
+	Word, History string
 }
 
 type filesView struct {
-	Title     string
-	Meter     meter
-	Slots     []slotView
-	Note      string
-	Collapsed bool // the working files are the ones sent
-	Accept    string
-	MaxBytes  int
-	Pages     []fileLink // the Markdown files with text
-	All       string     // opens the list of every file
+	Slots    []slotView
+	Accept   string
+	MaxBytes int
+	Pages    []fileLink // the Markdown files with text
+	All      string     // opens the list of every file
 	// DownloadAll copies every built PDF into Downloads (K17); set only when a native
 	// Host is present and the Application has built PDFs.
 	DownloadAll string
-	// Applied opens the Move dialog at Applied, under a Draft whose files are all there
-	// (the design's "I've applied"). Empty for any other Application.
-	Applied string
-	Missing []link // directs a Draft to each needed attachment slot
 }
 
 // submittedView is what was sent, from sent/.
@@ -148,13 +143,10 @@ func (a *app) submitted(id string, sent *store.Sent, env tracker.Env) *submitted
 	return v
 }
 
-// files is the side rail's files panel.
-func (a *app) files(r store.Application, id string, sent *store.Sent) filesView {
+// files is what there is to send, and every other file kept.
+func (a *app) files(r store.Application, id string) filesView {
 	coverage := tracker.CoverageOf(r)
-	v := filesView{Title: "Documents", MaxBytes: store.MaxAttachedSize, Accept: strings.Join(store.AttachedTypes, ","),
-		All: a.dialogHref("/files/all", id),
-		Meter: meter{Done: coverage.Have, Total: coverage.Need(),
-			Label: plural(coverage.Have, "file", "files") + " of " + plural(coverage.Need(), "Document", "Documents") + " to send"}}
+	v := filesView{MaxBytes: store.MaxAttachedSize, Accept: strings.Join(store.AttachedTypes, ","), All: a.dialogHref("/files/all", id)}
 	if a.hasHost() && len(r.PDFs) > 0 {
 		v.DownloadAll = a.dialogHref(downloadAllPath, id)
 	}
@@ -165,6 +157,7 @@ func (a *app) files(r store.Application, id string, sent *store.Sent) filesView 
 			for _, pdf := range r.BuiltPDFs(document) {
 				s.PDFs = append(s.PDFs, a.pdfLink(id, pdf))
 			}
+			a.written(&s, r, id)
 			return s
 		}
 		link := fileLink{Name: held.Name, Download: a.dialogHref("/files/download", id, "kind", kindAttached, "document", document)}
@@ -173,34 +166,16 @@ func (a *app) files(r store.Application, id string, sent *store.Sent) filesView 
 			link.Read = a.dialogHref("/files/read", id, "document", document)
 			link.Open = a.openHref(id, editKindDocument, "", document, 0)
 		}
+		a.written(&s, r, id)
+		s.State, s.Tone = "Your file", toneOK
 		s.Attached, s.Remove = &link, a.dialogHref("/files/remove", id, "document", document, "was", held.Version())
 		return s
 	}
 	for _, d := range coverage.Documents {
 		v.Slots = append(v.Slots, slot(d.Document, documentLabels[d.Document], d.Attached))
-		if r.Status == store.StatusDraft && !d.Covered() {
-			v.Missing = append(v.Missing, link{Label: "Go to " + documentNames[d.Document], Href: "#attach-" + d.Document})
-		}
 	}
-	if r.Status == store.StatusDraft && coverage.Have == coverage.Need() {
-		v.Applied = a.dialogHref("/move", id, "to", store.StatusApplied)
-	}
-	switch r.LetterRequirement() {
-	case store.LetterUnclear:
-		v.Note = "Cover letter requirement unclear · Check the employer instructions"
-	case store.LetterRequired:
-		v.Note = "Cover letter required by employer"
-	case store.LetterRequested:
-		v.Note = "Cover letter requested"
-	case store.LetterOmitted:
-		v.Note = "Resume only · Cover letter not required"
-		if r.AttachedCoverLetter != nil {
-			v.Slots = append(v.Slots, slot(store.AttachedCoverLetter, documentLabels[store.AttachedCoverLetter]+" · Optional", r.AttachedCoverLetter))
-		}
-	}
-	if sent != nil {
-		v.Title = "Working files"
-		v.Collapsed = a.sameAsSent(r, v.Slots, sent.Files)
+	if r.LetterRequirement() == store.LetterOmitted && r.AttachedCoverLetter != nil {
+		v.Slots = append(v.Slots, slot(store.AttachedCoverLetter, documentLabels[store.AttachedCoverLetter], r.AttachedCoverLetter))
 	}
 	for _, name := range markdownFiles {
 		text, problem := a.readingText(r.Folder, name)
@@ -212,80 +187,32 @@ func (a *app) files(r store.Application, id string, sent *store.Sent) filesView 
 	return v
 }
 
-// sameAsSent reports that each working slot matches the files archived for that Document.
-// Markdown sources have their own disclosure.
-func (a *app) sameAsSent(record store.Application, slots []slotView, sent []store.SentFile) bool {
-	budget := int64(maxComparedPDFBytes)
-	for _, file := range sent {
-		if file.Document != "" && (file.Attached || strings.HasPrefix(file.Path, "sent/out/")) &&
-			!slices.ContainsFunc(slots, func(slot slotView) bool { return slot.Document == file.Document }) {
-			return false
-		}
-	}
-	for _, slot := range slots {
-		var attachments, pdfs []store.SentFile
-		for _, file := range sent {
-			if file.Document != slot.Document {
-				continue
-			}
-			if file.Attached {
-				attachments = append(attachments, file)
-			} else if strings.HasPrefix(file.Path, "sent/out/") {
-				pdfs = append(pdfs, file)
-			}
-		}
-		if slot.Attached != nil {
-			if len(attachments) != 1 {
-				return false
-			}
-			same, err := a.workspace.SameAsSent(record.Folder, slot.Document)
-			if err != nil || !same {
-				return false
-			}
-			continue
-		}
-		name := record.CurrentBuiltPDF(slot.Document)
-		if len(attachments) != 0 || name == "" || len(pdfs) != 1 || pdfs[0].Name != name {
-			return false
-		}
-		size, same := a.sameKeptPDF(record.Folder, name, pdfs[0].Path, budget)
-		if !same {
-			return false
-		}
-		budget -= size
-	}
-	return len(slots) > 0
-}
+// How far along a Document is.
+const (
+	toneOK   = "ok"
+	tonePart = "part"
+	toneNone = "none"
+)
 
-func (a *app) sameKeptPDF(folder, name, sent string, budget int64) (int64, bool) {
-	current, currentInfo, err := a.workspace.OpenKept(folder, "out/"+name)
-	if err != nil {
-		return 0, false
+// written fills in the text there is for a Document, and how ready that makes it.
+func (a *app) written(s *slotView, r store.Application, id string) {
+	name := documentFiles[s.Document]
+	text, problem := a.readingText(r.Folder, name)
+	s.State, s.Tone = wordUnwritten, toneNone
+	if problem != "" || strings.TrimSpace(string(text)) != "" {
+		s.Page = &fileLink{Name: name, Read: a.dialogHref("/files/read", id, fieldName, name), Open: a.openHref(id, editKindPage, name, "", 0)}
+		s.Word = a.dialogHref(wordExportPath, id, fieldName, name)
+		s.State, s.Tone = "Written, no PDF", tonePart
 	}
-	defer func() { _ = current.Close() }()
-	archived, archivedInfo, err := a.workspace.OpenKept(folder, sent)
-	if err != nil {
-		return 0, false
+	if a.workspace.Imported() && s.Page != nil {
+		s.History = a.dialogHref("/files/history", id, fieldName, name)
 	}
-	defer func() { _ = archived.Close() }()
-	size := currentInfo.Size()
-	if size != archivedInfo.Size() || size > budget {
-		return 0, false
+	switch {
+	case r.CurrentBuiltPDF(s.Document) != "":
+		s.State, s.Tone = "PDF ready", toneOK
+	case len(s.PDFs) > 0:
+		s.State, s.Tone = "PDF out of date", tonePart
 	}
-	var before, after [32 << 10]byte
-	for remaining := size; remaining > 0; {
-		count := min(remaining, int64(len(before)))
-		if _, err := io.ReadFull(current, before[:count]); err != nil {
-			return 0, false
-		}
-		if _, err := io.ReadFull(archived, after[:count]); err != nil || !bytes.Equal(before[:count], after[:count]) {
-			return 0, false
-		}
-		remaining -= count
-	}
-	_, currentEnd := current.Read(before[:1])
-	_, archivedEnd := archived.Read(after[:1])
-	return size, currentEnd == io.EOF && archivedEnd == io.EOF
 }
 
 func (a *app) pdfLink(id, name string) fileLink {
@@ -662,7 +589,7 @@ func (a *app) allFiles(t *template.Template) http.HandlerFunc {
 		}
 		for _, name := range names {
 			switch name {
-			case "prep.md", "follow-up.md", "answers.md":
+			case filePrep, fileFollowUp, fileAnswers:
 				v.Documents = append(v.Documents, markdown(name, name, "Written", "Missing"))
 			default:
 				if strings.HasPrefix(name, "attached/") {

@@ -123,7 +123,7 @@ func (a *app) bulkFormFor(sel bulkSelection, target string) bulkForm {
 	}
 	form := bulkForm{Target: target, Picks: sel.Picks, Seen: bulkSeen(sel.Picks)}
 	for _, t := range targets {
-		form.Targets = append(form.Targets, choice{Value: t, Label: stageTarget(t)})
+		form.Targets = append(form.Targets, choice{Value: t, Label: t})
 	}
 	booked := 0
 	for i := range form.Picks {
@@ -182,19 +182,10 @@ func (a *app) bulkMove(w http.ResponseWriter, r *http.Request, t *template.Templ
 		draw(w, t, "feedback", feedback{Message: "Nothing was changed · that request could not be read."})
 		return
 	}
-	// A live edit can change a filter match without changing the Status
-	// carried by the dialog. Ask for a fresh selection before moving any row.
-	if before != nil && before.spec == pipelineList {
-		visible := make(map[string]bool, len(before.rows))
-		for _, id := range before.rows {
-			visible[id] = true
-		}
-		for _, id := range r.PostForm[fieldPick] {
-			if !visible[id] {
-				draw(w, t, "feedback", feedback{Message: "Nothing was moved · a selection no longer matches the Pipeline filters. Select the rows again."})
-				return
-			}
-		}
+	// Ask for a fresh selection before moving any row.
+	if leftList(before, r.PostForm[fieldPick]) {
+		draw(w, t, "feedback", feedback{Message: "Nothing was moved. " + noLongerListed})
+		return
 	}
 	sel := a.bulkSelection(r.PostForm[fieldPick])
 	to := r.PostFormValue(fieldTo)
@@ -210,6 +201,7 @@ func (a *app) bulkMove(w http.ResponseWriter, r *http.Request, t *template.Templ
 	// The selection as the dialog read it, so one that moved while it was open is passed
 	// over and named, not moved from wherever it is now.
 	asRead := bulkAsRead(sel, seenStatuses(r.PostFormValue(fieldSeen)))
+	decided := before != nil && before.spec == leadsList
 	var (
 		reached []tracker.BulkMoved
 		moveErr error
@@ -220,7 +212,7 @@ func (a *app) bulkMove(w http.ResponseWriter, r *http.Request, t *template.Templ
 		if wroteBulk(reached) == 0 {
 			return "", nil
 		}
-		label = bulkLabel(wroteBulk(reached), to)
+		label = bulkLabel(wroteBulk(reached), to, decided)
 		return label, a.bulkUndo(label)
 	})
 
@@ -241,7 +233,7 @@ func (a *app) bulkMove(w http.ResponseWriter, r *http.Request, t *template.Templ
 		return
 	}
 	w.Header().Set("HX-Trigger", bulkDone)
-	a.answerChange(w, t, before, feedback{Message: a.bulkMessage(form.Picks, to, reached, moveErr), Undo: undo})
+	a.answerChange(w, t, before, feedback{Message: a.bulkMessage(form.Picks, label, reached, moveErr), Undo: undo})
 }
 
 // bulkSeen is what the dialog is showing each pick at, as one field. It is url.Values' own
@@ -313,14 +305,13 @@ func (a *app) bulkUndo(label string) undoFunc {
 
 // bulkMessage says what a batch did, and what it could not: how many moved, which changed
 // since the dialog was drawn, what was skipped and why, and what failed.
-func (a *app) bulkMessage(picks []bulkPick, to string, reached []tracker.BulkMoved, err error) string {
+func (a *app) bulkMessage(picks []bulkPick, message string, reached []tracker.BulkMoved, err error) string {
 	var changed []string
 	for _, m := range reached {
 		if m.Changed {
 			changed = append(changed, name(a.id(m.App.Folder), m.App))
 		}
 	}
-	message := bulkLabel(wroteBulk(reached), to)
 	for _, m := range reached {
 		if m.SetAside != "" {
 			message += " · the earlier sent copy of " + name(a.id(m.App.Folder), m.App) + " is now in " + m.SetAside
@@ -360,7 +351,11 @@ func wroteBulk(reached []tracker.BulkMoved) (n int) {
 	return n
 }
 
-// bulkLabel names a batch for the Undo button: "Moved 2 applications to Dismissed".
-func bulkLabel(moved int, to string) string {
+// bulkLabel names a batch for the Undo button: "Moved 2 applications to Applied", or for Leads
+// decided where they stand "Dismissed 2 Leads".
+func bulkLabel(moved int, to string, decided bool) string {
+	if did := map[string]string{store.StatusDismissed: wordDismissed, store.StatusShortlisted: store.StatusShortlisted, store.StatusLead: "Restored"}[to]; decided && did != "" {
+		return did + " " + plural(moved, store.StatusLead, "Leads")
+	}
 	return "Moved " + plural(moved, "application", "applications") + " to " + to
 }

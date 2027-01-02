@@ -40,6 +40,8 @@ Go program as a child process. The screens, the store, the rules and `rolecall m
   build without a window stays.
 - **The move changes no design.** The screens carry over as they are. V1's interface polish and new
   features are separate work.
+  Note, 2 January 2027: the [Daybook redesign](../../DESIGN.md) also ships in v1.0, as its own work
+  after the move. This decision about the window still holds.
 - **Rolecall never pays for code signing.** macOS builds stay ad-hoc signed, and the install script is
   the main way to install there, because it avoids the warning a downloaded copy gets. For Windows,
   Rolecall applies to SignPath Foundation, which signs open source projects for free. If it refuses,

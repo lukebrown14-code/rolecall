@@ -97,14 +97,57 @@ func (s *Session) MoveBulk(apps []store.Application, status string, force bool) 
 			}
 		}
 	}
+	reached, undo, err := s.moveEach(plan.Apps, status, force, "")
+	s.pushBulk(undo)
+	return reached, err
+}
+
+// CloseBulk is MoveBulk to Rejected with why they ended, such as no response.
+func (s *Session) CloseBulk(apps []store.Application, reason string) (reached []BulkMoved, warning error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	reached, undo, err := s.moveEach(PlanBulk(apps, store.StatusRejected).Apps, store.StatusRejected, false, reason)
+	s.pushBulk(undo)
+	return reached, err
+}
+
+// RecordFollowUps records a follow-up today on each of apps, as one action, and returns those it
+// recorded. One that takes none, or has one today, is passed over. It stops at the first failure.
+func (s *Session) RecordFollowUps(apps []store.Application) (recorded []store.Application, warning error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	var undo []undoEntry
-	defer func() {
-		if len(undo) > 1 {
-			undo = []undoEntry{{bulk: undo}}
+	defer func() { s.pushBulk(undo) }()
+	for _, a := range apps {
+		entry, err := s.recordFollowUp(a)
+		var changed *ChangedError
+		if errors.Is(err, ErrNoFollowUp) || errors.As(err, &changed) {
+			continue
 		}
-		s.undo = append(s.undo, undo...)
-	}()
-	for _, a := range plan.Apps {
+		if store.Made(err) {
+			warning = err
+		} else if err != nil {
+			return recorded, stopped(err, warning)
+		}
+		if entry != nil {
+			recorded, undo = append(recorded, a), append(undo, *entry)
+		}
+	}
+	return recorded, warning
+}
+
+// pushBulk stacks the changes of one action as one undo. The lock is held.
+func (s *Session) pushBulk(undo []undoEntry) {
+	if len(undo) > 1 {
+		undo = []undoEntry{{bulk: undo}}
+	}
+	s.undo = append(s.undo, undo...)
+}
+
+// moveEach moves every one of apps, and records reason as why each closed when it is not "".
+// The lock is held.
+func (s *Session) moveEach(apps []store.Application, status string, force bool, reason string) (reached []BulkMoved, undo []undoEntry, warning error) {
+	for _, a := range apps {
 		r, u, err := s.move(a, status, MoveOptions{Force: force})
 		var changed *ChangedError
 		if errors.As(err, &changed) {
@@ -114,12 +157,21 @@ func (s *Session) MoveBulk(apps []store.Application, status string, force bool) 
 		if store.Made(err) {
 			warning = err
 		} else if err != nil {
-			return reached, stopped(err, warning)
+			return reached, undo, stopped(err, warning)
 		}
 		reached = append(reached, BulkMoved{App: a, MoveResult: r})
-		if r.Wrote {
-			undo = append(undo, u)
+		if !r.Wrote {
+			continue
+		}
+		undo = append(undo, u)
+		if reason == "" {
+			continue
+		}
+		if _, err := s.setCloseReason([]store.Application{a}, reason); store.Made(err) {
+			warning = err
+		} else if err != nil {
+			return reached, undo, stopped(err, warning)
 		}
 	}
-	return reached, warning
+	return reached, undo, warning
 }

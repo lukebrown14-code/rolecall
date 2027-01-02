@@ -3,13 +3,13 @@ package screens
 import (
 	"errors"
 	"html/template"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
 
-	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -19,19 +19,23 @@ const labelLocation = "Location"
 // profileGone is a part of the Profile that has gone since the page was drawn.
 const profileGone = "That part of the Profile is no longer there. Refresh the page and choose it again."
 
-// profileContactFields are the Contact form's fields, in the order the Contact table lists
-// them (store.contactFields). Key is the field's name in the file.
-var profileContactFields = []struct {
+type contactField struct {
 	key, name, id, label string
 	kind                 inputKind
-}{
-	{profileContactName, fieldName, "profile-name", profileContactName, ""},
-	{profileContactEmail, "email", "profile-email", profileContactEmail, kindEmail},
-	{"Phone", "phone", "profile-phone", "Phone", ""},
-	{labelLocation, "location", "profile-location", labelLocation, ""},
-	{"LinkedIn", "linkedin", "profile-linkedin", "LinkedIn", ""},
-	{"GitHub", "github", "profile-github", "GitHub", ""},
-	{"Work rights", "work_rights", "profile-work-rights", "Work rights", ""},
+	part                 string
+	wide                 bool
+}
+
+// profileContactFields are the Contact form's fields, in the order the Contact table lists
+// them (store.contactFields). Key is the field's name in the file.
+var profileContactFields = []contactField{
+	{profileContactName, fieldName, "profile-name", profileContactName, "", "Identity", false},
+	{profileContactEmail, "email", "profile-email", profileContactEmail, kindEmail, "How to reach you", false},
+	{"Phone", "phone", "profile-phone", "Phone", "", "", false},
+	{labelLocation, "location", "profile-location", labelLocation, "", "Address", false},
+	{wordLinkedIn, sourceLinkedIn, "profile-linkedin", wordLinkedIn, "", "Links", false},
+	{wordGitHub, "github", "profile-github", wordGitHub, "", "", false},
+	{"Work rights", "work_rights", "profile-work-rights", "What you may say about working here", "", "Work rights", true},
 }
 
 // masterChange is one change to master-profile.md: the status line it answers on, what to
@@ -72,7 +76,7 @@ func (a *app) sectionToWrite(q *http.Request) (*profileRead, profilePart, error)
 	if err := a.readMaster(read); err != nil {
 		return nil, profilePart{}, err
 	}
-	part := profilePartOf(read.groups(false), url.Values{profileSectionParam: {key}})
+	_, part := profilePartOf(read.groups(false), url.Values{profileSectionParam: {key}})
 	if part.Heading != key || part.Name == profileHeadingContact || !read.headed() {
 		return nil, profilePart{}, store.ErrProfileSection
 	}
@@ -119,40 +123,27 @@ func hasText(w http.ResponseWriter, q *http.Request) bool {
 	return false
 }
 
-// profileContactPage is the Contact: its table, or its form. With no master-profile.md the
-// form starts the Profile.
-func (a *app) profileContactPage(page *profilePage, part profilePart, read *profileRead, editing bool) {
-	page.Origin = profilePath
-	if len(read.Missing) > 0 && read.Exists {
+// profileContactPage is the Contact as a form. With no master-profile.md it starts the Profile.
+func (a *app) profileContactPage(page *profileSection, read *profileRead) {
+	if read.Exists && len(read.Missing) > 0 {
 		page.Warning = profileContactWarning(read.Missing)
 	}
-	page.Edit = a.profileHref(part, profileEditParam, "1")
-	switch {
-	case editing:
-		page.Warning = ""
-		e := profileEditor{post: post{Action: a.path(profileContactFormPath)}, Was: fingerprint(contactValues(read.Contact)...)}
-		for _, f := range profileContactFields {
-			e.Fields = append(e.Fields, field{ID: f.id, Name: f.name, Label: f.label, Value: read.Contact[f.key], Kind: f.kind, Autofocus: f.key == profileContactName})
+	e := profileEditor{post: post{Action: a.path(profileContactFormPath)}, Commit: "Save contact", Was: fingerprint(contactValues(read.Contact)...)}
+	for _, f := range profileContactFields {
+		e.Fields = append(e.Fields, profileField{Part: f.part, Wide: f.wide,
+			field: field{ID: f.id, Name: f.name, Label: f.label, Value: read.Contact[f.key], Kind: f.kind}})
+	}
+	page.editor(a, contactPart, e)
+	page.Editor.Back, page.Editor.Note = "", ""
+	for _, name := range slices.Sorted(maps.Keys(read.Contact)) {
+		if read.Contact[name] != "" && !slices.ContainsFunc(profileContactFields, func(f contactField) bool { return f.key == name }) {
+			page.Also = append(page.Also, store.ProfilePair{Name: name, Value: read.Contact[name]})
 		}
-		page.editor(a, part, e)
-	case !read.Exists:
-		page.Missing = &emptyState{
-			Heading: "No Profile yet",
-			Text:    "Add your name and email to start your Profile. You can add professional details later.",
-			Primary: &emptyAction{Label: "Add contact details", Href: page.Edit},
-			Actions: []link{{Label: "How to connect your AI client", Href: doctor.MCPDocsURL}},
-		}
-		page.Edit = ""
-	default:
-		page.Text = &profileText{Empty: "No Contact details yet. Use Edit to fill them in."}
-		if at := slices.Index(read.keys, part.Heading); at >= 0 && len(read.Contact) > 0 {
-			page.Text.HTML = proseOf(read.Sections[at].Body)
-		}
-		if !slices.ContainsFunc(read.Sections, func(s store.ProfileSection) bool {
-			return s.Heading != profileHeadingContact && s.Body != ""
-		}) {
-			page.Text.Next = "The rest of your Profile is not written yet. Start with Experience or Summary, or ask your AI client to write it with you."
-		}
+	}
+	if !slices.ContainsFunc(read.Sections, func(s store.ProfileSection) bool {
+		return s.Heading != profileHeadingContact && s.Body != ""
+	}) {
+		page.Next = "Your name and email are all you need to start. You can add professional details later, or ask your AI client to write them with you."
 	}
 }
 
@@ -168,7 +159,7 @@ func contactValues(contact map[string]string) []string {
 // saveProfileContact is POST /profile/contact.
 func (a *app) saveProfileContact(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, q *http.Request) {
-		id := profileGroups[0].Parts[0].id()
+		id := contactPart.id()
 		read := &profileRead{}
 		if err := a.readMaster(read); err != nil {
 			refuse(w, t, id, errors.New(profileRefusal(err)))

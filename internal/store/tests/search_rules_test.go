@@ -111,7 +111,7 @@ func writeLead(t *testing.T, s *store.Store, name, meta string) string {
 		log = [][2]string{{"Lead", "2026-11-01T00:00:00Z"}}
 	}
 	for i, e := range log {
-		if _, err := db.Exec("INSERT INTO status_history VALUES(?,?,?,?,0)", id, i+1, e[0], e[1]); err != nil {
+		if _, err := db.Exec("INSERT INTO status_history VALUES(?,?,?,?,0,NULL)", id, i+1, e[0], e[1]); err != nil {
 			t.Fatal(err)
 		}
 	}

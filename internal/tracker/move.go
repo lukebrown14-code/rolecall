@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/reporting"
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -49,6 +50,9 @@ func NewSession(s *store.Store, now func() time.Time) *Session {
 
 // ErrNotDismissable reports a Dismiss of an Application that is no longer a Lead or Draft.
 var ErrNotDismissable = errors.New("only Leads and Drafts can be dismissed")
+
+// ErrNothingToCorrect reports a Correct of an Application that has only ever been a Lead.
+var ErrNothingToCorrect = errors.New("there is no earlier Status to go back to")
 
 // ErrNoFollowUp reports a follow-up on an Application that is not waiting for an answer.
 var ErrNoFollowUp = errors.New("only Applied and Interviewing Applications take a follow-up")
@@ -164,15 +168,15 @@ type moveOrder struct {
 // groups apart. A Dismissed one leads with the Status it goes back to.
 func MoveTargets(a store.Application) (targets []string, likely int) {
 	order := map[string]moveOrder{
-		store.StatusShortlisted:  {[]string{store.StatusDraft, store.StatusApplied}, []string{store.StatusDismissed}},
-		store.StatusAccepted:     {[]string{store.StatusOffer, store.StatusWithdrawn}, nil},
-		store.StatusLead:         {[]string{store.StatusDraft, store.StatusApplied}, []string{store.StatusDismissed}},
-		store.StatusDraft:        {[]string{store.StatusApplied}, []string{store.StatusLead, store.StatusDismissed}},
-		store.StatusApplied:      {[]string{store.StatusInterviewing, store.StatusRejected, store.StatusWithdrawn}, []string{store.StatusOffer}},
+		store.StatusLead:         {[]string{store.StatusShortlisted, store.StatusDraft, store.StatusApplied}, []string{store.StatusDismissed}},
+		store.StatusShortlisted:  {[]string{store.StatusDraft, store.StatusApplied}, []string{store.StatusLead, store.StatusDismissed}},
+		store.StatusDraft:        {[]string{store.StatusApplied}, []string{store.StatusShortlisted, store.StatusLead, store.StatusDismissed}},
+		store.StatusApplied:      {[]string{store.StatusInterviewing, store.StatusOffer, store.StatusRejected, store.StatusWithdrawn}, nil},
 		store.StatusInterviewing: {[]string{store.StatusOffer, store.StatusRejected, store.StatusWithdrawn}, []string{store.StatusApplied}},
-		store.StatusOffer:        {[]string{store.StatusWithdrawn, store.StatusRejected}, nil},
+		store.StatusOffer:        {[]string{store.StatusAccepted, store.StatusWithdrawn, store.StatusRejected}, []string{store.StatusInterviewing}},
+		store.StatusAccepted:     {[]string{store.StatusWithdrawn, store.StatusOffer}, nil},
 		store.StatusRejected:     {[]string{store.StatusInterviewing, store.StatusApplied}, nil},
-		store.StatusWithdrawn:    {[]string{store.StatusInterviewing, store.StatusApplied}, nil},
+		store.StatusWithdrawn:    {[]string{store.StatusApplied, store.StatusInterviewing}, nil},
 		store.StatusDismissed:    {[]string{statusBeforeDismissed(a.StatusLog)}, nil},
 	}[a.Status]
 	for _, s := range slices.Concat(order.likely, order.then, store.Statuses) {
@@ -205,6 +209,9 @@ type MoveOptions struct {
 	// ApplicationID is the employer's reference, recorded in sent/. A move that makes no new
 	// sent/ is refused with store.ErrNoNewSent.
 	ApplicationID string
+	// SentOn is the earlier day it was sent, YYYY-MM-DD, for a move to Applied. An undo leaves that
+	// day out of every count, however late it is.
+	SentOn string
 	// NextStep, when not nil, sets or clears the booked next step along with the move, as the
 	// Owner chose. An undo puts the earlier one back while the file still holds this choice.
 	NextStep *NextStepChange
@@ -224,6 +231,65 @@ func (s *Session) Move(a store.Application, status string, o MoveOptions) (store
 		s.undo = append(s.undo, u)
 	}
 	return r, err
+}
+
+// CorrectTo is the Status a goes back to when the one it is at was recorded by mistake: the one
+// before it that was no mistake, or Lead. ok is false for one that has only ever been a Lead.
+func CorrectTo(a store.Application) (status string, ok bool) {
+	status, _, ok = correctTo(a)
+	return status, ok
+}
+
+// correctTo is CorrectTo, and whether the Application was sent once the mistake is left out.
+func correctTo(a store.Application) (status string, sent, ok bool) {
+	log := reporting.EffectiveLog(a.StatusLog)
+	for len(log) > 0 && log[len(log)-1].Status == a.Status {
+		log = log[:len(log)-1]
+	}
+	status = store.StatusLead
+	if len(log) > 0 {
+		status = log[len(log)-1].Status
+	}
+	sent = slices.ContainsFunc(log, func(e store.StatusEntry) bool { return store.SentStatus(e.Status) })
+	return status, sent, status != a.Status
+}
+
+// Correct puts a back to CorrectTo, because its Status was recorded by mistake, and returns where
+// it went. The history keeps the mistake and says so, and counts and dates leave it out, however
+// old it is. Without that Status the Application may never have been sent: its sent/ is then set
+// aside. Undo takes it back, like a move.
+func (s *Session) Correct(a store.Application) (to string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	err = s.exclusively(func(tx *store.Store) error {
+		now, err := s.current(a)
+		if err != nil {
+			return err
+		}
+		status, sent, ok := correctTo(now)
+		if !ok {
+			return ErrNothingToCorrect
+		}
+		wrote, undo, err := tx.CorrectStatus(now.Folder, status, now.Status, s.now(), !sent)
+		if wrote {
+			to = status
+			s.undo = append(s.undo, undoneBy(now, status, undo))
+		}
+		return err
+	})
+	return to, err
+}
+
+// undoneBy is the entry that undoes a change of now, as it was before, to status.
+func undoneBy(now store.Application, status string, sent store.SentUndo) undoEntry {
+	u := undoEntry{folder: now.Folder, status: now.Status, before: len(now.StatusLog), after: len(now.StatusLog) + 1, sent: sent}
+	if now.Filtered() && status != store.StatusDismissed {
+		u.filterReason, u.filterNote = now.FilterReason, now.FilterNote
+	}
+	if store.ClosedStatus(now.Status) {
+		u.closeReason = now.CloseReason
+	}
+	return u
 }
 
 // Dismiss moves a Lead or Draft to Dismissed, and refuses any other with ErrNotDismissable.
@@ -262,18 +328,12 @@ func (s *Session) moveIn(tx *store.Store, a store.Application, status string, o 
 	if !o.Force && NeedsForce(now, status) {
 		return store.MoveResult{}, undoEntry{}, notReady(now)
 	}
-	r, err := tx.MoveWithID(now.Folder, status, s.now(), o.ApplicationID)
+	r, err := tx.MoveWith(now.Folder, status, s.now(), store.MoveDetails{ApplicationID: o.ApplicationID, SentOn: o.SentOn})
 	if err != nil || !r.Wrote {
 		return r, undoEntry{}, err
 	}
-	u := undoEntry{folder: now.Folder, status: now.Status, before: len(now.StatusLog), after: len(now.StatusLog) + 1,
-		madeSent: r.MadeSent, sent: tx.SentAfter(now.Folder, r)}
-	if now.Filtered() && status != store.StatusDismissed {
-		u.filterReason, u.filterNote = now.FilterReason, now.FilterNote
-	}
-	if store.ClosedStatus(now.Status) {
-		u.closeReason = now.CloseReason
-	}
+	u := undoneBy(now, status, tx.SentAfter(now.Folder, r))
+	u.madeSent = r.MadeSent
 	if o.NextStep != nil {
 		if err := tx.SetNextStep(now.Folder, o.NextStep.To); err != nil {
 			return r, u, err
@@ -301,6 +361,10 @@ func stopped(err, warning error) error {
 func (s *Session) SetCloseReason(apps []store.Application, reason string) (written []string, warning error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.setCloseReason(apps, reason)
+}
+
+func (s *Session) setCloseReason(apps []store.Application, reason string) (written []string, warning error) {
 	for _, a := range apps {
 		err := s.exclusively(func(tx *store.Store) error {
 			now, err := tx.Rescan(a.Folder)
@@ -335,6 +399,17 @@ func (s *Session) SetCloseReason(apps []store.Application, reason string) (writt
 func (s *Session) RecordFollowUp(a store.Application) (recorded bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	entry, err := s.recordFollowUp(a)
+	if entry == nil {
+		return false, err
+	}
+	s.undo = append(s.undo, *entry)
+	return true, err
+}
+
+// recordFollowUp is RecordFollowUp with the undo left to the caller: nil when nothing was
+// written. The lock is held.
+func (s *Session) recordFollowUp(a store.Application) (entry *undoEntry, err error) {
 	err = s.exclusively(func(tx *store.Store) error {
 		now, err := s.current(a)
 		if err != nil {
@@ -350,9 +425,8 @@ func (s *Session) RecordFollowUp(a store.Application) (recorded bool, err error)
 		if err := tx.SetFollowedUp(now.Folder, today); err != nil {
 			return err
 		}
-		s.undo = append(s.undo, undoEntry{folder: now.Folder, followUp: true, recorded: today, followedUp: now.FollowedUp})
-		recorded = true
+		entry = &undoEntry{folder: now.Folder, followUp: true, recorded: today, followedUp: now.FollowedUp}
 		return nil
 	})
-	return recorded, err
+	return entry, err
 }

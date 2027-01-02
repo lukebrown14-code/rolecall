@@ -37,9 +37,9 @@ docs/handbook/
 
 | What do you need? | Start here |
 | --- | --- |
-| Which screen shows deadlines, sent roles, or the full cross-Track Pipeline, and how do reminders work? | [Tracking Applications and reminders](features/tracking-applications.md) |
+| Which screen shows deadlines, sent roles, or every Application across Tracks, and how do reminders work? | [Tracking Applications and reminders](features/tracking-applications.md) |
 | Can I use Rolecall by hand without connecting an AI client? | [Use Rolecall without an AI client](features/tracking-applications.md#use-rolecall-without-an-ai-client) |
-| How do Tracks, Search area, Job boards, Listing limits, and RE2 blockers filter roles? | [Job search, job boards and Tracks](features/job-search-and-tracks.md) |
+| How do Tracks, Search area, Job boards, Ads to skip, and RE2 blockers filter roles? | [Job search, job boards and Tracks](features/job-search-and-tracks.md) |
 | Why did a PDF build fail on Contact or Profile facts, or skip checking a link? | [Profile, trusted links and form answers](features/profile-and-trusted-links.md) |
 | How do **Ready** PDFs, manual attachments, general CVs, Typst template overrides, and `sent/` packets work? | [Documents, templates and submissions](features/documents-and-templates.md) |
 | How do I control AI guardrails, audit `.rolecall-activity.log`, or set up Desktop handoff? | [AI guardrails, activity log and handoff](features/ai-guardrails-and-handoff.md) |
@@ -61,6 +61,6 @@ docs/handbook/
 | How do the loopback security gate, SQLite locking, SSE live refresh, and PDF build gates fit together? | [Architecture overview](architecture/system-overview.md) |
 | What tables, files, and write permissions define a Workspace? | [Workspace schema](../reference/SCHEMA.md) |
 | Which MCP tools, resources, and guardrail rules does `rolecall mcp` expose? | [MCP server contract](../reference/mcp.md) |
-| How are screens, Stats calculations, and all 20 Plugin guides specified? | [Feature specification](../reference/spec.md) |
+| How are screens, the figures on How it's going, and all 20 Plugin guides specified? | [Feature specification](../reference/spec.md) |
 | Where does each feature live in the Go codebase, and how do I run checks or window smoke tests? | [Find code by feature](../../internal/README.md), [Contributing](../../CONTRIBUTING.md), [Coding standards](../reference/CODING_STANDARDS.md), and [Desktop smoke checklist](../reference/desktop-smoke-test.md) |
 | How do I report a security vulnerability? | [Security policy](../../SECURITY.md) |

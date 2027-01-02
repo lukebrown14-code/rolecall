@@ -1,0 +1,17 @@
+{{- /* Records that cannot be read (unreadablePageData, register_routes.go): each file, and why. */ -}}
+{{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/record.css"}}">{{end}}
+{{define "content"}}
+{{- with .Data}}
+<div class="scroll">
+<div class="record unreadable">
+<div class="record-nav"><a class="back" id="record-back" href="{{.Back.Href}}">{{template "icon-back"}}{{.Back.Label}}</a></div>
+<h1>Can’t be read</h1>
+<p>{{.Count}} {{if .Records}}They are left out of every list and count until they can be.{{end}}</p>
+{{- range .Records}}{{template "error-state" .}}{{end}}
+{{- if .Records}}
+<button type="button" id="read-again" class="button button-primary" hx-post="{{path "/rescan"}}" hx-swap="none">Read them again</button>
+{{- end}}
+</div>
+</div>
+{{- end}}
+{{end}}

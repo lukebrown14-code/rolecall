@@ -1,17 +1,17 @@
-{{define "update-privacy"}}GitHub will see your internet address. No Profile or Application data is sent.{{end}}
+{{define "update-privacy"}}GitHub will see your internet address. Nothing about you or your applications is sent.{{end}}
 
 {{define "update-choice"}}
-{{if .Ask}}<button class="button-outline" name="automatic" value="on">Turn on automatic checks</button>
-<button class="button-outline" name="automatic" value="off">Keep automatic checks off</button>
+{{if .Ask}}<button class="button-outline" name="automatic" value="on">Yes, look for updates</button>
+<button class="button-outline" name="automatic" value="off">No, I will check</button>
 {{else if .Automatic}}<button class="button-outline" name="automatic" value="off">Turn off automatic checks</button>
 {{else}}<button class="button-outline" name="automatic" value="on">Turn on automatic checks</button>{{end}}
 {{end}}
 
 {{define "update-notice"}}
 <div id="update-notice"{{if .OOB}} hx-swap-oob="true"{{end}} data-rolecall-apps hx-get="{{path "/updates/notice"}}" hx-trigger="rolecall:refresh" hx-target="this" hx-swap="outerHTML">
-{{if .Ask}}<div class="update-notice">
-<p>May Rolecall check for updates automatically? {{template "update-privacy"}}</p>
-<form class="cluster cluster-wrap" hx-post="{{path "/settings/updates/choice"}}" hx-swap="none">
+{{if .Ask}}<div class="update-ask">
+<p>May Rolecall look for updates by itself? {{template "update-privacy"}}</p>
+<form hx-post="{{path "/settings/updates/choice"}}" hx-swap="none">
 {{template "update-choice" .}}
 </form>
 </div>{{end}}
@@ -20,19 +20,29 @@
 {{end}}
 
 {{define "update-panel"}}
-<section id="update-panel" class="setting"{{if .OOB}} hx-swap-oob="true"{{end}}>
-<div class="cluster cluster-wrap">
+<section id="update-panel"{{if .OOB}} hx-swap-oob="true"{{end}}>
+<div class="setting">
+<div class="setting-words"><h3 class="setting-label">This version</h3></div>
+<div class="setting-body">
+<div class="setting-controls">
 <span>Rolecall {{.DisplayVersion}}</span>
 <form hx-post="{{path "/settings/updates/check"}}" hx-swap="none" hx-disabled-elt="find button">
 <button class="button-outline">Check for updates</button>
 </form>
 </div>
+{{with .Result}}<p class="setting-saved" role="status">{{.}}</p>{{end}}
+</div>
+</div>
+<div class="setting">
+<div class="setting-words"><h3 class="setting-label">Look for updates by itself</h3>{{if .CanSave}}<p class="setting-why">{{template "update-privacy"}}</p>{{end}}</div>
+<div class="setting-body">
 <p>{{if .Automatic}}Automatic checks are on.{{else}}Automatic checks are off.{{end}}</p>
-{{if .CanSave}}<p class="muted">{{template "update-privacy"}}</p><form class="cluster cluster-wrap" hx-post="{{path "/settings/updates/choice"}}" hx-swap="none">
+{{if .CanSave}}<form class="setting-controls" hx-post="{{path "/settings/updates/choice"}}" hx-swap="none">
 <input type="hidden" name="from" value="settings">
 {{template "update-choice" .}}
 </form>{{end}}
-{{with .Result}}<p role="status">{{.}}</p>{{end}}
+</div>
+</div>
 </section>
 {{end}}
 

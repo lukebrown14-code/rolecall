@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -207,6 +208,9 @@ func TestNativeWindowDropsOnlyTheOpenerPolicy(t *testing.T) {
 	}
 }
 
+// actionID is a button's id, made from its address, which starts with the run's own base.
+var actionID = regexp.MustCompile(`id="n[a-z0-9]{8,}"`)
+
 // No screen uses the Desktop host yet: wiring WithHost leaves every page unchanged and
 // triggers no host actions.
 func TestWithHostLeavesExistingPagesUnchanged(t *testing.T) {
@@ -222,6 +226,7 @@ func TestWithHostLeavesExistingPagesUnchanged(t *testing.T) {
 
 	normalize := func(r *run, html string) string {
 		html = strings.ReplaceAll(html, r.base, "/BASE")
+		html = actionID.ReplaceAllString(html, `id="ID"`)
 		html = pageVersion.ReplaceAllString(html, `data-version="VERSION"`)
 		return pageToken.ReplaceAllString(html, `"X-Rolecall-Token":"TOKEN"`)
 	}

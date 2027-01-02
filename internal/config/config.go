@@ -26,7 +26,7 @@ type Config struct {
 	FollowUpDays      int    `toml:"follow_up_days"`
 	Downloads         string `toml:"downloads"`
 	Plugin            string `toml:"plugin"`
-	// CompactRows draws list rows on one line at wide sizes.
+	// CompactRows is from an earlier version. Nothing reads it, and a file that has it still loads.
 	CompactRows bool `toml:"compact_rows"`
 	// Theme and TextSize are the Desktop app's appearance: which colour scheme to draw
 	// (system, light or dark) and the base type size (100 or 120 percent). Both are kept

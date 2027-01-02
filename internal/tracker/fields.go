@@ -301,6 +301,9 @@ const fieldCloseReasonNone = "none"
 // as spaces and a capital first, whether it is a suggested value or the Owner's own words.
 func CloseReasonLabel(reason string) string {
 	reason = strings.TrimSpace(reason)
+	if reason == store.CloseReasonTookOffer {
+		return "Took another offer"
+	}
 	reason = strings.NewReplacer("-", " ", "_", " ").Replace(reason)
 	r, size := utf8.DecodeRuneInString(reason)
 	if size == 0 {

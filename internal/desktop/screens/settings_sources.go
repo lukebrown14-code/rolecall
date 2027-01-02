@@ -49,7 +49,7 @@ func (a *app) jobBoardsValue(read *settingsRead) string {
 
 var sourceHowChoices = []choice{
 	{Value: store.SourceAPI, Label: "Automatic"},
-	{Value: store.SourceBrowser, Label: "In Chrome"},
+	{Value: store.SourceBrowser, Label: "Browser"},
 	{Value: store.SourceManual, Label: "By hand"},
 }
 
@@ -61,21 +61,22 @@ var sourceKindChoices = []choice{
 type sourceFilters struct {
 	Action, Clear, Count string
 	How, Kind            selectBox
+	Add                  rowAction
 }
 
-func sourceFilter(id, name, label, selected string, options []choice) selectBox {
+func sourceFilter(id, name, label, all, selected string, options []choice) selectBox {
 	if !slices.ContainsFunc(options, func(option choice) bool { return option.Value == selected }) {
 		selected = ""
 	}
 	return selectBox{ID: id, Name: name, Label: label, Selected: selected,
-		Options: append([]choice{{Label: "All"}}, options...)}
+		Options: append([]choice{{Label: all}}, options...)}
 }
 
 func (a *app) jobBoardsPage(page *settingsPage, read *settingsRead) error {
 	filters := &sourceFilters{
 		Action: a.path(settingsScreen.Path),
-		How:    sourceFilter("source-filter-how", paramSourceHow, "How it is searched", page.View.SourceHow, sourceHowChoices),
-		Kind: sourceFilter("source-filter-kind", paramSourceKind, "What it is", page.View.SourceKind,
+		How:    sourceFilter("source-filter-how", paramSourceHow, "How it is searched", "Any method", page.View.SourceHow, sourceHowChoices),
+		Kind: sourceFilter("source-filter-kind", paramSourceKind, "What it is", "Any kind", page.View.SourceKind,
 			append(slices.Clone(sourceKindChoices), choice{Value: sourceKindUnset, Label: "Not set"})),
 	}
 	page.SourceFilters = filters
@@ -97,12 +98,12 @@ func (a *app) jobBoardsPage(page *settingsPage, read *settingsRead) error {
 		}
 		page.Settings = append(page.Settings, row)
 	}
-	filters.Count = strconv.Itoa(shown) + " of " + strconv.Itoa(len(read.ws.SourceList)) + " Sources match"
-	page.Add = &rowAction{Label: "Add a job board", Href: a.path(sourceNewPath)}
+	filters.Count = strconv.Itoa(shown) + " of " + strconv.Itoa(len(read.ws.SourceList))
+	filters.Add = rowAction{Label: "Add a board", Href: a.path(sourceNewPath)}
 	if filters.How.Selected != "" || filters.Kind.Selected != "" {
 		filters.Clear = a.settingsHref(settingsView{Page: pageJobBoards})
 		if shown == 0 {
-			page.Empty = "No Sources match these filters."
+			page.Empty = "No boards match. Change the filters, or clear them."
 		}
 		return nil
 	}
@@ -131,11 +132,10 @@ func (a *app) jobBoardsPage(page *settingsPage, read *settingsRead) error {
 func (a *app) sourceSetting(read *settingsRead, src store.Source) setting {
 	id := sourceID(src.Name)
 	named := []hiddenField{{Name: fieldName, Value: src.Name}}
-	row := setting{ID: id, Label: src.Name, Why: sourceChoiceLabel(sourceHowChoices, src.Type) + " · " +
-		cmp.Or(sourceChoiceLabel(sourceKindChoices, src.EffectiveKind()), "Not set") + ". " +
-		sourceHow(src) + " " + sourceAccessLabel(src.Access) + "."}
+	row := setting{ID: id, Label: sourceName(src.Name), MoreTitle: "Limits for this board",
+		Why: dotted(sourceChoiceLabel(sourceKindChoices, src.EffectiveKind()), sourceHow(src))}
 	row.Switch = &switchControl{post: post{ID: id + "-on", Row: id, Action: a.path(sourceTogglePath), Hidden: named},
-		Name: fieldValue, Value: switchValue(!src.On()), Label: src.Name, On: src.On(), State: onOff(src.On())}
+		Name: fieldValue, Value: switchValue(!src.On()), Label: src.Name, On: src.On(), State: map[bool]string{true: searching(true), false: labelOff}[src.On()]}
 	if src.On() {
 		used := slices.Contains(*read.prefs.Effective.Sources, src.Name)
 		use := &checkControl{post: post{ID: id + "-use", Row: id, Action: a.path(preferencePath),
@@ -144,22 +144,20 @@ func (a *app) sourceSetting(read *settingsRead, src store.Source) setting {
 		if used {
 			use.Name = fieldRemove
 		}
-		row.Controls = append(row.Controls, control{Check: use})
+		row.More = append(row.More, control{Check: use})
 		if own, ok := src.Rules[store.RuleMaxApplicants]; ok {
-			row.Controls = append(row.Controls, control{Note: "Skips ads with more than " + plural(own, "applicant", "applicants") + ", from this board’s own rules."})
+			row.More = append(row.More, control{Note: "Skips ads with more than " + plural(own, "applicant", "applicants") + ", from this board’s own rules."})
 		} else {
-			row.Controls = append(row.Controls, a.sourceCap(id, src.Name, read.ws))
+			row.More = append(row.More, a.sourceCap(id, src.Name, read.ws))
 		}
 		if own, ok := src.Rules[store.RuleMaxPostingAge]; ok {
-			row.Controls = append(row.Controls, control{Note: "Skips ads older than " + plural(own, "day", "days") + ", from this board’s own rules."})
+			row.More = append(row.More, control{Note: "Skips ads older than " + plural(own, "day", "days") + ", from this board’s own rules."})
 		}
-	} else {
-		row.Controls = append(row.Controls, control{Note: "Not searched while it is off."})
 	}
-	row.Controls = append(row.Controls, control{Actions: []rowAction{
-		{Label: "Check access (goes online)", AccessibleName: "Check access to " + src.Name + " (goes online)", Href: a.path(sourceCheckPath), Post: true, Quiet: true,
+	row.Controls = append(row.Controls, control{Tags: []tag{{Text: sourceAccessLabel(src.Access), Good: src.Access == "works"}}, Actions: []rowAction{
+		{Label: "Check access", AccessibleName: "Check access to " + src.Name + " (goes online)", Href: a.path(sourceCheckPath), Post: true, Quiet: true,
 			Field: fieldName, Value: src.Name, Indicator: id + "-checking", Progress: "Checking " + src.Name + "…"},
-		{Label: "Edit details", AccessibleName: "Edit details of " + src.Name, Href: a.path(sourceEditPath) + "?name=" + url.QueryEscape(src.Name), Quiet: true},
+		{Label: "Edit", AccessibleName: "Edit " + src.Name, Href: a.path(sourceEditPath) + "?name=" + url.QueryEscape(src.Name), Quiet: true},
 		{Label: labelRemove, AccessibleName: "Remove " + src.Name, Href: a.path(sourceRemovePath), Post: true, Quiet: true, Field: fieldName, Value: src.Name},
 	}})
 	return row
@@ -194,11 +192,11 @@ func sourceChoiceLabel(choices []choice, value string) string {
 func sourceHow(src store.Source) string {
 	switch src.Type {
 	case store.SourceAPI:
-		return "Read through the " + src.Platform + " API, " + plural(len(src.Targets), "company", "companies") + "."
+		return "Searched automatically through " + src.Platform + " · " + plural(len(src.Targets), "company", "companies")
 	case store.SourceBrowser:
-		return "Read in a browser."
+		return "Searched by your AI client in a browser"
 	}
-	return "Checked by hand."
+	return "Checked by hand"
 }
 
 func sourceAccessLabel(access string) string {
@@ -206,13 +204,13 @@ func sourceAccessLabel(access string) string {
 	case "works":
 		return "Reachable"
 	case "403":
-		return "Refuses automatic visits (403)"
+		return "Refuses automated visits"
 	case "login wall":
-		return "Needs you to sign in"
+		return "Needs a sign-in"
 	case "cloudflare":
-		return "Blocked by a Cloudflare check"
+		return "Blocks automated visits"
 	default:
-		return "Not checked yet"
+		return "Not checked"
 	}
 }
 
@@ -236,7 +234,7 @@ func (a *app) sourceForm(title, old string, src store.Source, rev store.Revision
 		}
 		return out
 	}
-	name := field{ID: "source-name", Name: fieldName, Label: "Name", Value: src.Name, Placeholder: "linkedin", Required: true}
+	name := field{ID: "source-name", Name: fieldName, Label: "Name", Value: src.Name, Placeholder: sourceLinkedIn, Required: true}
 	platform := field{ID: "source-platform", Name: "platform", Label: "API platform", Value: src.Platform,
 		Placeholder: "greenhouse", Hint: "api only: " + strings.Join(store.SourcePlatforms, ", ")}
 	targets := field{ID: "source-targets", Name: "targets", Label: "API targets", Value: strings.Join(src.Targets, ", "),

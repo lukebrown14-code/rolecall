@@ -1,0 +1,90 @@
+{{- /* Going through the follow-ups one company at a time, and closing a search (round.go). */ -}}
+
+{{- /* round (roundView): each answer redraws it at the next company. data-round has shell.js drop
+   a second click that lands on the next one. */}}
+{{define "round"}}
+<form class="round" data-round hx-post="{{path "/round"}}" hx-target="#dialog-body" hx-swap="innerHTML" hx-sync="this:drop">
+{{- template "dialog-head" "Follow-ups"}}
+<textarea name="ids" hidden>{{"\n"}}{{.IDs}}</textarea>
+<input type="hidden" name="tally" value="{{.Tally}}"><input type="hidden" name="last" value="{{.Last}}">
+<p class="error-text" role="alert" data-dialog-error>{{.Error}}</p>
+{{- with .Company}}
+<input type="hidden" name="seen" value="{{.Seen}}">
+<p class="muted">{{$.At}} of {{$.Of}}</p>
+<div class="about"><div class="when"><strong>{{.Silent}}</strong><span>silent since {{.Since}}</span></div>
+<div><strong><a href="{{.Href}}">{{.Label}}</a></strong><span>{{.Title}}</span></div></div>
+<dl class="round-facts">
+<div><dt>Write to</dt><dd>
+{{- if or .Person .Email}}{{.Person}}{{if and .Person .Email}}, {{end}}{{with .Email}}<button type="button" class="text-btn" id="round-copy" data-copy="{{.}}" data-copied="Email address copied." aria-label="Copy {{.}}">{{.}}</button>{{end}}
+{{- else}}<span class="muted">No one recorded.</span> <a href="{{.Href}}">Add a person</a>{{with .Ad}}, or <a href="{{.}}" target="_blank" rel="noopener noreferrer">open the ad</a>{{end}}{{end -}}
+</dd></div>
+{{- with .Note}}<div><dt>Last note</dt><dd class="serif">{{.}}</dd></div>{{end}}
+</dl>
+<div class="round-do">
+<button id="round-follow" name="do" value="f" class="button button-primary" autofocus aria-label="Followed up with {{.Label}}">Followed up</button>
+<button id="round-later" name="do" value="l" class="button button-outline">Remind me in 3 days</button>
+<button id="round-no" name="do" value="n" class="button button-outline">They said no</button>
+<button id="round-quiet" name="do" value="q" class="button button-outline">No reply. Close it</button>
+<button id="round-skip" name="do" value="-" class="button quiet">Skip</button>
+</div>
+{{- if $.LastName}}<p><button id="round-undo" name="do" value="undo" class="text-btn">Undo {{$.LastName}}</button></p>{{end}}
+{{- else}}
+<p class="round-end">{{if eq .Of 1}}That is the only one.{{else}}That is all {{.Of}}.{{end}}</p>
+<p>{{.Summary}}</p>
+<div class="round-do">
+<button type="submit" form="dialog-close" class="button button-primary" autofocus>Done</button>
+{{- if .LastName}}<button id="round-undo" name="do" value="undo" class="button quiet">Undo {{.LastName}}</button>{{end}}
+</div>
+{{- end}}
+{{- with .Why}}
+<div class="field round-why">
+<label for="round-reason">Why did {{$.WhyName}} say no? <span class="muted">optional</span></label>
+<select id="round-reason" name="close_reason" data-instant hx-post="{{path "/round"}}" hx-target="#dialog-body" hx-swap="innerHTML" hx-trigger="change" hx-include="closest form" hx-vals='{"do":"why"}'>
+<option value="">Not recorded</option>
+{{- $now := .Value}}{{range .Suggested}}{{if and (ne .Value "no-response") (ne .Value "took-offer")}}<option value="{{.Value}}"{{if eq .Value $now}} selected{{end}}>{{.Label}}</option>{{end}}{{end -}}
+</select>
+</div>
+{{- end}}
+</form>
+{{- end}}
+
+{{define "round-answer"}}
+{{- template "round" .Round}}
+{{- with .Change}}{{template "move-answer" .}}{{end}}
+{{- if .Spent}}{{template "undo-clear"}}{{end}}
+{{- end}}
+
+{{- /* close-search (closeSearchView): who to tell, and everything else put away in one step. */}}
+{{define "close-search"}}
+<form class="move-form close-search" hx-post="{{path "/close-search"}}" hx-target="#dialog-body" hx-disabled-elt="find .button-primary" hx-disinherit="hx-disabled-elt">
+{{- template "dialog-head" "Close the search"}}
+{{- range .IDs}}<input type="hidden" name="pick" value="{{.}}">{{end}}
+<p>You accepted {{.Won}}. This will {{.Does}}. Nothing is deleted, and one Undo brings it all back.</p>
+{{- if .Tell}}
+<h3>Write to these yourself. They are expecting you.</h3>
+<ul class="open-list">
+{{- range .Tell}}<li><div><strong>{{.Label}}</strong><span class="meta">{{.Sub}}</span></div>{{template "copy-email" .}}</li>{{end}}
+</ul>
+<p class="muted" role="status" data-dialog-echo></p>
+{{- end}}
+{{- template "dialog-actions" .Actions}}
+</form>
+{{- end}}
+
+{{define "copy-email"}}{{with .Email}}<button type="button" class="button quiet" data-copy="{{.}}" data-copied="Email address copied." aria-label="Copy the email address of {{$.Person}}">Copy email address</button>{{end}}{{end}}
+
+{{- /* record-open (recordOpen): who may still expect the Owner, on the job they accepted. */}}
+{{define "record-open"}}
+<section class="block" id="still-open">
+<details class="fold" id="still-open-list" open>
+<summary><h2>Still open</h2> <span class="count">{{.Count}}</span></summary>
+<p class="muted">These companies may still be expecting you. Rolecall tells nobody, so write to them yourself.</p>
+<ul class="open-list">
+{{- range .Rows}}
+<li><div><a href="{{.Href}}">{{.Label}}</a><span class="meta">{{.Sub}}</span></div><div class="open-do">{{template "copy-email" .}}{{template "today-action" .Withdraw}}</div></li>
+{{- end}}
+</ul>
+{{- with .More}}<p><a href="{{.Href}}">{{.Label}}</a></p>{{end}}
+</details>
+</section>
+{{- end}}

@@ -54,18 +54,6 @@ var guardrailCould = map[store.Guardrail]string{
 	store.GuardrailSettings:     "change where and how Rolecall searches, your job boards, your document limits and the Template",
 }
 
-// guardrailEffect is a mode in plain words.
-func guardrailEffect(mode store.GuardrailMode) string {
-	switch mode {
-	case store.GuardrailAllow:
-		return "The change goes ahead."
-	case store.GuardrailAsk:
-		return "Your AI client asks you first, and only your approval lets the change go ahead."
-	case store.GuardrailBlock:
-	}
-	return "Rolecall refuses the change."
-}
-
 func guardrailID(g store.Guardrail) string { return "guardrail-" + string(g) }
 
 // guardrailsValue is AI guardrails in the directory.
@@ -91,14 +79,14 @@ func (a *app) guardrailsValue(read *settingsRead) string {
 }
 
 func (a *app) guardrailsPage(page *settingsPage, read *settingsRead) error {
-	page.Settings = append(page.Settings, a.guardrailsAllRow(read.guardrails))
 	for _, g := range store.Guardrails {
 		mode := read.guardrails[g]
 		row := choices(post{ID: guardrailID(g), Action: a.path(guardrailPath), Hidden: []hiddenField{{Name: fieldGuardrail, Value: string(g)}}},
 			g.Name(), fieldMode, guardrailChoices, string(mode))
 		page.Settings = append(page.Settings, setting{ID: guardrailID(g), Label: g.Name(), Why: guardrailCovers[g],
-			Controls: []control{row, {Note: guardrailEffect(mode)}}})
+			Controls: []control{row}})
 	}
+	page.Settings = append(page.Settings, a.guardrailsAllRow(read.guardrails))
 	page.Settings = append(page.Settings, guardrailLimits...)
 	return nil
 }

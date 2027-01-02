@@ -144,7 +144,7 @@ func (a *app) updateCardRoutes(r router, t *template.Template) {
 		a.whatsNewPending = current
 		a.whatsNewPendingAt = now
 		popup := cornerPopUp{
-			Title: "Rolecall was updated", Message: "See Settings → What's new for the release notes.",
+			Title: "Rolecall was updated", Message: "See Settings → Updates for the release notes.",
 			ActionLabel: "See what's new", ActionHref: a.settingsHref(settingsView{Page: pageWhatsNew}), ReturnFocus: "main",
 			Receipt: "opened-" + strings.TrimPrefix(current, "v"),
 		}

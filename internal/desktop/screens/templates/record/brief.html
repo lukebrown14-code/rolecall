@@ -1,0 +1,90 @@
+{{- /* The briefing (briefing, record_brief.go): one page to read before an interview. It prints on
+   A4, without its buttons. */ -}}
+{{define "briefing"}}
+{{- $company := .Company}}
+{{- $title := .Title}}
+{{- with .Brief}}
+<div class="record-nav">
+<a class="back" id="record-back" href="{{.Back.Href}}">{{template "icon-back"}}{{.Back.Label}}</a>
+<div class="actions">{{with .Move}}{{template "today-action" .}}{{end}}<button type="button" id="brief-print" class="button-outline" data-print>Print</button></div>
+</div>
+<section class="led first">
+<div class="when"><strong class="time"><span{{if .Now}} class="stroke"{{end}}>{{.Time}}</span></strong><span class="screen">{{.Day}}</span><span class="paper">{{.Paper}}</span></div>
+<div class="what"><h1>{{$company}}</h1><p class="role">{{$title}}</p><p class="what-line">{{.What}}</p></div>
+</section>
+<section class="led"><h2 class="when">Where</h2><div class="what"><p class="what-line">{{with .Place}}{{.}}{{else}}Not recorded{{end}}</p></div></section>
+<section class="led"><h2 class="when">Who</h2><div class="what">
+{{- if .People}}
+<ul class="who">{{range .People}}<li><strong>{{.Name}}</strong>{{with .Detail}}<span>{{.}}</span>{{end}}{{template "person-reach" .}}</li>{{end}}</ul>
+{{- else}}
+<p class="muted">No one recorded.</p>
+{{- with .AddPerson}}<button type="button" id="add-person" class="button quiet screen" hx-get="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">{{template "icon-plus"}}Add a person</button>{{end}}
+{{- end}}
+</div></section>
+<section class="led"><h2 class="when">Your notes</h2><div class="what">{{template "record-notes-text" .Notes}}</div></section>
+{{- if or .Claims .ClaimsDoc.HTML .ClaimsDoc.Empty}}
+<section class="led"><h2 class="when">Do not claim</h2><div class="what">{{with .Claims}}<p class="serif lines">{{.}}</p>{{end}}{{template "record-document" .ClaimsDoc}}</div></section>
+{{- end}}
+<section class="led"><h2 class="when">They may ask</h2><div class="what">
+{{- if .Practice}}
+<label class="pick hide-answers"><input type="checkbox" id="hide-answers" data-instant data-hide-answers>Hide the answers while you rehearse</label>
+<ol class="practice">
+{{- range $q := .Practice}}
+<li data-question="{{.Question}}"{{if .Gap}} class="is-gap"{{end}}>
+<h3>{{.Question}}</h3>
+<button type="button" class="button-outline show-answer" id="show-answer-{{.ID}}" data-show-answer aria-label="Show your answer: {{.Question}}">Show your answer</button>
+<div class="answer">
+{{- if .Gap}}
+<p class="serif lines">{{.Gap}}</p><p class="gap-flag"><strong>A gap.</strong> Nothing in your Profile covers this. Say so.</p>
+{{- else}}
+<p class="serif lines">{{with .Example}}{{.}}{{else}}No answer written yet.{{end}}</p>
+{{- with .Evidence}}<p class="meta">From your {{.}}</p>{{end}}
+{{- end}}
+</div>
+<div class="practice-do"><label class="pick"><input type="checkbox" id="rehearsed-{{.ID}}" data-instant data-rehearsed>Rehearsed</label>
+{{- with .Edit}}<button type="button" id="edit-question-{{$q.ID}}" class="button quiet" hx-get="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Edit: {{$q.Question}}">Edit</button>{{end}}</div>
+{{- with .Rationale}}<p class="meta screen">Private: {{.}}</p>{{end}}
+</li>
+{{- end}}
+</ol>
+{{- else}}
+<p class="muted">None saved.{{if .Prompt}} Your AI client can write some from the ad and your Profile.{{end}}</p>
+{{- with .Prompt}}<div class="screen">{{template "copy-prompt" .}}</div>{{end}}
+{{- end}}
+{{- with .AddQuestion}}<button type="button" id="add-question" class="button quiet screen" hx-get="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">{{template "icon-plus"}}Add a question to rehearse</button>{{end}}
+{{- with .Earlier}}
+<details class="fold small screen" id="earlier-questions"><summary><h3>Before your edits</h3></summary><ol class="log">{{range .}}<li><span class="on">{{.On}}</span><span>{{.Text}}</span></li>{{end}}</ol></details>
+{{- end}}
+</div></section>
+<section class="led"><h2 class="when">Ask them</h2><div class="what">
+{{- if .Asks}}
+<ul class="asks">
+{{- range $i, $ask := .Asks}}
+<li><span>{{$ask}}</span>
+{{- if $.Brief.Ask.Action}}<form class="screen" hx-post="{{$.Brief.Ask.Action}}" hx-swap="none">{{range $.Brief.Ask.Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<input type="hidden" name="remove" value="{{$i}}"><button type="submit" id="remove-ask-{{$i}}" class="button quiet" aria-label="Remove: {{$ask}}">Remove</button></form>{{end}}</li>
+{{- end}}
+</ul>
+{{- else if not .Ask.Action}}<p class="muted">None saved.</p>
+{{- end}}
+{{- if .Ask.Action}}{{template "ask-form" .Ask}}{{end}}
+</div></section>
+{{- with .Last}}
+<section class="led"><h2 class="when">Last time</h2><div class="what"><ol class="last-time">{{range .}}<li><p class="meta">{{.On}}</p><p class="serif lines">{{.Text}}</p></li>{{end}}</ol></div></section>
+{{- end}}
+{{- with .Sent}}{{if .Rows}}
+<section class="led"><h2 class="when">What they have</h2><div class="what">{{template "sent-files" .}}</div></section>
+{{- end}}{{end}}
+{{- end}}
+{{- end}}
+
+{{- /* ask-form (askForm): a question to ask the employer. A refusal redraws it out of band. */}}
+{{define "ask-form"}}
+<form id="ask-form" class="ask-form screen" hx-post="{{.Action}}" hx-swap="none"{{if .OOB}} hx-swap-oob="true"{{end}}>
+{{- range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+<label class="visually-hidden" for="ask-new">A question to ask them</label>
+<input type="text" id="ask-new" name="question" value="{{.Value}}" placeholder="Add a question to ask them" autocomplete="off"{{if .Error}} aria-invalid="true" aria-describedby="ask-error" autofocus{{end}}>
+<button type="submit" id="ask-add" class="button-outline">Add</button>
+{{- with .Error}}<p class="error-text" id="ask-error" role="alert">{{.}}</p>{{end}}
+{{- if .Value}}<span data-draft hidden></span>{{end}}
+</form>
+{{- end}}

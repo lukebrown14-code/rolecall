@@ -13,21 +13,26 @@ import (
 	"sync"
 
 	"github.com/lukebrown14-code/rolecall/internal/process"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 const (
 	handoffPath  = "/handoff"
+	handoffClear = handoffPath + "/clear"
 	handoffEvent = "handoff"
 )
 
-var handoffScreen = screen{Name: "Harness handoff", Path: handoffPath}
+var handoffScreen = screen{Name: "Send a task", Path: handoffPath}
 
 var handoffTasks = [...]struct{ ID, Label, PromptPhrase string }{
 	{"assess-fit", "Assess Fit", "assess my Fit"},
 	{"draft-documents", "Draft Documents", "draft Documents"},
-	{"prepare-interview", "Prepare for an interview", "prepare for an interview"},
+	{"prepare-interview", promptInterview, "prepare for an interview"},
 	{"draft-follow-up", "Draft a follow-up", "draft a follow-up"},
 }
+
+// promptInterview is the task a briefing offers.
+const promptInterview = "Prepare for an interview"
 
 type copyPrompt struct{ Label, Text string }
 
@@ -59,20 +64,22 @@ type handoffRequest struct {
 	Task        string `json:"task"`
 }
 
+// handoffPhase is where a task has got to, as the words between the AI client and the task.
 type handoffPhase string
 
 const (
-	handoffRunning  handoffPhase = "Harness working"
-	handoffAnswer   handoffPhase = "Harness needs an answer"
-	handoffLogin    handoffPhase = "Harness needs you to sign in"
-	handoffApproval handoffPhase = "Harness needs your approval"
-	handoffFinished handoffPhase = "Harness finished"
-	handoffStopped  handoffPhase = "Handoff interrupted"
+	handoffRunning  handoffPhase = "is working on"
+	handoffAnswer   handoffPhase = "needs your answer on"
+	handoffLogin    handoffPhase = "needs you to sign in for"
+	handoffApproval handoffPhase = "needs your approval for"
+	handoffFinished handoffPhase = "finished"
+	handoffStopped  handoffPhase = "stopped during"
 )
 
 type handoffRun struct {
 	version     uint64
 	application string
+	task        string // its label
 	phase       handoffPhase
 }
 
@@ -108,8 +115,19 @@ func (h *handoffs) current() handoffRun {
 	return h.run
 }
 
+// clear puts away what a task that has ended says. A form drawn before it stays out of date.
+func (h *handoffs) clear() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.run.active() {
+		h.run = handoffRun{version: h.run.version}
+	}
+}
+
 type handoffStatus struct {
 	Phase       handoffPhase
+	Client      string // the AI client by name, when one has connected
+	Task        string
 	Active      bool
 	Intervene   bool
 	Interrupted bool
@@ -121,8 +139,11 @@ type handoffStatus struct {
 func (a *app) handoffStatus() handoffStatus {
 	r := a.handoffs.current()
 	status := handoffStatus{
-		Phase: r.phase, Active: r.active(), Intervene: r.active() && r.phase != handoffRunning,
+		Phase: r.phase, Client: "Your AI client", Task: r.task, Active: r.active(), Intervene: r.active() && r.phase != handoffRunning,
 		Interrupted: r.phase == handoffStopped, Application: r.application,
+	}
+	if last, ok := a.workspace.LastClientConnection(); ok {
+		status.Client = store.DisplayText(last.Name)
 	}
 	if application, ok := a.chosen(r.application); ok {
 		status.Back = a.home(application).Href
@@ -138,6 +159,11 @@ func (a *app) handoffRoutes(r router) {
 		draw(w, t, "handoff-status", a.handoffStatus())
 	})
 	r.post(handoffPath, a.startHandoff)
+	r.post(handoffClear, func(w http.ResponseWriter, _ *http.Request) {
+		a.handoffs.clear()
+		a.hub.broadcast(event{name: handoffEvent, data: refreshData}) // every other tab
+		draw(w, t, "handoff-status", a.handoffStatus())
+	})
 }
 
 func (a *app) handoffPage(w http.ResponseWriter, q *http.Request, t *template.Template) {
@@ -171,30 +197,31 @@ func (a *app) startHandoff(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	if err := q.ParseForm(); err != nil {
-		http.Error(w, "Could not read the handoff.", http.StatusBadRequest)
+		http.Error(w, "Could not read the task.", http.StatusBadRequest)
 		return
 	}
 	task := q.PostForm.Get("task")
 	version, err := strconv.ParseUint(q.PostForm.Get("version"), 10, 64)
-	if err != nil || !validHandoffTask(task) {
+	label := handoffTaskLabel(task)
+	if err != nil || label == "" {
 		http.Error(w, "Choose a supported task.", http.StatusBadRequest)
 		return
 	}
 	h := a.handoffs
 	if !h.available() || h.ctx.Err() != nil {
 		w.Header().Set("HX-Refresh", "true")
-		http.Error(w, "Harness unavailable. Continue manually.", http.StatusServiceUnavailable)
+		http.Error(w, "Rolecall can’t start your AI client. Continue there yourself.", http.StatusServiceUnavailable)
 		return
 	}
 	h.mu.Lock()
 	if h.run.active() || version != h.run.version {
 		h.mu.Unlock()
 		w.Header().Set("HX-Refresh", "true")
-		http.Error(w, "A newer handoff exists.", http.StatusConflict)
+		http.Error(w, "A newer task was sent.", http.StatusConflict)
 		return
 	}
 	id := a.id(application.Folder)
-	h.run = handoffRun{version: version + 1, application: id, phase: handoffRunning}
+	h.run = handoffRun{version: version + 1, application: id, task: label, phase: handoffRunning}
 	h.mu.Unlock()
 	a.hub.broadcast(event{name: handoffEvent, data: refreshData})
 	go a.runHandoff(handoffRequest{Workspace: a.workspace.Root(), Application: id, Task: task})
@@ -202,13 +229,14 @@ func (a *app) startHandoff(w http.ResponseWriter, q *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func validHandoffTask(task string) bool {
-	for _, choice := range handoffTasks {
-		if task == choice.ID {
-			return true
+// handoffTaskLabel is the label of the task with that id, or "" when there is none.
+func handoffTaskLabel(id string) string {
+	for _, task := range handoffTasks {
+		if task.ID == id {
+			return task.Label
 		}
 	}
-	return false
+	return ""
 }
 
 func (a *app) runHandoff(request handoffRequest) {

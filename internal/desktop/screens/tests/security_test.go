@@ -712,7 +712,7 @@ func TestHtmxSettings(t *testing.T) {
 	rec := startRecovery(t, screens.Recovery{Kind: screens.RecoveryDefaultConflict, Home: t.TempDir(), Path: t.TempDir()})
 	_, _, recovery := rec.signedRecovery(t)
 	want := map[string]any{
-		"historyCacheSize": 0.0, "refreshOnHistoryMiss": true, "allowEval": false,
+		"historyCacheSize": 0.0, "defaultSettleDelay": 0.0, "refreshOnHistoryMiss": true, "allowEval": false,
 		"allowScriptTags": false, "includeIndicatorStyles": false, "selfRequestsOnly": true,
 		"attributesToSettle": []any{"class", "width", "height"},
 	}
@@ -759,13 +759,17 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 	checkedAssets := make(map[string]bool)
 	for _, s := range screenRoutes {
 		status, page := get(s.path)
-		if status != http.StatusOK || !strings.Contains(page, "<h1>"+s.name+"</h1>") {
+		heading := ">" + s.name + "</h1>"
+		if s.path == "/today" {
+			heading = `<header class="day-title">` // its heading is the date
+		}
+		if status != http.StatusOK || !strings.Contains(page, heading) {
 			t.Errorf("%s: status %d, or no heading", s.name, status)
 		}
 		// An open list's own link is empty: the address it is on, filters and all.
 		current := regexp.MustCompile(`href="(?:` + r.base + s.path + `)?" aria-current="page"`)
-		// The masthead marks the screen; the Settings directory marks its group too, so
-		// count within the masthead and More panel only.
+		// The spine marks the screen; the Settings directory marks its group too, so
+		// count within the spine only.
 		nav := between(t, page, "<header", "<main")
 		if strings.Count(nav, `aria-current="page"`) != 1 || !current.MatchString(nav) {
 			t.Errorf("%s: the nav does not mark only this screen as current", s.name)
@@ -778,7 +782,7 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 			}
 		}
 		// A job ad's link is followed only when the Owner clicks it; nothing loads it.
-		ad := regexp.MustCompile(`<a class="link" href="https?://[^"]*" target="_blank" rel="noopener noreferrer">Job ad</a>`)
+		ad := regexp.MustCompile(`<a (?:id="[^"]*" )?class="[^"]*" href="https?://[^"]*" target="_blank" rel="noopener noreferrer"`)
 		if strings.Contains(ad.ReplaceAllString(page, ""), "//") {
 			t.Errorf("%s: the page names an address on another host", s.name)
 		}
@@ -807,8 +811,11 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 	}
 	status, css := get("/static/app.css")
 	// Only the bundled, same-origin typefaces may be loaded from CSS.
-	for _, weight := range []string{"400", "600", "700"} {
-		font := "fonts/HankenGrotesk-" + weight + "-normal.ttf"
+	for _, name := range []string{
+		"literata-latin-opsz-normal", "literata-latin-opsz-italic", "literata-latin-ext-opsz-normal", "literata-latin-ext-opsz-italic",
+		"schibsted-grotesk-latin-wght-normal", "schibsted-grotesk-latin-ext-wght-normal",
+	} {
+		font := "fonts/" + name + ".woff2"
 		if code, body := get("/static/" + font); code != http.StatusOK || len(body) == 0 {
 			t.Errorf("missing embedded font %s", font)
 		}

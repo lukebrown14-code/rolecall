@@ -12,7 +12,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// The Profile screen (DESIGN.md, "Secondary workspaces"; docs/reference/spec.md, "Profile screen"):
+// The Profile screen (docs/reference/spec.md, "Profile screen"):
 // a directory of the Profile's parts and the chosen one, changed where it is shown. It is the
 // one screen that writes profile/master-profile.md, the Contact table or one section at a
 // time, and, as whole files, profile/projects.md, profile/writing-preferences.md and
@@ -39,9 +39,7 @@ const (
 	profileEditParam    = "edit"
 	profileWas          = "was"
 
-	generalCV  = "general"
-	groupOther = "Other sections"
-	groupCV    = "CV"
+	generalCV = "general"
 )
 
 // Headings of master-profile.md's sections, and the Contact's two required fields.
@@ -62,49 +60,106 @@ const (
 	// Profile, so one already built may no longer match it.
 	profileEditNote  = "Documents already built may no longer match the Profile."
 	profileEmptyHint = "Nothing here yet. Use Edit to write it."
-	notWritten       = "Not written yet"
+	editAsText       = "Edit as text"
+	notWritten       = "Empty"
 )
 
-// profilePart is one page of the Profile: what the directory calls it, and the section, file,
-// CV or view it shows. Heading is the section's heading, for one the file may not have yet.
+// profilePart is one part of the Profile: the section, file, CV or view it shows. Heading is
+// the section's heading, for one the file may not have yet. Why is a line on what it is for.
+// Add is the placeholder of the field that adds a line, for a part that is a list; Commas
+// makes the list words on one line.
 type profilePart struct {
-	Name, Heading, File, CV, View string
+	Name, Heading, File, CV, View, Why string
+	Add                                string
+	Commas                             bool
 }
 
-// profileGroups are the directory's groups. A section the Owner added, or repeated, is under
-// "Other sections"; further CVs join theirs.
-var profileGroups = []profilePartsGroup{
-	{"About you", []profilePart{
-		{Name: profileHeadingContact, Heading: profileHeadingContact},
-		{Name: "Headlines", Heading: "Headlines (approved per track)"},
-		{Name: profileHeadingSummary, Heading: profileHeadingSummary},
+// profilePageSpec is one page of the directory: what it is called, what it is for, and the
+// parts on it. Each part keeps an address of its own, which opens its page.
+type profilePageSpec struct {
+	Name, Intro string
+	Parts       []profilePart
+}
+
+// profileGroup is a group of the directory. AI marks the one an AI client writes from, which
+// folds away while none has connected.
+type profileGroup struct {
+	Name  string
+	AI    bool
+	Pages []profilePageSpec
+}
+
+// The pages other code names.
+const (
+	pageAnswers   = "Reusable answers"
+	pagePrivate   = "Private notes"
+	pageHeadlines = "Headlines and summary"
+	pageSkills    = "Skills"
+	pageEvidence  = "Evidence"
+	pageImport    = "Import"
+	pageHistory   = "History"
+	partHeadlines = "Headlines"
+	pageWriting   = "Writing rules"
+
+	answersView  = "answers"
+	privateView  = "private"
+	evidenceView = "evidence"
+)
+
+var contactPart = profilePart{Name: profileHeadingContact, Heading: profileHeadingContact}
+
+// profileGroups are the directory. What is under You works on its own; the rest is what an AI
+// client writes documents from. A section the Owner added, or repeated, and a CV besides the
+// general one each have a page of their own at the end.
+var profileGroups = []profileGroup{
+	{Name: "You", Pages: []profilePageSpec{
+		{profileHeadingContact, "Your name and how to reach you, printed on every document.", []profilePart{contactPart}},
+		{pageAnswers, "Answers you reuse on application forms. Rolecall never fills a form in for you. An AI client you connect can read them.", []profilePart{{Name: pageAnswers, View: answersView}}},
+		{"General CV", "Your CV for no particular application.", []profilePart{{Name: "General CV", CV: generalCV}}},
+		{pagePrivate, "Notes about your career that only you see. Your AI client cannot read them, and no document uses them.", []profilePart{{Name: pagePrivate, View: privateView}}},
+		{pageImport, "Build the Profile from a resume you already have, or answer one question at a time.", []profilePart{{Name: pageImport, View: onboardingView}}},
+		{pageHistory, "Each save keeps the version before it. You can compare one with what is there now, and bring it back.", []profilePart{{Name: pageHistory, View: profileDocumentView}}},
 	}},
-	{"History", []profilePart{
-		{Name: profileHeadingExperience, Heading: profileHeadingExperience},
-		{Name: profileHeadingTotals, Heading: profileHeadingTotals},
-		{Name: profileHeadingProjects, Heading: profileHeadingProjects},
-		{Name: "Project notes", File: "projects.md"},
-		{Name: profileHeadingEducation, Heading: profileHeadingEducation},
+	{Name: groupAI, AI: true, Pages: []profilePageSpec{
+		{pageHeadlines, "", []profilePart{
+			{Name: partHeadlines, Heading: "Headlines (approved per track)", Why: "The title line for each Track."},
+			{Name: profileHeadingSummary, Heading: profileHeadingSummary, Why: "An opening paragraph documents may adapt."},
+		}},
+		{profileHeadingExperience, "Each job, with approved titles and what you did. Documents take their facts from here, Projects, Education, Skills and Evidence.", []profilePart{
+			{Name: profileHeadingExperience, Heading: profileHeadingExperience},
+			{Name: profileHeadingTotals, Heading: profileHeadingTotals, Why: "Only needed if your documents state a total, such as “8 years of experience”."},
+		}},
+		{profileHeadingProjects, "Things you built that are not part of a job.", []profilePart{
+			{Name: profileHeadingProjects, Heading: profileHeadingProjects},
+			{Name: "Project notes", File: "projects.md", Why: "More about each project, for your AI client to draw on."},
+		}},
+		{profileHeadingEducation, "Your degrees and courses.", []profilePart{{Name: profileHeadingEducation, Heading: profileHeadingEducation}}},
+		{pageSkills, "", []profilePart{
+			{Name: "Key Skills", Heading: "Key Skills keyword pool", Why: "What a resume’s skills are chosen from. Keep to skills you can talk about.", Add: "Add skills, with commas between them", Commas: true},
+			{Name: profileHeadingTechnical, Heading: profileHeadingTechnical, Why: "Grouped lines for your general CV.", Add: "Languages: …"},
+		}},
+		{pageEvidence, "Facts documents may draw on, such as a figure or a piece of feedback. Keep advice and doubts in Private notes.", []profilePart{{Name: pageEvidence, View: evidenceView}}},
+		{pageWriting, "", []profilePart{
+			{Name: "Never claim", Heading: "Facts that are NOT available", Why: "Facts no document may state or imply.", Add: "No …"},
+			{Name: "Writing preferences", File: "writing-preferences.md", Why: "How your documents should sound.", Add: "Add a preference"},
+			{Name: "Phrasing bank", File: "phrasing-bank.md", Why: "Wording you have approved."},
+		}},
 	}},
-	{"Skills", []profilePart{
-		{Name: "Key Skills", Heading: "Key Skills keyword pool"},
-		{Name: profileHeadingTechnical, Heading: profileHeadingTechnical},
-	}},
-	{"Writing rules", []profilePart{
-		{Name: "Never claim", Heading: "Facts that are NOT available"},
-		{Name: "Writing preferences", File: "writing-preferences.md"},
-		{Name: "Phrasing bank", File: "phrasing-bank.md"},
-	}},
-	{groupOther, nil},
-	{groupCV, []profilePart{{Name: "General CV", CV: generalCV}}},
-	{"Setup and evidence", []profilePart{
-		{Name: "Start or resume Profile", View: onboardingView},
-		{Name: "Professional evidence", View: "evidence"},
-		{Name: "Reusable answers", View: "answers"},
-		{Name: "Private context", View: "private"},
-		{Name: "Links to check", View: profileLinksView},
-		{Name: "Profile history", View: profileDocumentView},
-	}},
+}
+
+// linksPage is not in the directory: a notice on every page leads to it while a link waits.
+var linksPage = profilePageSpec{"Links to check", "", []profilePart{{Name: "Links to check", View: profileLinksView}}}
+
+// profilePageNamed is a page of the directory by name.
+func profilePageNamed(name string) profilePageSpec {
+	for _, g := range profileGroups {
+		for _, page := range g.Pages {
+			if page.Name == name {
+				return page
+			}
+		}
+	}
+	return profileGroups[0].Pages[0]
 }
 
 // profileHints say what goes in a part that the starter file has no words for.
@@ -116,49 +171,67 @@ var profileHints = map[string]string{
 
 // profilePage is what the Profile frame draws.
 type profilePage struct {
-	Nav deskNav
-	// ID names the page's own status line and starts the id of every form in it.
-	ID, Title, Intro string
+	Nav          deskNav
+	Title, Intro string
+	// Guard says what the AI client may do here, on the pages it writes from.
+	Guard *profileGuard
+	// Unchecked is how many links in the Profile the Owner has not trusted.
+	Unchecked  int
+	LinksCheck string
 	// Error is a Profile that could not be read: the page says so alone.
 	Error *errorState
-	// Missing is a Workspace with no master-profile.md: the empty state.
-	Missing *emptyState
 
-	// One of these is the part shown: a view, text, an editor, entries or a CV.
+	// A page is its Sections, or one of these views.
+	Sections   []*profileSection
 	View       string
 	Onboarding store.Onboarding
 	Records    []profileRecord
+	Answers    *profileAnswers
 	// Links are the Profile links the Owner has not trusted, for the links view.
-	Links      []documents.ProfileLink
+	Links []documents.ProfileLink
+	// OOB marks the page for the out-of-band swap a POST answers with.
+	OOB bool
+}
+
+// profileGuard is the line on what an AI client may do to the Profile.
+type profileGuard struct{ Connected, Blocked, Asks bool }
+
+// profileSection is one part as its page shows it: a list, text, an editor, entries or a CV.
+type profileSection struct {
+	// ID names the part's own status line and starts the id of every form in it.
+	ID, Title, Why string
+	// Untitled is a part whose page already has its name.
+	Untitled bool
+	// At marks the part the address chose, when it is not the first.
+	At bool
+
+	List       *profileList
 	Text       *profileText
 	Editor     *profileEditor
 	Entries    *profileEntriesView
 	Experience *profileExperience
 	CV         *profileCVView
 
-	// Edit is the address of this page as an editor, or "" when it cannot be edited.
+	// Edit is the address of this part as an editor, or "" when it cannot be edited.
 	Edit, EditLabel string
-	Warning         string
-	// Origin is the file the part is in.
-	Origin string
-	// Saved is the Undo for the change just made to the page as a whole, or nil.
+	Warning, Next   string
+	// Also are Contact fields the form does not have. A save keeps them.
+	Also []store.ProfilePair
+	// Saved is the Undo for the change just made to the part as a whole, or nil.
 	Saved *undoAction
-	// OOB marks the page for the out-of-band swap a POST answers with.
-	OOB bool
 }
 
-// Status is the id of the page's own status line.
-func (p *profilePage) Status() string { return "status-" + p.ID }
+// Status is the id of the part's own status line.
+func (p *profileSection) Status() string { return "status-" + p.ID }
 
 // KeepsDrafts reports whether every form on the page carries its text across a redraw. The
 // setup and evidence views hold back a live refresh while one is being filled in instead.
-func (p *profilePage) KeepsDrafts() bool { return p.View == "" }
+func (p *profilePage) KeepsDrafts() bool { return p.View == "" || p.View == answersView }
 
 // profileText is a part read as Markdown.
 type profileText struct {
 	HTML        template.HTML
 	Empty, Hint string
-	Next        string // what to write after this
 }
 
 // profileEditor is a part being written: the Contact fields, or one part's Markdown.
@@ -166,12 +239,19 @@ type profileEditor struct {
 	post
 	Note   string
 	Was    string
-	Fields []field
+	Fields []profileField
 	// Markdown draws the textarea, with Text in it, which may be empty.
 	Markdown     bool
 	Label, Text  string
 	Placeholder  string
 	Commit, Back string
+}
+
+// profileField is one field of an editor, under a heading of its own when it starts a part.
+type profileField struct {
+	field
+	Part string
+	Wide bool
 }
 
 // profileAnswer is a POST's success: the page redrawn, out of band, and the message.
@@ -190,6 +270,9 @@ func (a *app) profileRoutes(r router, t *template.Template) {
 	r.get(profileScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.profilePageHandler(w, q, t) })
 	r.post(profileSectionFormPath, a.saveProfileSection(t))
 	r.post(profileEntryPath, a.changeProfileEntry(t))
+	r.post(profileLinePath, a.changeProfileList(t))
+	r.post(profileHeadlinesPath, a.saveHeadlines(t))
+	r.post(profileAnswerPath, a.saveFormAnswer(t))
 	r.post(profileExperienceKeep, a.keepExperience(t))
 	r.post(profileFileFormPath, a.saveProfileFile(t))
 	r.post(profileContactFormPath, a.saveProfileContact(t))
@@ -210,8 +293,6 @@ func (a *app) profilePageHandler(w http.ResponseWriter, q *http.Request, t *temp
 	if q.Header.Get(htmxRequestHeader) != "" {
 		// A live refresh keeps the note beside what was just saved.
 		page.markSaved(a.undoLog.current())
-	} else if page.Entries != nil {
-		page.Entries.openFirst()
 	}
 	a.render(w, t, profileScreen, page)
 }
@@ -223,6 +304,8 @@ type profileRead struct {
 	revision string
 	// keys address the sections, in file order: a heading, numbered when it is repeated.
 	keys []string
+	// bare are the views with nothing in them.
+	bare map[string]bool
 }
 
 func (a *app) readProfile() (*profileRead, error) {
@@ -270,58 +353,62 @@ func (r *profileRead) headed() bool {
 	return ok
 }
 
-// profilePartsGroup is a group of the directory with this Profile's own parts in it.
-type profilePartsGroup struct {
-	Name  string
-	Parts []profilePart
-}
-
-// groups are the directory's groups with this Profile's own sections and CVs added. A section
-// the Profile does not have yet is listed, so it can be written here.
-func (r *profileRead) groups(views bool) []profilePartsGroup {
-	used, out := map[string]bool{}, []profilePartsGroup{}
+// groups are the directory with this Profile's own sections and CVs added. A section the
+// Profile does not have yet is listed, so it can be written here.
+func (r *profileRead) groups(views bool) []profileGroup {
+	used, out := map[string]bool{}, []profileGroup{}
 	for _, group := range profileGroups {
-		g := profilePartsGroup{Name: group.Name}
-		for _, part := range group.Parts {
-			if part.Heading != "" {
-				at := slices.IndexFunc(r.keys, func(key string) bool {
-					return key == part.Heading || part.Name != profileHeadingContact && profileShortHeading(key) == part.Name
-				})
-				if at < 0 && part.Name != profileHeadingContact && !r.headed() {
-					continue
-				}
-				if at >= 0 {
-					part.Heading = r.keys[at]
-					used[part.Heading] = true
+		g := profileGroup{Name: group.Name, AI: group.AI}
+		for _, page := range group.Pages {
+			p := profilePageSpec{Name: page.Name, Intro: page.Intro}
+			for _, part := range page.Parts {
+				if part, ok := r.found(part, used); ok && (part.View == "" || views) {
+					p.Parts = append(p.Parts, part)
 				}
 			}
-			if part.View == "" || views {
-				g.Parts = append(g.Parts, part)
+			if len(p.Parts) > 0 {
+				g.Pages = append(g.Pages, p)
 			}
 		}
-		switch group.Name {
-		case groupOther:
-			for _, key := range r.keys {
-				if !used[key] {
-					g.Parts = append(g.Parts, profilePart{Name: key, Heading: key})
-				}
-			}
-		case groupCV:
-			for _, cv := range r.CVs {
-				if cv.Name != generalCV {
-					g.Parts = append(g.Parts, profilePart{Name: cv.FileName(), CV: cv.Name})
-				}
-			}
+		out = append(out, g)
+	}
+	own := func(part profilePart) {
+		last := &out[len(out)-1]
+		last.Pages = append(last.Pages, profilePageSpec{Name: part.Name, Parts: []profilePart{part}})
+	}
+	for _, key := range r.keys {
+		if !used[key] {
+			own(profilePart{Name: key, Heading: key})
 		}
-		if len(g.Parts) > 0 {
-			out = append(out, g)
+	}
+	for _, cv := range r.CVs {
+		if cv.Name != generalCV {
+			own(profilePart{Name: cv.FileName(), CV: cv.Name})
 		}
 	}
 	return out
 }
 
-// profilePartOf is the part an address chooses, or Contact when it names none.
-func profilePartOf(groups []profilePartsGroup, v url.Values) profilePart {
+// found is a part with the key its section has in this Profile, or false when it cannot be
+// shown: text with no headings has no section to write.
+func (r *profileRead) found(part profilePart, used map[string]bool) (profilePart, bool) {
+	if part.Heading == "" {
+		return part, true
+	}
+	contact := part.Name == profileHeadingContact
+	at := slices.IndexFunc(r.keys, func(key string) bool {
+		return key == part.Heading || !contact && profileShortHeading(key) == part.Name
+	})
+	if at >= 0 {
+		part.Heading = r.keys[at]
+		used[part.Heading] = true
+	}
+	return part, at >= 0 || contact || r.headed()
+}
+
+// profilePartOf is the page an address chooses and the part of it, or Contact when it names
+// none.
+func profilePartOf(groups []profileGroup, v url.Values) (profilePageSpec, profilePart) {
 	param, value := "", ""
 	for _, p := range []string{paramView, profileCVParam, profileFileParam, profileSectionParam} {
 		if value = v.Get(p); value != "" {
@@ -329,14 +416,19 @@ func profilePartOf(groups []profilePartsGroup, v url.Values) profilePart {
 			break
 		}
 	}
+	if param == paramView && value == profileLinksView {
+		return linksPage, linksPage.Parts[0]
+	}
 	for _, g := range groups {
-		for _, part := range g.Parts {
-			if p, is := part.address(); p == param && is == value {
-				return part
+		for _, page := range g.Pages {
+			for _, part := range page.Parts {
+				if p, is := part.address(); p == param && is == value {
+					return page, part
+				}
 			}
 		}
 	}
-	return profileGroups[0].Parts[0]
+	return groups[0].Pages[0], contactPart
 }
 
 // address is the part's parameter and its value.
@@ -367,10 +459,30 @@ func (p profilePart) id() string {
 	return cssID(param + "=" + value)
 }
 
-// value is what the directory says under a part that needs something done, or "".
+// valueOf is what the directory says under a page that needs something done, or "".
+func (r *profileRead) valueOf(page profilePageSpec) string {
+	empty := 0
+	for _, part := range page.Parts {
+		switch value := r.value(part); value {
+		case "":
+		case notWritten:
+			empty++
+		default:
+			return value
+		}
+	}
+	if empty == len(page.Parts) {
+		return notWritten
+	}
+	return ""
+}
+
 func (r *profileRead) value(p profilePart) string {
 	switch {
 	case p.View != "":
+		if r.bare[p.View] {
+			return notWritten
+		}
 		return ""
 	case p.CV != "":
 		cv := profileCVNamed(r.CVs, p.CV)
@@ -406,35 +518,82 @@ func (a *app) profilePageFor(v url.Values) (*profilePage, error) {
 	if err != nil {
 		return &profilePage{Title: profileScreen.Name, Error: &errorState{Heading: "Profile could not be read", Problem: a.problem(err), File: profilePath, Rescan: true}}, nil
 	}
-	groups := read.groups(a.workspace.Imported())
-	part := profilePartOf(groups, v)
-	page := &profilePage{ID: part.id(), Title: part.Name, View: part.View, Nav: deskNav{Label: "Profile pages", Current: part.Name}}
+	imported := a.workspace.Imported()
+	read.bare = map[string]bool{}
+	if imported {
+		for _, view := range []string{privateView, evidenceView} {
+			records, err := a.profileRecords(view)
+			if err != nil {
+				return nil, err
+			}
+			read.bare[view] = len(records) == 0
+		}
+	}
+	groups := read.groups(imported)
+	spec, chosen := profilePartOf(groups, v)
+	page := &profilePage{Title: spec.Name, Intro: spec.Intro, Nav: deskNav{Label: "Profile pages", Current: spec.Name}}
 	for _, g := range groups {
 		group := deskGroup{Name: g.Name}
-		for _, p := range g.Parts {
-			group.Links = append(group.Links, deskLink{Name: p.Name, Value: read.value(p), Href: a.profileHref(p), Current: p == part})
+		for _, p := range g.Pages {
+			group.Links = append(group.Links, deskLink{Name: p.Name, Value: read.valueOf(p), Href: a.profileHref(p.Parts[0]), Current: p.Name == spec.Name && p.Parts[0] == spec.Parts[0]})
+		}
+		if g.AI {
+			group.foldAI(a.aiConnected(), "Skip it if you write your own")
+			if slices.ContainsFunc(group.Links, func(l deskLink) bool { return l.Current }) {
+				if page.Guard, err = a.profileGuard(); err != nil {
+					return nil, err
+				}
+			}
 		}
 		page.Nav.Groups = append(page.Nav.Groups, group)
 	}
-	editing := v.Get(profileEditParam) != ""
-	switch {
-	case part.View != "":
+	if imported {
+		links, err := documents.UntrustedProfileLinks(a.workspace)
+		if err != nil {
+			return nil, err
+		}
+		page.Links, page.Unchecked = links, len(links)
+		page.LinksCheck = a.profileHref(linksPage.Parts[0])
+	}
+	if chosen.View != "" {
+		page.View = chosen.View
 		return page, a.loadProfileView(page)
-	case part.CV != "":
-		a.profileCVPage(page, part, read)
-	case part.File != "":
-		a.profileFilePage(page, part, editing)
-	case part.Name == profileHeadingContact:
-		a.profileContactPage(page, part, read, editing)
-	default:
-		a.profileSectionPage(page, part, read, editing)
+	}
+	for i, part := range spec.Parts {
+		section := &profileSection{ID: part.id(), Title: part.Name, Why: part.Why, Untitled: len(spec.Parts) == 1 || part.Name == spec.Name, At: i > 0 && part == chosen}
+		editing := part == chosen && v.Get(profileEditParam) != ""
+		switch {
+		case part.CV != "":
+			a.profileCVPage(section, part, read)
+		case part.File != "":
+			a.profileFilePage(section, part, editing)
+		case part.Name == profileHeadingContact:
+			a.profileContactPage(section, read)
+		default:
+			a.profileSectionPage(section, part, read, editing)
+		}
+		page.Sections = append(page.Sections, section)
 	}
 	return page, nil
 }
 
+// profileGuard reads what the AI client may do to the Profile. Without an import there is no
+// Guardrail yet, and it is asked each time.
+func (a *app) profileGuard() (*profileGuard, error) {
+	guard := &profileGuard{Connected: a.aiConnected(), Asks: true}
+	if !a.workspace.Imported() {
+		return guard, nil
+	}
+	modes, err := a.workspace.GuardrailModes()
+	if err != nil {
+		return nil, err
+	}
+	guard.Blocked, guard.Asks = modes[store.GuardrailProfile] == store.GuardrailBlock, modes[store.GuardrailProfile] == store.GuardrailAsk
+	return guard, nil
+}
+
 // profileSectionPage is one `##` section: its entries in their boxes, its text, or its editor.
-func (a *app) profileSectionPage(page *profilePage, part profilePart, read *profileRead, editing bool) {
-	page.Origin = profilePath
+func (a *app) profileSectionPage(page *profileSection, part profilePart, read *profileRead, editing bool) {
 	at := slices.Index(read.keys, part.Heading)
 	var section store.ProfileSection
 	if at >= 0 {
@@ -453,13 +612,22 @@ func (a *app) profileSectionPage(page *profilePage, part profilePart, read *prof
 			post: post{Action: a.addressOf(profileSectionFormPath, profileSectionParam, part.Heading)}})
 		return
 	}
-	if part.Heading == profileHeadingExperience || part.Heading == profileHeadingTotals || part.Heading == profileHeadingSummary {
+	if part.Name == profileHeadingTotals {
 		page.Experience = a.profileExperience(part, read)
 	}
 	if kind, ok := store.ProfileEntryKindOf(part.Heading); ok && read.headed() {
-		page.EditLabel = "Edit as text"
+		page.EditLabel = editAsText
 		page.Entries = a.profileEntriesPage(page.ID, part, store.ParseProfileEntries(kind, read.rawText(at)), hint)
 		return
+	}
+	if part.Name == partHeadlines && read.headed() && a.headlinesForm(page, part, read.rawText(at)) {
+		return
+	}
+	if part.Add != "" && read.headed() {
+		if page.List = a.profileListOf(page.ID, part, read.rawText(at)); page.List != nil {
+			page.EditLabel = editAsText
+			return
+		}
 	}
 	page.Text = &profileText{HTML: proseOf(section.Body), Empty: profileEmptyHint, Hint: hint}
 }
@@ -488,7 +656,7 @@ func profileHint(part profilePart) string {
 }
 
 // editor turns the page into e, with what every editor has.
-func (p *profilePage) editor(a *app, part profilePart, e profileEditor) {
+func (p *profileSection) editor(a *app, part profilePart, e profileEditor) {
 	e.ID = p.ID
 	e.Back = a.profileHref(part)
 	if e.Commit == "" {
@@ -502,8 +670,18 @@ func (p *profilePage) editor(a *app, part profilePart, e profileEditor) {
 
 // markSaved puts the last change's Undo beside what it changed, when that is on this page.
 func (p *profilePage) markSaved(undo *undoAction) bool {
+	if undo == nil || undo.Setting == "" {
+		return false
+	}
+	if p.Answers != nil && markSaved(p.Answers.Settings, undo) {
+		return true
+	}
+	return slices.ContainsFunc(p.Sections, func(s *profileSection) bool { return s.markSaved(undo) })
+}
+
+func (p *profileSection) markSaved(undo *undoAction) bool {
 	switch {
-	case undo == nil || undo.Setting == "" || p.Editor != nil:
+	case p.Editor != nil && p.Editor.Back != "":
 		return false
 	case undo.Setting == p.ID:
 		p.Saved = undo
@@ -527,9 +705,11 @@ func proseOf(body string) template.HTML {
 // shortened where the template's heading is long.
 func profileShortHeading(h string) string {
 	for _, group := range profileGroups {
-		for _, part := range group.Parts {
-			if part.Heading == h {
-				return part.Name
+		for _, page := range group.Pages {
+			for _, part := range page.Parts {
+				if part.Heading == h {
+					return part.Name
+				}
 			}
 		}
 	}

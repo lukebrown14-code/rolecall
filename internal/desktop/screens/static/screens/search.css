@@ -1,0 +1,142 @@
+/* Search (templates/search.html). Colours and type come from the tokens in app.css. */
+
+.search-page {
+  flex: 1;
+  min-width: 0;
+  padding: var(--s-5) var(--pad) var(--s-7);
+  overflow: auto;
+}
+
+.search-page h1 {
+  margin: 0 0 var(--s-2);
+  font: var(--type-title);
+  letter-spacing: var(--track-title);
+}
+
+.search-page form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+  margin-bottom: var(--s-4);
+}
+
+.search-page .search-field {
+  flex: 0 1 39rem;
+  min-width: 0;
+  height: 2.75rem;
+}
+
+.search-page .search-field input {
+  font: var(--type-body);
+  font-size: 1.125rem;
+}
+
+.search-page .count-line {
+  min-width: 6rem;
+  margin: 0;
+}
+
+.search-page #row-list {
+  max-width: 62rem;
+}
+
+.search-page .state {
+  padding: 0;
+}
+
+.result-group {
+  margin-bottom: var(--s-6);
+}
+
+.result-group h2 {
+  margin: 0;
+  padding-bottom: var(--s-2);
+  border-bottom: 1px solid var(--ink);
+  font: var(--type-section);
+}
+
+.result-group .count {
+  margin-left: var(--s-0);
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
+.page-hits, .results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.page-hits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-5);
+  padding-top: var(--s-2);
+}
+
+.page-hits a {
+  display: inline-block;
+  min-height: 1.5rem;
+  font-weight: 600;
+}
+
+.results li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--s-4);
+  align-items: baseline;
+  padding: var(--s-3) 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.results li:hover {
+  background: var(--hover);
+}
+
+/* The whole row opens it. */
+.results .row-title::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.found {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s-3);
+  min-width: 0;
+}
+
+.found .row-title {
+  display: inline;
+  overflow: visible;
+}
+
+.found > span {
+  color: var(--ink-3);
+  font: var(--type-meta);
+}
+
+.results .st {
+  font: var(--type-label);
+}
+
+.results .hit {
+  grid-column: 1 / -1;
+  margin: 0;
+  font: var(--type-reading-s);
+}
+
+.results .hit em {
+  margin-right: var(--s-1);
+  color: var(--ink-3);
+  font: var(--type-label);
+}
+
+.search-page .pages {
+  margin-left: 0;
+  font: var(--type-meta);
+}

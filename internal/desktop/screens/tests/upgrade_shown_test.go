@@ -22,7 +22,7 @@ func TestScreensShowAnUpgradedWorkspace(t *testing.T) {
 				t.Fatal(err)
 			}
 			s := startLists(t, root)
-			fernleaf := "/search?app=" + url.QueryEscape("Reliability/fernleaf-mills-reliability-engineer-2026-11-01")
+			fernleaf := "/applications?app=" + url.QueryEscape("Reliability/fernleaf-mills-reliability-engineer-2026-11-01")
 			for page, want := range map[string][]string{
 				fernleaf: {
 					"Reliability Engineer", "Fernleaf Mills", "Banksia Talent", "Phone screen, with the hiring manager", "Sam Lee", "Priya Nair", "sam.lee@example.test",
@@ -34,7 +34,7 @@ func TestScreensShowAnUpgradedWorkspace(t *testing.T) {
 				"/profile?section=Experience+%282%29": {"Cut bearing failures on the fictional mill line."},
 				"/profile?section=Education":          {"Bachelor of Mechanical Engineering"},
 				"/profile?section=Notes+to+self":      {"Prefer site-based roles."},
-				"/settings":                           {"At least AUD 120k base a year", "Brisbane", "Queensland", "Reliability, Lubrication"},
+				"/settings?page=job-search":           {"At least AUD 120k base a year", "Brisbane", "Queensland", "Reliability, Lubrication"},
 				"/settings?page=job-boards":           {"Example Jobs", "greenhouse"},
 			} {
 				shown := html.UnescapeString(s.get(page, ""))

@@ -1,0 +1,72 @@
+## light texts 4726 problems 0
+## dark texts 4726 problems 0
+## small texts 4396 problems 0
+## wide texts 4758 problems 0
+## mid texts 4719 problems 0
+## big text texts 4703 problems 0
+## messy texts 3138 problems 0
+## heavy texts 3932 problems 0
+type styles 63
+"Liberation Mono" 13 400 18px
+"Liberation Mono" 13 400 20px
+"Liberation Mono" 13 400 22px
+"Liberation Mono" 15.6 400 21.6px
+"Liberation Mono" 15.6 400 24px
+"Liberation Mono" 15.6 400 26.4px
+Literata 13 400 18px
+Literata 15 400 23px
+Literata 15 600 23px
+Literata 15 700 15px
+Literata 15 700 23px
+Literata 15.6 400 21.6px
+Literata 17 400 24px
+Literata 17 400 28px
+Literata 17 600 24px
+Literata 17 600 28px
+Literata 17 700 17px
+Literata 18 400 27.6px
+Literata 18 600 27.6px
+Literata 18 700 27.6px
+Literata 19 400 28px
+Literata 19 700 28px
+Literata 20.4 400 28.8px
+Literata 20.4 400 33.6px
+Literata 20.4 600 28.8px
+Literata 20.4 600 33.6px
+Literata 20.8 700 20.8px
+Literata 22 400 28px
+Literata 22 600 28px
+Literata 22.8 400 33.6px
+Literata 22.8 700 33.6px
+Literata 24.96 700 24.96px
+Literata 26.4 400 33.6px
+Literata 26.4 600 33.6px
+Literata 30 400 36px
+Literata 30 600 36px
+Literata 36 600 43.2px
+Literata 40 600 44px
+Literata 48 600 52.8px
+Literata 48 600 52px
+Literata 57.6 600 62.4px
+Schibsted 13 400 16px
+Schibsted 13 400 18px
+Schibsted 13 500 18px
+Schibsted 13 600 16px
+Schibsted 13 600 18px
+Schibsted 13 700 18px
+Schibsted 15 400 20px
+Schibsted 15 400 22px
+Schibsted 15 600 20px
+Schibsted 15 600 22px
+Schibsted 15 700 22px
+Schibsted 15.6 400 19.2px
+Schibsted 15.6 400 21.6px
+Schibsted 15.6 500 21.6px
+Schibsted 15.6 600 19.2px
+Schibsted 15.6 600 21.6px
+Schibsted 15.6 700 21.6px
+Schibsted 18 400 24px
+Schibsted 18 400 26.4px
+Schibsted 18 600 24px
+Schibsted 18 600 26.4px
+Schibsted 18 700 26.4px

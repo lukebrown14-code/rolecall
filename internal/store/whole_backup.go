@@ -756,8 +756,8 @@ var openingSteps = []string{stepStart, stepLooked, stepDatabase, stepMatched, st
 
 // backupWhole saves a whole backup of the Workspace, at version, beside it, or finds one an
 // earlier try saved that holds the same. A Workspace from before the database has version 0,
-// and no watch. With upgrading, records that disagree with the files stop it, as they stop
-// Backup: an upgrade needs records that check out. On either way, what is managed was in the
+// and no watch. With upgrading, which is for a step that changes records (additiveVersion), records that disagree with the files stop it, as they stop
+// Backup: such an upgrade needs records that check out. On either way, what is managed was in the
 // folder as the backup holds it after the backup was on disk and checked.
 func (s *Store) backupWhole(version int, upgrading bool, watch *databaseWatch) (*savedBackup, error) {
 	dest, err := s.nameBackup(version)

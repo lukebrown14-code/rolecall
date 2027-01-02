@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daybook design system · proposed</title>
+<link rel="stylesheet" href="../assets/fonts/fonts.css"><link rel="stylesheet" href="../styles/tokens.css"><link rel="stylesheet" href="../styles/base.css"><link rel="stylesheet" href="../styles/views.css">
+<style>
+html,body{height:auto;overflow:auto}body{display:block}
+.ds{max-width:72rem;margin:0 auto;padding:var(--s-6) var(--pad) var(--s-7)}
+.ds>section{margin-top:var(--s-7)}.ds>section>h2{font:var(--type-heading);border-bottom:1px solid var(--ink);padding-bottom:var(--s-2);margin-bottom:var(--s-4)}
+.ds h3{font:var(--type-section);margin:var(--s-5) 0 var(--s-2)}.ds p{max-width:66ch}
+.ds nav{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-4);margin-top:var(--s-3)}.ds nav a{display:inline-flex;align-items:center;min-height:1.5rem;color:var(--act)}
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5rem,1fr));gap:var(--s-4)}.sw div{font:var(--type-meta)}.sw i{display:block;height:3.5rem;border:1px solid var(--edge);border-radius:var(--r);margin-bottom:var(--s-1)}.sw b{display:block}.sw code{color:var(--ink-3)}
+.show{display:flex;flex-wrap:wrap;gap:var(--s-3);align-items:center}.show>figure{margin:0;display:grid;gap:var(--s-1);justify-items:start}figcaption{font:var(--type-meta);color:var(--ink-3)}
+.types{display:grid;gap:var(--s-3)}.types div{display:grid;grid-template-columns:11rem minmax(0,1fr);gap:var(--s-4);align-items:baseline;border-bottom:1px solid var(--rule);padding-bottom:var(--s-3)}.types small{font:var(--type-meta);color:var(--ink-3)}
+.duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr));gap:var(--s-5) var(--s-6)}.rulebox{font:var(--type-body)}.rulebox b{color:var(--talk)}.rulebox b.no{color:var(--red)}
+.bars i{display:block;height:.75rem;background:var(--ink);margin:var(--s-1) 0}
+.f-hover{background:var(--act-wash)!important;border-color:var(--act)!important}.f-focus{outline:2px solid var(--act);outline-offset:2px}.f-press{transform:translateY(1px)}
+.ds .agenda{max-width:46rem}.ds table.grid{width:100%}.demo-row-hover{background:var(--hover)}.sheetbox{background:var(--sheet);border:1px solid var(--rule)}
+.spinebox{background:var(--spine);width:14.5rem;padding:var(--s-3);border-radius:var(--r)}
+.static-toast .toast{animation:none;display:inline-flex}
+</style>
+</head>
+<body>
+<main class="ds">
+<header><h1>Daybook design system</h1><p class="muted">Proposed, not approved. These parts use the same style files as the prototype. The rules are in <a href="../DESIGN.md">DESIGN.md</a>.</p>
+<div class="row"><button class="btn" type="button" id="theme">Switch theme</button><a class="btn quiet" href="../index.html">Open the prototype</a></div>
+<nav aria-label="Sections"><a href="#colour">Colour</a><a href="#type">Type</a><a href="#space">Space and shape</a><a href="#signature">Signature</a><a href="#buttons">Buttons</a><a href="#forms">Forms</a><a href="#lists">Lists</a><a href="#status">Status</a><a href="#messages">Messages</a><a href="#motion">Motion</a></nav></header>
+
+<section id="colour"><h2>Colour</h2><p>Each colour has one job. If you need a new one, you probably need a word.</p><div class="sw" id="sw"></div></section>
+
+<section id="type"><h2>Type</h2><p>Literata names and explains. Schibsted Grotesk operates.</p><div class="types" id="types"></div></section>
+
+<section id="space"><h2>Space and shape</h2><div class="duo"><div><h3>Space</h3><div class="bars" id="bars"></div></div><div><h3>Corners</h3><div class="show" id="corners"></div><h3>Lift</h3><p class="rulebox">Only menus, dialogs and messages cast a shadow. The page is flat.</p></div></div></section>
+
+<section id="signature"><h2>Signature</h2>
+<div class="agenda"><section class="day-group"><h2>Today</h2><ol class="entries">
+<li class="entry big"><div class="when"><strong class="stroke">13:30</strong><span>in 4 h 50 min</span></div><div class="what"><h3><a href="#signature">Osprey Rail Systems</a></h3><p class="title">Technical interview</p></div><div class="do"><button class="btn primary" type="button">Briefing</button><button class="btn quiet" type="button">Move</button></div></li>
+<li class="entry"><div class="when"><strong>Closes</strong></div><div class="what"><h3><a href="#signature">Oru</a></h3><p class="title">Backend Developer</p></div><div class="do"><button class="btn" type="button">Shortlist</button></div></li>
+<li class="entry late"><div class="when"><strong>Due</strong><span>yesterday</span></div><div class="what"><h3><a href="#signature">Cinder Lane Studios</a></h3><p class="title">Take-home exercise</p></div><div class="do"><button class="btn" type="button">Mark as sent</button></div></li>
+</ol></section></div>
+<div class="duo rulebox"><p><b>Do</b> use one stroke on the page, for the next thing. Keep the margin line unbroken.</p><p><b class="no">Don't</b> slant buttons, tags or text. Don't use the margin for things without a date.</p></div></section>
+
+<section id="buttons"><h2>Buttons</h2>
+<div class="show"><figure><button class="btn primary" type="button">Record as applied</button><figcaption>Primary: one per record</figcaption></figure><figure><button class="btn" type="button">Followed up</button><figcaption>Button: rows, second choices</figcaption></figure><figure><button class="btn quiet" type="button">Move</button><figcaption>Quiet: rare actions</figcaption></figure><figure><button class="btn danger" type="button">Remove</button><figcaption>Danger</figcaption></figure><figure><button class="btn danger solid" type="button">Remove Track</button><figcaption>Only in a confirmation</figcaption></figure></div>
+<h3>States</h3><div class="show"><figure><button class="btn" type="button">Move</button><figcaption>Default</figcaption></figure><figure><button class="btn f-hover" type="button">Move</button><figcaption>Hover</figcaption></figure><figure><button class="btn f-focus" type="button">Move</button><figcaption>Focus</figcaption></figure><figure><button class="btn f-hover f-press" type="button">Move</button><figcaption>Pressed</figcaption></figure><figure><button class="btn" type="button" disabled>Move</button><figcaption>Disabled</figcaption></figure></div></section>
+
+<section id="forms"><h2>Forms</h2><div class="duo">
+<div class="field"><label for="d1">Closes <span class="muted">optional</span></label><input class="input" id="d1" value="next friday"><p class="echo">Friday 18 December, in 8 days.</p></div>
+<div class="field"><label for="d2">Company</label><input class="input" id="d2" aria-invalid="true" aria-describedby="d2e"><p class="error-text" id="d2e">Add the company name.</p></div>
+<div class="field"><label for="d3">Track</label><select class="input" id="d3"><option>SWE</option><option>Platform</option></select></div>
+<div class="field"><label for="d4">Disabled</label><input class="input" id="d4" value="Read-only Workspace" disabled></div></div>
+<div class="show" style="margin-top:var(--s-4)"><fieldset class="seg"><legend class="sr">Theme</legend><label><input type="radio" name="s"><span>Light</span></label><label><input type="radio" name="s"><span>Dark</span></label><label><input type="radio" name="s" checked><span>System</span></label></fieldset>
+<label class="switch"><input type="checkbox" role="switch" checked><span aria-hidden="true"></span><em>On</em></label><label class="toggle-chip"><input type="checkbox" checked><span>This week</span></label><label class="check"><input type="checkbox"> Rehearsed</label></div>
+<p class="rulebox" style="margin-top:var(--s-4)">Use joined buttons for two to four fixed options, a switch for on and off, and a select for anything longer.</p></section>
+
+<section id="lists"><h2>Lists</h2><div class="sheetbox"><table class="grid"><thead><tr><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Fit</th><th scope="col">State shown</th></tr></thead><tbody>
+<tr><td><strong style="font:var(--type-name)">Kestrel Freight</strong></td><td><span class="st st-lead">Lead</span></td><td><span class="fit fit-good">Good</span></td><td>Default</td></tr>
+<tr class="demo-row-hover"><td><strong style="font:var(--type-name)">Ternary Health</strong></td><td><span class="st st-prep">Draft</span></td><td><span class="fit fit-strong">Strong</span></td><td>Hover</td></tr>
+<tr style="background:var(--hover);box-shadow:inset 3px 0 0 var(--ink)"><td><strong style="font:var(--type-name)">Oru</strong></td><td><span class="st st-lead">Lead</span></td><td><span class="fit fit-strong">Strong</span></td><td>Current</td></tr>
+<tr style="background:var(--hover);box-shadow:inset 3px 0 0 var(--ink)"><td><label class="check"><input type="checkbox" checked aria-label="Ticked example"> <strong style="font:var(--type-name)">Quillfeather</strong></label></td><td><span class="st st-lead">Lead</span></td><td><span class="fit fit-marginal">Marginal</span></td><td>Ticked</td></tr></tbody></table></div></section>
+
+<section id="status"><h2>Status</h2><div class="show"><span class="st st-lead">Lead</span><span class="st st-prep">Shortlisted</span><span class="st st-prep">Draft</span><span class="st st-sent">Applied</span><span class="st st-talk">Interviewing</span><span class="st st-offer">Offer</span><span class="st st-closed">Rejected</span><span class="st st-aside">Dismissed</span></div><p>The colour helps you scan. The word carries the meaning.</p></section>
+
+<section id="messages"><h2>Messages</h2><div class="static-toast"><div class="toast"><span>Dismissed Oru.</span><button class="btn quiet" type="button">Undo</button></div> <div class="toast error"><span>Not saved. The disk is full, and nothing changed.</span><button class="btn quiet" type="button">Try again</button></div></div>
+<h3>Notice</h3><p class="notice"><span>This may be the same role as <a href="#messages">Harrier Maps, at Applied</a>.</span></p>
+<h3>Empty</h3><div class="sheetbox"><div class="empty"><h2>No Leads to decide</h2><p>Add an ad you are looking at.</p><button class="btn primary" type="button">Add a Lead</button></div></div></section>
+
+<section id="motion"><h2>Motion</h2><p>Motion says "it moved here" or "this changed". Nothing moves for show, and nothing moves with reduced motion.</p><button class="btn" type="button" id="play">Play the stroke and the tick</button>
+<div class="show" id="stage" style="margin-top:var(--s-4);min-height:3rem"></div></section>
+</main>
+<script>
+const names=[['paper','The page'],['sheet','Lists, fields'],['sunk','Heads, disabled'],['hover','Under the pointer'],['ink','Text'],['ink-2','Second text'],['ink-3','Small facts'],['edge','Control edges'],['act','You can press it'],['hi','Here, or next'],['red','Late, or an error'],['spine','Navigation'],['lead','Lead'],['prep','Preparing'],['sent','Applied'],['talk','Interviewing'],['offer','Offer'],['closed','Closed']];
+const css=()=>getComputedStyle(document.documentElement);
+const paint=()=>{sw.innerHTML=names.map(([n,j])=>`<div><i style="background:var(--${n})"></i><b>${j}</b><code>--${n}</code> ${css().getPropertyValue('--'+n).trim()}</div>`).join('')};
+const sw=document.getElementById('sw');paint();
+document.getElementById('types').innerHTML=[['time','13:30'],['display','Thursday 10 December'],['title','Waiting to hear'],['heading','Record that you applied'],['statement','Closes today. Both files are ready.'],['name','Osprey Rail Systems'],['reading','They read the queue-lens source before the first call.'],['section','Interviews and assessments'],['body','Rolecall sends nothing.'],['label','Record as applied'],['meta','24 days since you followed up']].map(([n,t])=>`<div><small>${n}<br>${css().getPropertyValue('--type-'+n).replace(/"[^]*/,'').trim()}</small><span style="font:var(--type-${n})">${t}</span></div>`).join('');
+document.getElementById('bars').innerHTML=[2,4,8,12,16,24,32,48].map((v,i)=>`<figcaption>--s-${i} · ${v} px</figcaption><i style="width:calc(var(--s-${i}) * 4)"></i>`).join('');
+document.getElementById('corners').innerHTML=[['r-s','2 px, marks'],['r','5 px, controls'],['r-l','10 px, dialogs']].map(([n,t])=>`<figure><span style="display:block;width:6rem;height:3.5rem;border:1px solid var(--edge);background:var(--sheet);border-radius:var(--${n})"></span><figcaption>${t}</figcaption></figure>`).join('');
+document.getElementById('theme').onclick=()=>{document.documentElement.classList.toggle('dark');paint()};
+document.getElementById('play').onclick=()=>{const s=document.getElementById('stage');s.innerHTML='';void s.offsetWidth;s.innerHTML='<span class="arrived when" style="font:var(--type-heading)"><strong class="stroke">13:30</strong></span><span class="fresh"><svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13.5l5.2 5.3L20 5.5" pathLength="1"/></svg></span><span>Followed up today.</span>'};
+document.getElementById('play').click();
+</script>
+</body></html>

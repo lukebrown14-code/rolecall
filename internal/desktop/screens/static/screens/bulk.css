@@ -1,62 +1,3 @@
-/* W6: selecting several Applications on a work list (bulk.go, templates/lists/bulk.html). The
-   design's 2rem checkbox gutter, the foot's Select all / Move / Cancel bar, and the batch
-   dialog's list of records. Colours come from the tokens in app.css. */
-
-/* The checkbox gutter. It is out of the way — display:none takes it out of the tab order
-   and the accessibility tree — until Select mode puts it in its own column. */
-.queue-pick {
-  display: none;
-  align-self: center;
-  justify-self: center;
-  width: 1.05rem;
-  height: 1.05rem;
-  margin: 0;
-  accent-color: var(--blue);
-}
-
-.queue.bulk .queue-list > li:has(.queue-pick) {
-  display: grid;
-  grid-template-columns: var(--selection-gutter) minmax(0, 1fr);
-}
-
-.queue.bulk .queue-pick {
-  display: block;
-}
-
-/* The blue gutter marks the batch independently of the current yellow row. */
-.queue.bulk :is(.queue-list > li, .pipeline th, .pipeline-card):has(.queue-pick:checked) {
-  background-color: var(--hover);
-  box-shadow: inset 3px 0 var(--blue);
-}
-
-/* The foot's two faces: what it always shows, and the selection bar. The bar replaces the
-   count, the notes and Clear filters while Select mode is on. */
-.queue.bulk .queue-foot > span,
-.queue.bulk .queue-foot > a[data-clear-filters],
-.queue.bulk .queue-foot > [data-bulk-start] {
-  display: none;
-}
-
-.queue-foot .bulk-bar {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  width: 100%;
-}
-
-.queue-foot .bulk-bar[hidden] {
-  display: none;
-}
-
-.queue-foot .bulk-bar [data-bulk-move] {
-  margin-inline: auto;
-  padding-block: .35rem;
-}
-
-.queue-foot .bulk-bar [data-bulk-move]:disabled {
-  opacity: .52;
-}
-
 /* The batch dialog's list of records. */
 .bulk-list {
   max-height: 13rem;
@@ -68,24 +9,24 @@
 
 .bulk-list .bulk-pick {
   padding: .45rem 0;
-  border-bottom: var(--rule) solid var(--line);
+  border-bottom: 1px solid var(--rule);
   overflow-wrap: anywhere;
 }
 
 .bulk-list .bulk-status {
-  color: var(--gray);
-  font-size: var(--small);
+  color: var(--ink-3);
+  font-size: .8125rem;
 }
 
 .bulk-list .bulk-why {
   display: block;
-  color: var(--gray);
-  font-size: var(--small);
+  color: var(--ink-3);
+  font-size: .8125rem;
 }
 
 .bulk-list .bulk-pick.skipped strong,
 .bulk-list .bulk-pick.skipped .bulk-status {
-  color: var(--gray);
+  color: var(--ink-3);
 }
 
 .bulk-list .bulk-pick.skipped .bulk-why {

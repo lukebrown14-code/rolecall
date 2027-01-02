@@ -116,21 +116,23 @@ func (s *Server) dueReminders() *reminderCheck {
 	now := check.now
 	settings, _ := a.workspace.Settings()
 	var allEvents map[string][]store.ApplicationEvent
-	if (alertEnabled(cfg.InterviewAlert) || alertEnabled(cfg.AssessmentAlert)) && a.workspace.Imported() {
+	if alertEnabled(cfg.InterviewAlert) || alertEnabled(cfg.AssessmentAlert) || alertEnabled(cfg.FollowUpAlert) {
 		// One query for every Application's events. A poll that cannot read them alerts on none.
-		allEvents, _ = a.workspace.AllApplicationEvents()
+		allEvents = a.workEvents()
 	}
+	ending := tracker.EndingFor(apps, now)
+	env := tracker.Env{Now: now, Rules: settings.Rules, FollowUpDays: cfg.FollowUpDays}
 	for _, app := range apps {
 		if app.Malformed != nil || app.Filtered() || !schedule.OpenStatus(app.Status) || a.workspace.ArchivedApplication(app.Folder) {
 			continue
 		}
-		if group, ok := tracker.DeadlineGroupOf(app, settings.Rules, now); ok && group == tracker.DeadlineLive {
+		if group, ok := tracker.DeadlineGroupOf(app, settings.Rules, now); ok && !ending.Over(app) && group == tracker.DeadlineLive {
 			if day, ok := schedule.Deadline(app, settings.Rules); ok {
 				check.alert(app, 0, "Deadline", day.Format(time.DateOnly), cfg.DeadlineAlert)
 			}
 		}
-		if day, ok := schedule.FollowUpDueOn(app, now, cfg.FollowUpDays); ok && cfg.FollowUpDays > 0 {
-			check.alert(app, 0, "Follow-up", day.Format(time.DateOnly), cfg.FollowUpAlert)
+		if f, ok := tracker.FollowUpFor(app, allEvents[app.Folder], env); ok && !ending.Over(app) {
+			check.alert(app, 0, "Follow-up", f.Due.Format(time.DateOnly), cfg.FollowUpAlert)
 		}
 		if !alertEnabled(cfg.InterviewAlert) && !alertEnabled(cfg.AssessmentAlert) {
 			continue
@@ -138,10 +140,10 @@ func (s *Server) dueReminders() *reminderCheck {
 		for _, event := range allEvents[app.Folder] {
 			var label, setting string
 			switch event.Kind {
-			case "interview":
+			case eventInterview:
 				label, setting = labelInterview, cfg.InterviewAlert
 			case "assessment":
-				label, setting = "Assessment", cfg.AssessmentAlert
+				label, setting = labelAssessment, cfg.AssessmentAlert
 			default:
 				continue
 			}

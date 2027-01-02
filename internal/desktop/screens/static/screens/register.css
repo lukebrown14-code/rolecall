@@ -1,0 +1,1022 @@
+/* The lists (templates/lists/register.html), going through follow-ups and closing a
+   search. Colours and type come from the tokens in app.css. */
+
+.list-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container: page / inline-size;
+}
+
+/* On a wide window every band of a list ends at the same edge: head, toolbar, rows and foot. */
+.list-page > * {
+  width: 100%;
+  max-width: var(--list-max);
+}
+
+.list-head {
+  padding: var(--s-5) var(--pad) var(--s-3);
+}
+
+.list-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-5);
+}
+
+.list-title h1 {
+  font: var(--type-title);
+  letter-spacing: var(--track-title);
+}
+
+.list-line {
+  margin: var(--s-1) 0 0;
+  color: var(--ink-2);
+  font: var(--type-statement);
+}
+
+.list-line a {
+  color: inherit;
+  text-decoration-color: var(--edge);
+}
+
+.list-line a:hover {
+  color: var(--act);
+  text-decoration-color: currentColor;
+}
+
+.list-head .notice {
+  align-items: center;
+  max-width: none;
+}
+
+.list-head .notice svg {
+  margin: 0;
+}
+
+.views {
+  display: flex;
+  flex: none;
+  gap: var(--s-0);
+}
+
+.views a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-height: var(--control);
+  padding: 0 var(--s-3);
+  border-bottom: 2px solid transparent;
+  font: var(--type-label);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.views a:hover {
+  border-color: var(--edge);
+}
+
+.views a[aria-current] {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+/* ---- the toolbar */
+
+.toolbar, .toolbar-selects {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.toolbar {
+  padding: 0 var(--pad) var(--s-3);
+}
+
+.list-page:has([data-none]) :is(.toolbar, .list-foot) {
+  display: none;
+}
+
+.toolbar .search-field {
+  width: 17rem;
+}
+
+.toolbar .search-field input {
+  font: var(--type-meta);
+}
+
+.toolbar-selects select {
+  min-height: var(--control);
+  padding-inline: var(--s-2);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  background-color: var(--sheet);
+  font: var(--type-meta);
+}
+
+.toggle-chip {
+  position: relative;
+  margin: 0;
+}
+
+.toggle-chip input {
+  position: absolute;
+  opacity: 0;
+}
+
+.toggle-chip span {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control);
+  padding: 0 var(--s-3);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  background: var(--sheet);
+  font: var(--type-label);
+  cursor: pointer;
+}
+
+.toggle-chip:hover span {
+  background: var(--act-wash);
+}
+
+.toggle-chip input:checked + span {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.toggle-chip input:focus-visible + span {
+  outline: 2px solid var(--act);
+  outline-offset: 2px;
+}
+
+.toolbar summary svg, .grid thead svg {
+  width: .75rem;
+  height: .75rem;
+}
+
+.toolbar fieldset {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: grid;
+  gap: var(--s-1);
+  width: max-content;
+  min-width: 12rem;
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  border: 0;
+  border-radius: var(--r);
+  background: var(--sheet);
+  box-shadow: var(--float);
+  font: var(--type-meta);
+}
+
+#asks label {
+  display: grid;
+  grid-template-columns: 7rem 13rem;
+  align-items: center;
+  margin: 0;
+  font: inherit;
+}
+
+#asks-clear {
+  justify-self: end;
+}
+
+#columns .pick {
+  min-height: 1.75rem;
+  margin: 0;
+  font: inherit;
+}
+
+.count-line {
+  margin: 0 0 0 auto;
+  color: var(--ink-3);
+  font: var(--type-meta);
+}
+
+/* ---- the table. A date, the double line, the work. */
+
+.table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--rule);
+  background: var(--sheet);
+}
+
+.table-wrap .state {
+  padding: var(--s-6) var(--pad);
+}
+
+@container page (min-width: 80.1rem) {
+  .table-wrap, .list-foot {
+    border-right: 1px solid var(--rule);
+  }
+}
+
+/* A message never hides the foot, nor the last row: there is room to scroll past it. */
+body:has(.list-foot) .feedback {
+  bottom: 4rem;
+}
+
+body:has(.feedback-box) .table-wrap {
+  padding-bottom: 3.75rem;
+}
+
+/* A tick box and the date share the one margin, so the double line stays put from page to page. */
+.grid {
+  --when-list: max(calc(var(--when) - var(--check)), 5.75rem);
+  --double: linear-gradient(var(--margin-rule) 0 0) .5rem 0 / 1px 100% no-repeat, linear-gradient(var(--margin-rule) 0 0) calc(.5rem + 4px) 0 / 1px 100% no-repeat;
+  width: 100%;
+  max-width: var(--list-max);
+  border-spacing: 0;
+  table-layout: fixed;
+  text-align: left;
+}
+
+.grid thead :is(th, td) {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 2.25rem;
+  padding: 0 var(--s-3) 0 0;
+  background: var(--sunk);
+  box-shadow: inset 0 -1px var(--edge);
+  color: var(--ink-2);
+  font: var(--type-label);
+  white-space: nowrap;
+}
+
+.grid thead a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-width: 1.5rem;
+  min-height: 1.75rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.grid thead a:hover {
+  color: var(--act);
+}
+
+.grid thead [aria-sort$="ending"] {
+  color: var(--ink);
+}
+
+.grid thead [aria-sort="ascending"] svg {
+  rotate: 180deg;
+}
+
+.grid tbody tr {
+  background: var(--sheet);
+}
+
+.grid tbody :is(td, th) {
+  height: 3.625rem;
+  padding: var(--s-2) var(--s-3) var(--s-2) 0;
+  border-bottom: 1px solid var(--rule);
+  font: var(--type-meta);
+  overflow-wrap: break-word;
+  vertical-align: middle;
+}
+
+.grid td.muted {
+  color: var(--ink-3);
+}
+
+.grid tr > :first-child {
+  padding-left: var(--pad);
+}
+
+.grid tr > :last-child {
+  padding-right: var(--pad);
+}
+
+.grid .c-check {
+  width: calc(var(--pad) + var(--check));
+  padding-right: 0;
+}
+
+.c-check input {
+  position: relative;
+  display: block;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--act);
+}
+
+.c-check input::after {
+  position: absolute;
+  inset: -.5rem;
+  content: "";
+}
+
+.grid .c-when {
+  width: var(--when-list);
+  padding-right: 0;
+  white-space: nowrap;
+}
+
+.grid tbody .c-when > strong {
+  display: block;
+  width: fit-content;
+  font: var(--type-section);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.grid tbody .c-when > span {
+  display: block;
+  color: var(--ink-3);
+}
+
+.grid tbody .c-when > .stroke {
+  margin-left: -.5rem;
+  padding: .125rem .625rem .125rem .5rem;
+}
+
+.grid .late :is(strong, span) {
+  color: var(--red);
+}
+
+.grid .c-role {
+  padding-left: var(--gutter);
+}
+
+.grid tbody .c-role {
+  background: var(--double);
+}
+
+/* The action stays at the right edge, whole, however narrow the list is. */
+.grid .c-act {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  width: var(--act-w, 12rem);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.grid tbody .c-act {
+  background: inherit;
+}
+
+.grid thead .c-act {
+  z-index: 4;
+}
+
+.grid .c-act:has(details[open]) {
+  z-index: 5;
+}
+
+.cell-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-0);
+}
+
+.cell-actions .button:not(.menu-list *) {
+  min-height: var(--control-s);
+  padding: 0 var(--s-2);
+}
+
+.cell-actions .menu-list {
+  text-align: left;
+}
+
+.cell-actions > .menu > summary svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.grid tbody tr[data-row] {
+  cursor: pointer;
+}
+
+.grid tbody tr[data-row]:hover, .grid tr.ticked {
+  background: var(--hover);
+}
+
+.grid tr.ticked {
+  --ink-3: var(--ink-2);
+}
+
+.grid tr.ticked > :first-child {
+  box-shadow: inset 3px 0 var(--ink);
+}
+
+.row-title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink);
+  font: var(--type-name);
+  overflow-wrap: break-word;
+  text-decoration: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.row-title:hover {
+  color: var(--act);
+  text-decoration: underline;
+}
+
+.row-title:focus-visible {
+  outline-offset: -2px;
+}
+
+/* A second click where the button was must not land on the name. */
+.done .row-title {
+  width: fit-content;
+}
+
+.grid .done .tick {
+  display: block;
+  width: 1.375rem;
+  height: 1.375rem;
+}
+
+.sub-line {
+  display: block;
+  color: var(--ink-3);
+  font: var(--type-meta);
+}
+
+.sub-line.same {
+  color: var(--ink-2);
+}
+
+.hit {
+  display: block;
+  margin-top: var(--s-0);
+  color: var(--ink-2);
+  font: var(--type-meta);
+  font-family: var(--serif);
+}
+
+.hit mark {
+  background: var(--hi);
+  color: var(--on-hi);
+}
+
+.grid .part-row > * {
+  height: auto;
+  padding-block: var(--s-4) var(--s-1);
+  background: var(--paper);
+  font: var(--type-section);
+}
+
+.grid tbody .part-row > .blank {
+  background: var(--paper);
+}
+
+.grid .count {
+  font-weight: 400;
+}
+
+.st {
+  color: var(--node);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.file {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+
+.file .tick {
+  flex: none;
+  width: .875rem;
+  height: .875rem;
+}
+
+.file.ok {
+  color: var(--ink);
+}
+
+.file.part {
+  color: var(--ink-2);
+}
+
+.file.none {
+  color: var(--ink-3);
+}
+
+.c-interest select {
+  width: 100%;
+  min-height: var(--control-s);
+  margin-left: calc(var(--s-1) * -1);
+  padding: 0 0 0 var(--s-1);
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  font: var(--type-meta);
+}
+
+.c-interest select:is(:hover, :focus-visible) {
+  border-color: var(--edge);
+  background-color: var(--sheet);
+}
+
+.lines, .excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.excerpt {
+  font-family: var(--serif);
+}
+
+/* A silence: a solid line to the day a follow-up falls due, dashed after it. */
+.hush {
+  position: relative;
+  display: block;
+  height: .875rem;
+}
+
+.hush svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 2;
+}
+
+.hush path {
+  vector-effect: non-scaling-stroke;
+}
+
+.hush .over {
+  stroke: var(--ink);
+  stroke-dasharray: 5 4;
+}
+
+.hush .due {
+  stroke: var(--ink);
+}
+
+.hush::before {
+  position: absolute;
+  top: calc(50% - .25rem);
+  left: 0;
+  z-index: 1;
+  width: .5rem;
+  height: .5rem;
+  background: var(--sent);
+  content: "";
+}
+
+/* ---- the columns */
+
+.grid { min-width: 69.5rem; }
+.grid[data-extra="0"] { min-width: 0; }
+.grid[data-extra="1"] { --extra: 8rem; }
+.grid[data-extra="2"] { --extra: 16rem; }
+.grid[data-extra="3"] { --extra: 24rem; }
+.grid[data-extra="4"] { --extra: 32rem; }
+.grid[data-extra="5"] { --extra: 40rem; }
+.grid[data-extra="6"] { --extra: 48rem; }
+.grid[data-extra="7"] { --extra: 56rem; }
+.grid[data-extra="8"] { --extra: 64rem; }
+
+/* Extra columns are asked for, so they scroll sideways. The role is never what pays for them. */
+.grid:not([data-extra="0"]) {
+  min-width: calc(69.5rem + var(--extra));
+  max-width: calc(var(--list-max) + var(--extra));
+}
+
+.v-preparing { --act-w: 13.5rem; }
+.v-leads { --act-w: 12.5rem; }
+:is(.v-dismissed, .v-filtered) { --act-w: 7rem; }
+.c-rule { width: 13rem; }
+.v-waiting { --act-w: 10.25rem; }
+.c-status { width: 6.75rem; }
+.c-what { width: 11.5rem; }
+.c-fit { width: 5.5rem; }
+.c-interest { width: 6.25rem; }
+.c-pay { width: 8.25rem; }
+:is(.c-resume, .c-cover, .c-track, .c-location, .c-arrangement, .c-source, .c-added, .c-applied, .c-closes, .c-moved) { width: 8rem; }
+.c-person { width: 9.5rem; }
+.c-follow { width: 14rem; }
+.c-got { width: 7.25rem; }
+.c-reason { width: 10rem; }
+.c-excerpt { width: 16.5rem; }
+
+.grid tbody .c-follow {
+  padding-right: var(--s-5);
+}
+
+/* ---- Leads: a click on one opens what there is to decide on, under it */
+
+button.row-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.row-title > span {
+  display: -webkit-box;
+  overflow: hidden;
+  min-width: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+button.row-title svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-left: calc(var(--s-1) * -1);
+  color: var(--ink-3);
+  transform: rotate(-90deg);
+}
+
+button.row-title[aria-expanded="true"] svg {
+  transform: none;
+}
+
+.sub-line .new {
+  color: var(--act);
+  font-weight: 600;
+}
+
+@container page (min-width: 36.01rem) {
+  .row-title[aria-expanded] ~ * { padding-left: 1rem; }
+}
+
+.grid tr.open {
+  scroll-margin-top: 3rem;
+}
+
+.grid tbody tr.open > * {
+  border-bottom-color: transparent;
+}
+
+.grid tbody .summary-row > td {
+  --sum-line: calc(var(--pad) + var(--check) + var(--when-list));
+  height: auto;
+  padding: var(--s-3) var(--pad) var(--s-4) calc(var(--sum-line) + var(--gutter) + 1rem);
+  border-bottom-color: var(--edge);
+  background: linear-gradient(var(--margin-rule) 0 0) calc(var(--sum-line) + .5rem) 0 / 1px 100% no-repeat,
+    linear-gradient(var(--margin-rule) 0 0) calc(var(--sum-line) + .5rem + 4px) 0 / 1px 100% no-repeat;
+  font: var(--type-body);
+}
+
+.summary-parts {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.25fr) minmax(13rem, .8fr);
+  gap: var(--s-4) var(--s-6);
+}
+
+.summary h3 {
+  margin: 0 0 var(--s-1);
+  font: var(--type-section);
+}
+
+.summary h4 {
+  margin: var(--s-3) 0 0;
+  font: var(--type-label);
+}
+
+.summary p {
+  max-width: 34rem;
+  margin: 0;
+}
+
+.summary .serif {
+  font: var(--type-reading-s);
+}
+
+.summary ul {
+  max-width: 34rem;
+  margin: var(--s-2) 0 0;
+  padding-left: var(--s-4);
+  list-style: disc;
+}
+
+.summary h4 + ul {
+  margin-top: var(--s-1);
+}
+
+.summary .meta {
+  margin-top: var(--s-2);
+  font: var(--type-meta);
+}
+
+.summary > .button {
+  margin: var(--s-3) 0 0 calc(var(--s-3) * -1);
+}
+
+.facts {
+  display: grid;
+  gap: var(--s-1);
+  margin: 0;
+  border: 0;
+}
+
+.facts > div {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  gap: var(--s-2);
+  align-items: baseline;
+}
+
+.facts dt {
+  color: var(--ink-3);
+  font: var(--type-meta);
+}
+
+.facts dd {
+  width: auto;
+  margin: 0;
+}
+
+.facts select {
+  width: auto;
+  min-width: 7rem;
+  font: var(--type-body);
+}
+
+@container page (max-width: 72rem) {
+  .summary-parts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container page (max-width: 44rem) {
+  .summary-parts { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Facts whose column has gone sit under the role instead, least needed first. */
+.folded {
+  display: none;
+  flex-wrap: wrap;
+  gap: 0 var(--s-3);
+}
+
+.folded > :where(span) {
+  display: none;
+}
+
+.folded .f-status {
+  color: var(--node);
+  font-weight: 600;
+}
+
+@container page (max-width: 72rem) {
+  .c-rule { display: none; }
+  .v-filtered .folded { display: flex; }
+  .f-rule { display: inline; }
+}
+
+@container page (max-width: 71.5rem) {
+  .v-closed .c-excerpt { display: none; }
+}
+
+@container page (max-width: 69.5rem) {
+  .folded { display: flex; }
+  .c-pay { display: none; }
+  .f-pay { display: inline; }
+  .grid:not([data-extra="0"]) { min-width: calc(61rem + var(--extra)); }
+}
+
+@container page (max-width: 67rem) {
+  :is(.c-person, .c-resume, .c-cover) { display: none; }
+  :is(.f-person, .f-resume, .f-cover) { display: inline; }
+}
+
+@container page (max-width: 61rem) {
+  .c-what { display: none; }
+  .f-what { display: inline; }
+  .grid:not([data-extra="0"]) { min-width: calc(50rem + var(--extra)); }
+}
+
+@container page (max-width: 53rem) {
+  .c-got { display: none; }
+}
+
+@container page (max-width: 50rem) {
+  :is(.c-fit, .c-interest) { display: none; }
+  :is(.f-fit, .f-interest) { display: inline; }
+  .grid:not([data-extra="0"]) { min-width: calc(38rem + var(--extra)); }
+}
+
+@container page (max-width: 49rem) {
+  :is(.c-follow, .c-status) { display: none; }
+  :is(.f-follow, .f-status) { display: inline; }
+}
+
+@container page (max-width: 38rem) {
+  .c-reason { display: none; }
+  .f-reason { display: inline; }
+  .toolbar .search-field { width: 100%; }
+}
+
+/* In the narrowest window the action goes under the role, so the name has the whole width. */
+@container page (max-width: 36rem) {
+  .grid, .grid > :is(thead, tbody) {
+    display: block;
+  }
+
+  .grid:not([data-extra="0"]) {
+    min-width: 0;
+  }
+
+  .grid thead .c-role ~ *, .grid tbody :is(.c-track, .c-location, .c-arrangement, .c-source, .c-added, .c-applied, .c-moved, .blank),
+  .v-all tbody .c-closes:not(.c-when) {
+    display: none;
+  }
+
+  .grid thead tr, .grid tbody tr:not(.part-row) {
+    display: grid;
+    grid-template-columns: calc(var(--pad) + var(--check)) var(--when-list) minmax(0, 1fr);
+  }
+
+  .grid > thead {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+  }
+
+  .grid thead :is(.c-check, .c-when, .c-role) {
+    display: flex;
+    align-items: center;
+  }
+
+  .grid tbody tr:not(.part-row) {
+    min-height: 3.625rem;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .grid tbody tr:not(.part-row) > * {
+    width: auto;
+    height: auto;
+    border-bottom: 0;
+  }
+
+  /* As tall as it was, so the next row stays put. */
+  .grid tbody tr.done {
+    min-height: 6.625rem;
+  }
+
+  .grid tbody tr:not(.part-row) > :is(.c-check, .c-when) {
+    grid-row: 1 / span 2;
+    padding-top: .75rem;
+  }
+
+  .grid tbody .c-role {
+    grid-column: 3;
+    padding-right: var(--pad);
+  }
+
+  .grid tbody .c-act {
+    position: static;
+    grid-column: 3;
+    padding: 0 var(--pad) var(--s-2) var(--gutter);
+    background: var(--double);
+    text-align: left;
+  }
+
+  .grid .part-row, .grid .part-row th {
+    display: block;
+  }
+
+  .grid tbody tr.summary-row {
+    display: block;
+    min-height: 0;
+  }
+
+  .grid tbody .summary-row > td {
+    display: block;
+    padding-left: var(--pad);
+    background: none;
+  }
+}
+
+/* ---- the foot */
+
+.list-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+  min-height: 3rem;
+  padding: var(--s-1) var(--pad);
+  border-top: 1px solid var(--edge);
+  background: var(--sunk);
+  font: var(--type-meta);
+}
+
+.list-foot:not(:has(.pages, [data-tick-offer], [data-tick-bar]:not([hidden]))) {
+  display: none;
+}
+
+.list-foot:has([data-tick-bar]:not([hidden])) {
+  border-top-color: var(--ink);
+  background: var(--hover);
+}
+
+.list-foot:has([data-tick-bar]:not([hidden])) [data-tick-offer] {
+  display: none;
+}
+
+.foot-do:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.foot-do strong {
+  margin-right: var(--s-2);
+}
+
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+  margin-left: auto;
+}
+
+.page-count {
+  margin-right: var(--s-2);
+  color: var(--ink-2);
+}
+
+.page-nums {
+  display: inline-flex;
+  align-items: center;
+}
+
+.page-nums a {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2rem;
+  min-height: 2rem;
+  border-radius: var(--r);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+.page-nums a:hover {
+  background: var(--hover);
+}
+
+.page-nums [aria-current] {
+  border-radius: 0;
+  box-shadow: inset 0 -2px var(--ink);
+  font-weight: 700;
+}
+
+.pages .off {
+  background: none;
+  color: var(--ink-3);
+  cursor: default;
+}
+
+@media (max-height: 34rem) {
+  .list-head {
+    padding-block: var(--s-3) var(--s-2);
+  }
+
+  .list-line {
+    font: var(--type-body);
+  }
+
+  .list-foot {
+    min-height: 2.25rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .hush::before {
+    background: CanvasText;
+  }
+
+  .grid tr.ticked > :first-child, .page-nums [aria-current] {
+    outline: 1px solid Highlight;
+  }
+}

@@ -21,7 +21,10 @@ func (a *app) whatsNewValue(_ *settingsRead) string {
 	if a.server == nil || a.server.updates == nil {
 		return "Release notes"
 	}
-	return "Rolecall " + strings.TrimPrefix(a.server.updates.version, "v")
+	if found := a.updateView().Available; found.Tag != "" {
+		return found.DisplayVersion() + " is ready"
+	}
+	return "Version " + strings.TrimPrefix(a.server.updates.version, "v")
 }
 
 func (a *app) whatsNewPage(page *settingsPage, _ *settingsRead) error {
@@ -101,7 +104,6 @@ const configFileName = "config.toml"
 const (
 	cfgKeyTheme     = "theme"
 	cfgKeyTextSize  = "text_size"
-	cfgKeyDensity   = "compact_rows"
 	cfgKeyFollowUp  = "follow_up_days"
 	cfgKeyEditor    = "editor"
 	cfgKeyDownloads = "downloads"
@@ -111,7 +113,6 @@ const (
 const (
 	labelTheme           = "Theme"
 	labelTextSize        = "Text size"
-	labelDensity         = "List spacing"
 	labelFollowUp        = "Follow up after"
 	labelWorkspace       = "Workspace folder"
 	labelEditor          = "Open files with"
@@ -198,7 +199,7 @@ func (a *app) liveFollowUpDays() int {
 
 // followUpPeriod keeps every view on the same follow-up period.
 func (a *app) followUpPeriod() int {
-	// config.toml is read afresh, so a change in Settings reaches Today, Pipeline and Stats
+	// config.toml is read afresh, so a change in Settings reaches Today, the lists and Stats
 	// at once; the value read at startup is the fallback when there is no machine.
 	if days := a.liveFollowUpDays(); days > 0 {
 		return days
@@ -209,7 +210,7 @@ func (a *app) followUpPeriod() int {
 	return reporting.DefaultFollowUpDays
 }
 
-// rootClass is the theme, text size and density the root element carries, from
+// rootClass is the theme and text size the root element carries, from
 // config.toml. A file that cannot be read draws the defaults.
 func (a *app) rootClass() string {
 	cfg, err := a.machineConfig()
@@ -219,8 +220,7 @@ func (a *app) rootClass() string {
 	return rootClassOf(cfg)
 }
 
-// rootClassOf is the class list: dark or light (system draws neither), large for 120%, and
-// dense for compact rows.
+// rootClassOf is the class list: dark or light (system draws neither), and large for 120%.
 func rootClassOf(cfg configfile.Config) string {
 	var parts []string
 	switch cfg.Theme {
@@ -231,9 +231,6 @@ func rootClassOf(cfg configfile.Config) string {
 	}
 	if cfg.TextSize == configfile.TextSizeLarge {
 		parts = append(parts, "large")
-	}
-	if cfg.CompactRows {
-		parts = append(parts, "dense")
 	}
 	return strings.Join(parts, " ")
 }
@@ -288,7 +285,7 @@ func (a *app) filesValue(read *settingsRead) string {
 	if editor := configfile.ResolveEditor(read.cfg.Editor); configfile.CheckEditor(editor) != nil || tracker.TerminalEditor(editor) || !a.editorOnPath(editor) {
 		return "Editor needs changing"
 	}
-	return "Editor: " + configfile.ResolveEditor(read.cfg.Editor)
+	return configfile.ResolveEditor(read.cfg.Editor)
 }
 
 // filesPage is the Workspace folder, the Editor and, inside a native Desktop host, the

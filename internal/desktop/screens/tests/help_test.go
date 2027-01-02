@@ -6,41 +6,24 @@ import (
 	"testing"
 )
 
-// The Desktop app's Help page (W14), under More. Its words and glyphs come from help.go's tables, never from the template.
+// The Help page's words come from help.go's table, never from the template.
 
-func TestHelpPageRendersWordsAndGlyphs(t *testing.T) {
+func TestHelpSaysWhereThingsAreAndWhatWordsMean(t *testing.T) {
 	t.Parallel()
-	s := settingsStart(t)
-	page := s.get("/help")
-	for _, heading := range []string{"Where things are", "Words", "Glyphs", "Document meters"} {
+	page := settingsStart(t).get("/help")
+	for _, heading := range []string{"Where things are", "Words", "Using the keyboard"} {
 		if !strings.Contains(page, "<h2>"+heading+"</h2>") {
 			t.Errorf("the Help page has no %s heading", heading)
 		}
 	}
-	for _, w := range []string{"Application", "Status", "Lead", "Draft", "Track", "Ready", "Filtered", "Harness", "Submitted", "Closed", "Guardrail"} {
+	// Every screen the side bar names, but Help itself, and the words a newcomer meets.
+	for _, w := range []string{"Today", "Leads", "Preparing", "Waiting to hear", "Interviews &amp; offers", "All applications", "Search", "How it’s going", "Profile", "Settings",
+		"Status", "Lead", "Fit", "Draft", "Track", "Ready", "Filtered", "AI client", "Closed", "Guardrail"} {
 		if !strings.Contains(page, "<dt>"+w+"</dt>") {
-			t.Errorf("the Words block has no %q", w)
+			t.Errorf("Help does not explain %q", w)
 		}
 	}
-	for _, g := range []string{"✓", "○", "—", "⚠"} {
-		if !strings.Contains(page, `<dt class="help-mark">`+g+"</dt>") {
-			t.Errorf("the Glyphs block has no %q", g)
-		}
-	}
-	says(t, page, "Accept the risk", "Mixed", "<h1>Help</h1>", `href="#words"`, "Choose Applied for Applications awaiting a response", "0 of 2 files available", "1 of 2 files available", "2 of 2 files available",
-		"Home or End", "Escape", "return to the list", "More still offers Undo last change")
-}
-
-// The page's words and glyphs come from help.go's tables: the template holds none of them.
-func TestHelpContentComesFromTheServerTable(t *testing.T) {
-	t.Parallel()
-	body := read(t, "../templates/help.html")
-	for _, literal := range []string{"Application", "Status", "Lead", "Draft", "Track", "Ready", "Filtered",
-		"Harness", "✓", "○", "—", "⚠"} {
-		if strings.Contains(body, literal) {
-			t.Errorf("help.html hardcodes %q; the words and glyphs come from help.go", literal)
-		}
-	}
+	says(t, page, "<h1>Help</h1>", "How well you match the role: High, Medium or Low.", "A page shows 20 rows", "Tick every row between two.")
 }
 
 // No colour outside app.css: the page's own stylesheet and template use tokens only.

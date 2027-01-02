@@ -1,7 +1,9 @@
-{{- /* Settings (DESIGN.md, "Secondary workspaces"): a directory that shows what each page is
-   set to, and one page of settings changed in place. */ -}}
+{{- /* Settings: a directory that shows what each page is set to, and one page of settings
+   changed in place. */ -}}
 
-{{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/controls.css"}}"><link rel="stylesheet" href="{{path "/static/screens/settings.css"}}"><script src="{{path "/static/screens/settings-ai-client.js"}}" defer></script>{{end}}
+{{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/controls.css"}}"><link rel="stylesheet" href="{{path "/static/screens/settings.css"}}"><script src="{{path "/static/screens/desk.js"}}" defer></script><script src="{{path "/static/screens/settings-ai-client.js"}}" defer></script>{{end}}
+
+{{define "desk-line"}}<p>Changes save as you make them, and can be undone.</p>{{end}}
 
 {{define "desk"}}{{template "settings-desk" .Data}}{{end}}
 
@@ -13,18 +15,45 @@
 <div id="settings-desk" class="desk"{{if .OOB}} hx-swap-oob="true"{{end}} data-keep-drafts data-rolecall-apps hx-get="" hx-trigger="rolecall:refresh" hx-target="this" hx-select="#settings-desk" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap">
 {{template "desk-nav" .Nav}}
 <div class="desk-sheet settings-sheet">
-{{- with .Back}}<a class="link" href="{{.Href}}">{{.Label}}</a>{{end}}
-<header class="settings-head"><h2>{{.Title}}</h2>{{with .Intro}}<p class="muted">{{.}}</p>{{end}}</header>
+{{- with .Back}}<a class="back" href="{{.Href}}">{{template "icon-chevron"}}{{.Label}}</a>{{end}}
+<header class="sheet-head"><h2>{{.Title}}</h2>{{with .Intro}}<p>{{.}}</p>{{end}}</header>
 {{- with .Updates}}{{template "update-panel" .}}{{end}}
 {{- with .Error}}{{template "error-state" .}}
 {{- else}}
+{{- if .AboutAI}}{{template "settings-about-ai" .}}{{end}}
 {{- with .ConnectAI}}{{template "settings-connect-ai" .}}{{end}}
-{{- if eq .View.Page "whats-new"}}
-<section class="setting" aria-label="Release notes">
-{{if not .ReleaseNotes}}<p class="muted">No Release notes are available for this version.</p>{{end}}
-{{range $index, $note := .ReleaseNotes}}
-<details class="setting"{{if eq $index 0}} open{{end}}>
-<summary class="setting-label">Rolecall {{$note.DisplayVersion}}{{with $note.Date}} · {{.}}{{end}}</summary>
+{{- if .Releases}}{{template "settings-releases" .ReleaseNotes}}{{end}}
+{{- with .SourceFilters}}
+<form class="source-filters" method="get" action="{{.Action}}">
+<input type="hidden" name="page" value="job-boards">
+{{template "select" .How}}
+{{template "select" .Kind}}
+<button type="submit" class="button-outline">Filter</button>
+{{- with .Clear}}<a class="button quiet" href="{{.}}">Clear</a>{{end}}
+<p class="count-line" role="status">{{.Count}}</p>
+{{- with .Add}}<button type="button" class="button-primary" id="{{.ID}}" hx-get="{{.Href}}" hx-target="#dialog-body" hx-swap="innerHTML">{{template "icon-plus"}}{{.Label}}</button>{{end}}
+</form>
+{{- end}}
+{{- with .Empty}}<p class="muted">{{.}}</p>{{end}}
+{{- if .BackupPaths}}<p class="notice">{{template "icon-info"}}<span>Backups and exports hold private data and are not encrypted. Keep them somewhere private.</span></p>{{end}}
+{{- range .Settings}}{{template "setting" .}}{{end}}
+{{- with .Add}}<p class="settings-add"><button type="button" class="button-outline" id="{{.ID}}" hx-get="{{.Href}}" hx-target="#dialog-body" hx-swap="innerHTML">{{template "icon-plus"}}{{.Label}}</button></p>{{end}}
+{{- if .BackupPaths}}{{template "settings-backup" .BackupPaths}}{{template "settings-export" .ExportURL}}{{end}}
+{{- if .OfferMigration}}{{template "settings-migrate" .}}{{end}}
+{{- with .FirstOpenBackup}}{{template "settings-first-backup" .}}{{end}}
+{{- with .PrivacyNotes}}{{template "settings-privacy" .}}{{end}}
+{{- with .Saved.Text}}<p class="saved-in">{{.}} <span>{{$.Saved.Path}}</span></p>{{end}}
+{{- end}}
+</div>
+</div>
+{{end}}
+
+{{- /* settings-releases ([]releaseNote): what each release changed, the newest open. */}}
+{{define "settings-releases"}}
+<h3 class="settings-group">Release notes</h3>
+{{- range $index, $note := .}}
+<details class="release" id="release-{{$index}}"{{if eq $index 0}} open{{end}}>
+<summary>Rolecall {{$note.DisplayVersion}}{{with $note.Date}} · {{.}}{{end}}</summary>
 <div class="settings-release-notes">
 {{if $note.Security}}<p class="update-security">Security update</p>{{end}}
 {{range $note.Lines}}
@@ -33,36 +62,9 @@
 {{if $note.Shortened}}<p class="muted">These notes were shortened.</p>{{end}}
 </div>
 </details>
-{{end}}
-</section>
-{{end}}
-{{- with .SourceFilters}}
-<form class="source-filters" method="get" action="{{.Action}}">
-<input type="hidden" name="page" value="job-boards">
-{{template "select" .How}}
-{{template "select" .Kind}}
-<button type="submit" class="button-outline">Apply filters</button>
-{{- with .Clear}}<a class="link" href="{{.}}">Clear filters</a>{{end}}
-</form>
-<p class="muted" role="status">{{.Count}}</p>
+{{- else}}
+<p class="muted">No Release notes are available for this version.</p>
 {{- end}}
-{{- with .Empty}}<p class="muted">{{.}}</p>{{end}}
-{{- range .Settings}}{{template "setting" .}}{{end}}
-{{- with .Add}}<p class="settings-add"><button type="button" class="button-outline" id="{{.ID}}" hx-get="{{.Href}}" hx-target="#dialog-body" hx-swap="innerHTML">{{.Label}}</button></p>{{end}}
-{{- with .PrivacyNotes}}{{template "settings-privacy" .}}{{end}}
-{{- with .FirstOpenBackup}}{{template "settings-first-backup" .}}{{end}}
-{{- if .OfferMigration}}{{template "settings-migrate" .}}{{end}}
-{{- if .BackupPaths}}{{template "settings-backup" .BackupPaths}}{{template "settings-export" .ExportURL}}{{end}}
-{{- with .Saved.Text}}
-<details class="saved-in" id="saved-in">
-<summary>Where this is saved</summary>
-<p class="muted">{{.}}</p>
-<p class="mono">{{$.Saved.Path}}</p>
-</details>
-{{- end}}
-{{- end}}
-</div>
-</div>
 {{end}}
 
 {{- /* settings-answer (settingsAnswer): a POST's success. Every element is out of band, so a

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -51,7 +52,7 @@ func TestRecoveryBrowserAttempt(t *testing.T) {
 	restored := openProduction(t, dest)
 	folder = filepath.Join(dest, "jobs", restartID)
 	desktop := signedInMover(t, startWithStore(t, restored), dest)
-	says(t, desktop.get("/leads?app=SWE%2Ffern"), "Check the submission with your Harness")
+	says(t, desktop.get("/leads?app=SWE%2Ffern"), "Check the submission with your AI client")
 	call := restartClient(t, openProduction(t, dest))
 	status := eventOutput[store.Submission](t, call("browser_submission", map[string]any{"id": restartID, "action": "status"}).StructuredContent)
 	if status.State != store.SubmissionVerify || status.Attempt != packet.Attempt {
@@ -154,7 +155,8 @@ func TestRecoveryPopulatedWorkspace(t *testing.T) {
 		s := openProduction(t, workspace)
 		desktop := signedInMover(t, startWithStore(t, s), workspace)
 		says(t, desktop.get("/profile?view=document"), "Designed bridges", "Built bridges")
-		says(t, desktop.get("/pipeline?app=SWE%2Ffern&tab=interviews"), "Initial round", "Revised round")
+		says(t, desktop.get("/applications?app=SWE%2Ffern"), "Revised round")
+		says(t, desktop.get("/record/event?app=SWE%2Ffern&event="+strconv.FormatInt(event.ID, 10)), "Initial round", "Revised round")
 		client := restartClient(t, openProduction(t, workspace))
 		history := eventOutput[struct {
 			Versions []store.DocumentVersion

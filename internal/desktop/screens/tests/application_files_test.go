@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -63,7 +62,7 @@ func files(t *testing.T, dir string) []string {
 // attachAt is where the draft's Document takes a file, read from the page as it is now.
 func attachAt(t *testing.T, s signed, document string) string {
 	t.Helper()
-	for _, a := range addresses(s.get("/drafts", ""), "hx-post", "/files/attach") {
+	for _, a := range addresses(s.get("/preparing?app=SWE%2Ffern", ""), "hx-post", "/files/attach") {
 		if strings.Contains(a, "document="+document) {
 			return a
 		}
@@ -88,9 +87,8 @@ func TestAttachReplaceRemoveAndUndo(t *testing.T) {
 		return strings.Join(names, ","), string(b)
 	}
 	s := startLists(t, root)
-	if page := s.get("/drafts", ""); !strings.Contains(page, `aria-label="0 files of 2 Documents to send"`) || !strings.Contains(page, "your AI client builds it") {
-		t.Fatal("an empty record does not say what is missing")
-	}
+	const at = "/preparing?app=SWE%2Ffern"
+	says(t, pane(t, s.get(at, "")), "Still needs a resume and a cover letter.", "Not written", `aria-label="Attach a Resume file"`, "Your AI client writes these.")
 
 	first := attachAt(t, s, "resume")
 	done := s.upload(first, "Sam résumé.md", []byte("# One\n"))
@@ -100,9 +98,7 @@ func TestAttachReplaceRemoveAndUndo(t *testing.T) {
 	if !strings.Contains(done, "Resume attached") || !strings.Contains(done, "Fern Systems · Resume attached") {
 		t.Errorf("the answer: %s", done)
 	}
-	if page := s.get("/drafts", ""); !strings.Contains(page, `aria-label="1 file of 2 Documents to send"`) {
-		t.Error("the attached file is not counted")
-	}
+	says(t, pane(t, s.get(at, "")), "Still needs a cover letter.", "Your file", `aria-label="Replace the Resume file"`)
 	// The page that drew the empty slot is out of date now.
 	if stale := s.upload(first, "Other.md", []byte("x")); !strings.Contains(stale, "changed since this page was drawn") {
 		t.Errorf("a stale attach: %s", stale)
@@ -117,7 +113,7 @@ func TestAttachReplaceRemoveAndUndo(t *testing.T) {
 		t.Errorf("undo of replace gives %q %q", name, text)
 	}
 
-	_, question := s.fetch(address(t, s.get("/drafts", ""), "hx-get", "/files/remove"))
+	_, question := s.fetch(address(t, s.get(at, ""), "hx-get", "/files/remove"))
 	if !strings.Contains(question, "Sam résumé.md will be detached from Fern Systems.") {
 		t.Errorf("the question: %s", question)
 	}
@@ -126,8 +122,8 @@ func TestAttachReplaceRemoveAndUndo(t *testing.T) {
 		t.Fatalf("not removed: %q", name)
 	}
 	undo := address(t, removed, "hx-post", "/undo")
-	if page := s.get("/drafts", ""); !strings.Contains(page, html.EscapeString("Fern Systems · Resume removed")) {
-		t.Error("the Undo is not kept under More")
+	if page := s.get("/preparing", ""); !strings.Contains(page, html.EscapeString("Fern Systems · Resume removed")) {
+		t.Error("the Undo is not kept in the spine")
 	}
 	s.form(undo, nil)
 	if name, text := held(); name != "Sam résumé.md" || text != "# One\n" {
@@ -219,18 +215,9 @@ status_log:
 	if err := os.Symlink(outside, filepath.Join(folder, "out", "Linked Resume.pdf")); err != nil {
 		t.Fatal(err)
 	}
-	record := pane(t, s.get("/pipeline", ""))
-	for _, want := range []string{"Submitted files", "Sent 3 Oct", "Read only", "Working files"} {
-		if !strings.Contains(record, want) {
-			t.Errorf("the record lacks %q", want)
-		}
-	}
-	if strings.Count(record, "Read only") != 1 {
-		t.Error("the submitted files should have a single Read only label")
-	}
-	recent := between(t, record, `<ol class="history recent-history">`, "</ol>")
-	says(t, recent, `class="history-date">3 Oct</span>`, "<strong>Submitted files</strong>", "Sam résumé.txt")
-	says(t, record, `aria-label="Download Sam résumé.txt, submitted"`)
+	record := pane(t, s.get("/applications?app=SWE%2Ffern", ""))
+	says(t, record, "What you sent", "Sent 3 Oct. This copy is read-only.", "Sam résumé.txt", `aria-label="Read the Resume you sent"`,
+		"These can still change. The copy you sent cannot.")
 
 	_, all := s.fetch(address(t, record, "hx-get", "/files/all"))
 	got := map[string]string{}
@@ -291,7 +278,7 @@ func TestAnIDOutsideJobsOpensNothing(t *testing.T) {
 	}
 	for _, id := range []string{"SWE/away", "../..", "SWE/../..", "/etc", "SWE/fern/out", "_archive/x", `SWE\fern`} {
 		q := "app=" + url.QueryEscape(id)
-		for _, target := range []string{"/files/download?kind=pdf&name=Away+Resume.pdf&", "/files/all?", "/files/read?name=jd.md&", "/record/ad?", "/record/note?"} {
+		for _, target := range []string{"/files/download?kind=pdf&name=Away+Resume.pdf&", "/files/all?", "/files/read?name=jd.md&", "/record/notes?", "/record/event?"} {
 			if res, content := s.fetch(s.base + target + q); res.StatusCode != http.StatusNotFound || strings.Contains(content, "AWAY") {
 				t.Errorf("%s with %q: status %d", target, id, res.StatusCode)
 			}
@@ -307,50 +294,16 @@ func TestAnIDOutsideJobsOpensNothing(t *testing.T) {
 	}
 }
 
-func TestWorkingFilesCollapseWithAnOlderBuild(t *testing.T) {
+// The side column says what state each Document is in, and offers what that state needs.
+func TestEachDocumentSaysItsState(t *testing.T) {
 	t.Parallel()
-	root := workspaceWith(t, record{"SWE/sample", bulkMeta("Applied", "Acme"), map[string]string{
-		"out/Ada Resume Role.pdf":        "older",
-		"out/resume-acme.pdf":            "resume",
-		"sent/out/resume-acme.pdf":       "resume",
-		"out/cover-letter-acme.pdf":      "letter",
-		"sent/out/cover-letter-acme.pdf": "letter",
-		"sent/manifest.yml":              "schema: 1\nat: 2026-10-03T01:00:00Z\n",
-	}})
-	at := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(filepath.Join(root, "jobs", "SWE", "sample", "out", "Ada Resume Role.pdf"), at, at); err != nil {
-		t.Fatal(err)
-	}
+	root := workspaceWith(t,
+		record{"SWE/fern", draftMeta, map[string]string{"resume.md": "# Sam\n", "attached/cover-letter/Letter.pdf": "x"}})
 	s := startLists(t, root)
-	says(t, pane(t, s.get("/pipeline", "")), "Same as submitted")
-}
-
-func TestWorkingFilesCollapseOnlyForVerifiedMatches(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name, letter, contents string
-		match                  bool
-	}{
-		{"same", "attached/cover-letter/Letter.pdf", "sent", true},
-		{"edited", "attached/cover-letter/Letter.pdf", "new", false},
-		{"mixed-edited", "out/Ada Cover Letter Role.pdf", "edit", false},
-		{"mixed-same", "out/Ada Cover Letter Role.pdf", "sent", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			files := map[string]string{
-				"attached/resume/Resume.pdf":      "resume",
-				"sent/attached/resume/Resume.pdf": "resume",
-				"sent/manifest.yml":               "schema: 1\nat: 2026-10-03T01:00:00Z\n",
-				"sent/" + tc.letter:               "sent",
-				tc.letter:                         tc.contents,
-			}
-			root := workspaceWith(t, record{"SWE/sample", bulkMeta("Applied", "Fictional Employer"), files})
-			s := startLists(t, root)
-			page := pane(t, s.get("/pipeline", ""))
-			says(t, page, "Working files", "Submitted files")
-			if strings.Contains(page, `id="working-files"`) != tc.match || strings.Contains(page, "Same as submitted") != tc.match {
-				t.Errorf("expected collapsed working files = %v", tc.match)
-			}
-		})
-	}
+	slots := between(t, pane(t, s.get("/preparing?app=SWE%2Ffern", "")), `<ul class="slots">`, `<p class="hint">`)
+	resume, letter, _ := strings.Cut(slots, `data-slot="cover-letter"`)
+	says(t, resume, "Written, no PDF", `id="read-resume"`, "Attach your own instead", "Download as Word")
+	silent(t, resume, "Your file")
+	says(t, letter, "Your file", "Letter.pdf", `id="pick-cover-letter"`, `id="remove-cover-letter"`)
+	silent(t, letter, "Written, no PDF")
 }

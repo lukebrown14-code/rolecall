@@ -20,8 +20,11 @@ import (
 
 const formURL = "https://jobs.example.test/apply/1"
 
-// newFormTables undoes the step to version 5.
-var newFormTables = []string{"DROP TABLE application_form_files", "DROP TABLE application_form_items", "DROP TABLE application_forms"}
+// newColumns undoes the step to version 6, and is run before anything of a step before it.
+var newColumns = []string{"ALTER TABLE applications DROP COLUMN offer_pay", "ALTER TABLE status_history DROP COLUMN corrects"}
+
+// newFormTables undoes the steps to versions 5 and 6.
+var newFormTables = append(slices.Clone(newColumns), "DROP TABLE application_form_files", "DROP TABLE application_form_items", "DROP TABLE application_forms")
 
 func finishedForm() FormContent {
 	ticked, unticked, safe := true, false, false
@@ -544,7 +547,9 @@ func TestReleasedWorkspacesUpgrade(t *testing.T) {
 			if _, err := s.db.Exec("DELETE FROM preferences WHERE name LIKE 'first_open_backup%'"); err != nil {
 				t.Fatal(err)
 			}
+			execAll(t, root, newColumns...)
 			after := databaseContents(t, root)
+			execAll(t, root, offerSchema)
 			for name, was := range before {
 				if after[name] != was && !strings.HasSuffix(name, "skipped_ads") {
 					t.Errorf("the upgrade changed %s", name)

@@ -1,41 +1,77 @@
 /* Profile's own styles. Colours come from the tokens only (app.css). */
 
-.profile-sheet {
-  display: block;
-  min-height: 26rem;
+.desk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
 }
 
-.profile-head {
-  margin-bottom: 1.1rem;
+.guard-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+  font: var(--type-meta);
 }
 
-.profile-head h2 {
-  font: 700 1.4rem/1.2 var(--sans);
-  letter-spacing: -.03em;
+.guard-line svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
 }
 
-.profile-head svg {
-  width: 1em;
-  height: 1em;
-  margin-inline-end: .35rem;
+.profile-sheet > .notice {
+  margin: 0 0 var(--s-4);
 }
 
-.profile-hint, .profile-next {
+/* One part of a page. */
+.part + .part {
+  margin-top: var(--s-6);
+}
+
+.part[tabindex]:focus {
+  outline: none;
+}
+
+.part-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: var(--s-2) var(--s-4);
+  margin-bottom: var(--s-3);
+}
+
+.part-head h3 {
+  font: var(--type-section);
+}
+
+.part-head .button {
+  flex: none;
+  margin-left: auto;
+}
+
+.part-foot {
+  margin-top: var(--s-4);
+}
+
+.part-why {
   max-width: 62ch;
-  margin-top: .4rem;
+  color: var(--ink-3);
+  font: var(--type-meta);
 }
 
-.profile-hint {
-  color: var(--gray);
+:is(.part-head .button, .part-foot .button, .entry-edit > summary, .entry-new > summary) svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.part > .setting-status:not(:empty), .entry .setting-status:not(:empty) {
+  margin-top: var(--s-2);
 }
 
 .profile-next {
-  margin-top: 1.4rem;
-}
-
-.profile-sheet > .origin, .profile-entries > .origin {
-  display: block;
-  margin-top: 1.3rem;
+  margin-top: var(--s-5);
 }
 
 /* A long address wraps in a narrow window. */
@@ -43,185 +79,210 @@
   overflow-wrap: anywhere;
 }
 
-/* Editing a part in place */
+/* A list read as it is, a line to a row. */
+.lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lines li {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: var(--s-3);
+  padding: var(--s-2) 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.line-text {
+  min-width: 0;
+}
+
+.line-text .prose {
+  max-width: none;
+  font: var(--type-reading-s);
+}
+
+.line-text .prose > :is(:first-child, :last-child) {
+  margin-block: 0;
+}
+
+.line-remove {
+  color: var(--ink-3);
+  font: var(--type-body);
+}
+
+.lines + .chips-add, .part > .chips + .chips-add, .part .muted + .chips-add {
+  margin-top: var(--s-3);
+}
+
+.also {
+  margin: 0;
+}
+
+.also > div {
+  display: flex;
+  gap: var(--s-4);
+  padding: var(--s-1) 0;
+}
+
+.also dt {
+  min-width: 8rem;
+  font-weight: 600;
+}
+
+.also dd {
+  margin: 0;
+}
+
+/* Fields and Markdown */
 
 .profile-editor {
   display: grid;
-  gap: .9rem;
+  gap: var(--s-4);
 }
 
 .profile-fields {
   display: grid;
-  grid-template-columns: 8rem minmax(0, 26rem);
-  align-items: center;
-  gap: .55rem 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3) var(--s-4);
+  max-width: 40rem;
 }
 
-.profile-fields label {
-  font-weight: 600;
+.profile-fields > :is(h3, .wide) {
+  grid-column: 1 / -1;
 }
 
-:is(.profile-fields, .entry-form) input:not([type="checkbox"]), .entry-form textarea {
+.profile-fields > h3 {
+  margin: var(--s-3) 0 0;
+}
+
+.profile-fields > h3:first-child {
+  margin-top: 0;
+}
+
+.entry-form :is(input:not([type="checkbox"]), textarea) {
   width: 100%;
-  min-height: 2.4rem;
-  padding: .4rem .65rem;
-  border: 1px solid var(--gray);
-  border-radius: var(--radius-control);
-  background: var(--paper);
-  font-weight: 400;
-}
-
-:is(.profile-editor, .entry-form) [aria-invalid="true"] {
-  border: 2px solid var(--red);
+  min-height: var(--control);
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  background: var(--sheet);
+  font: var(--type-body);
 }
 
 /* Markdown as it is written: monospace, kept as typed. */
 .profile-source, .entry-form .profile-source {
   width: 100%;
   min-height: clamp(12rem, 50vh, 34rem);
-  font: .9rem/1.5 var(--mono);
+  font: .875rem/1.5 var(--mono);
   tab-size: 4;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-/* What someone else wrote meanwhile may be a whole section. */
-.setting-conflict > p {
-  max-height: 16rem;
-  overflow: auto;
-  white-space: pre-line;
-}
+/* Jobs, projects and courses, read first and opened to edit. */
 
-/* Jobs, projects and courses: a box each, straight on the page. */
-
-.profile-entries {
-  min-width: 0;
-  padding-top: .3rem;
-}
-
-.entry-box {
-  margin-top: 1rem;
-  padding: 1.2rem 1.4rem .5rem;
-  border: 1px solid transparent; /* drawn in forced colours, which have no shadow */
-  border-radius: var(--radius-sheet);
-  background: var(--paper);
-  box-shadow: var(--sheet-shadow);
-}
-
-.entry-box > .prose, .entry-box > p:last-child {
-  padding-bottom: .7rem;
-}
-
-.entry-box h3 {
-  font-size: 1.25rem;
-  letter-spacing: -.02em;
-  overflow-wrap: anywhere;
+.entry {
+  position: relative;
+  margin-bottom: var(--s-6);
 }
 
 .entry-head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: start;
-  gap: .4rem 1rem;
-  padding-bottom: .9rem;
+  min-height: 2.75rem;
+  padding: 0 9rem var(--s-2) 0;
+  border-bottom: 1px solid var(--ink);
 }
 
-.entry-head > :first-child {
-  flex: 1 1 14rem;
-  min-width: 0;
+.entry-head h3 {
+  font: var(--type-name);
 }
 
-.entry-head .link, .entry-points .link {
-  color: inherit;
-  font-size: .9375rem;
+.entry-head p {
+  font: var(--type-meta);
+}
+
+.entry-edit > summary {
+  position: absolute;
+  top: var(--s-1);
+  right: 0;
+  list-style: none;
+}
+
+:is(.entry-edit, .entry-new) > summary::-webkit-details-marker {
+  display: none;
+}
+
+:is(.entry-edit[open] > summary .when-closed, .entry-edit:not([open]) > summary .when-open, .entry-edit[open] ~ .entry-read, .entry-new[open] > summary) {
+  display: none;
+}
+
+/* A closed entry says when its text is not saved yet. */
+.entry-unsaved {
+  display: none;
+}
+
+.entry-edit:not([open]):has([data-save]:not([hidden])) .entry-unsaved {
+  display: inline;
+  color: var(--red);
+}
+
+.entry-read > .prose {
+  font: var(--type-reading-s);
+  margin-top: var(--s-2);
+}
+
+.entry-read > .chips-add {
+  margin-top: var(--s-3);
 }
 
 .entry-new > summary {
   width: max-content;
-  list-style: none;
 }
 
-.entry-new > summary::-webkit-details-marker, .entry-part > summary::-webkit-details-marker {
-  display: none;
-}
-
-.entry-new[open] > summary {
-  display: none;
+.entry-new .entry-form {
+  margin-top: var(--s-3);
 }
 
 .entry-part {
-  padding: .3rem 0;
-  border-top: var(--rule) solid var(--line);
+  display: grid;
+  grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
+  gap: var(--s-2) var(--s-5);
+  padding: var(--s-4) 0;
+  border-bottom: 1px solid var(--rule);
 }
 
-.entry-part > summary {
+.entry-part h4 {
+  margin: 0;
+  font: var(--type-section);
+}
+
+.entry-tools {
   display: flex;
-  align-items: baseline;
-  gap: .65rem;
-  padding: .55rem .3rem;
-  border-radius: var(--radius-small);
-  list-style: none;
-  cursor: pointer;
-}
-
-.entry-part > summary:hover {
-  background: var(--hover);
-}
-
-.entry-part > summary svg {
-  flex: none;
-  width: .8rem;
-  height: .8rem;
-  rotate: -90deg;
-}
-
-.entry-part[open] > summary svg {
-  rotate: 0deg;
-}
-
-.entry-part small {
-  display: block;
-  color: var(--gray);
-  font-size: .9375rem;
-  overflow-wrap: anywhere;
-}
-
-/* A closed menu says what it holds, or that its text is not saved yet. */
-.entry-part[open] .entry-summary, .entry-part .entry-unsaved, .entry-part:has([data-save]:not([hidden])) .entry-summary {
-  display: none;
-}
-
-.entry-part:not([open]):has([data-save]:not([hidden])) .entry-unsaved {
-  display: block;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding-top: var(--s-2);
 }
 
 .entry-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: .8rem;
-  max-width: 42rem;
-  padding: .3rem 0 .9rem 1.75rem;
-}
-
-.entry-new .entry-form {
-  padding-left: 0;
-  padding-top: .8rem;
+  gap: var(--s-3);
+  max-width: 40rem;
 }
 
 .entry-form label:not(.check) {
   display: grid;
-  gap: .25rem;
-  font-size: .9375rem;
-  font-weight: 600;
+  gap: var(--s-1);
 }
 
 .entry-form b {
-  font-size: .9375rem;
+  font: var(--type-label);
 }
 
 .entry-form .chips {
-  margin-top: .3rem;
+  margin-top: var(--s-1);
 }
 
 .entry-form .chips:not(:has(.chip)) {
@@ -229,21 +290,17 @@
 }
 
 .entry-form .chips-add {
-  margin-top: .5rem;
+  margin-top: var(--s-2);
 }
 
 .entry-form .chips-add input {
   width: 16rem;
 }
 
-.entry-form .typed-save {
-  margin-top: .2rem;
-}
-
 .entry-dates {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: .5rem .8rem;
+  gap: var(--s-2) var(--s-3);
 }
 
 .entry-dates .check {
@@ -258,8 +315,8 @@
 .entry-points {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: .7rem;
-  margin: 0 0 .7rem;
+  gap: var(--s-3);
+  margin: 0 0 var(--s-3);
   padding: 0;
   list-style: none;
   counter-reset: point;
@@ -277,9 +334,9 @@
 
 .entry-points li::before {
   position: absolute;
-  top: .5rem;
+  top: var(--s-1);
   left: 0;
-  color: var(--gray);
+  color: var(--ink-3);
   content: counter(point) ".";
 }
 
@@ -292,45 +349,39 @@
   display: none;
 }
 
-.entry-part + .setting-status {
-  padding-left: 1.75rem;
-}
-
-.entry-part + .setting-status > * {
-  margin: 0 0 .7rem;
-}
-
 /* The two answers to a conflict take the place of Save. */
-.entry-part:has(+ .setting-status .setting-conflict) .typed-save, .profile-editor .setting-status:has(.setting-conflict) + .cluster {
+.entry-part:has(.setting-status .setting-conflict) .typed-save, .part:has(> .setting-status .setting-conflict) .profile-editor > .cluster {
   display: none;
 }
 
-@media (max-width: 38.75rem) {
-  .entry-box {
-    padding: 1rem 1rem .4rem;
-  }
+.totals > div {
+  margin-top: var(--s-3);
+}
 
-  .entry-form {
-    padding-left: .3rem;
-  }
-
-  .profile-fields {
-    grid-template-columns: minmax(0, 1fr);
-    gap: .3rem;
-  }
-
-  .profile-fields input {
-    margin-bottom: .4rem;
-  }
+.totals :is(h4, h5) {
+  margin: 0;
+  font: var(--type-label);
 }
 
 /* A CV: the general one's attached file, then the text. */
-.profile-sheet .setting > .prose {
-  margin-top: .9rem;
+.doc-page {
+  margin-top: var(--s-3);
+  padding: var(--s-5) var(--s-6);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-s);
+  background: var(--sheet);
+}
+
+.doc-page .prose {
+  font: var(--type-reading-s);
 }
 
 .profile-file {
   overflow-wrap: anywhere;
+}
+
+.profile-file > p {
+  margin-bottom: var(--s-2);
 }
 
 .profile-attach label {
@@ -339,14 +390,24 @@
 }
 
 .profile-attach label:has(input:focus-visible) {
-  outline: var(--ring) solid var(--focus);
+  outline: 2px solid var(--act);
   outline-offset: 2px;
+}
+
+@container sheet (max-width: 42rem) {
+  .entry-part, .profile-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .doc-page {
+    padding: var(--s-4);
+  }
 }
 
 .profile-history article {
   margin-block: 1.25rem;
   padding-top: .85rem;
-  border-top: var(--rule) solid var(--line);
+  border-top: 1px solid var(--rule);
 }
 
 .profile-history summary {
@@ -373,7 +434,7 @@
 .profile-step + .profile-step {
   margin-top: 1.35rem;
   padding-top: 1rem;
-  border-top: var(--rule) solid var(--line);
+  border-top: 1px solid var(--rule);
 }
 
 .profile-step :is(h3, form + p) {
@@ -390,8 +451,8 @@
 
 .version-meta {
   margin-block: .35rem .65rem;
-  color: var(--gray);
-  font-size: var(--small);
+  color: var(--ink-3);
+  font: var(--type-meta);
 }
 
 .version-text {
@@ -404,15 +465,15 @@
 }
 
 .version-source {
-  color: var(--gray);
+  color: var(--ink-3);
 }
 
 .version-source[open] .version-text {
   padding: .7rem;
-  border: var(--rule) solid var(--line);
+  border: 1px solid var(--rule);
   color: var(--ink);
-  background: var(--index);
-  font: var(--small)/1.5 var(--mono);
+  background: var(--sunk);
+  font: .8125rem/1.5 var(--mono);
 }
 
 .version-pair {
@@ -425,5 +486,5 @@
 .version-pair > div {
   min-width: 0;
   padding: .7rem;
-  border: var(--rule) solid var(--line);
+  border: 1px solid var(--rule);
 }

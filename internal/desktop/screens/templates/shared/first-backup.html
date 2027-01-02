@@ -1,8 +1,16 @@
 {{define "first-backup-notice"}}
-<div id="first-backup-notice" class="update-notice first-backup">
+<div id="first-backup-notice" class="band" role="status">
+{{template "icon-info"}}
+<div>
+<p>Before this version first opened your Workspace, it saved a full backup.
+{{- if .Gone}} It is not there now.{{else if or .NotHeld .Unconfirmed}} Some of it needs a look.{{end}}</p>
+<details class="exact-files fold-line first-backup" id="first-backup-details">
+<summary>{{template "icon-chevron"}}Where it is, and what to know</summary>
 {{template "first-backup-says" .}}
-<form class="cluster cluster-wrap" hx-post="{{path "/backup-notice/dismiss"}}" hx-target="#first-backup-notice" hx-swap="outerHTML">
-<button type="submit" class="button-outline">Got it</button>
+</details>
+</div>
+<form hx-post="{{path "/backup-notice/dismiss"}}" hx-target="#first-backup-notice" hx-swap="outerHTML">
+<button type="submit">Got it</button>
 </form>
 </div>
 {{end}}

@@ -2,10 +2,6 @@
    no state of its own beyond the page, and adds no keyboard shortcuts.
 
    Markup it answers to (internal/desktop/screens/README.md):
-     #more-panel            Arrows, Home and End move through More
-     [data-pane-switch]     a narrow window: the queue or the record
-     .queue-row             choosing a row shows its record
-     [data-focus-record]    the record alone, the queue hidden
      #dialog-body           a swap opens the dialog, an empty one closes it
      [data-draft]           unsaved text the page must not replace or drop quietly
      [data-keep-drafts]     a page of small forms: one saved leaves the others' text alone
@@ -18,12 +14,17 @@
                             only when it changes the name
      details[data-once]     a form that folds away once it is saved or cancelled
      a[data-abandon]        a link that means to leave unsaved text behind
+     details.menu           a small menu: Escape, a click elsewhere or a choice closes it
+     [data-copy]            copies that text, and says [data-copied]; in a dialog, in its
+                            [data-dialog-echo]
+     form[data-round]       a dialog that goes on to the next thing: a click or a held key meant
+                            for the last one is dropped
      [data-setting]         a row; focus lost to a redraw goes back to it */
 (function () {
   "use strict";
 
-  var NARROW = "(max-width: 57rem)";
   var REFRESH = "rolecall:refresh";
+  var FIELD = "input:not([type=hidden]), textarea, select";
 
   function all(root, selector) {
     return Array.prototype.slice.call(root.querySelectorAll(selector));
@@ -48,6 +49,13 @@
       }
       return field.value !== field.defaultValue;
     });
+  }
+
+  function focusField(dialog) {
+    var field = !dialog.querySelector("[autofocus]") && dialog.querySelector(FIELD);
+    if (field) {
+      field.focus();
+    }
   }
 
   function hasDraft(root) {
@@ -198,6 +206,21 @@
     }
   });
 
+  // Ctrl or Cmd with F filters the list in view, and from anywhere else opens Search.
+  document.addEventListener("keydown", function (event) {
+    if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "f" || document.querySelector("dialog[open]")) {
+      return;
+    }
+    var filter = byId("q");
+    event.preventDefault();
+    if (filter && filter.getClientRects().length) {
+      filter.focus();
+      filter.select();
+    } else {
+      document.querySelector(".spine-search").click();
+    }
+  });
+
   // A link away from unsaved text asks first.
   document.addEventListener("click", function (event) {
     var link = event.target.closest("a[href]");
@@ -248,6 +271,23 @@
     }
   }
 
+  // A menu closes when it is left or used. Focus goes to what opened it, which is also where
+  // a dialog it opens gives focus back.
+  function closeMenu(menu) {
+    menu.querySelector("summary").focus();
+    menu.open = false;
+  }
+
+  document.addEventListener("click", function (event) {
+    all(document, "details.menu[open]").forEach(function (menu) {
+      if (!menu.contains(event.target)) {
+        menu.open = false;
+      } else if (event.target.closest(".menu-list button, .menu-list a")) {
+        closeMenu(menu);
+      }
+    });
+  });
+
   document.addEventListener("keydown", function (event) {
     var dialog = event.key === "Escape" && event.target.closest("dialog");
     if (dialog) {
@@ -260,58 +300,22 @@
       cancel(typed);
       return;
     }
-    // More: the popover opens and closes by itself; DESIGN.md also asks for these keys.
-    var panel = event.target.closest("#more-panel");
-    var step = { ArrowDown: 1, ArrowUp: -1, Home: 0, End: 0 }[event.key];
-    if (!panel || step === undefined) {
-      return;
+    var menu = event.key === "Escape" && event.target.closest("details.menu[open]");
+    if (menu) {
+      event.preventDefault();
+      closeMenu(menu);
     }
-    var items = all(panel, "a[href], button");
-    var next = (items.indexOf(document.activeElement) + step + items.length) % items.length;
-    if (event.key === "Home") {
-      next = 0;
-    } else if (event.key === "End") {
-      next = items.length - 1;
-    }
-    event.preventDefault();
-    items[next].focus();
   });
-
-  function queueToggle(button) {
-    var visible = !button.closest(".split.focused");
-    button.setAttribute("aria-expanded", String(visible));
-    button.title = visible ? "Hide queue" : "Show queue";
-    button.setAttribute("aria-label", button.title);
-  }
 
   document.addEventListener("click", function (event) {
     if (event.target.closest("[data-dismiss-lead]")) {
       byId("feedback").replaceChildren();
-      (document.querySelector(".queue-add button") || byId("main")).focus();
+      (document.querySelector(".spine-add") || byId("main")).focus();
       return;
     }
-    var split = event.target.closest(".split");
     var keep = event.target.closest("[data-keep-editing]");
     if (keep) {
       keepEditing(keep.closest("dialog"));
-    }
-    if (!split) {
-      return;
-    }
-    if (event.target.closest("[data-pane-switch]")) {
-      var list = split.getAttribute("data-pane") !== "list";
-      split.setAttribute("data-pane", list ? "list" : "record");
-      var current = split.querySelector('.queue-row[aria-current="true"]');
-      var entry = current && current.getClientRects().length ? current : split.querySelector("[data-pane-focus]");
-      (list ? entry || byId("rows") : byId("record")).focus({preventScroll: split.dataset.screen === "pipeline"});
-    }
-    if (event.target.closest(".queue-row") && split.dataset.screen !== "pipeline") {
-      split.setAttribute("data-pane", "record");
-    }
-    var focus = event.target.closest("[data-focus-record]");
-    if (focus) {
-      split.classList.toggle("focused");
-      queueToggle(focus);
     }
   });
 
@@ -352,37 +356,21 @@
       } else if (!dialog.open) {
         dialog.openerId = document.activeElement.id;
         dialog.showModal();
+        focusField(dialog); // rather than Close, which comes first
       }
     }
   });
 
   document.addEventListener("htmx:afterSettle", function (event) {
-    all(document, "[data-focus-record]").forEach(queueToggle);
     returnToSetting(event.detail.requestConfig.settingRow);
+    if (event.detail.target.id === "dialog-body" && byId("dialog").open && document.activeElement === document.body) {
+      focusField(byId("dialog")); // it was refused, and the button pressed is redrawn
+    }
     if (event.detail.target.id === "dialog-body" && event.detail.requestConfig.elt.matches(".add-form")) {
       var link = document.querySelector("[data-saved-lead] a");
       if (link && !byId("dialog").open) {
         link.focus();
       }
-    }
-    // A row chosen by keyboard, or in a window that then hides the queue, takes focus to
-    // the record's main action.
-    var request = event.detail.requestConfig;
-    var record = byId("record");
-    if (request && request.elt.matches(".record-follow-up")) {
-      var undo = document.querySelector("#feedback button[aria-label]");
-      var retry = byId("record-followed-up");
-      if (undo || retry) {
-        (undo || retry).focus();
-      }
-      return;
-    }
-    if (!record || !request || !request.elt.classList.contains("queue-row")) {
-      return;
-    }
-    var keyboard = request.triggeringEvent && request.triggeringEvent.detail === 0;
-    if (keyboard || window.matchMedia(NARROW).matches || record.closest('[data-screen="pipeline"]')) {
-      (record.querySelector("[data-row-focus]") || byId("record-move") || record).focus();
     }
   });
 
@@ -423,7 +411,7 @@
     question.siblings.forEach(function (element) { element.inert = false; });
     var field = question.returnFocus;
     if (!field || !field.matches("input, textarea, select")) {
-      field = dialog.querySelector("input:not([type=hidden]), textarea, select");
+      field = dialog.querySelector(FIELD);
     }
     if (field) {
       field.focus();
@@ -458,29 +446,66 @@
     byId("feedback").replaceChildren(box);
   }
 
+  // Nothing behind a dialog is read out, so a dialog says it itself.
+  function tellCopied(message) {
+    var echo = byId("dialog").open && document.querySelector("#dialog [data-dialog-echo]");
+    if (echo) {
+      echo.textContent = message;
+    } else {
+      tell(message);
+    }
+  }
+
+  function copyText(button) {
+    var fallback = button.nextElementSibling;
+    fallback = fallback && fallback.hasAttribute("data-copy-fallback") ? fallback : null;
+    document.querySelectorAll("[data-copy-fallback]").forEach(function (text) {
+      text.hidden = true;
+    });
+    var text = button.getAttribute("data-copy");
+    navigator.clipboard.writeText(text).then(function () {
+      tellCopied(button.getAttribute("data-copied"));
+    }, function () {
+      if (fallback) {
+        fallback.hidden = false;
+        tellCopied("Not copied. Select the prompt shown below the button.");
+      } else {
+        tellCopied("Not copied. It is " + text);
+      }
+    });
+  }
+
+  document.addEventListener("click", function (event) {
+    var copy = event.target.closest("[data-copy]");
+    if (copy) {
+      copyText(copy);
+    }
+  });
+
+  // The second half of a double click never answers for the next company.
+  var roundDrawn = 0;
+  document.addEventListener("htmx:afterSwap", function (event) {
+    if (event.detail.target.querySelector("form[data-round]")) {
+      roundDrawn = performance.now();
+    }
+  });
+  document.addEventListener("click", function (event) {
+    if (event.target.closest("form[data-round] button") && performance.now() - roundDrawn < 350) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+  document.addEventListener("keydown", function (event) {
+    if (event.repeat && event.key === "Enter" && event.target.closest("form[data-round]")) {
+      event.preventDefault();
+    }
+  });
+
   var NOT_ANSWERING = "Rolecall is not answering. Check that the Rolecall app is still running.";
 
   function refusal(xhr) {
     var answer = (xhr.responseText || "").trim();
     return answer.slice(0, 300) || "Rolecall could not do that. Reload the page and try again.";
-  }
-
-  // Another record can be open by the time a change made from one is answered, or take its
-  // refusal away later. A refusal therefore names the Application it was for.
-  function sender(form) {
-    var pane = form.closest("#record-body");
-    return pane && { app: pane.getAttribute("data-rolecall-app"), name: pane.querySelector("h1").textContent.trim() };
-  }
-
-  function naming(from, message) {
-    var name = from && from.name + " \u00b7 ";
-    return name && message.indexOf(name) !== 0 ? name + message : message;
-  }
-
-  // Whether the record on the page is still the one a change was made from.
-  function stillOpen(from) {
-    var pane = byId("record-body");
-    return pane && pane.getAttribute("data-rolecall-app") === from.app ? pane : null;
   }
 
   function words(note) {
@@ -493,13 +518,8 @@
     return note ? words(note) : "";
   }
 
-  // Refusals a record shows, to be said once they leave the page: another record was opened,
-  // or live refresh redrew this one.
+  // Refusals a record shows, to be said once live refresh draws it again without them.
   var shown = [];
-
-  function watch(note, from, message) {
-    shown.push({ note: note, message: naming(from, message) });
-  }
 
   function sayLost() {
     setTimeout(function () { // after the whole answer, which may empty the feedback box
@@ -516,32 +536,23 @@
 
   // A request that failed is said beside what sent it, in the dialog if one is open, else
   // in the feedback box.
-  function sayFailure(form, from, message) {
-    if (form.isConnected) {
-      var followUp = form.matches(".record-follow-up") && form.querySelector(".follow-up-error");
-      if (followUp) {
-        followUp.textContent = message;
-        watch(followUp, from, message);
-        return;
-      }
-      var open = byId("dialog");
-      var error = open && open.open && open.querySelector("[data-dialog-error]");
-      if (error) {
-        error.textContent = message;
-        return;
-      }
+  function sayFailure(form, message) {
+    var open = form.isConnected && byId("dialog");
+    var error = open && open.open && open.querySelector("[data-dialog-error]");
+    if (error) {
+      error.textContent = message;
+    } else {
+      tell(message);
     }
-    tell(naming(from, message));
   }
 
   // A refusal the answer draws in the record is left there while it is on the page.
-  function sayRecordRefusal(from, message) {
-    var pane = stillOpen(from);
-    var note = pane && all(pane, '[role="alert"]').find(function (n) { return words(n) === message; });
+  function sayRecordRefusal(message) {
+    var note = all(byId("record-body") || document, '[role="alert"]').find(function (n) { return words(n) === message; });
     if (note) {
-      watch(note, from, message);
+      shown.push({ note: note, message: message });
     } else {
-      tell(naming(from, message));
+      tell(message);
     }
   }
 
@@ -565,14 +576,14 @@
     var form = event.detail.elt;
     var change = event.detail.requestConfig.verb !== "get";
     var place = event.detail.target;
-    var from = change && sender(form);
+    var inRecord = change && form.closest("#record-body");
     var gone = false;
     function read() {
       return new DOMParser().parseFromString(xhr.responseText, "text/html");
     }
     function failed(message) {
       if (change || form.isConnected) {
-        sayFailure(form, from, message);
+        sayFailure(form, message);
       }
     }
     if (change) {
@@ -581,16 +592,6 @@
         return !form.contains(refusal.note) && !place.contains(refusal.note);
       });
     }
-    // An answer that only goes out of band redraws the record it was asked from. Once another
-    // record is open, take its message and leave the page alone.
-    if (from && place === form) {
-      form.addEventListener("htmx:beforeSwap", function (swap) {
-        if (!stillOpen(from)) {
-          swap.detail.serverResponse = all(read(), '[hx-swap-oob$="#feedback"], [hx-swap-oob$="#more-undo"]')
-            .map(function (part) { return part.outerHTML; }).join("");
-        }
-      }, { once: true });
-    }
     xhr.addEventListener("readystatechange", function () { // before htmx draws the answer
       gone = !place.isConnected;
     });
@@ -598,10 +599,10 @@
       if (xhr.status >= 400) {
         failed(refusal(xhr));
       } else if (change && xhr.responseText) {
-        if (from) {
+        if (inRecord) {
           var message = refusalIn(read());
           if (message) {
-            sayRecordRefusal(from, message);
+            sayRecordRefusal(message);
           }
         } else if (gone) {
           sayRefusal(read());

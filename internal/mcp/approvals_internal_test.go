@@ -134,7 +134,7 @@ func TestNoGuardedToolReachesAProgramButThroughTheStore(t *testing.T) {
 	// What these packages offer that starts no program.
 	harmless := map[string][]string{
 		"documents": {"CheckLargeTextTemplate", "WithHostRecord", "Gates", "Profile"},
-		"tracker":   {"NewSession", "MoveOptions", "ValidEmail", "NotReadyError", "ChangedError", "ErrUnsentClose", "ErrNotDismissable", "Query", "Env", "OnTrack"},
+		"tracker":   {"NewSession", "MoveOptions", "ValidEmail", "NotReadyError", "ChangedError", "ErrUnsentClose", "ErrNotDismissable", "Env", "Matches"},
 	}
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {

@@ -12,18 +12,18 @@
 </head>
 <body hx-headers='{"X-Rolecall-Token":"{{.PostToken}}"}'>
 <a class="skip-link" href="#main">Skip to content</a>
-<header class="masthead">
+<header class="spine">
 <div class="wordmark">{{template "icon-logo"}}Rolecall</div>
 </header>
 <main id="main" tabindex="-1">
 <div class="scroll">
-<div class="state recovery">
+<div class="recovery">
 <h1>{{.Heading}}</h1>
+{{- with .Path}}<p><code>{{.}}</code>{{with $.Where}}, {{.}}{{end}}</p>{{end}}
 {{- with .Detail}}<p class="error-text">{{.}}</p>{{end}}
-{{- with .Path}}<p class="mono">{{.}}{{with $.Where}} · {{.}}{{end}}</p>{{end}}
 <p>{{.Summary}}</p>
 {{- with .NextStep}}<p class="muted">{{.}}</p>{{end}}
-<div class="state-actions recovery-actions">
+<div class="recovery-actions">
 {{- if hasHost}}
 <button type="button" class="button-primary" hx-post="{{path "/recovery/choose"}}" hx-target="#recovery-error" hx-swap="innerHTML">Choose folder…</button>
 <button type="button" class="button-outline" hx-post="{{path "/recovery/create"}}" hx-target="#recovery-error" hx-swap="innerHTML">Create new Workspace</button>
@@ -32,10 +32,10 @@
 <button type="button" class="button-outline" hx-post="{{.Href}}" hx-swap="none" aria-label="{{.Label}} {{.Name}}">{{.Label}}</button>
 {{- end}}
 {{- if .HasRetry}}
-<button type="button" class="button-outline" hx-post="{{path "/recovery/retry"}}" hx-target="#recovery-error" hx-swap="innerHTML">Try again</button>
+<button type="button" class="button quiet" hx-post="{{path "/recovery/retry"}}" hx-target="#recovery-error" hx-swap="innerHTML">Try again</button>
 {{- end}}
 </div>
-<div id="recovery-error" class="recovery-error" role="alert"></div>
+<div id="recovery-error" role="alert"></div>
 </div>
 </div>
 </main>

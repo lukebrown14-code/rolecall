@@ -1,5 +1,7 @@
 # Desktop component catalogue
 
+> This catalogue maps the layout before [Daybook](../../DESIGN.md). Its captures and selectors no longer match the app.
+
 The catalogue combines real screenshots of the example Workspace with the Go
 templates from the same checkout. Search by label, CSS selector or template name.
 Choose **Isolate** to crop a part, **In context** to locate it on the screen or

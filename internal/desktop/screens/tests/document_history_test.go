@@ -288,7 +288,7 @@ func TestManagedUpgrade(t *testing.T) {
 	}
 	defer db.Close()
 	// A version-1 database from before Document history (ADR-0018).
-	if _, err := db.Exec("DROP TABLE document_versions; PRAGMA user_version=1"); err != nil {
+	if _, err := db.Exec("DROP TABLE document_versions; ALTER TABLE applications DROP COLUMN offer_pay; ALTER TABLE status_history DROP COLUMN corrects; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -397,7 +397,7 @@ func TestAttachedPDFSource(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err = db.Exec("ALTER TABLE document_versions DROP COLUMN attachment_name; PRAGMA user_version=1"); err != nil {
+				if _, err = db.Exec("ALTER TABLE document_versions DROP COLUMN attachment_name; ALTER TABLE applications DROP COLUMN offer_pay; ALTER TABLE status_history DROP COLUMN corrects; PRAGMA user_version=1"); err != nil {
 					t.Fatal(err)
 				}
 				if err = db.Close(); err != nil {

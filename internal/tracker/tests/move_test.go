@@ -363,9 +363,9 @@ func TestMoveTargets(t *testing.T) {
 		// likely is the first group whole, so its end is checked too; then is what follows it.
 		likely, then string
 	}{
-		{"Lead", nil, "Draft Applied", "Dismissed"}, {"Draft", nil, "Applied", "Lead Dismissed"},
-		{"Applied", nil, "Interviewing Rejected Withdrawn", "Offer"}, {"Interviewing", nil, "Offer Rejected Withdrawn", "Applied"},
-		{"Offer", nil, "Withdrawn Rejected", "Lead"}, {"Rejected", nil, "Interviewing Applied", "Lead"}, {"Withdrawn", nil, "Interviewing Applied", "Lead"},
+		{"Lead", nil, "Shortlisted Draft Applied", "Dismissed"}, {"Draft", nil, "Applied", "Shortlisted Lead Dismissed"},
+		{"Applied", nil, "Interviewing Offer Rejected Withdrawn", "Lead"}, {"Interviewing", nil, "Offer Rejected Withdrawn", ""},
+		{"Offer", nil, "Accepted Withdrawn Rejected", "Interviewing"}, {"Rejected", nil, "Interviewing Applied", ""}, {"Withdrawn", nil, "Applied Interviewing", "Lead"},
 		// A Dismissed one leads with the Status it goes back to, past repeated Dismissed entries.
 		{"Dismissed", log("Lead", "Draft", "Dismissed"), "Draft", "Lead"},
 		{"Dismissed", log("Applied", "Dismissed", "Dismissed"), "Applied", "Lead"},

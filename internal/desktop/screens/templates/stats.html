@@ -1,63 +1,51 @@
-{{- /* Stats (DESIGN.md "Secondary workspaces" and "Reports", docs/reference/spec.md "Stats screen").
-   A full-width workspace with no directory: this screen defines "content" itself, inside
-   .scroll and .workspace. Every figure is the view's, from internal/reporting and
-   internal/schedule; the template only draws it. No inline style or script: the policy in
-   security.go allows none. */ -}}
+{{- /* How it's going (statsView, stats.go). Sentences first; the figures behind each are folded. An
+   open one stays open when the report is drawn again, by its id (shell.js). */ -}}
 {{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/stats.css"}}">{{end}}
 {{define "content"}}
-<div class="scroll workspace-scroll">
-<div class="workspace stats">
-<div class="desk-head">
-<h1>{{.Screen.Name}}</h1>
-<div class="cluster cluster-wrap">
-<form class="stats-track" method="get" action="{{path "/stats"}}" hx-get="{{path "/stats"}}" hx-target="#stats-report" hx-select="#stats-report" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change">
-{{template "select" .Data.Track}}
-<button type="submit" class="visually-hidden">Show</button>
-</form>
-<button type="button" class="button-outline" hx-get="{{.Data.AddHref}}" hx-target="#dialog-body">＋ Add</button>
-</div>
-</div>
-{{- if .Data.Problem}}
-<div class="state stats-sheet">
-<h2>Can’t read the Workspace</h2>
-<p class="error-text">{{.Data.Problem}}</p>
-</div>
+{{- with .Data}}
+<div class="scroll">
+<div class="review">
+<header class="review-head">
+<div><h1>{{$.Screen.Name}}</h1><p class="muted">What the record shows. Nothing here is a score.</p></div>
+{{- with .Track}}
+<form method="get" action="{{path "/stats"}}" hx-get="{{path "/stats"}}" hx-target="#stats-report" hx-select="#stats-report" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change">{{template "select" .}}<button type="submit" class="visually-hidden">Show</button></form>
+{{- end}}
+</header>
+{{- if .Problem}}
+<div class="state"><h2>Can’t read the Workspace</h2><p class="error-text">{{.Problem}}</p></div>
 {{- else}}
-<div id="stats-report" class="stats-report stats-sheet" hx-get="{{.Data.ReportHref}}" hx-trigger="rolecall:refresh" hx-select="#stats-report" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap" data-rolecall-apps>
-{{- if .Data.Empty}}
-<div class="state">
-<h2>{{.Data.EmptyText}}</h2>
-<p>Add a Lead to start tracking your search.</p>
-<button type="button" class="button-primary" hx-get="{{.Data.AddHref}}" hx-target="#dialog-body">＋ Add a Lead</button>
-{{- if .Data.Unreadable}}
-<p class="muted">Not counted: {{.Data.Unreadable}}.</p>
-{{- end}}
-</div>
-{{- else}}
-<div class="stats-grid">
-<div class="stats-col">
-{{template "stats-funnel" .Data}}
-{{template "stats-response" .Data}}
-</div>
-<div class="stats-col">
-{{template "stats-weeks" .Data}}
-{{- if .Data.ByTrack}}
-{{template "stats-tracks" .Data}}
-{{- end}}
-</div>
-</div>
-{{template "stats-now" .Data}}
-<div class="stats-grid">
-<div class="stats-col">
-{{template "stats-closure" .Data}}
-</div>
-<div class="stats-col">
-{{template "stats-insights" .Data}}
-</div>
-</div>
-{{- end}}
+<div id="stats-report" hx-get="{{.ReportHref}}" hx-trigger="rolecall:refresh" hx-select="#stats-report" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap" data-rolecall-apps>
+{{- with .Empty}}{{template "state" .}}{{end}}
+{{- with .Statement}}<p class="statement">{{template "phrases" .}}</p>{{end}}
+{{- range .Parts}}{{template "stats-part" .}}{{end}}
+{{- with .Unread}}<p class="muted">{{.Label}} <a href="{{.Href}}">See why</a></p>{{end}}
 </div>
 {{- end}}
 </div>
 </div>
+{{- end}}
 {{end}}
+
+{{define "stats-part"}}
+<section class="led" id="stats-{{.ID}}"><h2 class="when">{{.Title}}</h2><div class="what">
+<p class="say">{{.Says}}</p>
+{{- with .Weeks}}
+<div class="weeks tall-{{.Tall}}" role="img" aria-label="{{.Label}}">
+{{- range .Weeks}}<div class="week{{if .Current}} current{{end}}" title="{{.Title}}"><b>{{.Count}}</b><i class="v{{.Level}}"></i>{{if .Day}}<span{{if .Half}} class="half"{{end}}>{{.Day}}</span>{{end}}</div>{{end -}}
+</div>
+{{- end}}
+{{- with .More}}
+<details class="figures" id="stats-{{$.ID}}-more"><summary>{{template "icon-chevron"}}{{.}}</summary>
+{{- with $.Table}}
+<table class="plain-table"><thead><tr>{{range .Heads}}<th scope="col">{{.}}</th>{{end}}</tr></thead>
+<tbody>{{range .Rows}}<tr><th scope="row">{{.Name}}</th>{{range .Cells}}<td>{{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}</td>{{end}}</tr>{{end}}</tbody></table>
+{{- end}}
+{{- with $.Note}}<p class="muted">{{.}}</p>{{end}}
+{{- with $.Tally}}
+<ul class="tally">{{range .}}<li>{{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}<strong>{{.Count}}</strong></li>{{end}}</ul>
+{{- end}}
+</details>
+{{- end}}
+{{- with .Link}}<p><a href="{{.Href}}">{{.Label}}</a></p>{{end}}
+</div></section>
+{{- end}}

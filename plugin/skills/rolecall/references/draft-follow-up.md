@@ -67,8 +67,8 @@ Overwrite an existing `follow-up.md` only after saying you are replacing it.
 ## 3. Report
 
 Say where the file is, whether a contact was found (and which), and that nothing was sent. Then tell the
-Owner: once they have sent it, press `l` on the Application in Rolecall to record the follow-up.
-That writes `followed_up` and clears the `⚑` until `follow_up_days` after that day.
+Owner: once they have sent it, choose **Followed up** on the Application in Rolecall.
+That writes `followed_up`, and no follow-up is due until `follow_up_days` after that day.
 
 Do not append to `status_log` and do not change `meta.yml`, `followed_up` included, even when the
 Owner says the message went: recording a follow-up is the Owner's action in the app, as a

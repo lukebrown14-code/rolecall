@@ -58,20 +58,6 @@ const (
 	editPeopleMax = 100
 )
 
-// TimingEdit is the field the pencil beside the record's main date opens on, "" for no
-// pencil: a Dismissed Application has no date to edit there.
-func (v recordView) TimingEdit() string {
-	switch {
-	case v.App == nil || v.App.Status == store.StatusDismissed:
-		return ""
-	case v.App.Unsent():
-		return string(tracker.KeyCloses)
-	case store.ClosedStatus(v.App.Status):
-		return string(tracker.KeyCloseReason)
-	}
-	return string(tracker.KeyNextAt)
-}
-
 // editRoutes registers the Edit dialog with the list screens' templates, whose parts a
 // save answers with.
 func (a *app) editRoutes(r router, t *template.Template) {
@@ -263,7 +249,7 @@ func (a *app) editViewOf(now store.Application, s editState) editView {
 				continue
 			}
 			v.Listing = append(v.Listing, out)
-		case "Pay":
+		case wordPay:
 			v.Pay, v.MoreOpen = append(v.Pay, out), v.MoreOpen || inMore
 		default:
 			v.Asked, v.MoreOpen = append(v.Asked, out), v.MoreOpen || inMore
@@ -315,10 +301,22 @@ func editFieldOf(f tracker.Field) editField {
 	if f.Kind == tracker.KindDate || f.Kind == tracker.KindDateTime {
 		out.Placeholder, out.Hint = "e.g. tomorrow", tracker.DateHint
 	}
-	for _, c := range f.Choices {
-		out.Options = append(out.Options, choice{Value: c.Value, Label: c.Label})
+	if f.Choices != nil {
+		out.Options = optionsOf(f)
 	}
 	return out
+}
+
+// optionsOf is what a field offers, with a Fit in the words the page uses.
+func optionsOf(f tracker.Field) []choice {
+	if f.Key == tracker.KeyFit {
+		return fitOptions(f.Value)
+	}
+	var options []choice
+	for _, c := range f.Choices {
+		options = append(options, choice{Value: c.Value, Label: c.Label})
+	}
+	return options
 }
 
 // editPeopleOf are the People rows: the posted ones, else now's. focusFirst puts the
@@ -445,7 +443,7 @@ func (a *app) saveEdit(w http.ResponseWriter, r *http.Request, t *template.Templ
 	var save editSave
 	var wrote bool
 	var err error
-	undo := a.undoLog.change(func() (string, undoFunc) {
+	undo := a.undoLog.changeOf(undoTarget{edited: id}, func() (string, undoFunc) {
 		// The window may close while this waits for the lock; the Owner has saved, so it goes on.
 		wrote, err = a.session.SaveEdit(context.WithoutCancel(r.Context()), a.folderOf(id), func(tx *store.Store) *tracker.EditPlan {
 			save = a.saveEditIn(tx, w, r, t, form, state, before)
@@ -467,7 +465,7 @@ func (a *app) saveEdit(w http.ResponseWriter, r *http.Request, t *template.Templ
 		state.error = "Not saved · " + a.problem(err)
 		if wrote {
 			a.changedNow(id)
-			state.error = "Not all of it was saved · " + a.problem(err) + " · Undo under More takes back what was."
+			state.error = "Not all of it was saved · " + a.problem(err) + " · Undo last change takes back what was."
 		}
 		draw(w, t, "edit-dialog", a.editViewOf(now, state))
 	default:
@@ -476,7 +474,7 @@ func (a *app) saveEdit(w http.ResponseWriter, r *http.Request, t *template.Templ
 		if err != nil {
 			message += " · " + err.Error()
 		}
-		a.answerChange(w, t, before, feedback{Message: message, Undo: undo})
+		a.answerChange(w, t, before, feedback{Message: message, Undo: undo, changed: id})
 	}
 }
 
@@ -543,7 +541,7 @@ func (a *app) saveEditIn(tx *store.Store, w http.ResponseWriter, r *http.Request
 func (a *app) editChanges(now store.Application, form tracker.EditForm, status, ad string) []editDiff {
 	var out []editDiff
 	if status != now.Status {
-		out = append(out, editDiff{Label: "Status", Was: status, Now: now.Status})
+		out = append(out, editDiff{Label: wordStatus, Was: status, Now: now.Status})
 	}
 	tracks, _ := a.workspace.Tracks()
 	flat := strings.NewReplacer("\r", "", "\n", "").Replace
@@ -553,6 +551,9 @@ func (a *app) editChanges(now store.Application, form tracker.EditForm, status, 
 			continue
 		}
 		shown := func(value string) string {
+			if value != "" && f.Key == tracker.KeyFit {
+				return string(store.Application{Fit: value}.FitLevel())
+			}
 			for _, c := range f.Choices {
 				if c.Value == value {
 					return c.Label

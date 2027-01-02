@@ -118,7 +118,7 @@ func TestOnboardingEarlierProfileDatabase(t *testing.T) {
 	}
 	defer db.Close()
 	// Simulate a Workspace from before onboarding (version 1) on this disposable copy.
-	if _, err = db.Exec("ALTER TABLE onboarding RENAME TO unused_onboarding; ALTER TABLE resume_sources RENAME TO unused_sources; ALTER TABLE interview_answers RENAME TO unused_answers; PRAGMA user_version=1"); err != nil {
+	if _, err = db.Exec("ALTER TABLE onboarding RENAME TO unused_onboarding; ALTER TABLE resume_sources RENAME TO unused_sources; ALTER TABLE interview_answers RENAME TO unused_answers; ALTER TABLE applications DROP COLUMN offer_pay; ALTER TABLE status_history DROP COLUMN corrects; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	s := migratedSettings(t, root)

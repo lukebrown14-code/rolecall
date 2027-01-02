@@ -73,9 +73,9 @@ func expectAssessmentText(t *testing.T, got string, want ...string) {
 func TestLegacyFitAssessmentSurvivesMigration(t *testing.T) {
 	t.Parallel()
 	desktop, client := assessmentWorkspace(t)
-	expectAssessmentText(t, desktop.get("/drafts?app=SWE%2Ffern&tab=fit", ""),
-		"Fit · High", "Strong", "Original reasoning", "Predicted Interest", "Unassessed")
-	expectAssessmentText(t, desktop.get("/drafts?app=SWE%2Forbit&tab=fit", ""), "Fit · Unassessed")
+	expectAssessmentText(t, desktop.get("/preparing?app=SWE%2Ffern", ""),
+		">Fit: High</h2>", "Original reasoning")
+	expectAssessmentText(t, desktop.get("/preparing?app=SWE%2Forbit", ""), "Not assessed yet.")
 	got := assessmentCall(t, client, "get_application", map[string]any{"id": "SWE/fern"})
 	expectAssessmentText(t, got, `"fit":"Strong"`, `"fit_level":"High"`, `"effective_interest":"Unassessed"`)
 	expectAssessmentText(t, assessmentCall(t, client, "read_application_file",
@@ -110,25 +110,34 @@ func TestFitAndInterestStayIndependentAcrossDesktopAndMCP(t *testing.T) {
 		"uncertainty": "Team size unknown", "predicted_interest": "Low",
 		"interest_reasoning": "Owner prefers application development",
 	})
-	const fitTab = "/drafts?app=SWE%2Ffern&tab=fit"
-	page := desktop.get(fitTab, "")
-	expectAssessmentText(t, page, "Fit · High", "Operated a production platform", "Linux operations",
+	const fern = "/preparing?app=SWE%2Ffern"
+	page := desktop.get(fern, "")
+	expectAssessmentText(t, page, ">Fit: High</h2>", "Operated a production platform", "Linux operations",
 		"No Rust yet", "Team size unknown", "Owner prefers application development")
-	legacy := between(t, page, `<details class="legacy-fit" id="legacy-fit">`, `</details>`)
-	says(t, legacy, "Earlier assessment", "Earlier verdict · Strong", "Original reasoning")
-	silent(t, strings.Replace(page, legacy, "", 1), "Earlier verdict · Strong", "Original reasoning")
+	earlier := between(t, page, `<details class="fold small" id="earlier-fit">`, `</details>`)
+	says(t, earlier, "Earlier judgement", "It was Strong.", "Original reasoning")
+	silent(t, strings.Replace(page, earlier, "", 1), "It was Strong.", "Original reasoning")
 	expectAssessmentText(t, assessmentCall(t, client, "get_application", id),
 		`"fit":"Strong"`, `"fit_level":"High"`, `"fit_evidence":"Operated a production platform"`,
 		`"predicted_interest":"Low"`, `"effective_interest":"Low"`)
 
-	action := address(t, page, "hx-post", "/record/interest")
+	// The suggestion is the AI client's, and one press takes it up.
+	says(t, page, "Your Interest is not set", "Your AI client suggests <strong>Low</strong>. Owner prefers application development", `id="use-interest"`)
+
 	// Posted as the page holds it, so a first Interest can be saved.
-	_, was, _ := strings.Cut(page, `name="was" value="`)
-	was, _, _ = strings.Cut(was, `"`)
-	desktop.form(action, url.Values{"owner_interest": {"Medium"}, "was": {was}})
-	expectAssessmentText(t, desktop.get(fitTab, ""), "Owner Interest · Medium", "Predicted Interest · Low")
-	stale := desktop.form(action, url.Values{"owner_interest": {"Low"}, "was": {""}})
-	expectAssessmentText(t, stale, "Owner Interest changed", "Owner Interest · Medium")
+	action := address(t, page, "hx-post", "/record/interest")
+	form := between(t, page, `<label for="record-interest">`, `</form>`)
+	saved := desktop.formOn(fern, action, url.Values{"owner_interest": {"Medium"}, "was": {hiddenValues(form).Get("was")}})
+	says(t, saved, "Interest set to Medium.", `id="record-body"`)
+	page = desktop.get(fern, "")
+	says(t, page, `<option value="Medium" selected>Medium</option>`)
+	silent(t, page, "Your Interest is not set")
+	stale := desktop.formOn(fern, action, url.Values{"owner_interest": {"Low"}, "was": {""}})
+	says(t, stale, "Owner Interest changed")
+	says(t, desktop.get(fern, ""), `<option value="Medium" selected>Medium</option>`)
+	desktop.form(address(t, saved, "hx-post", "/undo"), nil)
+	says(t, desktop.get(fern, ""), "Your Interest is not set")
+	desktop.form(action, url.Values{"owner_interest": {"Medium"}, "was": {""}})
 	expectAssessmentText(t, assessmentCall(t, client, "get_application", id),
 		`"predicted_interest":"Low"`, `"owner_interest":"Medium"`, `"effective_interest":"Medium"`)
 
@@ -136,7 +145,6 @@ func TestFitAndInterestStayIndependentAcrossDesktopAndMCP(t *testing.T) {
 		"id": "SWE/fern", "expected_revision": assessmentRevision(t, client, "SWE/fern"), "fit_level": "High", "fit_evidence": "Operated a production platform",
 		"predicted_interest": "High",
 	})
-	expectAssessmentText(t, desktop.get(fitTab, ""), "Owner Interest · Medium", "Predicted Interest · High")
 	desktop.form(action, url.Values{"owner_interest": {""}, "was": {"Medium"}})
 	expectAssessmentText(t, assessmentCall(t, client, "get_application", id),
 		`"owner_interest":"Unassessed"`, `"effective_interest":"High"`)
@@ -148,21 +156,21 @@ func TestInterestCanBeAssessedWhileFitStaysUnassessed(t *testing.T) {
 	assessmentCall(t, client, "set_role_assessment", map[string]any{
 		"id": "SWE/orbit", "expected_revision": assessmentRevision(t, client, "SWE/orbit"), "predicted_interest": "Low", "uncertainty": "Requirements are unclear",
 	})
-	expectAssessmentText(t, desktop.get("/drafts?app=SWE%2Forbit&tab=fit", ""),
-		"Fit · Unassessed", "Requirements are unclear", "Predicted Interest · Low")
+	expectAssessmentText(t, desktop.get("/preparing?app=SWE%2Forbit", ""),
+		"Not assessed yet.", "Requirements are unclear", "suggests <strong>Low</strong>")
 	expectAssessmentText(t, assessmentCall(t, client, "get_application", map[string]any{"id": "SWE/orbit"}),
 		`"fit_level":"Unassessed"`, `"effective_interest":"Low"`)
 }
 
-func TestPipelineAcrossDesktopAndMCP(t *testing.T) {
+func TestAMoveByMCPShowsOnTheLists(t *testing.T) {
 	t.Parallel()
 	desktop, client := assessmentWorkspace(t)
 	assessmentCall(t, client, "move_application", map[string]any{"id": "SWE/fern", "status": "Shortlisted"})
-	page := desktop.get("/pipeline?view=shortlisted&fit=High", "")
-	expectAssessmentText(t, page, `id="row-SWE/fern"`, `data-status="Shortlisted">Shortlisted</span>`)
-	expectAssessmentText(t, desktop.get("/move?app=SWE%2Ffern", ""), ">Draft</span>", ">Interview</span>")
+	page := desktop.get("/applications?status=Shortlisted&fit=High", "")
+	expectAssessmentText(t, page, `id="row-SWE/fern"`, `<span class="st prep">Shortlisted</span>`)
+	expectAssessmentText(t, desktop.get("/move?app=SWE%2Ffern", ""), "<strong>Draft</strong>", "<strong>Interviewing</strong>")
 	assessmentCall(t, client, "move_application", map[string]any{"id": "SWE/fern", "status": "Accepted"})
-	expectAssessmentText(t, desktop.get("/pipeline?view=accepted", ""), `id="row-SWE/fern"`, `data-status="Accepted">Accepted</span>`)
+	expectAssessmentText(t, desktop.get("/interviews", ""), `id="row-SWE/fern"`, `>Accepted</span>`)
 	expectAssessmentText(t, assessmentCall(t, client, "get_application", map[string]any{"id": "SWE/fern"}), `"status":"Draft"`, `"status":"Shortlisted"`, `"status":"Accepted"`)
 }
 

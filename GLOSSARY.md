@@ -26,7 +26,7 @@ _Avoid_: category, stream, career path
 ### Front end
 
 **Desktop app**:
-Rolecall's UI and its one front end over the core (`internal/store`): a Go app that renders HTML with `html/template` and HTMX over a loopback server on 127.0.0.1 and opens in a native window (AppKit + WKWebView on macOS, GTK4 + WebKitGTK on Linux), with browser mode kept as a fallback behind `--browser`. It has no AI of its own, no keyboard shortcuts or command palette (a Help page lives under More), no Build button and an opt-in Harness handoff (ADR-0010, ADR-0012, ADR-0013, ADR-0014, ADR-0017).
+Rolecall's UI and its one front end over the core (`internal/store`): a Go app that renders HTML with `html/template` and HTMX over a loopback server on 127.0.0.1 and opens in a native window (AppKit + WKWebView on macOS, GTK4 + WebKitGTK on Linux), with browser mode kept as a fallback behind `--browser`. It has no AI of its own, no keyboard shortcuts or command palette (a Help page is in the spine), no Build button and an opt-in Harness handoff (ADR-0010, ADR-0012, ADR-0013, ADR-0014, ADR-0017).
 _Avoid_: dashboard, web app (for this)
 
 **Browser mode**:
@@ -38,46 +38,58 @@ Replacing the installed Rolecall with a newer version. It changes the program, n
 _Avoid_: upgrade (for the button), patch
 
 **Release notes**:
-The short, plain-English account of what one version of Rolecall changes for the Owner. The app lists them under "What's new".
+The short, plain-English account of what one version of Rolecall changes for the Owner. The app lists them in Settings, under Updates.
 _Avoid_: changelog, list of pull requests
 
 ### Screens
 
-The Desktop app's screens, as its masthead names them: Today, Leads, Drafts, Submitted, Pipeline, Search all and Profile, with Settings, Stats and Help under More.
+The Desktop app's screens, as the spine down the left names them: Search, then Today, Leads, Preparing, Waiting to hear, Interviews & offers and All applications, then How it's going, Profile, Settings and Help.
 
 **Today**:
-The screen of what needs attention now: Applications with a Follow-up due, a deadline close by, or a Next step booked.
+The screen of what needs attention now: what is booked or closes, by day, with Follow-ups due, offers to answer and Leads to decide beside it. Its count is what is due today or late; Follow-ups are counted apart.
 
 **Leads**:
-The screen of Leads, with views for Dismissed and Filtered Applications.
+The screen of Leads to decide on, with tabs for Dismissed and Filtered Applications. A Lead opens in its row, with a summary to decide on. The spine counts them.
 
-**Drafts**:
-The screen of Drafts, with a Deadlines view.
+**Preparing**:
+The screen of Applications the Owner chose to make and has not sent: Shortlisted and Draft. Ready reflects current Documents on an unsent Application and is not a Status.
+_Avoid_: Drafts (for the screen)
 
-**Submitted**:
-The screen for sent Applications by current Status. Applied, Interviewing, Offer and Accepted appear first. Rejected and Withdrawn sit in Closed, folded by default. Applied is the narrower view for Applications awaiting a response. Submitted adds no Status.
+**Waiting to hear**:
+The screen of Applied Applications, with the follow-ups due marked. An interview gone quiet appears here too.
+_Avoid_: Submitted (for the screen)
 
-**Pipeline**:
-One table across Tracks. Active Applications appear by default. Include inactive adds Closed, Dismissed and Filtered records. The stages are Lead, Shortlisted, Preparing, Ready, Applied, Interview, Offer, Accepted and Closed. Preparing and Interview display the recorded Draft and Interviewing statuses. Ready reflects current Documents on an unsent Application and never replaces a sent Status.
-_Avoid_: Applied (for the screen)
+**Interviews & offers**:
+The screen of Interviewing, Offer and Accepted Applications.
 
-**Search all**:
-The screen that searches every Application, and the people on them, across all the other screens.
+**All applications**:
+One table of every Application across Tracks, whatever its Status, with a Closed tab. It can be grouped by Status.
+_Avoid_: Pipeline, board
 
-**Stats**, **Profile**, **Settings**:
-The report on every Application, the Owner's fact set, and the Owner's preferences.
+**Close the search**:
+What the Owner can do after accepting a job: withdraw the other sent Applications and dismiss the unsent ones, as one change with one Undo.
+
+**Search**:
+The screen that looks through every Application, open and closed: names, people, notes, interviews, gaps, places and ads. It also finds pages of Profile and Settings.
+
+**How it's going**, **Profile**, **Settings**:
+What the record shows of the whole search, in sentences; the Owner's fact set; and the Owner's preferences.
+_Avoid_: Stats, dashboard (for How it's going)
+
+**Compare**:
+The page that puts Applications at Interviewing and Offer side by side, opened from Interviews & offers or from an offer.
 
 ### Status groups
 
 **Closed**:
-Rejected plus Withdrawn: a sent Application that ended. The Pipeline screen's Closed view and Stats count the same two Statuses. Dismissed is never Closed.
+Rejected plus Withdrawn: a sent Application that ended. The Closed tab of All applications and How it's going count the same two Statuses. Dismissed is never Closed.
 _Avoid_: ended, over (for these)
 
 **Active**:
 Every readable Application that is not Closed, Dismissed or Filtered. The readiness share counts active Applications only.
 
 **Ever reached / currently at**:
-How a count reads a Status. The Stats funnel counts the Applications that ever reached a Status ("Ever reached each Status"); a tab or view counts the Applications at it now. So a funnel rung is never below its tab.
+How a count reads a Status. How it's going counts the Applications that ever reached a Status ("Ever reached"); a tab or view counts the Applications at it now. So the first is never below the second.
 
 ### Profile
 
@@ -147,6 +159,14 @@ _Avoid_: job, draft (as a noun for the whole thing)
 The single value saying where an Application is: Lead, Shortlisted, Draft, Applied, Interviewing, Offer, Accepted, Rejected, Withdrawn, Dismissed. The Owner sets it. Building Documents advances a Lead or Shortlisted Application to Draft. The latest entry in the append-only SQLite history determines Status (ADR-0016).
 _Avoid_: stage, lane, section (for these)
 
+**Recorded by mistake**:
+A Status the Owner put back because it never happened. The history keeps it and says so; counts and dates leave it out.
+_Avoid_: undone (that is a move taken back with Undo)
+
+**Offered pay**:
+The pay an employer offered the Owner, apart from the pay the ad states and the salary the Owner asked for.
+_Avoid_: salary (for this)
+
 **Lead**:
 The Status of an Application saved as worth a look that the Owner has not committed to. From a Sweep or added by hand.
 _Avoid_: shortlist row, candidate (once saved)
@@ -185,19 +205,19 @@ _Avoid_: dupe
 The view of every Lead and Draft with a deadline still to come, soonest first: a closing date, or a Lead whose ad is within the expiry warning of the max posting age. Those whose closing date has passed follow, then the ones whose date was unclear.
 _Avoid_: due list
 
-**Insights**:
-The Stats panel that counts the gaps recorded across every Fit write-up, to show which skills would unlock the most roles.
-_Avoid_: analytics
+**Gap**:
+Something an ad asks for that the Profile does not cover, as a Fit write-up names it. How it's going counts them across every Application.
+_Avoid_: Insights, weakness
 
 **Follow-up due**:
 A sent Application (Applied or Interviewing) that has gone the follow-up period (`follow_up_days`, due on the day it ends) without a Status change or a recorded follow-up; a move undone within 15 minutes is no change. It is a reminder, not a Status. It clears when the Status changes or when the Owner records that they followed up, and comes back once the follow-up period passes again. A next step booked for today or later holds it until that day has passed.
 _Avoid_: stale, reminder
 
 **Next step**:
-What the Owner does next on an Application and when (`next_step`: a date, optionally a time, and a few words). Shown on Applied, Interviewing and Offer rows, in the detail and in Stats → Now. Not the card's `NEXT` row, which suggests the key to press.
+What the Owner does next on an Application and when (`next_step`: a date, optionally a time, and a few words). Shown on Applied, Interviewing and Offer rows and in the detail. Not the card's `NEXT` row, which suggests the key to press.
 
 **Close reason**:
-Why a Rejected or Withdrawn Application ended (`close_reason`), asked when it moves there and optional, and changed later from Edit. Stats counts Applications by it, as where they dropped off.
+Why a Rejected or Withdrawn Application ended (`close_reason`), asked when it moves there and optional, and changed later from Edit. How it's going counts Applications by it.
 
 **Response**:
 A sent Application that reached Interviewing or Offer. A rejection without an interview is not a Response. An Application at Interviewing, Offer, Rejected or Withdrawn was sent, whether or not its Applied was recorded. Response rate leaves out Applications sent within the follow-up period, because they are too new to judge. A move the Owner undid never happened.
@@ -272,7 +292,7 @@ The design in which Rolecall has no AI of its own. The Owner's Harness does all 
 _Avoid_: built-in AI, AI integration
 
 **Harness**:
-The AI coding tool the Owner already uses (Claude Code, Codex, Gemini CLI, opencode…). It does all AI work using the Owner's own credentials and model. First-run copy explains it in those words: "connect a Harness, the AI coding tool you already use".
+The AI coding tool the Owner already uses (Claude Code, Codex, Gemini CLI, opencode…). It does all AI work using the Owner's own credentials and model. The Desktop app calls it "your AI client"; Harness is the word in the docs and the code.
 _Avoid_: provider (for the harness), AI connection
 
 **MCP server**:

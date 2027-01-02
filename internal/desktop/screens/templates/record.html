@@ -1,0 +1,36 @@
+{{- /* One Application on its own page (recordPage, record.go), or the briefing for an interview.
+
+   It is drawn whole for the page, for a live refresh and, out of band (OOB), for the answer to
+   a change made on it. What it holds is in templates/record/. */ -}}
+{{define "record-body"}}
+{{- $oob := .OOB}}
+{{- with .Data.Record}}
+<div id="record-body" class="{{if .Brief}}brief{{else}}record{{end}}" tabindex="-1" hx-get="" hx-trigger="rolecall:refresh" data-rolecall-app="{{.ID}}" hx-target="this" hx-swap="outerHTML" hx-disinherit="hx-target hx-swap"{{if $oob}} hx-swap-oob="true"{{end}}>
+{{- if .Missing}}
+{{template "record-nav" .}}
+{{template "state" .Missing}}
+{{- else if .Broken}}
+{{template "record-nav" .}}
+{{template "error-state" .Broken}}
+{{- else if .Brief}}
+{{template "briefing" .}}
+{{- else}}
+{{template "record-head" .}}
+{{template "record-run" .}}
+<div class="record-columns">
+<div class="record-main">
+{{- with .Open}}{{template "record-open" .}}{{end}}
+{{- range .Blocks}}
+{{- if eq . "dates"}}{{template "record-dates" $.Data.Record.Dates}}
+{{- else if eq . "notes"}}{{template "record-notes" $.Data.Record.Notes}}
+{{- else if eq . "fit"}}{{template "record-fit" $.Data.Record.Why}}
+{{- else}}{{template "record-ad" $.Data.Record.Ad}}
+{{- end}}
+{{- end}}
+</div>
+{{template "record-side" .Side}}
+</div>
+{{- end}}
+</div>
+{{- end}}
+{{end}}

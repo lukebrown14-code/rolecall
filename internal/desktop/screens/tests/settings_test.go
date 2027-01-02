@@ -168,23 +168,24 @@ func TestSettingsDirectoryShowsEachPageAndItsValue(t *testing.T) {
 	s := settingsStart(t)
 	page := s.get("/settings")
 	nav := between(t, page, `<nav class="directory desk-nav"`, "</nav>")
-	// The names and values come in one order, under the two groups.
+	// The names and values come in one order, under the three groups.
 	at := 0
-	for _, want := range []string{"Your search", ">Job search<small>Australia</small>", ">Job boards<small>2 of 3 on</small>",
-		">Listing limits<small>Up to 30 days old</small>", ">Tracks<small>SWE, Platform</small>", ">Documents<small>2-page resume</small>",
-		"This computer", ">Appearance<small>System theme</small>", ">Reminders<small>", ">Folders and editor<small>", ">Backup and export<small>"} {
+	for _, want := range []string{"Your job search", ">Tracks<small>SWE, Platform</small>", ">Reminders<small>",
+		"This computer", ">Appearance<small>Match the system</small>", ">Folders and editor<small>", ">Backup and export<small>", ">Updates<small>",
+		"What your AI uses", ">About your AI<small>", ">Connect your AI<small>Not connected</small>", ">What it may change<small>All ask each time</small>",
+		">Job search<small>Australia</small>", ">Job boards<small>2 of 3 on</small>", ">Ads to skip<small>Older than 30 days</small>", ">Document limits<small>2-page resume</small>"} {
 		i := strings.Index(nav[at:], want)
 		if i < 0 {
 			t.Fatalf("the directory lacks %q in its place:\n%s", want, nav)
 		}
 		at += i
 	}
-	says(t, page, "<h2>Job search</h2>", "Looking in Australia, any arrangement", "Automatic rule-outs", "View only for now")
 	for slug, wants := range map[string][]string{
-		"job-boards":     {"<h2>Job boards</h2>", "greenhouse", "linkedin", "company-careers", "Not searched while it is off", "Add a job board"},
-		"listing-limits": {"<h2>Listing limits</h2>", "Skip ads older than", "Longest contract", "Unclear ad ages", "Where this is saved", s.root},
+		"job-boards":     {"<h2>Job boards</h2>", "greenhouse", "linkedin", "company-careers", "Add a board"},
+		"job-search":     {"<h2>Job search</h2>", "Places", "Remote roles"},
+		"listing-limits": {"<h2>Ads to skip</h2>", "Skip ads older than", "Longest contract", "Vague ad ages", "Kept in your Workspace", s.root},
 		"tracks":         {"<h2>Tracks</h2>", "Open SWE", "Move up", "Add a Track"},
-		"nope":           {"<h2>Job search</h2>"}, // an address no page has opens the first
+		"nope":           {"<h2>Tracks</h2>"}, // an address no page has opens the first
 	} {
 		says(t, s.get("/settings?page="+slug), wants...)
 	}
@@ -234,7 +235,7 @@ func TestSettingsSavedShowsBesideItsSetting(t *testing.T) {
 	if row := settingRow(t, out, "rule-max_posting_age_days"); !strings.Contains(row, saved) || strings.Count(out, saved) != 1 {
 		t.Errorf("Saved is not beside the changed setting alone:\n%s", out)
 	}
-	says(t, out, `<div class="feedback-box visually-hidden"><span>Saved · Skip ads older than: 45 days</span></div>`, "Up to 45 days old")
+	says(t, out, `<div class="feedback-box visually-hidden"><span>Saved · Skip ads older than: 45 days</span></div>`, "Older than 45 days")
 	// Opening Settings again starts clean.
 	if page := s.get("/settings?page=listing-limits"); strings.Contains(page, saved) {
 		t.Error("a fresh visit still says Saved")

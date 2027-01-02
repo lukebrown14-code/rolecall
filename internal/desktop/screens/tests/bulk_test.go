@@ -53,7 +53,7 @@ func moveOn(t *testing.T, root, id, status string) {
 // bulkRequest is a POST as the dialog sends it, from the list at on.
 func (s signed) bulkRequest(on, target string, values url.Values) *httptest.ResponseRecorder {
 	s.t.Helper()
-	token := pageToken.FindStringSubmatch(s.get("/drafts", ""))
+	token := pageToken.FindStringSubmatch(s.get("/preparing", ""))
 	if token == nil {
 		s.t.Fatal("the page holds no token")
 	}
@@ -132,13 +132,13 @@ func TestListRowsCarryTheBulkPick(t *testing.T) {
 	s := startLists(t, root)
 
 	page := s.get("/leads", "")
-	says(t, page, `data-bulk-pick id="pick-SWE/lead" name="pick" value="SWE/lead" aria-label="Select Acme"`,
-		`id="bulk-start" data-bulk-start`, `data-bulk-bar hidden`, `data-bulk-move hx-get="`+s.base+`/bulk/move" hx-include="#rows"`)
-	if got := len(regexp.MustCompile(`data-bulk-pick`).FindAllString(page, -1)); got != 2 {
+	says(t, page, `data-tick value="SWE/lead" aria-label="Tick Acme"`, `data-tick value="SWE/other" aria-label="Tick Globex"`,
+		`id="bulk-dismiss"`, `id="bulk-shortlist"`)
+	if got := len(regexp.MustCompile(` data-tick value=`).FindAllString(page, -1)); got != 2 {
 		t.Errorf("%d bulk checkboxes, want 2", got)
 	}
 	for _, at := range []string{"/today", "/search"} {
-		if s.get(at, "") != "" && strings.Contains(s.get(at, ""), "data-bulk-pick") {
+		if s.get(at, "") != "" && strings.Contains(s.get(at, ""), " data-tick value=") {
 			t.Errorf("%s offers a bulk selection", at)
 		}
 	}
@@ -162,7 +162,7 @@ func TestBulkDialogNamesEveryRecordAndMovesThem(t *testing.T) {
 	page = s.get("/bulk/move?pick=SWE%2Facme&pick=SWE%2Fglobex&to=Dismissed", "")
 	says(t, page, `<option value="Dismissed" selected>`, ">Confirm move</button>")
 	answer := s.movedTo("/leads", "Dismissed", seenIn(t, page), "SWE/acme", "SWE/globex")
-	says(t, answer, "Moved 2 applications to Dismissed", "Undo last change",
+	says(t, answer, "Dismissed 2 Leads", "Undo last change",
 		`id="row-list"`, `hx-swap-oob="true"`, `id="queue-foot"`)
 	if got := lastStatus(t, root, "SWE/acme"); got != "Dismissed" {
 		t.Errorf("Acme is %s", got)
@@ -173,7 +173,7 @@ func TestBulkDialogNamesEveryRecordAndMovesThem(t *testing.T) {
 
 	// One Undo puts the whole batch back.
 	says(t, s.form(address(t, answer, "hx-post", "/undo"), nil),
-		"Undone · Moved 2 applications to Dismissed")
+		"Undone · Dismissed 2 Leads")
 	if got := lastStatus(t, root, "SWE/acme"); got != "Lead" {
 		t.Errorf("after Undo Acme is %s", got)
 	}
@@ -195,7 +195,7 @@ func TestBulkRejectsAnInvalidOrMissingTarget(t *testing.T) {
 		if target != "" {
 			values.Set("to", target)
 		}
-		w := s.bulkRequest("/drafts", "/bulk/move", values)
+		w := s.bulkRequest("/preparing", "/bulk/move", values)
 		if w.Code != http.StatusOK {
 			t.Fatalf("POST /bulk/move with target %q: status %d", target, w.Code)
 		}
@@ -215,7 +215,7 @@ func TestBulkDismissTouchesOnlyLeadsAndDrafts(t *testing.T) {
 		record{"SWE/sent", bulkMeta("Applied", "Initech"), nil})
 	s := startLists(t, root)
 
-	answer := s.movedTo("/pipeline", "Dismissed", "", "SWE/lead", "SWE/draft", "SWE/sent")
+	answer := s.movedTo("/applications", "Dismissed", "", "SWE/lead", "SWE/draft", "SWE/sent")
 	says(t, answer, "Moved 2 applications to Dismissed", "skipped: only Leads and Drafts can be dismissed")
 	if got := lastStatus(t, root, "SWE/sent"); got != "Applied" {
 		t.Errorf("the sent Application is %s", got)
@@ -236,7 +236,7 @@ func TestBulkSkipsWhatIsAlreadyThere(t *testing.T) {
 		record{"SWE/lead", bulkMeta("Lead", "Initech"), nil})
 	s := startLists(t, root)
 
-	answer := s.movedTo("/drafts", "Draft", "", "SWE/one", "SWE/two", "SWE/lead")
+	answer := s.movedTo("/applications", "Draft", "", "SWE/one", "SWE/two", "SWE/lead")
 	says(t, answer, "Moved 1 application to Draft", "skipped: already Draft")
 	if got := lastStatus(t, root, "SWE/lead"); got != "Draft" {
 		t.Errorf("the Lead is %s", got)
@@ -256,7 +256,12 @@ func TestBulkPassesOverARowThatChangedSinceTheDialog(t *testing.T) {
 	// Another tab moves one on while this dialog is open.
 	moveOn(t, root, "SWE/acme", "Applied")
 
-	answer := s.movedTo("/leads", "Dismissed", seen, "SWE/acme", "SWE/globex")
+	// On Leads the row is gone, so nothing at all is moved until the rows are ticked again.
+	says(t, s.movedTo("/leads", "Dismissed", seen, "SWE/acme", "SWE/globex"), "Nothing was moved", "Tick the rows again")
+	if got := lastStatus(t, root, "SWE/globex"); got != "Lead" {
+		t.Errorf("a refused batch wrote: Globex is %s", got)
+	}
+	answer := s.movedTo("/applications", "Dismissed", seen, "SWE/acme", "SWE/globex")
 	says(t, answer, "Moved 1 application to Dismissed", "Acme changed since it was listed")
 	if got := lastStatus(t, root, "SWE/acme"); got != "Applied" {
 		t.Errorf("the changed Application is %s, want it left alone", got)
@@ -288,7 +293,7 @@ func TestBulkNotReadyIsRefusedThenForced(t *testing.T) {
 	silent(t, other, reminder, "already Applied", `name="force"`)
 
 	seen := seenIn(t, page)
-	answer := s.movedTo("/pipeline", "Applied", seen, "SWE/draft", "SWE/ready", "SWE/sent")
+	answer := s.movedTo("/applications", "Applied", seen, "SWE/draft", "SWE/ready", "SWE/sent")
 	says(t, answer, ">Mark 2 applications as applied</button>", reminder,
 		"Documents are not Ready", `name="force"`, "autofocus", "Tick the box")
 	silent(t, answer, "Moved 2")
@@ -299,7 +304,7 @@ func TestBulkNotReadyIsRefusedThenForced(t *testing.T) {
 	}
 
 	values := url.Values{"to": {"Applied"}, "seen": {seen}, "force": {"1"}, "pick": {"SWE/draft", "SWE/ready", "SWE/sent"}}
-	if w := s.bulkRequest("/pipeline", "/bulk/move", values); w.Code != http.StatusOK {
+	if w := s.bulkRequest("/applications", "/bulk/move", values); w.Code != http.StatusOK {
 		t.Fatalf("the forced batch: status %d", w.Code)
 	} else {
 		says(t, w.Body.String(), "Moved 2 applications to Applied", "skipped: already Applied")
@@ -315,14 +320,14 @@ func TestBulkRefusesAHostileOrMissingID(t *testing.T) {
 	s := startLists(t, root)
 
 	// A hostile pick is named, not followed, and the good one still moves.
-	answer := s.movedTo("/leads", "Dismissed", "", "SWE/../..", "SWE/nope", "", "SWE/lead")
+	answer := s.movedTo("/today", "Dismissed", "", "SWE/../..", "SWE/nope", "", "SWE/lead")
 	says(t, answer, "Moved 1 application to Dismissed", "skipped: not in this Workspace")
 	if got := lastStatus(t, root, "SWE/lead"); got != "Dismissed" {
 		t.Errorf("the good pick is %s", got)
 	}
 
 	// Nothing readable at all: nothing is moved.
-	answer = s.movedTo("/leads", "Dismissed", "", "SWE/nope")
+	answer = s.movedTo("/today", "Dismissed", "", "SWE/nope")
 	says(t, answer, "Nothing was changed")
 	silent(t, answer, "Moved ")
 }
@@ -381,12 +386,12 @@ func TestBulkDoubleSubmitWritesOnce(t *testing.T) {
 		t.Errorf("Acme is %s", got)
 	}
 	says(t, s.form(address(t, s.get("/leads", ""), "hx-post", "/undo"), nil),
-		"Undone · Moved 2 applications to Dismissed")
+		"Undone · Dismissed 2 Leads")
 }
 
-// A ready Draft's files carry an "I've applied" button that opens the Move dialog at
-// Applied; a Draft with a Document still missing has none, and neither has a Lead.
-func TestAppliedButtonUnderAReadyDraftsFiles(t *testing.T) {
+// A Draft offers to be recorded as applied. The button is the page's main one only when its
+// files are ready, and a Lead has none.
+func TestADraftOffersToBeRecordedAsApplied(t *testing.T) {
 	t.Parallel()
 	pdf := "%PDF-1.4\n%%EOF\n"
 	covered := map[string]string{"attached/resume/Sam.pdf": pdf, "attached/cover-letter/Let.pdf": pdf}
@@ -396,18 +401,19 @@ func TestAppliedButtonUnderAReadyDraftsFiles(t *testing.T) {
 		record{"SWE/lead", bulkMeta("Lead", "Initech"), covered})
 	s := startLists(t, root)
 
-	if got := bulkPicks(s.get("/pipeline?view=ready", "")); len(got) != 2 || !slices.Contains(got, "SWE/ready") || !slices.Contains(got, "SWE/lead") {
-		t.Fatalf("derived Ready rows %v", got)
+	list := s.get("/preparing", "")
+	if got, _ := listed(t, list); len(got) != 2 {
+		t.Fatalf("Preparing lists %v", got)
 	}
-	page := pane(t, s.get("/drafts?app=SWE%2Fready", ""))
-	says(t, page, `id="record-applied"`, "I’ve applied", `to=Applied`)
-	says(t, s.get("/move?app=SWE%2Fready&to=Applied", ""), "Move Acme", "Mark as applied")
+	says(t, between(t, list, `<tr id="row-SWE/ready"`, "</tr>"), `aria-label="Record that you applied to Acme"`)
+	page := pane(t, s.get("/preparing?app=SWE%2Fready", ""))
+	says(t, page, `id="do-record" class="button button-primary"`, "Record as applied", `to=Applied`)
+	says(t, s.get("/move?app=SWE%2Fready&to=Applied", ""), "Change the Status of Acme", "Record as applied")
 
-	for _, at := range []string{"/drafts?app=SWE%2Fpartial", "/leads?app=SWE%2Flead"} {
-		if pane := pane(t, s.get(at, "")); strings.Contains(pane, `id="record-applied"`) {
-			t.Errorf("%s offers I’ve applied", at)
-		}
-	}
+	partial := pane(t, s.get("/preparing?app=SWE%2Fpartial", ""))
+	says(t, partial, "Record as applied")
+	silent(t, partial, `id="do-record" class="button button-primary"`)
+	silent(t, pane(t, s.get("/leads?app=SWE%2Flead", "")), "Record as applied")
 }
 
 // A file change is written and its Undo recorded under one lock, so a move from another tab
@@ -420,7 +426,7 @@ func TestAFileChangeAndAMoveKeepTheUndoHonest(t *testing.T) {
 	}
 	root := workspaceWith(t, records...)
 	s := startLists(t, root)
-	token := pageToken.FindStringSubmatch(s.get("/drafts", ""))
+	token := pageToken.FindStringSubmatch(s.get("/preparing", ""))
 	if token == nil {
 		t.Fatal("no page token")
 	}
@@ -460,7 +466,7 @@ func TestAFileChangeAndAMoveKeepTheUndoHonest(t *testing.T) {
 				t.Fatalf("round %d: the Undo names a move but took the file away", i)
 			}
 		default:
-			t.Fatalf("round %d: the Undo under More names nothing: %s", i, label)
+			t.Fatalf("round %d: the Undo in the spine names nothing: %s", i, label)
 		}
 	}
 }
@@ -485,25 +491,33 @@ func multipartFile(t *testing.T, filename string, content []byte) (string, []byt
 	return w.FormDataContentType(), buf.Bytes()
 }
 
-func TestPipelineFilteredBulk(t *testing.T) {
+func TestBulkMovesOnlyWhatTheListIsNarrowedTo(t *testing.T) {
 	t.Parallel()
 	root := workspaceWith(t,
-		record{"SWE/a", bulkMeta("Draft", "Fern") + "fit: Strong\nsource: board\nwork_arrangement: remote\ncloses: 2027-01-15\npay_min: 90000\n", nil},
+		record{"SWE/a", bulkMeta("Draft", "Fern") + "fit: Strong\nsource: board\nwork_arrangement: remote\ncloses: 2026-11-05\npay_min: 160000\npay_unit: year\n", nil},
 		record{"SWE/b", bulkMeta("Lead", "Orbit"), nil},
 		record{"SWE/c", bulkMeta("Rejected", "Closed Co") + "close_reason: after-screen\n", nil},
-		record{"SWE/d", bulkMeta("Dismissed", "Pass"), nil})
+		record{"Cloud/d", strings.Replace(bulkMeta("Dismissed", "Pass"), "track: SWE", "track: Cloud", 1), nil})
 	s := startLists(t, root)
-	page := s.get("/pipeline", "")
-	if got := bulkPicks(page); len(got) != 2 {
+	ticks := func(page string) []string {
+		var out []string
+		for _, m := range regexp.MustCompile(`data-tick value="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+			out = append(out, m[1])
+		}
+		return out
+	}
+	if got := ticks(s.get("/applications", "")); len(got) != 4 {
+		t.Fatalf("everything %v", got)
+	}
+	says(t, s.get("/applications?view=closed", ""), "After screen")
+	if got := ticks(s.get("/applications?status=active", "")); len(got) != 2 {
 		t.Fatalf("active %v", got)
 	}
-	says(t, page, "<table", "Preparing", "Interest", "Salary", "Arrangement", "Deadline", "Source")
-	says(t, s.get("/pipeline?view=closed", ""), "Rejected · After screen")
-	if got := bulkPicks(s.get("/pipeline?view=inactive", "")); len(got) != 4 {
-		t.Fatalf("including inactive %v", got)
+	if got := ticks(s.get("/applications?track=t%3ACloud", "")); !slices.Equal(got, []string{"Cloud/d"}) {
+		t.Fatalf("one Track %v", got)
 	}
-	on := "/pipeline?view=preparing&fit=High&interest=Unassessed&source=board&deadline=2027-01-15&arrangement=remote&track=t%3ASWE&q=Fern&salary=Known"
-	picks := bulkPicks(s.get(on, ""))
+	on := "/applications?status=Draft&fit=High&interest=none&source=board&closes=week&arrangement=remote&track=t%3ASWE&q=Fern&pay=150"
+	picks := ticks(s.get(on, ""))
 	if !slices.Equal(picks, []string{"SWE/a"}) {
 		t.Fatalf("filtered %v", picks)
 	}
@@ -514,26 +528,12 @@ func TestPipelineFilteredBulk(t *testing.T) {
 	}
 }
 
-func TestPipelineAcrossTracks(t *testing.T) {
-	t.Parallel()
-	root := workspaceWith(t,
-		record{"SWE/one", bulkMeta("Lead", "Acme") + "pay_min: 90000\npay_unit: year\n", nil},
-		record{"Cloud/two", strings.Replace(bulkMeta("Draft", "Bean"), "track: SWE", "track: Cloud", 1) + "pay_min: 150000\npay_unit: year\n", nil})
-	s := startLists(t, root)
-	if got := bulkPicks(s.get("/pipeline?sort=company", "")); !slices.Equal(got, []string{"SWE/one", "Cloud/two"}) {
-		t.Fatalf("tracks %v", got)
-	}
-	if got := bulkPicks(s.get("/pipeline?salary=150000", "")); !slices.Equal(got, []string{"Cloud/two"}) {
-		t.Fatalf("salary %v", got)
-	}
-}
-
-func TestPipelineBulkRechecksFilterBeforeWriting(t *testing.T) {
+func TestBulkRechecksFilterBeforeWriting(t *testing.T) {
 	t.Parallel()
 	root := workspaceWith(t, record{"SWE/a", bulkMeta("Lead", "Fern") + "source: board\n", nil}, record{"SWE/b", bulkMeta("Lead", "Orbit") + "source: other\n", nil})
 	s := startLists(t, root)
 	dialog := s.get("/bulk/move?pick=SWE%2Fa&pick=SWE%2Fb&to=Shortlisted", "")
-	answer := s.movedTo("/pipeline?source=board", "Shortlisted", seenIn(t, dialog), "SWE/a", "SWE/b")
+	answer := s.movedTo("/applications?source=board", "Shortlisted", seenIn(t, dialog), "SWE/a", "SWE/b")
 	if lastStatus(t, root, "SWE/b") != "Lead" {
 		t.Fatal("hidden row moved")
 	}

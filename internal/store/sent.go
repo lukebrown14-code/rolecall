@@ -26,6 +26,33 @@ type MoveResult struct {
 	Wrote, MadeSent, KeptSent bool
 	SetAside                  string
 	recorded                  bool // the sent/ kept had no records until this move
+	dated                     bool // the entry has the day it was sent, not the time of the move
+}
+
+// MoveDetails is what a move to Applied can also record.
+type MoveDetails struct {
+	// ApplicationID is the employer's reference, for the manifest of the sent/ it makes.
+	ApplicationID string
+	// SentOn is the earlier day it was sent, YYYY-MM-DD, as the date of the entry. "" and today
+	// are the time of the move.
+	SentOn string
+}
+
+// ErrSentOn reports a day that an Application cannot have been sent on.
+var ErrSentOn = errors.New("the day it was sent must be a real day, and not after today")
+
+// sentOn is the day to date the entry with, "" for the time of the move.
+func (d MoveDetails) sentOn(status string, at time.Time) (string, error) {
+	if d.SentOn == "" {
+		return "", nil
+	}
+	day, ok := parseDateOnly(d.SentOn)
+	if today := Today(at); !ok || status != StatusApplied || day.After(today) {
+		return "", ErrSentOn
+	} else if day.Equal(today) {
+		return "", nil
+	}
+	return d.SentOn, nil
 }
 
 // ErrNoNewSent reports an application ID that no sent/ would record.
@@ -39,26 +66,29 @@ var ErrNoNewSent = errors.New("the application ID cannot be recorded: this move 
 // Applied one without sent/ (imported, say) is not frozen from today's files.
 // The append keeps AppendStatus's guard against a record changed by another writer.
 func (s *Store) Move(folder, status string, at time.Time) (MoveResult, error) {
-	return s.MoveWithID(folder, status, at, "")
+	return s.MoveWith(folder, status, at, MoveDetails{})
 }
 
-// MoveWithID is Move, also recording the employer's application ID in the manifest of the
-// sent/ it makes. Given an ID, a move to Applied always makes one, and any other move is refused
+// MoveWith is Move, also recording d. Given an application ID, a move to Applied always makes one, and any other move is refused
 // with ErrNoNewSent before anything is written, so the ID is never silently dropped.
-func (s *Store) MoveWithID(folder, status string, at time.Time, applicationID string) (MoveResult, error) {
-	return writing(s, func(s *Store) (MoveResult, error) { return s.move(folder, status, at, applicationID) })
+func (s *Store) MoveWith(folder, status string, at time.Time, d MoveDetails) (MoveResult, error) {
+	return writing(s, func(s *Store) (MoveResult, error) { return s.move(folder, status, at, d) })
 }
 
-func (s *Store) move(folder, status string, at time.Time, applicationID string) (MoveResult, error) {
+func (s *Store) move(folder, status string, at time.Time, d MoveDetails) (MoveResult, error) {
 	var r MoveResult
 	if !validStatus(status) {
 		return r, fmt.Errorf("invalid Status %q", status)
+	}
+	on, err := d.sentOn(status, at)
+	if err != nil {
+		return r, err
 	}
 	a, err := s.writableApplication(folder)
 	if err != nil {
 		return r, err
 	}
-	if applicationID != "" && (a.Status == status || status != StatusApplied) {
+	if d.ApplicationID != "" && (a.Status == status || status != StatusApplied) {
 		return r, ErrNoNewSent
 	}
 	if a.Status == status {
@@ -68,14 +98,15 @@ func (s *Store) move(folder, status string, at time.Time, applicationID string) 
 		r.Wrote, err = s.AppendStatus(folder, status, at)
 		return r, err
 	}
-	r, packet, err := s.publishSent(folder, at, applicationID)
+	r, packet, err := s.publishSent(folder, at, d.ApplicationID)
 	if err != nil {
 		return MoveResult{}, err
 	}
+	r.dated = on != ""
 	was, err := s.sentStateOf(folder)
 	if err == nil {
 		// Only this and a confirmed submission record what is in sent/ as sent.
-		r.Wrote, err = s.editRecord(folder, "", statusChange(status, at), func(tx *sql.Tx) error {
+		r.Wrote, err = s.editRecord(folder, "", datedStatus(status, on, at), func(tx *sql.Tx) error {
 			return s.registerPacket(tx, folder, packet)
 		})
 	}

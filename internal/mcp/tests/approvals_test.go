@@ -231,7 +231,7 @@ func TestAClientThatCannotAskIsRefused(t *testing.T) {
 				session := connectAs(t, tools, protocol, options)
 				for _, call := range guardedCalls {
 					message := refusedFor(t, session, desktop.Root(), call.tool, call.args(t, session), "cannot_ask")
-					if !strings.Contains(message, "can't show the prompt") || !strings.Contains(message, "Settings → AI guardrails") {
+					if !strings.Contains(message, "can't show the prompt") || !strings.Contains(message, "Settings → What it may change") {
 						t.Errorf("%s: %q does not say why and where to change it", call.tool, message)
 					}
 					if r := lastRecord(t, desktop.Root()); r["outcome"] != "cannot_ask" || r["guardrail"] != call.guardrail.Name() {

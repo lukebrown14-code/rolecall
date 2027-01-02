@@ -142,7 +142,7 @@ func TestDueCountIsNotKeptWhenAChangeLandsMeanwhile(t *testing.T) {
 	// another request has read it before the count is kept.
 	between = func() {
 		between = func() {}
-		if _, err := ws.Move(filepath.Join(root, "jobs/SWE/fern"), store.StatusApplied, now.AddDate(0, -1, 0)); err != nil {
+		if err := ws.Patch(filepath.Join(root, "jobs/SWE/fern"), map[string]string{"closes": "2026-12-01"}); err != nil {
 			t.Error(err)
 		}
 		a.snapshot.drop()

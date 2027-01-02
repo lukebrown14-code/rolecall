@@ -36,7 +36,7 @@ var Compared = map[string]Table{
 	"applications": table("id", "id folder track_id revision title company url aggregator_url closes fit posted posted_label applicants source "+
 		"filter_reason filter_note filter_overruled followed_up close_reason resume_only cover_letter_requirement location work_arrangement "+
 		"recruiter employment_type term_months extension sponsorship pay_min pay_max pay_unit currency closes_unclear jd_completeness added_by "+
-		"search_query listing listing_checked salary_expected salary_basis salary_stated_as next_at next_what"),
+		"search_query listing listing_checked salary_expected salary_basis salary_stated_as next_at next_what offer_pay"),
 	"browser_submissions":   table("application_id", "application_id attempt revision state resume letter manifest"),
 	"deleted_items":         table("id", "id kind name snapshot actor deleted_at"),
 	"discovery_thresholds":  table("track_id", "track_id minimum_fit minimum_interest revision"),
@@ -55,7 +55,7 @@ var Compared = map[string]Table{
 	"search_preferences":    table("track_id category", "track_id category value revision"),
 	"setting_items":         table("preference position", "preference position name value"),
 	"skipped_ads":           table("track_id ad_key", "track_id ad_key reason "+strings.Join(skipDetails, " ")),
-	"status_history":        table("application_id seq", "application_id seq status at approx"),
+	"status_history":        table("application_id seq", "application_id seq status at approx corrects"),
 	"target_roles":          table("id", "id track_id position attributes legacy_id"),
 	"track_positioning":     table("track_id", "track_id emphasis tone restrictions revision"),
 	"tracks":                table("id", "id name position revision"),
@@ -64,8 +64,14 @@ var Compared = map[string]Table{
 // skipDetailsVersion is the schema version that gave skipped_ads its details, skipDetails.
 const skipDetailsVersion = 4
 
-// formsVersion is the schema version that added formTables, and the one this build makes.
+// formsVersion is the schema version that added formTables.
 const formsVersion = 5
+
+// offerVersion is the schema version that added offerColumns, and the one this build makes.
+const offerVersion = 6
+
+// offerColumns are the columns of version 6, by table.
+var offerColumns = map[string]string{"applications": "offer_pay", "status_history": "corrects"}
 
 var formTables = []string{"application_form_files", "application_form_items", "application_forms"}
 
@@ -83,10 +89,11 @@ func table(key, columns string) Table {
 // Intended is every change an upgrade makes on purpose, and why. The comparison allows these
 // and nothing else.
 var Intended = []struct{ Change, Why string }{
-	{"schema version 2, 3 or 4 becomes 5", "the upgrade ladder (ADR-0018); v0.12 already has 5"},
+	{"schema version 2, 3, 4 or 5 becomes 6", "the upgrade ladder (ADR-0018)"},
 	{"the empty table deleted_items is added to a version 2 database", "version 3 keeps what an MCP client deletes (ADR-0023)"},
 	{"skipped_ads gains title, company, url, skipped_on and preferences_revision, each empty", "version 4 keeps what a Skipped ad was; an older release kept only its digest and the reason"},
 	{"the empty tables application_forms, application_form_items and application_form_files are added to a database before version 5", "version 5 keeps a record of each browser form (ADR-0027)"},
+	{"applications gains offer_pay and status_history gains corrects, each empty", "version 6 keeps the pay an employer offered and marks a Status recorded by mistake"},
 	{"the database's application_id is set", "it records that this version has opened the Workspace (ADR-0025)"},
 	{"one first_open_backup preference is added, numbered by the application_id", "it tells the Owner where the backup before the upgrade is"},
 	{"rolecall.sqlite, .rolecall-original/ and .versions/ are added to a Workspace from before the database", "the import makes the database and keeps a copy of the records it read; no file of the Owner's is changed"},
@@ -224,7 +231,7 @@ func rowDifferences(original Original, root string) []string {
 		return []string{"records: " + err.Error()}
 	}
 	var found []string
-	if ladder := original.version >= 2 && original.version < formsVersion && version == formsVersion; version != original.version && !ladder {
+	if ladder := original.version >= 2 && original.version < offerVersion && version == offerVersion; version != original.version && !ladder {
 		found = append(found, fmt.Sprintf("records: schema version %d, was %d", version, original.version))
 	}
 	for _, name := range slices.Sorted(maps.Keys(original.rows)) {
@@ -246,7 +253,9 @@ func rowDifferences(original Original, root string) []string {
 			}
 			for _, column := range slices.Sorted(maps.Keys(merged(was[id], got))) {
 				_, had := was[id][column]
-				if added := name == "skipped_ads" && original.version < skipDetailsVersion && slices.Contains(skipDetails, column); added && !had && got[column] == typed("") {
+				added := name == "skipped_ads" && original.version < skipDetailsVersion && slices.Contains(skipDetails, column) ||
+					original.version < offerVersion && offerColumns[name] == column
+				if added && !had && (got[column] == typed("") || got[column] == typed(nil)) {
 					continue
 				}
 				if got[column] != was[id][column] {

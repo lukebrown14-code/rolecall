@@ -57,8 +57,8 @@ func blockedBy(t *testing.T, session *sdk.ClientSession, root, tool string, args
 	before := contents(t, root)
 	got := failureOf(t, callTool(t, session, tool, args))
 	if got.Code != mcp.Refused || !strings.HasPrefix(got.Message, "blocked: ") ||
-		!strings.Contains(got.Message, "“"+guardrail.Name()+"”") || !strings.Contains(got.Message, "Settings → AI guardrails") {
-		t.Errorf("%s = %+v, want blocked by %s, naming Settings → AI guardrails", tool, got, guardrail.Name())
+		!strings.Contains(got.Message, "“"+guardrail.Name()+"”") || !strings.Contains(got.Message, "Settings → What it may change") {
+		t.Errorf("%s = %+v, want blocked by %s, naming Settings → What it may change", tool, got, guardrail.Name())
 	}
 	if !maps.Equal(before, contents(t, root)) {
 		t.Errorf("%s changed the Workspace while blocked", tool)

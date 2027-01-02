@@ -36,10 +36,16 @@ func findBoard(boards []sweep.ListedSource, name string) (sweep.ListedSource, bo
 	return boards[i], true
 }
 
-// addTrust puts a board's label and searches at the top of its row, and the check at the end.
+// addTrust puts a board's searches at the top of its row, and its label and the check beside
+// its access.
 func (a *app) addTrust(row *setting, board sweep.ListedSource) {
 	trust := board.Trust
-	controls := []control{{Note: trustLabel(trust)}}
+	if len(row.Controls) == 0 {
+		row.Controls = []control{{}}
+	}
+	var controls []control
+	access := &row.Controls[len(row.Controls)-1]
+	access.Tags = append([]tag{{Text: trustLabel(trust), Good: trust.Label == sweep.LabelConfirmed || trust.Label == sweep.LabelChecked}}, access.Tags...)
 	if board.Type == store.SourceAPI {
 		var lines []string
 		var problems []string
@@ -67,8 +73,9 @@ func (a *app) addTrust(row *setting, board sweep.ListedSource) {
 	if trust.Problem != "" {
 		row.Warning = "Problem at the last search: " + trust.Problem
 	}
-	row.Controls = append(append(controls, row.Controls...), control{Actions: []rowAction{{Label: "Check this source", AccessibleName: "Check this source: " + board.Name,
-		Href: a.path(sourceComparePath) + "?name=" + url.QueryEscape(board.Name)}}})
+	access.Actions = append(access.Actions, rowAction{Label: "Check this source", AccessibleName: "Check this source: " + board.Name, Quiet: true,
+		Href: a.path(sourceComparePath) + "?name=" + url.QueryEscape(board.Name)})
+	row.Controls = append(controls, row.Controls...)
 }
 
 func trustLabel(t sweep.Trust) string {

@@ -457,9 +457,9 @@ func TestADamagedDatabaseThatOpensIsBackedUpAsItIs(t *testing.T) {
 	}
 }
 
-// A database that cannot be written opens in the last release. This one cannot record there
-// that it opened it, so it finds its backup again each time rather than save another.
-func TestADatabaseThatCannotBeWrittenOpensWithOneBackup(t *testing.T) {
+// A database that cannot be written cannot be upgraded, so it is refused as it was. Each try
+// finds the backup of the one before rather than save another.
+func TestADatabaseThatCannotBeWrittenIsRefusedWithOneBackup(t *testing.T) {
 	root := copyOf(t, lastRelease)
 	path := filepath.Join(root, database)
 	if err := os.Chmod(path, 0o400); err != nil {
@@ -470,8 +470,13 @@ func TestADatabaseThatCannotBeWrittenOpensWithOneBackup(t *testing.T) {
 		t.Skip("this user can write it all the same")
 	}
 	for range 3 {
-		if told := openAndClose(t, root).FirstOpenBackup(); told.Backup == "" || told.Gone {
-			t.Errorf("told %+v", told)
+		before := contents(t, root)
+		if s, err := store.OpenWorkspace(root); err == nil {
+			_ = s.Close()
+			t.Fatal("upgraded a database that cannot be written")
+		}
+		if changed := missing(before, contents(t, root)); len(changed) > 0 {
+			t.Errorf("refused, and changed %q", changed)
 		}
 		onlyBackup(t, root)
 	}

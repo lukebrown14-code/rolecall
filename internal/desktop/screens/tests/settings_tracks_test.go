@@ -125,13 +125,13 @@ func TestSettingsTrackRenameRewritesMeta(t *testing.T) {
 func TestSettingsFollowUpDaysTakeEffectWithoutRestart(t *testing.T) {
 	t.Parallel()
 	s := startMachineSettings(t)
-	if page := s.get("/stats"); !strings.Contains(page, "14 day window") {
+	if page := s.get("/stats"); !strings.Contains(page, "sent at least 14 days ago") {
 		t.Fatalf("Stats does not start on 14 days: %s", page)
 	}
 	if out := s.post("/settings/config", url.Values{"key": {"follow_up_days"}, "value": {"30"}}); !strings.Contains(out, "Saved · Follow up after: 30 days") {
 		t.Errorf("saving Follow-up days said %q", out)
 	}
-	if page := s.get("/stats"); !strings.Contains(page, "30 day window") {
+	if page := s.get("/stats"); !strings.Contains(page, "sent at least 30 days ago") {
 		t.Errorf("Stats still counts the old period after the save: %s", page)
 	}
 }
@@ -152,7 +152,7 @@ func TestSettingsTrackRowBreakdownAndTrackInUseDialog(t *testing.T) {
 			t.Errorf("the Track in use dialog lacks %q: %s", want, dialog)
 		}
 	}
-	view := address(t, dialog, "href", "/search")
+	view := address(t, dialog, "href", "/applications")
 	if !strings.Contains(view, "track=t%3ASWE") {
 		t.Errorf("View applications goes to %s, want the list filtered to SWE", view)
 	}

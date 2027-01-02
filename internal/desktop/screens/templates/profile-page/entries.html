@@ -1,49 +1,46 @@
-{{- /* profile-entries (*profilePage): a section of jobs, projects or courses, each in its own
-   box with menus that save on their own. */}}
+{{- /* profile-entries (*profileEntriesView): jobs, projects or courses, each read as it is
+   and opened to edit it, with parts that save on their own. */}}
 {{define "profile-entries"}}
-{{- $page := .}}
-{{- with .Entries}}
-<div class="profile-entries">
-<header class="profile-head" data-setting="{{$page.ID}}">
-<div class="cluster cluster-between cluster-wrap">
-<div><h2>{{$page.Title}}</h2>{{with .Count}}<p class="muted">{{.}}. Open a part to edit it.</p>{{end}}</div>
-<div class="cluster cluster-wrap"><a class="link" href="{{$page.Edit}}">{{$page.EditLabel}}<span class="visually-hidden">: {{$page.Title}}</span></a></div>
+{{- $words := .Words}}
+{{- with .Lead}}{{.}}{{end}}
+{{- if not .List}}{{if not .Lead}}<p class="muted">Nothing here yet.</p>{{with .Hint}}<p class="muted">{{.}}</p>{{end}}{{end}}{{end}}
+{{- range .List}}
+<article class="entry" aria-label="{{.Name}}">
+<header class="entry-head"><h3>{{.Name}}</h3>{{with .About}}<p class="muted">{{.}}</p>{{end}}</header>
+<details class="entry-edit" id="edit-{{.ID}}">
+<summary class="button quiet">{{template "icon-edit"}}<span class="when-closed">Edit {{$words.One}}</span><span class="when-open">Done editing</span><span class="visually-hidden">: {{.Name}}</span><small class="entry-unsaved">Unsaved changes</small></summary>
+{{- range .Parts}}
+<section class="entry-part" data-setting="{{.ID}}">
+<h4>{{.Title}}</h4>
+<div>
+{{template "entry-form" .}}
+{{template "profile-status" .}}
 </div>
-{{template "profile-status" $page}}
-</header>
+</section>
+{{- end}}
+<div class="entry-tools">
+{{- $name := .Name}}
+{{- with .Move}}<form hx-post="{{.Action}}" hx-swap="none">{{template "post-hidden" .}}<button type="submit" class="button quiet" id="{{.ID}}" aria-label="Move {{$name}} up">Move up</button></form>{{end}}
+{{- with .Remove}}<form hx-post="{{.Action}}" hx-swap="none" data-settled>{{template "post-hidden" .}}<button type="submit" class="button quiet danger" id="{{.ID}}" aria-label="Remove {{$name}}">Remove {{$words.One}}</button></form>{{end}}
+</div>
+</details>
+<div class="entry-read">
+{{- .Text}}
+{{- with .Points}}<ul class="lines">{{range .}}<li><div class="line-text">{{.}}</div></li>{{end}}</ul>{{end}}
+{{- with .Add}}
+<form class="chips-add" id="f-{{.ID}}" hx-post="{{.Action}}" hx-swap="none" autocomplete="off" data-setting="{{.ID}}">{{template "post-hidden" .}}<input type="text" name="add" aria-label="{{.Words.Add}}, at {{$name}}" placeholder="{{.Words.Add}}" aria-describedby="{{.Status}}"><button type="submit" class="button-outline">Add</button></form>
+{{template "profile-status" .}}
+{{- end}}
+</div>
+</article>
+{{- end}}
 <details class="entry-new" id="{{.New.ID}}" data-once>
-<summary class="button button-outline">Add a {{.Words.One}}</summary>
-<article class="entry-box" data-setting="{{.New.ID}}">
-<h3>New {{.Words.One}}</h3>
+<summary class="button button-outline">{{template "icon-plus"}}Add a {{$words.One}}</summary>
+<article class="entry" data-setting="{{.New.ID}}">
+<header class="entry-head"><h3>New {{$words.One}}</h3></header>
 {{template "entry-form" .New}}
 </article>
 </details>
-{{- with $page.Experience}}{{template "experience-totals" .}}{{end}}
-{{- with .Lead}}<div class="entry-box">{{.}}</div>{{end}}
-{{- if not .List}}{{if not .Lead}}<div class="entry-box"><p class="muted">Nothing here yet.</p>{{with .Hint}}<p class="profile-hint">{{.}}</p>{{end}}</div>{{end}}{{end}}
-{{- range .List}}
-<article class="entry-box" aria-label="{{.Name}}">
-<div class="entry-head" data-setting="{{$page.ID}}">
-<div><h3>{{.Name}}</h3>{{with .About}}<p class="muted">{{.}}</p>{{end}}</div>
-<div class="cluster cluster-wrap">
-{{- $name := .Name}}
-{{- with .Move}}<form hx-post="{{.Action}}" hx-swap="none">{{template "post-hidden" .}}<button type="submit" class="link" id="{{.ID}}" aria-label="Move {{$name}} up">Move up</button></form>{{end}}
-{{- with .Remove}}<form hx-post="{{.Action}}" hx-swap="none" data-settled>{{template "post-hidden" .}}<button type="submit" class="link" id="{{.ID}}" aria-label="Remove {{$name}}">Remove</button></form>{{end}}
-</div>
-</div>
-{{- .Text}}
-{{- range .Parts}}
-<details class="entry-part" id="{{.ID}}" data-setting="{{.ID}}"{{if .Open}} open{{end}}>
-<summary>{{template "icon-chevron"}}<span><b>{{.Title}}</b><small class="entry-summary">{{.Summary}}</small><small class="entry-unsaved">Unsaved changes</small></span></summary>
-{{template "entry-form" .}}
-</details>
-{{- template "profile-status" .}}
-{{- end}}
-</article>
-{{- end}}
-<small class="origin">{{$page.Origin}}</small>
-</div>
-{{- end}}
 {{end}}
 
 {{- /* entry-form (entryPart): one menu's fields. Save and Cancel show once something is
@@ -96,7 +93,7 @@
 {{.Entry.Source}}</textarea>
 {{- end}}
 {{- if $new}}{{template "profile-status" .}}{{end}}
-<span class="typed-save" data-save{{if not $new}} hidden{{end}}><button type="submit" class="button-primary">Save</button><button type="button" class="link" data-cancel>Cancel</button></span>
+<span class="typed-save" data-save{{if not $new}} hidden{{end}}><button type="submit" class="button-primary">Save</button><button type="button" class="button quiet" data-cancel>Cancel</button></span>
 </form>
 {{end}}
 
@@ -104,4 +101,4 @@
 
 {{define "entry-variant"}}<span class="chip"><span>{{.}}</span><input type="hidden" name="variant" value="{{.}}"><button type="button" aria-label="Remove {{.}}" data-list-remove>×</button></span>{{end}}
 
-{{define "entry-point-actions"}}<div class="cluster"><button type="button" class="link" aria-label="Move point {{.}} up" data-n="Move point # up" data-list-up>Move up</button><button type="button" class="link" aria-label="Remove point {{.}}" data-n="Remove point #" data-list-remove>Remove</button></div>{{end}}
+{{define "entry-point-actions"}}<div class="cluster"><button type="button" class="button quiet" aria-label="Move point {{.}} up" data-n="Move point # up" data-list-up>Move up</button><button type="button" class="button quiet" aria-label="Remove point {{.}}" data-n="Remove point #" data-list-remove>Remove</button></div>{{end}}

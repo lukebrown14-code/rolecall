@@ -55,7 +55,7 @@ func BenchmarkPage(b *testing.B) {
 	}
 	cookie := in.Result().Cookies()[0]
 	// What choosing a row asks for: the record alone.
-	for _, page := range []string{"/today", "/leads", "/pipeline"} {
+	for _, page := range []string{"/today", "/leads", "/applications"} {
 		row := regexp.MustCompile(`id="row-[^"]*" href="([^"]*)"`).FindStringSubmatch(get(base+page, false, cookie).Body.String())
 		if row == nil {
 			b.Fatalf("%s lists no row", page)
@@ -75,7 +75,7 @@ func BenchmarkPage(b *testing.B) {
 			}
 		})
 	}
-	for _, page := range []string{"/today", "/leads", "/pipeline", "/stats"} {
+	for _, page := range []string{"/today", "/leads", "/applications", "/stats"} {
 		for _, htmx := range []bool{false, true} {
 			name := strings.TrimPrefix(page, "/")
 			if htmx {

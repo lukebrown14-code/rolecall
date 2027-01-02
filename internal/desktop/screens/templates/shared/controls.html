@@ -10,7 +10,7 @@
 {{- /* field (field): a labelled input or textarea, with its hint or error. */}}
 {{- define "field"}}
 <div class="field">
-<label for="{{.ID}}">{{.Label}}</label>
+<label for="{{.ID}}">{{.Label}}{{if .Optional}} <span class="muted">optional</span>{{end}}</label>
 {{- if eq .Kind "textarea"}}
 <textarea id="{{.ID}}" name="{{.Name}}" rows="8" placeholder="{{.Placeholder}}"{{if .Required}} required{{end}}{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error"{{else if .Hint}} aria-describedby="{{.ID}}-hint"{{end}}{{if or .Error .Autofocus}} autofocus{{end}}>{{.Value}}</textarea>
 {{- else}}
@@ -45,19 +45,10 @@
 {{- end}}
 {{- end}}
 
-{{- /* tabs (tabStrip): reading tabs. A tab swaps Target, which holds the tabs themselves. */}}
-{{- define "tabs"}}
-<div class="tabs" role="group" aria-label="{{.Label}}">
-{{- range .Tabs}}
-<button type="button" id="tab-{{.ID}}" aria-pressed="{{eq .ID $.Current}}" hx-get="{{.Href}}" hx-target="{{$.Target}}" hx-select="{{$.Target}}" hx-swap="outerHTML" hx-push-url="true">{{.Label}}{{if .Count}}<sup>{{.Count}}</sup>{{end}}</button>
-{{- end}}
-</div>
-{{- end}}
-
-{{- /* choice-control (choiceControl): a short set of buttons that save at once. Settings and
-   the theme under More both use it. */}}
+{{- /* choice-control (choiceControl): a short set of buttons that save at once. Settings
+   uses it. */}}
 {{- define "choice-control"}}
-<form id="f-{{.ID}}" class="choices" role="group" aria-label="{{.Label}}" hx-post="{{.Action}}" hx-swap="none">
+<form id="f-{{.ID}}" class="choices{{if not .Several}} joined{{end}}" role="group" aria-label="{{.Label}}" hx-post="{{.Action}}" hx-swap="none">
 {{- template "post-hidden" .}}
 {{- range .Options}}<button type="submit" class="choice" id="{{.ID}}" name="{{.Name}}" value="{{.Value}}" aria-pressed="{{.On}}">{{.Label}}</button>{{end -}}
 </form>

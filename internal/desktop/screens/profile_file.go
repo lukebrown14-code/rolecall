@@ -34,8 +34,7 @@ func fileRevision(doc store.ProfileDoc) string {
 
 // profileFilePage is one of the files: its text, or its editor. A file that cannot be edited
 // exactly says why instead of opening.
-func (a *app) profileFilePage(page *profilePage, part profilePart, editing bool) {
-	page.Origin = profileDir + part.File
+func (a *app) profileFilePage(page *profileSection, part profilePart, editing bool) {
 	doc, err := a.workspace.ReadProfileFile(part.File)
 	text := ""
 	if err == nil {
@@ -50,6 +49,12 @@ func (a *app) profileFilePage(page *profilePage, part profilePart, editing bool)
 		return
 	}
 	page.Edit = a.profileHref(part, profileEditParam, "1")
+	if part.Add != "" && err == nil {
+		if page.List = a.profileListOf(page.ID, part, text); page.List != nil {
+			page.EditLabel = editAsText
+			return
+		}
+	}
 	page.Text = &profileText{HTML: proseOf(store.DocumentText(string(doc.Bytes()))), Empty: profileEmptyHint}
 	if !doc.Exists() {
 		page.EditLabel, page.Text.Empty = "Create", "This file is not there yet. Use Create to write it."
@@ -69,7 +74,7 @@ func (a *app) saveProfileFile(t *template.Template) http.HandlerFunc {
 		if !hasText(w, q) {
 			return
 		}
-		part := profilePartOf(profileGroups, url.Values{profileFileParam: {name}})
+		_, part := profilePartOf(profileGroups, url.Values{profileFileParam: {name}})
 		doc, err := a.workspace.ReadProfileFile(name)
 		if err != nil {
 			refuse(w, t, part.id(), errors.New(profileFileRefusal(name, err)))
@@ -79,16 +84,9 @@ func (a *app) saveProfileFile(t *template.Template) http.HandlerFunc {
 			draw(w, t, "setting-refused", refusal{ID: part.id(), Form: "f-" + part.id(), Now: cmp.Or(strings.TrimSpace(store.DocumentText(string(doc.Bytes()))), "empty"), Over: now})
 			return
 		}
-		var edit store.ProfileFileEdit
-		undo := a.undoLog.changeOf(undoTarget{setting: part.id()}, func() (string, undoFunc) {
-			edit, err = a.workspace.WriteProfileFile(name, q.PostForm.Get("text"), doc.Revision())
-			if err != nil && !store.Made(err) || !edit.Changed() {
-				return "", nil
-			}
-			return "Profile · " + part.Name + " saved", a.profileFileUndo(name, edit)
-		})
+		edit, undo, err := a.changeProfileFile(part, doc, undoTarget{setting: part.id()}, part.Name+" saved", q.PostForm.Get("text"))
 		if err != nil && !store.Made(err) {
-			refuse(w, t, part.id(), errors.New(profileFileRefusal(name, err)))
+			refuse(w, t, part.id(), err)
 			return
 		}
 		message := part.Name + " saved"

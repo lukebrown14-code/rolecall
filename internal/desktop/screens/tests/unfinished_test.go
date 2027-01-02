@@ -99,8 +99,9 @@ func startFailing(t *testing.T, disk failingFS, files map[string]string) (signed
 func TestANoteThatIsThereIsNotCalledUnsaved(t *testing.T) {
 	t.Parallel()
 	s, folder := startFailing(t, failingFS{failed: &atomic.Bool{}, placed: "notes.md"}, map[string]string{"notes.md": "Old thought.\n"})
-	_, dialog := s.fetch(address(t, s.get("/drafts?tab=notes", ""), "hx-get", "/record/note"))
-	saved := s.form(address(t, dialog, "hx-post", "/record/note"),
+	const at = "/preparing?app=SWE%2Ffern"
+	dialog := recordPart(t, s.get(at, ""), "notes")
+	saved := s.form(address(t, dialog, "hx-post", "/record/note?"),
 		url.Values{"was": {between(t, dialog, `name="was" value="`, `"`)}, "note": {"Ask about on-call."}})
 	if strings.Contains(saved, "could not be saved") || !strings.Contains(saved, "Note saved") || !strings.Contains(saved, "not finished") || !strings.Contains(saved, "In use now: notes.md") {
 		t.Errorf("the answer: %s", saved)
@@ -108,7 +109,7 @@ func TestANoteThatIsThereIsNotCalledUnsaved(t *testing.T) {
 	if text, err := os.ReadFile(filepath.Join(folder, "notes.md")); err != nil || strings.Count(string(text), "Ask about on-call.") != 1 {
 		t.Errorf("notes.md holds %q, %v", text, err)
 	}
-	if page := s.get("/drafts?tab=notes", ""); !strings.Contains(page, "Ask about on-call.") {
+	if page := s.get(at, ""); !strings.Contains(page, "Ask about on-call.") {
 		t.Error("the page does not show the note")
 	}
 }
@@ -119,7 +120,7 @@ func TestAnUnconfirmedRemovalIsToldWithItsUndo(t *testing.T) {
 	disk := failingFS{failed: &atomic.Bool{}, deleted: "Old.md"}
 	s, folder := startFailing(t, disk, nil)
 	s.upload(attachAt(t, s, "resume"), "Old.md", []byte("old"))
-	_, dialog := s.fetch(address(t, s.get("/drafts", ""), "hx-get", "/files/remove"))
+	_, dialog := s.fetch(address(t, s.get("/preparing?app=SWE%2Ffern", ""), "hx-get", "/files/remove"))
 	removed := s.form(address(t, dialog, "hx-post", "/files/remove"), nil)
 	if strings.Contains(removed, "Not removed") || !strings.Contains(removed, "removed") || !strings.Contains(removed, "power cut") {
 		t.Errorf("the answer: %s", removed)

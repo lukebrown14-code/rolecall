@@ -477,7 +477,7 @@ func TestEditUndoRefusedWhenChangedSince(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			says(t, m.undo(out), "Acme · Not undone · "+file+" changed since you saved it.", `class="more-undo" hidden`)
+			says(t, m.undo(out), "Acme · Not undone · "+file+" changed since you saved it.", `class="undo-last" hidden`)
 			if now, _ := os.ReadFile(path); !bytes.Equal(now, jd) || m.meta("acme") != meta {
 				t.Error("a refused undo wrote a file")
 			}
@@ -544,18 +544,11 @@ func TestRecordOpensEdit(t *testing.T) {
 		moveRecord{slug: "lead", company: "Acme", status: "Lead"},
 		moveRecord{slug: "closed", company: "Globex", status: "Rejected"},
 		moveRecord{slug: "gone", company: "Initech", status: "Dismissed"})
-	for page, focus := range map[string]string{
-		"/leads?app=SWE%2Flead":                  "focus=closes",
-		"/pipeline?view=closed&app=SWE%2Fclosed": "focus=close_reason",
-		"/leads?view=dismissed&app=SWE%2Fgone":   "",
-	} {
-		out := m.get(page)
-		says(t, out, `id="edit-record"`, `id="edit-people"`)
-		if focus == "" {
-			silent(t, out, `id="edit-timing"`)
-			continue
+	for _, slug := range []string{"lead", "closed", "gone"} {
+		page := pane(t, m.get("/applications?app=SWE%2F"+slug))
+		if got := parse(t, address(t, page, "hx-get", "/edit")).Query().Get("app"); got != "SWE/"+slug {
+			t.Errorf("%s: Edit opens %q", slug, got)
 		}
-		says(t, out, `id="edit-timing"`, focus)
 	}
 	out := m.get("/edit?app=SWE%2Fclosed&focus=close_reason")
 	if !strings.Contains(between(t, out, `id="edit-close_reason"`, ">"), "autofocus") {

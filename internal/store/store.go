@@ -113,6 +113,10 @@ type StatusEntry struct {
 	Status string
 	At     string
 	Approx bool
+	// Corrects is the Status of the entry before, when that one was recorded by mistake and this
+	// entry puts the Application back, or "". Counts and dates leave the mistake out
+	// (reporting.EffectiveLog); the history keeps both.
+	Corrects string
 }
 
 // appendHistory projects an already validated Status entry in history order.

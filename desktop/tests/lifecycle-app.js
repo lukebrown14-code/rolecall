@@ -208,14 +208,14 @@ const track = {
   send: `void document.querySelector('#dialog input[name="name"]').form.requestSubmit()`,
 };
 const application = "SWE/corella-pay-software-engineer-payments-platform-2026-11-05";
-// Files of an Application, a file dropped on a Document's place.
+// A file for a Document of an Application.
 const upload = {
-  page: `leads?app=${encodeURIComponent(application)}&tab=files`,
+  page: `leads?app=${encodeURIComponent(application)}`,
   prepare: "void 0",
   send: `{
     const files = new DataTransfer();
     files.items.add(new File(["%PDF-1.4 fictional"], "resume.pdf", { type: "application/pdf" }));
-    const input = document.querySelector("form.attach input[type=file]");
+    const input = document.getElementById("attach-resume");
     input.files = files.files;
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }`,
@@ -238,12 +238,12 @@ const finished = (window, page) => new Promise((resolve) => {
 
 // Interest on an Application, whose answer is drawn in place of the form that sent it.
 const interest = {
-  page: `leads?app=${encodeURIComponent("SWE/kestrel-freight-backend-engineer-go-2026-11-14")}&tab=fit`,
+  page: `leads?app=${encodeURIComponent("SWE/kestrel-freight-backend-engineer-go-2026-11-14")}`,
   prepare: "void 0",
   send: `{
-    const field = document.getElementById("owner-interest");
+    const field = document.getElementById("record-interest");
     field.value = "High";
-    field.form.requestSubmit();
+    field.dispatchEvent(new Event("change", { bubbles: true }));
   }`,
 };
 
@@ -333,18 +333,18 @@ const commands = {
   submitAndClose: (window) => submitAndClose(window, track),
   uploadAndClose: (window) => submitAndClose(window, upload),
   // The Owner goes to another screen, or loads this one again.
-  leave: (window) => inPage(window, `void document.querySelector('.masthead-link[href$="/today"]').click()`),
+  leave: (window) => inPage(window, `void document.querySelector('.spine-link[href$="/today"]').click()`),
   reload: (window) => window.webContents.reload(),
   back: (window) => window.webContents.navigationHistory.goBack(),
   pageBack: (window) => inPage(window, "void history.back()"),
   // Closes the dialog, whose form then goes, and follows a link with the keyboard.
   async keyboard(window) {
     await inPage(window, `document.getElementById("dialog").close();
-      document.querySelector('.masthead-link[href$="/today"]').focus()`);
+      document.querySelector('.spine-link[href$="/today"]').focus()`);
     press(window, "Return");
   },
   // Live refresh, or the Owner, has put something else where the form was.
-  redraw: (window) => inPage(window, `void document.getElementById("record-interest").remove()`),
+  redraw: (window) => inPage(window, `void document.getElementById("record-interest").form.remove()`),
   // The page is stuck, and answers nothing.
   hang: (window) => void inPage(window, "for (;;);").catch(() => {}),
   crash: (window) => window.webContents.forcefullyCrashRenderer(),
@@ -409,7 +409,8 @@ const commands = {
   recoveryChoose: (window) => window.webContents.executeJavaScript(
     'void document.querySelector(\'[hx-post$="/recovery/choose"]\').click()'),
   title: (window) => window.getTitle(),
-  heading: (window) => window.webContents.executeJavaScript('document.querySelector("h1")?.textContent.trim()'),
+  // Today's own heading is the date.
+  heading: (window) => window.webContents.executeJavaScript('(document.querySelector("#today") ? "Today" : document.querySelector("h1")?.textContent.trim())'),
   async loadChildFrame(window) {
     // The pipe stand-in serves HTML without Go's frame policy. Navigate a blank
     // child through Chromium so the session has to reject a same-origin request.
@@ -510,15 +511,15 @@ const commands = {
     await delay(500);
     await inPage(window, "window.rolecallSaving(false)");
   },
-  // A link in the list puts another Application where the form was, while its save is held back.
-  // Electron then backs off.
+  // Live refresh redraws the record, and the form with it, while its save is held back. Electron
+  // then backs off.
   async submitSwapCallOff(window) {
     await open(window, interest);
     await inPage(window, `new Promise((resolve) => {
-      const form = document.getElementById("owner-interest").form;
+      const form = document.getElementById("record-interest").form;
       window.rolecallSaving(true);
       ${interest.send}
-      document.querySelector('.queue-row:not([aria-current]) a[href], a.queue-row:not([aria-current])').click();
+      htmx.trigger(document.getElementById("record-body"), "rolecall:refresh");
       const swapped = setInterval(() => {
         if (form.isConnected) return;
         clearInterval(swapped);

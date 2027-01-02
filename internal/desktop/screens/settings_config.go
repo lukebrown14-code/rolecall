@@ -26,10 +26,12 @@ type configSetting struct {
 	Choices              []choice
 	Number               bool
 	Placeholder, Heading string
+	About                string // under the heading
 }
 
 const (
 	labelOff = "Off"
+	labelYes = "Yes"
 	valueOff = "off"
 )
 
@@ -37,25 +39,21 @@ var alertChoices = []choice{
 	{Value: valueOff, Label: labelOff}, {Value: "0", Label: "At the time"}, {Value: "15", Label: "15 minutes before"}, {Value: "60", Label: "1 hour before"}, {Value: "1440", Label: "1 day before"},
 }
 var configSettings = []configSetting{
-	{Key: cfgKeyTheme, Label: labelTheme, Page: pageAppearance, Why: "System follows your computer.", Choices: []choice{
-		{Value: configfile.ThemeSystem, Label: "System"},
+	{Key: cfgKeyTheme, Label: labelTheme, Page: pageAppearance, Choices: []choice{
+		{Value: configfile.ThemeSystem, Label: "Match the system"},
 		{Value: configfile.ThemeLight, Label: "Light"},
 		{Value: configfile.ThemeDark, Label: "Dark"},
 	}},
-	{Key: cfgKeyTextSize, Label: labelTextSize, Page: pageAppearance, Choices: []choice{
-		{Value: strconv.Itoa(configfile.TextSizeNormal), Label: "100%"},
-		{Value: strconv.Itoa(configfile.TextSizeLarge), Label: "120%"},
-	}},
-	{Key: cfgKeyDensity, Label: labelDensity, Page: pageAppearance, Why: "Compact fits more applications on the screen.", Choices: []choice{
-		{Value: "false", Label: "Comfortable"},
-		{Value: "true", Label: "Compact"},
+	{Key: cfgKeyTextSize, Label: labelTextSize, Page: pageAppearance, Why: "Everything scales together.", Choices: []choice{
+		{Value: strconv.Itoa(configfile.TextSizeNormal), Label: "Standard"},
+		{Value: strconv.Itoa(configfile.TextSizeLarge), Label: "Large, 120%"},
 	}},
 	{Key: cfgKeyFollowUp, Label: labelFollowUp, Page: pageReminders, Number: true, Unit: unitDays, Placeholder: "14",
-		Why: fmt.Sprintf("How long to wait after you apply, from %d to %d days.", configfile.MinFollowUpDays, configfile.MaxFollowUpDays)},
-	{Key: "deadline_alert", Heading: "Alerts", Label: "Deadlines", Page: pageReminders, Choices: alertChoices, alert: func(c configfile.Config) string { return c.DeadlineAlert }},
-	{Key: "follow_up_alert", Label: "Follow-ups", Page: pageReminders, Choices: alertChoices, alert: func(c configfile.Config) string { return c.FollowUpAlert }},
-	{Key: "interview_alert", Label: "Interviews", Page: pageReminders, Choices: alertChoices, alert: func(c configfile.Config) string { return c.InterviewAlert }},
-	{Key: "assessment_alert", Label: "Assessments", Page: pageReminders, Choices: alertChoices, alert: func(c configfile.Config) string { return c.AssessmentAlert }},
+		Why: fmt.Sprintf("Days after you apply with no news. From %d to %d.", configfile.MinFollowUpDays, configfile.MaxFollowUpDays)},
+	{Key: "deadline_alert", Heading: "Alerts", About: "A notification from your computer, while Rolecall is open. A date with no time counts as 09:00. If your computer blocks notifications, everything still shows on Today.", Label: "Deadlines", Why: "When a saved ad closes, or reaches your age limit.", Page: pageReminders, Choices: alertChoices, alert: func(c configfile.Config) string { return c.DeadlineAlert }},
+	{Key: "follow_up_alert", Label: "Follow-ups", Why: "When it is time to ask a company for news.", Page: pageReminders, Choices: alertChoices, alert: func(c configfile.Config) string { return c.FollowUpAlert }},
+	{Key: "interview_alert", Label: "Interviews", Why: "When an interview starts.", Page: pageReminders, Choices: alertChoices, alert: func(c configfile.Config) string { return c.InterviewAlert }},
+	{Key: "assessment_alert", Label: "Assessments", Why: "When a test or take-home task is due.", Page: pageReminders, Choices: alertChoices, alert: func(c configfile.Config) string { return c.AssessmentAlert }},
 	{Key: cfgKeyEditor, Label: labelEditor, Page: pageFiles, Why: "A command that starts your text editor.", Placeholder: "code --wait"},
 }
 
@@ -86,7 +84,7 @@ func (a *app) configFile() string {
 // could not be used, what happened to it.
 func (a *app) configRow(set configSetting, cfg configfile.Config) setting {
 	p := post{ID: configID(set.Key), Action: a.path(configPath), Hidden: []hiddenField{{Name: fieldKey, Value: set.Key}}}
-	row := setting{ID: p.ID, Heading: set.Heading, Label: set.Label, Why: set.Why, Warning: configWarning(cfg, set.Key)}
+	row := setting{ID: p.ID, Heading: set.Heading, About: set.About, Label: set.Label, Why: set.Why, Warning: configWarning(cfg, set.Key)}
 	value := configText(set, cfg)
 	switch {
 	case set.alert != nil:
@@ -111,7 +109,7 @@ func (a *app) configRows(page string, cfg configfile.Config) []setting {
 }
 
 func (a *app) appearanceValue(read *settingsRead) string {
-	return themeWords(read.cfg) + " theme"
+	return themeWords(read.cfg)
 }
 
 func themeWords(cfg configfile.Config) string {
@@ -125,23 +123,20 @@ func (a *app) appearancePage(page *settingsPage, read *settingsRead) error {
 }
 
 func (a *app) remindersValue(read *settingsRead) string {
-	return "After " + strconv.Itoa(read.cfg.FollowUpDays) + " " + daysUnit(read.cfg.FollowUpDays)
+	return "Follow up after " + strconv.Itoa(read.cfg.FollowUpDays) + " " + daysUnit(read.cfg.FollowUpDays)
 }
 
 func (a *app) remindersPage(page *settingsPage, read *settingsRead) error {
 	page.Settings = a.configRows(pageReminders, read.cfg)
-	return nil
-}
-
-// themeChoice is the theme buttons under More, or nil while config.toml cannot be read.
-func (a *app) themeChoice() *choiceControl {
-	cfg, err := a.machineConfig()
-	if err != nil {
+	if read.ws.Err != nil || !a.workspace.Imported() {
 		return nil
 	}
-	set, _ := configSettingByKey(cfgKeyTheme)
-	return choices(post{ID: "more-theme", Action: a.path(configPath), Hidden: []hiddenField{{Name: fieldKey, Value: cfgKeyTheme}}},
-		set.Label, fieldValue, set.Choices, configText(set, cfg)).Choice
+	// The one reminder that is kept with the Workspace's other rules about ads.
+	if rule, ok := findRule("rule-" + store.RuleExpiryWarning); ok {
+		page.Settings = slices.Insert(page.Settings, 1, a.ruleSetting(read.ws, rule))
+		page.Saved.Text = "The ad warning is kept in your Workspace. The rest is kept on this computer."
+	}
+	return nil
 }
 
 // configText is a config.toml setting's current value as its dialog opens.
@@ -179,14 +174,6 @@ func configValue(set configSetting, text string) (any, error) {
 			return text, nil
 		}
 		return nil, errors.New("Theme must be System, Light or Dark")
-	case cfgKeyDensity:
-		switch text {
-		case "true":
-			return true, nil
-		case "false":
-			return false, nil
-		}
-		return nil, errors.New("List spacing must be Compact or Comfortable")
 	}
 	return text, nil
 }
@@ -204,8 +191,6 @@ func configRaw(set configSetting, cfg configfile.Config) any {
 		return cfg.Theme
 	case cfgKeyTextSize:
 		return cfg.TextSize
-	case cfgKeyDensity:
-		return cfg.CompactRows
 	case cfgKeyFollowUp:
 		return cfg.FollowUpDays
 	case cfgKeyEditor:
@@ -240,8 +225,8 @@ func (a *app) followTheme(key string) {
 	}
 }
 
-// saveConfig is POST /settings/config: one config.toml setting, from Settings or from the
-// theme buttons under More. A refused value writes nothing.
+// saveConfig is POST /settings/config: one config.toml setting, from Settings. A
+// refused value writes nothing.
 func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		set, ok := configSettingByKey(r.FormValue(fieldKey))
@@ -280,9 +265,6 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 			a.sendAppearance(w)
 		}
 		a.answerSaved(w, r, t, settingsView{Page: set.Page}, done)
-		if set.Key == cfgKeyTheme {
-			draw(w, t, "theme-swap", a.themeChoice())
-		}
 		a.hub.broadcast(fullRefresh)
 	}
 }

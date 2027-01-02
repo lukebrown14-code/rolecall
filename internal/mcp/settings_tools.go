@@ -38,7 +38,7 @@ type getSettingsOutput struct {
 	Values   map[string]any `json:"values" jsonschema:"every setting that is set; a missing key is at its default"`
 	Writable []string       `json:"writable"`
 	// Guardrails are apart from Values: no tool writes them.
-	Guardrails map[string]string `json:"guardrails" jsonschema:"the Owner's AI guardrails by name, each block (refused), ask or allow. Read-only: only the Owner changes them, in Rolecall under Settings → AI guardrails"`
+	Guardrails map[string]string `json:"guardrails" jsonschema:"the Owner's AI guardrails by name, each block (refused), ask or allow. Read-only: only the Owner changes them, in Rolecall under Settings → What it may change"`
 	History    []settingVersion  `json:"history,omitempty" jsonschema:"newest first"`
 }
 

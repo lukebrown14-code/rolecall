@@ -1,26 +1,28 @@
+{{- /* A task for the AI client, about one Application (handoff.go). */ -}}
 {{define "content"}}
-<div class="scroll">
-<div class="workspace">
-<div class="desk-head"><h1>Harness handoff</h1></div>
-<p>{{.Data.Title}}</p>
-{{if .Data.Available}}
-{{if .Handoff.Active}}
-<p>Finish the current handoff in your Harness before starting another.</p>
-<p><a class="link" href="{{.Data.Action}}">Refresh handoff</a></p>
-{{else}}
+<div class="desk-page">
+<header class="desk-head"><div><a class="back" href="{{.Data.Back}}">{{template "icon-back"}}{{.Data.Title}}</a><h1>{{.Screen.Name}}</h1></div></header>
+<div class="desk-scroll">
+<div class="handoff">
+{{- if not .Data.Available}}
+<p>Rolecall can’t start your AI client. Copy a prompt from the record instead, or open your client and ask it to work on <code>{{.Data.ID}}</code> in Rolecall.</p>
+{{- else if .Handoff.Active}}
+<p>Your AI client has a task already. Wait for it to finish before you send another.</p>
+<p><a class="button button-outline" href="{{.Data.Action}}">Look again</a></p>
+{{- else}}
+<p>It works in its own window. What it does to this record shows here.</p>
 <form hx-post="{{.Data.Action}}" hx-swap="none">
 <input type="hidden" name="version" value="{{.Data.Version}}">
+<div class="field">
 <label for="handoff-task">Task</label>
 <select id="handoff-task" name="task">
-{{range .Data.Tasks}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
+{{- range .Data.Tasks}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
 </select>
-<button type="submit" class="button">Start handoff</button>
+</div>
+<button type="submit" class="button-primary">Send the task</button>
 </form>
-{{end}}
-{{else}}
-<p>Harness unavailable. You can continue manually in Desktop, or open your Harness and ask it to work on <code>{{.Data.ID}}</code> through Rolecall MCP.</p>
-{{end}}
-<p><a class="link" href="{{.Data.Back}}">Continue in Desktop</a></p>
+{{- end}}
+</div>
 </div>
 </div>
 {{end}}
