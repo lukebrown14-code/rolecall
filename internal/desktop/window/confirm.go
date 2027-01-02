@@ -26,11 +26,21 @@ var asking atomic.Bool
 var errQuestionOpen = errors.New("answer the Editor question first")
 
 // holdQuestion marks an Editor question as up until the returned function is called. No
-// folder dialog opens meanwhile: closing it would uncover a message already old enough to
-// accept.
+// folder dialog, file chooser, browser or file manager opens meanwhile: closing it would
+// uncover a message already old enough to accept.
 func holdQuestion() func() {
 	asking.Store(true)
 	return func() { asking.Store(false) }
+}
+
+// navigationDuring is ClassifyNavigation, except that no link leaves the app while an Editor
+// question is up: the browser would cover it.
+func navigationDuring(origin, target string) NavigationAction {
+	action := ClassifyNavigation(origin, target)
+	if action == NavigationOpenExternal && asking.Load() {
+		return NavigationBlock
+	}
+	return action
 }
 
 // answeredInView asks until the answer is a refusal, or an acceptance of a message that was

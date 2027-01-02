@@ -38,6 +38,9 @@ struct rolecall_app_state {
     gboolean running;
     gboolean quit_requested;
 
+    /* Main-thread only: folder dialogs that have not closed yet. */
+    int folder_dialogs;
+
     /* Main-thread only: XDG Desktop Portal color-scheme tracking for "system" mode. */
     guint portal_color_scheme;
     gboolean portal_known;
@@ -381,6 +384,33 @@ static gboolean on_script_dialog(WebKitWebView *web_view, WebKitScriptDialog *di
     return TRUE;
 }
 
+/* The app never prints. */
+static gboolean on_print(WebKitWebView *web_view, WebKitPrintOperation *operation, gpointer user_data) {
+    (void)web_view;
+    (void)operation;
+    (void)user_data;
+    return TRUE;
+}
+
+/* A file chooser opened now would cover the Editor question. Otherwise WebKit opens its own. */
+static gboolean on_run_file_chooser(WebKitWebView *web_view, WebKitFileChooserRequest *request, gpointer user_data) {
+    (void)web_view;
+    (void)user_data;
+    if (!rolecallQuestionOpen()) {
+        return FALSE;
+    }
+    webkit_file_chooser_request_cancel(request);
+    return TRUE;
+}
+
+/* The app has no colour fields. */
+static gboolean on_run_color_chooser(WebKitWebView *web_view, WebKitColorChooserRequest *request, gpointer user_data) {
+    (void)web_view;
+    (void)user_data;
+    webkit_color_chooser_request_cancel(request);
+    return TRUE;
+}
+
 static gboolean on_decide_policy(
     WebKitWebView *web_view,
     WebKitPolicyDecision *decision,
@@ -510,6 +540,9 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     g_signal_connect(web_view, "decide-policy", G_CALLBACK(on_decide_policy), state);
     g_signal_connect(web_view, "create", G_CALLBACK(on_create_web_view), state);
     g_signal_connect(web_view, "script-dialog", G_CALLBACK(on_script_dialog), NULL);
+    g_signal_connect(web_view, "print", G_CALLBACK(on_print), NULL);
+    g_signal_connect(web_view, "run-file-chooser", G_CALLBACK(on_run_file_chooser), NULL);
+    g_signal_connect(web_view, "run-color-chooser", G_CALLBACK(on_run_color_chooser), NULL);
 
     gtk_window_set_child(GTK_WINDOW(window), GTK_WIDGET(web_view));
 
@@ -633,6 +666,7 @@ static void pick_req_free(gpointer data) {
 #if GTK_CHECK_VERSION(4, 10, 0)
 static void on_pick_folder_done(GObject *source, GAsyncResult *res, gpointer user_data) {
     rolecall_pick_cb *cb = (rolecall_pick_cb *)user_data;
+    cb->state->folder_dialogs--;
     GError *err = NULL;
     GFile *file = gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(source), res, &err);
 
@@ -695,6 +729,12 @@ static gboolean pick_folder_idle(gpointer data) {
         return G_SOURCE_REMOVE;
     }
 
+    if (rolecallQuestionOpen()) {
+        rolecallPickFolderDone(handle, req->req_id, NULL, 0, "answer the Editor question first");
+        g_object_unref(win);
+        return G_SOURCE_REMOVE;
+    }
+
 #if GTK_CHECK_VERSION(4, 10, 0)
     GtkFileDialog *dialog = gtk_file_dialog_new();
     gtk_file_dialog_set_modal(dialog, TRUE);
@@ -716,6 +756,7 @@ static gboolean pick_folder_idle(gpointer data) {
 
     /* No GCancellable: GTK's portal chooser crashes if it is closed before it has
      * finished opening, and nothing says when it has. */
+    req->state->folder_dialogs++;
     gtk_file_dialog_select_folder(dialog, win, NULL, on_pick_folder_done, cb);
     g_object_unref(dialog);
 #else
@@ -810,6 +851,13 @@ static gboolean confirm_idle(gpointer data) {
     }
     if (win == NULL) {
         rolecallConfirmDone(handle, req->req_id, 0, "desktop window is not running");
+        return G_SOURCE_REMOVE;
+    }
+
+    /* One abandoned by its request stays open, and may yet come to the front. */
+    if (req->state->folder_dialogs > 0) {
+        rolecallConfirmDone(handle, req->req_id, 0, "close the open folder window first");
+        g_object_unref(win);
         return G_SOURCE_REMOVE;
     }
 

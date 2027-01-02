@@ -439,6 +439,9 @@ static NSMenuItem *rolecall_add_item(NSMenu *menu, NSString *title, SEL action, 
     [alert beginSheetModalForWindow:_window
                   completionHandler:^(NSModalResponse result) {
                       [self->_alerts removeObjectForKey:key];
+                      /* Gone before the answer is reported, so that the next question does
+                       * not find this one still attached. */
+                      [alert.window orderOut:nil];
                       if ([self isRunning]) {
                           rolecallConfirmDone(self->_handle, reqID,
                                               result == NSAlertSecondButtonReturn ? 1 : 0, NULL);

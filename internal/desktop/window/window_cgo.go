@@ -53,7 +53,15 @@ func rolecallClassifyNavigation(handle C.uintptr_t, rawURI *C.char) C.int {
 		return C.int(NavigationBlock)
 	}
 	sess := cgo.Handle(handle).Value().(*windowSession)
-	return C.int(ClassifyNavigation(sess.allowedOrigin, C.GoString(rawURI)))
+	return C.int(navigationDuring(sess.allowedOrigin, C.GoString(rawURI)))
+}
+
+//export rolecallQuestionOpen
+func rolecallQuestionOpen() C.int {
+	if asking.Load() {
+		return 1
+	}
+	return 0
 }
 
 //export rolecallOpenExternal

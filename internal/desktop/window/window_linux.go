@@ -251,10 +251,18 @@ func (w *Window) await(ctx context.Context, open func(*C.rolecall_app_state, C.u
 func cancelDialog(cancellable unsafe.Pointer) { C.rolecall_cancel_pick(cancellable) }
 
 // Reveal shows saved files in the system file manager.
-func (w *Window) Reveal(paths ...string) error { return RevealPaths(paths...) }
+func (w *Window) Reveal(paths ...string) error {
+	if asking.Load() {
+		return errQuestionOpen
+	}
+	return RevealPaths(paths...)
+}
 
 // OpenExternal validates an https:// URL and opens it in the system default browser.
 func (w *Window) OpenExternal(rawURL string) error {
+	if asking.Load() {
+		return errQuestionOpen
+	}
 	if !isExternalHTTPS(rawURL) {
 		return ErrExternalURL
 	}
