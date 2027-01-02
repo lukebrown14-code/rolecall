@@ -310,7 +310,7 @@ global.document.querySelector = (s) => s === "[data-keep-drafts]" ? page : null;
 global.document.activeElement = element({});
 const drawn = {};
 global.DOMParser = function () {
-  this.parseFromString = () => ({ getElementById: (id) => drawn[id] = element({}), body: { innerHTML: "redrawn" } });
+  this.parseFromString = () => ({ getElementById: (id) => drawn[id] = element({}), querySelectorAll: () => [], body: { innerHTML: "redrawn" } });
 };
 const saved = { target: page, serverResponse: "", shouldSwap: true, requestConfig: { elt: Object.assign(typing, { closest: () => null }) } };
 listeners["htmx:beforeSwap"]({ detail: saved });
@@ -319,7 +319,7 @@ console.log("kept", Object.keys(drawn).join(), saved.serverResponse, saved.shoul
 // A live refresh with no place for a form's unsaved text waits.
 const homeless = { target: page, serverResponse: "", shouldSwap: true, requestConfig: { elt: page, triggeringEvent: { type: "rolecall:refresh" } } };
 global.DOMParser = function () {
-  this.parseFromString = () => ({ getElementById: (id) => id === "f-age" ? element({}) : null, body: { innerHTML: "" } });
+  this.parseFromString = () => ({ getElementById: (id) => id === "f-age" ? element({}) : null, querySelectorAll: () => [], body: { innerHTML: "" } });
 };
 listeners["htmx:beforeSwap"]({ detail: homeless });
 console.log("homeless", homeless.shouldSwap);

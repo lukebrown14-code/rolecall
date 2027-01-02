@@ -122,7 +122,7 @@ What `shell.js` does for these forms:
 |---|---|
 | `data-typed` | Shows `data-save` once edited. Empty: Escape cancels. `keep`: Escape does not, as there is more than one field to lose |
 | `data-list-box` | Holds a `data-list`, a `template` for a new item, and `data-list-add`, `-up` and `-remove` buttons. Nothing is saved until Save |
-| `data-settled` | Waits until the box has no other unsaved text. `rename`: only when the name changes |
+| `data-settled` | For a form whose answer may leave no place for the others in its `data-settled-box`. It waits until they have no unsaved text, and locks them while it is sent. `rename`: waits only when the name changes |
 | `data-once` | A `details` that folds away once its form is saved or cancelled |
 | `data-abandon` | A link that may leave its own form's unsaved text behind |
 | `data-leaves` | A button that redraws the page without the other forms' text, so it asks first as a link does. `own`: it drops its own form's text, as Skip question does |
@@ -140,7 +140,8 @@ A form of a record that holds a draft needs an `id` and a hidden `app` field wit
 id. `shell.js` carries the form across a redraw only for that Application, and keeps the old record
 open otherwise. The server saves to the posted `app`.
 
-A live refresh with no place for a draft (its job was removed elsewhere) waits.
+A live refresh with no place for a draft (its job was removed elsewhere) waits. So does the part of
+an answer, such as an Undo's, that would redraw a region with such a draft in it.
 
 ## Fragments
 

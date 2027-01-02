@@ -873,6 +873,151 @@ async function aLateAnswerLeavesTheDialogAlone() {
     ["https://example.test/jobs/two", "", ""], "The ad of one link filled the form of another");
 }
 
+// F4. An import draws the whole page again, and its answer form may be gone by then.
+async function anImportLosesNoAnswer() {
+  const answer = "#f-answer textarea";
+  const choose = () => inPage(`void (() => {
+    const files = new DataTransfer();
+    files.items.add(new File(["Fictional facts."], "fictional-two.md", { type: "text/markdown" }));
+    document.getElementById("import-file").files = files.files;
+  })()`);
+  await openQuestions();
+  for (const refused of [true, false]) {
+    await choose();
+    const importing = await hold("/profile/onboarding/import*");
+    await click("#f-import button");
+    await importing.sent();
+    await inPage(`document.querySelector("${answer}").focus()`);
+    await contents.insertText("Typed during the import");
+    await delay(100);
+    assert.equal(await valueOf(answer), "", "An answer typed during the import would be lost");
+    if (refused) {
+      await importing.answer("");
+      await type(answer, "Typed after a refusal");
+      await inPage("void window.rolecallUnsaved(true)");
+    } else {
+      await importing.release();
+      await ready('!!document.getElementById("f-facts")', "The file was not imported");
+    }
+  }
+}
+
+// A change can take another form of the page away: here a Track goes back to the shared salary
+// while its own is being typed. The text stays, and the page says why.
+async function aWiderRedrawLosesNoText() {
+  await open("settings?page=tracks&track=SWE");
+  const salary = 'form:has([name="category"][value="salary"])';
+  const own = 'form[id$="salary"] input[type="text"]';
+  await click(`${salary} button[value="different"]`);
+  await ready(`!!document.querySelector('${own}')`, "The Track got no salary of its own");
+  await delay(1000); // the live refresh that follows
+  const changing = await hold("/settings/track/override");
+  await click(`${salary} button[value="same"]`);
+  await changing.sent();
+  await type(own, "Typed meanwhile");
+  await changing.release();
+  await ready('document.getElementById("feedback").textContent.includes("not redrawn")', "Nothing was said about the text");
+  assert.match(await valueOf(own), /Typed meanwhile/, "A wider redraw dropped what was typed");
+}
+
+// F4. Shift opens a link in another window. It does nothing to a button, which would go on.
+async function aModifiedPressStillAsks() {
+  const answer = "#f-answer textarea";
+  const skip = '#f-answer button[value="skip"]';
+  await openQuestions();
+  await type(answer, "Half an answer");
+  const typed = { [answer]: "Half an answer" };
+  for (const modifier of ["shift", "control", "meta"]) {
+    const clicked = async () => {
+      const place = await middle(skip);
+      for (const type of ["mouseDown", "mouseUp"]) {
+        contents.sendInputEvent({ ...place, type, button: "left", clickCount: 1, modifiers: [modifier] });
+      }
+    };
+    await keepsAfterAsking(clicked, typed, `${modifier} and a click on Skip question`);
+  }
+  await keepsAfterAsking(async () => {
+    await inPage(`document.querySelector('${skip}').focus()`);
+    for (const type of ["rawKeyDown", "char", "keyUp"]) {
+      contents.sendInputEvent({ type, keyCode: type === "char" ? "\r" : "Enter", modifiers: ["shift"] });
+    }
+  }, typed, "Shift and Enter on Skip question");
+}
+
+// F10. The folder that is being saved to is the one the answer is about.
+async function aBackupFolderStaysWhileItIsSaved() {
+  const parents = ["a", "b"].map((name) => path.join(__dirname, "..", `tasks-workspace-backups-${name}`));
+  parents.forEach((parent) => mkdirSync(parent));
+  const pick = dialog.showOpenDialog;
+  let picks = 0;
+  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [parents[picks++]] });
+  const folder = "#backup-destination";
+  const choose = '[hx-post*="field=backup-destination"]';
+  try {
+    await open("settings?page=backup-and-export");
+    await click(choose);
+    await ready(`document.querySelector("${folder}").value`, "No backup folder was chosen");
+    const chosen = await valueOf(folder);
+    const saving = await hold("/settings/backup");
+    await click("#f-backup [type=submit]");
+    await saving.sent();
+    clickAt(await middle(choose));
+    await inPage(`document.querySelector('${choose}').focus()`);
+    for (const type of ["rawKeyDown", "char", "keyUp"]) contents.sendInputEvent({ type, keyCode: type === "char" ? "\r" : "Enter" });
+    await delay(500);
+    assert.equal(picks, 1, "Another folder could be chosen during the save");
+    await saving.release();
+    await ready('document.getElementById("backup-result").textContent.includes("Backup saved")', "The backup was not saved");
+    assert.equal(await valueOf(folder), chosen);
+    assert.ok(existsSync(chosen), "The page names a folder without the backup");
+    await click(choose); // and now it can be
+    await ready(`document.querySelector("${folder}").value !== ${JSON.stringify(chosen)}`, "No other folder could be chosen after the save");
+  } finally {
+    dialog.showOpenDialog = pick;
+  }
+}
+
+const isOpen = () => inPage('document.getElementById("dialog").open');
+
+// A dialog asked for from one Application does not open over another.
+async function aLateDialogDoesNotOpen() {
+  await open(address("submitted", mallee, "notes"));
+  for (const another of [true, false]) {
+    const asking = await hold("/record/note*");
+    const from = await company();
+    await click("#add-note");
+    await asking.sent();
+    if (another) {
+      await click("#rows .queue-row:not([aria-current])");
+      await ready(`document.querySelector("#record-body h1").textContent !== ${JSON.stringify(from)}`, "Another Application did not open");
+    } else { // a live refresh draws the same one again
+      await inPage('void (window.old = document.getElementById("record-body"), htmx.trigger(window.old, "rolecall:refresh"))');
+      await ready("!window.old.isConnected", "The record was not refreshed");
+    }
+    await asking.release();
+    await delay(500);
+    assert.equal(await isOpen(), !another, another ? "Add note opened over another Application" : "Add note did not open after a live refresh");
+    if (another) await openTab("notes");
+  }
+}
+
+// F5. An ad does not open again a dialog that was closed, though nothing was left in it to ask about.
+async function aClearedLinkOpensNothing() {
+  await addDialog("leads", { url: "https://example.test/jobs/cleared" });
+  const answer = await fetchedAd({ url: "https://example.test/jobs/cleared", title: "Cleared role", company: "Cleared company" });
+  const fetching = await hold("/leads/add/fetch");
+  await click("#add-fetch");
+  await fetching.sent();
+  await inPage('document.getElementById("add-url").select()');
+  contents.delete();
+  await ready('document.getElementById("add-url").value === ""', "The link was not cleared");
+  await click('.dialog-head [form="dialog-close"]');
+  await ready('!document.getElementById("dialog").open', "The empty dialog did not close");
+  await fetching.answer(answer);
+  await delay(500);
+  assert.ok(!await isOpen(), "The ad opened the closed dialog again");
+}
+
 async function test(window) {
   contents = window.webContents;
   await ready('document.querySelector("h1")?.textContent.trim() === "Today"', "Today did not load");
@@ -885,7 +1030,9 @@ async function test(window) {
     aTabWaitsForAnEventBeingSaved, aTabOpensThoughTheRecordIsRedrawn, profileTextIsNotDroppedWithoutAsking,
     aLinkInADialogAsksFirst, goingBackAsksFirst, aDraftStaysWithItsApplication,
     aChoicePressedEarlyIsTheOneSaved, aFormBeingSavedCannotBeChanged, skippingAQuestionAsksFirst,
-    aLateAnswerLeavesTheDialogAlone, switchingTheWorkspaceAsksFirst]) {
+    aLateAnswerLeavesTheDialogAlone, anImportLosesNoAnswer, aWiderRedrawLosesNoText, aModifiedPressStillAsks,
+    aBackupFolderStaysWhileItIsSaved, aLateDialogDoesNotOpen, aClearedLinkOpensNothing,
+    switchingTheWorkspaceAsksFirst]) {
     if (only && !task.name.match(only)) continue;
     try {
       await task();

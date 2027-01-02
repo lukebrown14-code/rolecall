@@ -22,7 +22,7 @@
 {{- with .Lead}}<div class="entry-box">{{.}}</div>{{end}}
 {{- if not .List}}{{if not .Lead}}<div class="entry-box"><p class="muted">Nothing here yet.</p>{{with .Hint}}<p class="profile-hint">{{.}}</p>{{end}}</div>{{end}}{{end}}
 {{- range .List}}
-<article class="entry-box" aria-label="{{.Name}}">
+<article class="entry-box" data-settled-box aria-label="{{.Name}}">
 <div class="entry-head" data-setting="{{$page.ID}}">
 <div><h3>{{.Name}}</h3>{{with .About}}<p class="muted">{{.}}</p>{{end}}</div>
 <div class="cluster cluster-wrap">

@@ -17,8 +17,9 @@
      [data-list-box]        a list ([data-list]) a form edits before saving: [data-list-add],
                             [data-list-up] and [data-list-remove] act on it, <template> is a new
                             item, and [data-n] is a name with the item's number for its #
-     form[data-settled]     waits until its article holds no other unsaved text; with "rename",
-                            only when it changes the name
+     form[data-settled]     its answer may leave no place for the other forms of its
+                            [data-settled-box]. It waits until they hold no unsaved text, with
+                            "rename" only when it changes the name, and locks them while it is sent
      details[data-once]     a form that folds away once it is saved or cancelled
      a[data-abandon]        a link that means to leave its own form's text behind
      button[data-leaves]    a button that redraws the page without the other forms' text; with
@@ -136,6 +137,14 @@
     if (homeless.some(function (form) { return form.closest("#record-body"); })) {
       keepRecord(answer);
     }
+    // What goes elsewhere on the page can be wider than the form that was sent.
+    all(answer, "[hx-swap-oob]").forEach(function (part) {
+      var now = byId(part.id);
+      if (now && homeless.some(function (form) { return now.contains(form); })) {
+        part.remove();
+        setTimeout(tell, 0, "Your change was made. The page was not redrawn, because it holds other text you have not saved.");
+      }
+    });
     detail.serverResponse = answer.body.innerHTML;
     return !homeless.some(function (form) { return detail.target.contains(form); });
   }
@@ -187,13 +196,15 @@
   }
 
   // Whether an answer would draw over a dialog that is no longer the one it was asked from: that
-  // one was discarded, or another is open. One closed without the question comes back.
+  // one was discarded, or another is open. A save whose dialog was closed without the question
+  // comes back. Nor does a dialog asked for from one record open over another.
   function dialogMovedOn(request) {
     var open = byId("dialog").open;
     if (!request.fromDialog) {
-      return open && hasDraft(byId("dialog"));
+      return open && hasDraft(byId("dialog")) || request.verb === "get" && request.app && !stillOpen(request);
     }
-    return !request.elt.isConnected && (open || request.elt.closest("[data-discarded]") !== null);
+    return !request.elt.isConnected &&
+      (open || request.elt.id === "add-fetch" || request.elt.closest("[data-discarded]") !== null);
   }
 
   function showSave(form) {
@@ -326,6 +337,11 @@
     return drafts().concat(open ? all(dialog, "form").filter(hasDraft) : []);
   }
 
+  function boosted(link) {
+    var holder = link.closest("[hx-boost]");
+    return holder !== null && holder.getAttribute("hx-boost") === "true";
+  }
+
   // The forms a click would take off the page with their text in them: those in what htmx
   // would swap, or every one when the page itself goes.
   function atStake(control) {
@@ -333,8 +349,7 @@
       var own = control.getAttribute("data-leaves") === "own";
       return unsaved().filter(function (form) { return (form === control.form) === own; });
     }
-    var boosted = control.closest("[hx-boost]");
-    if (!control.hasAttribute("hx-get") && !(boosted && boosted.getAttribute("hx-boost") === "true")) {
+    if (!control.hasAttribute("hx-get") && !boosted(control)) {
       return unsaved();
     }
     var holder = control.closest("[hx-target]");
@@ -387,8 +402,8 @@
 
   // The answer to a save draws its form again, so nothing in it can change until then. Its
   // text fields are read-only, which leaves the focus where it is. The rest have no such state.
-  function lock(form) {
-    var xhr = form.xhr;
+  function lock(form, xhr) {
+    form.xhr = xhr;
     form.locked = form.locked || all(form, "input, textarea").filter(function (field) { return !field.readOnly; });
     form.locked.forEach(function (field) { field.readOnly = true; });
     xhr.addEventListener("loadend", function () {
@@ -401,7 +416,7 @@
 
   ["mousedown", "click", "keydown"].forEach(function (type) {
     document.addEventListener(type, function (event) {
-      var field = event.target.closest("select, [type=checkbox], [type=radio], [type=file], [data-list-box] button");
+      var field = event.target.closest("select, [type=checkbox], [type=radio], [type=file], [data-list-box] button, button[hx-post]");
       if (field && field.form && sending(field.form) && event.key !== "Tab" && event.key !== "Escape") {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -426,9 +441,9 @@
   // A tab, a row or a link away from unsaved text asks first, and so does a link in a dialog.
   document.addEventListener("click", function (event) {
     var control = event.target.closest("a[href], button[hx-get], button[data-leaves]");
-    if (!control || event.button || event.ctrlKey || event.metaKey || event.shiftKey || control.target ||
-        control.matches('[download], [data-clear-filters], [href^="#"]')) {
-      return;
+    if (!control || event.button || control.matches('[download], [data-clear-filters], [href^="#"]') ||
+        control.matches("a:not([hx-get])") && (event.ctrlKey || event.metaKey || control.target || event.shiftKey && !boosted(control))) {
+      return; // or a link that opens elsewhere, though htmx takes one it boosts with Shift
     }
     if (control.matches("[data-abandon]")) {
       drop(control.closest("form"));
@@ -491,7 +506,7 @@
     if (kind === null || kind === "rename" && form.elements.name.value === form.elements.name.defaultValue) {
       return;
     }
-    var box = form.closest("article");
+    var box = form.closest("[data-settled-box]");
     if (drafts().some(function (other) { return other !== form && box.contains(other); })) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -927,12 +942,16 @@
     var place = event.detail.target;
     form.xhr = xhr;
     if (change && form.localName === "form") {
-      lock(form);
+      (form.hasAttribute("data-settled") ? all(form.closest("[data-settled-box]"), "form") : [form]).forEach(function (one) {
+        lock(one, xhr);
+      });
     }
     var from = change && sender(form);
     var gone = false;
     var request = event.detail.requestConfig;
     request.fromDialog = form.closest("#dialog-body") !== null;
+    var pane = form.closest("#record-body");
+    request.app = pane && pane.getAttribute("data-rolecall-app");
     if (form.closest(".add-form")) {
       request.typed = holds(form.closest(".add-form"));
       request.sentFrom = document.activeElement;
