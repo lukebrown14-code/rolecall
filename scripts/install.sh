@@ -19,7 +19,8 @@
 #
 # Layout: $PREFIX/share/rolecall holds the executable and plugin/ side by side, and
 # $PREFIX/bin/rolecall links to it, so rolecall finds the Plugin without configuration.
-# On Linux, desktop builds also install the .desktop launcher entry under
+# On Linux, V1 desktop installs a system package via sudo and requires a verified
+# release signature. The 0.x desktop tarballs install the .desktop launcher entry under
 # $PREFIX/share/applications/ and the SVG icon under $PREFIX/share/icons/hicolor/scalable/apps/.
 # On macOS, the desktop variant copies Rolecall.app into the app directory and links
 # $PREFIX/bin/rolecall to Rolecall.app/Contents/MacOS/rolecall, which finds the Plugin in
@@ -231,12 +232,12 @@ verify_signature() {
     echo "cosign is not installed, so only the SHA-256 checksum from the release was checked."
     echo "  That shows the download is intact, not that this project's release workflow built it."
     echo "  Install cosign to verify the signature, or check an archive with: gh attestation verify FILE --repo $repo"
-    return
+    return 1
   fi
   if ! download "$base/checksums.txt.sigstore.json" "$tmp/checksums.txt.sigstore.json" 2>/dev/null; then
     echo "This release has no checksums.txt.sigstore.json (releases before v0.8.0 are unsigned, and a mirror may omit it)."
     echo "  Only the SHA-256 checksum from the release was checked, so the signature was NOT verified."
-    return
+    return 1
   fi
   if ! sigout=$(cosign verify-blob "$tmp/checksums.txt" \
     --bundle "$tmp/checksums.txt.sigstore.json" \
@@ -303,6 +304,26 @@ install_macos_app() {
   link_atomically "$app_path/Contents/MacOS/rolecall" "$bin_abs/rolecall"
 }
 
+# Read only the distribution ID and numeric version. ID_LIKE does not make a
+# derivative a supported package target.
+supports_linux_deb() {
+  cat /etc/os-release | awk -F= '
+    $1 == "ID" { gsub(/"/, "", $2); id = $2 }
+    $1 == "VERSION_ID" { gsub(/"/, "", $2); version = $2 }
+    END {
+      split(version, part, ".")
+      exit !((id == "ubuntu" && version ~ /^[0-9]+\.[0-9]+$/ &&
+              (part[1] > 24 || (part[1] == 24 && part[2] >= 4))) ||
+             (id == "debian" && version == "13"))
+    }'
+}
+
+no_linux_desktop_package() {
+  fail "the desktop window has no package for this Linux system and release yet.
+To install the build without a window, set ROLECALL_VARIANT=nogui and run this script again.
+To stay on 0.x, keep your current install or set ROLECALL_VERSION to a 0.x release tag."
+}
+
 main() {
   case "$(uname -s)" in
     Linux) os=linux ;;
@@ -312,7 +333,7 @@ main() {
   case "$(uname -m)" in
     x86_64 | amd64) arch=amd64 ;;
     aarch64 | arm64) arch=arm64 ;;
-    *) fail "unsupported architecture $(uname -m)" ;;
+    *) arch= ;;
   esac
 
   variant="${ROLECALL_VARIANT:-}"
@@ -355,19 +376,48 @@ main() {
     base="https://github.com/$repo/releases/download/$version"
   fi
 
+  if [ "$os" = linux ] && [ "$variant" != nogui ]; then
+    case "$version" in
+      v0.*) ;;
+      *)
+        [ -n "$arch" ] && supports_linux_deb || no_linux_desktop_package
+        archive="rolecall_linux_${arch}.deb"
+        ;;
+    esac
+  fi
+
+  [ -n "$arch" ] || fail "unsupported architecture $(uname -m)"
+
   prefix="${ROLECALL_PREFIX:-$HOME/.local}"
   home_dir="$prefix/share/rolecall"
   bin_dir="$prefix/bin"
 
-  echo "Downloading $archive ($version)..."
-  download "$base/$archive" "$tmp/$archive" || fail "could not download $base/$archive"
   download "$base/checksums.txt" "$tmp/checksums.txt" || fail "could not download checksums.txt"
 
-  verify_signature
-
   expected=$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/checksums.txt")
-  [ -n "$expected" ] || fail "$archive is not listed in checksums.txt"
+  case "$archive" in
+    *.deb)
+      [ -n "$expected" ] || no_linux_desktop_package
+      ;;
+    *) [ -n "$expected" ] || fail "$archive is not listed in checksums.txt" ;;
+  esac
+  echo "Downloading $archive ($version)..."
+  download "$base/$archive" "$tmp/$archive" || fail "could not download $base/$archive"
   [ "$(sha256 "$tmp/$archive")" = "$expected" ] || fail "checksum mismatch for $archive"
+
+  if [ "${archive##*.}" = deb ]; then
+    verify_signature || fail "installing a system package requires cosign and a verified release signature"
+    command -v apt-get >/dev/null 2>&1 || fail "apt-get is required to install this package"
+    echo "Installing the Rolecall system package. sudo may ask for your administrator password."
+    sudo apt-get install "$tmp/$archive" || fail "could not install the Rolecall system package"
+    echo "Installed Rolecall. Open it from the application launcher or run /usr/bin/rolecall."
+    if [ "$(command -v rolecall || true)" != /usr/bin/rolecall ]; then
+      echo "Check that your PATH and AI client use /usr/bin/rolecall."
+    fi
+    return
+  fi
+
+  verify_signature || true
 
   if [ "$os" = "darwin" ] && [ "$archive" = "rolecall_macos_universal.dmg" ]; then
     install_macos_app "$tmp/$archive" "$bin_dir"

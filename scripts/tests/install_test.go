@@ -67,7 +67,7 @@ func (e *installEnv) run(extra ...string) (string, error) {
 	cmd.Env = append(os.Environ(),
 		"PATH="+e.stubs+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"HOME="+e.home,
-		"ROLECALL_VERSION=v9.9.9",
+		"ROLECALL_VERSION=v0.99.9",
 		"ROLECALL_BASE_URL=file://"+e.release,
 		"ROLECALL_PREFIX="+filepath.Join(e.home, ".local"),
 	)
@@ -626,5 +626,113 @@ func TestInstallMacRefusesToDeleteAWorkspaceInTheApp(t *testing.T) {
 	}
 	if _, err := os.Stat(data); err != nil {
 		t.Fatalf("the update removed the Workspace: %v", err)
+	}
+}
+
+func (e *installEnv) linuxRelease(id, version string) {
+	e.t.Helper()
+	e.stub("cat", fmt.Sprintf(`if [ "$1" = /etc/os-release ]; then
+	printf 'ID=%%s\nVERSION_ID="%%s"\n' %s %s
+else
+	exec /bin/cat "$@"
+fi`, id, version))
+}
+
+func TestInstallLinuxV1ChoosesSignedDeb(t *testing.T) {
+	for _, tc := range []struct{ id, version, machine, arch string }{
+		{"ubuntu", "24.04", "x86_64", "amd64"},
+		{"ubuntu", "26.04", "aarch64", "arm64"},
+		{"debian", "13", "x86_64", "amd64"},
+	} {
+		t.Run(tc.id+tc.version, func(t *testing.T) {
+			e := newInstallEnv(t, "Linux", tc.machine)
+			e.linuxRelease(tc.id, tc.version)
+			name := "rolecall_linux_" + tc.arch + ".deb"
+			e.publish(name, []byte("fake package"))
+			e.publish("checksums.txt.sigstore.json", []byte("{}"))
+			e.stub("cosign", "exit 0")
+			e.stub("apt-get", "exit 99")
+			e.stub("sudo", `test "$1:$2" = apt-get:install &&
+				test "${3##*/}" = `+name+` && test "$(cat "$3")" = "fake package" &&
+				touch "$HOME/apt-called"`)
+			out, err := e.run("ROLECALL_VERSION=v1.0.0")
+			if err != nil || !exists(filepath.Join(e.home, "apt-called")) ||
+				!strings.Contains(out, "administrator password") {
+				t.Fatalf("want a package install through sudo, got %v\n%s", err, out)
+			}
+			if exists(filepath.Join(e.home, ".local")) {
+				t.Fatal("package install wrote to the old install prefix")
+			}
+		})
+	}
+}
+
+func TestInstallLinuxV1WithoutPackageLeavesInstallAlone(t *testing.T) {
+	for _, tc := range []struct{ id, version string }{
+		{"fedora", "43"},
+		{"ubuntu", "22.04"},
+		{"ubuntu", "24.04"}, // Supported distro, but no package in the release.
+	} {
+		t.Run(tc.id+tc.version, func(t *testing.T) {
+			e := newInstallEnv(t, "Linux", "x86_64")
+			e.linuxRelease(tc.id, tc.version)
+			e.tarball("rolecall_linux_amd64.tar.gz")
+			if out, err := e.run(); err != nil {
+				t.Fatalf("set up 0.x install: %v\n%s", err, out)
+			}
+			e.stub("sudo", `touch "$HOME/sudo-called"; exit 99`)
+			out, err := e.run("ROLECALL_VERSION=v1.0.0")
+			if err == nil {
+				t.Fatalf("want a refusal, got %s", out)
+			}
+			for _, want := range []string{"desktop window has no package", "ROLECALL_VARIANT=nogui", "0.x"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("want %q in output\n%s", want, out)
+				}
+			}
+			if exists(filepath.Join(e.home, "sudo-called")) ||
+				!exists(filepath.Join(e.home, ".local", "bin", "rolecall")) {
+				t.Fatal("running the V1 installer changed the existing install or called sudo")
+			}
+		})
+	}
+}
+
+func TestInstallLinuxV1UnsupportedArchitectureOffersAlternatives(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "riscv64")
+	e.linuxRelease("debian", "13")
+	out, err := e.run("ROLECALL_VERSION=v1.0.0")
+	if err == nil || !strings.Contains(out, "ROLECALL_VARIANT=nogui") || !strings.Contains(out, "stay on 0.x") {
+		t.Fatalf("want alternatives for an unsupported architecture, got %v\n%s", err, out)
+	}
+}
+
+func TestInstallLinuxV1RefusesUnsignedOrDamagedDeb(t *testing.T) {
+	for _, signature := range []string{"missing", "bad", "valid"} {
+		t.Run(signature, func(t *testing.T) {
+			e := newInstallEnv(t, "Linux", "x86_64")
+			e.linuxRelease("ubuntu", "24.04")
+			name := "rolecall_linux_amd64.deb"
+			e.publish(name, []byte("original package"))
+			want := "requires cosign and a verified release signature"
+			e.stub("cosign", "exit 0")
+			if signature != "missing" {
+				e.publish("checksums.txt.sigstore.json", []byte("{}"))
+				if signature == "bad" {
+					e.stub("cosign", "exit 1")
+					want = "did not verify"
+				} else {
+					if err := os.WriteFile(filepath.Join(e.release, name), []byte("changed"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					want = "checksum mismatch"
+				}
+			}
+			e.stub("sudo", `touch "$HOME/sudo-called"; exit 99`)
+			out, err := e.run("ROLECALL_VERSION=v1.0.0")
+			if err == nil || !strings.Contains(out, want) || exists(filepath.Join(e.home, "sudo-called")) {
+				t.Fatalf("want refusal before sudo with %q, got %v\n%s", want, err, out)
+			}
+		})
 	}
 }

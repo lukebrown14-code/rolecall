@@ -54,3 +54,18 @@ Install and load an AppArmor profile that grants `userns` to the exact installed
 Electron executable. Unload it on removal. Keep the system restriction and Chromium
 sandbox enabled. Verify renderer isolation on Ubuntu 24.04 using the
 [package test and namespace checks](../research/electron-ubuntu-24-04.md#linux-packaging).
+
+## Linux tester packages
+
+Download the `tester-rolecall-linux-amd64` or `tester-rolecall-linux-arm64` artifact
+from a passing CI run. **Use fictional data or a copy of your Workspace.** Check
+the download with `sha256sum -c checksums.txt`. The preview is a CI artifact.
+Release signing and SBOM publication are tracked in [#546](https://github.com/lukebrown14-code/rolecall/issues/546).
+
+Build a package with `scripts/package-deb.sh 1.0.0-preview.1 arm64 tester`, replacing
+`arm64` with `amd64` as needed. For the headless lifecycle test, install the locked
+Node tooling with `npm ci --prefix desktop`, then run
+`desktop/tests/installed-deb.sh OLD.deb NEW.deb` on a clean Ubuntu VM with sudo,
+Xvfb and AppArmor user namespace restrictions enabled. Supply two packages of
+that VM's architecture in ascending version order. The test checks both installed
+binaries' fuses, data preservation and the installed app's renderer isolation.
