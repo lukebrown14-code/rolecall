@@ -32,6 +32,10 @@
 # then are the two renamed into place; the old one is deleted last. If the script is killed
 # mid-swap, running it again restores the previous install first. Workspace data is never touched:
 # if a Workspace is inside the program folder, the script stops before changing anything.
+#
+# On Linux, once the system package works, the program files that a 0.x script put under $PREFIX
+# are removed and named. Only files that are as that release had them go (internal/oldinstall).
+# The build without a window stops instead, if an update would delete a file you added or changed.
 set -eu
 
 repo="lukebrown14-code/rolecall"
@@ -355,7 +359,7 @@ install_with_sudo() {
 }
 
 warn_legacy_linux_install() {
-  legacy_entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/$app_id.desktop"
+  legacy_entry="${XDG_DATA_HOME:-${HOME:-}/.local/share}/applications/$app_id.desktop"
   if [ -f "$legacy_entry" ]; then
     echo "The older launcher at $legacy_entry may hide /usr/share/applications/$app_id.desktop."
     echo "Use /usr/bin/rolecall, or move the older launcher out of that applications folder to keep a backup."
@@ -364,13 +368,105 @@ warn_legacy_linux_install() {
   if [ -n "$legacy_bin" ] && [ "$legacy_bin" != /usr/bin/rolecall ]; then
     echo "Your PATH resolves rolecall to $legacy_bin. Use /usr/bin/rolecall and update your AI client to that path."
   fi
-  if [ "$legacy_bin" != "$HOME/.local/bin/rolecall" ] &&
-      { [ -x "$HOME/.local/bin/rolecall" ] || [ -L "$HOME/.local/bin/rolecall" ]; }; then
-    echo "The older command at $HOME/.local/bin/rolecall can take precedence on PATH. Use /usr/bin/rolecall in your terminal and AI client."
+  if [ "$legacy_bin" != "${HOME:-}/.local/bin/rolecall" ] &&
+      { [ -x "${HOME:-}/.local/bin/rolecall" ] || [ -L "${HOME:-}/.local/bin/rolecall" ]; }; then
+    echo "The older command at ${HOME:-}/.local/bin/rolecall can take precedence on PATH. Use /usr/bin/rolecall in your terminal and AI client."
   fi
 }
 
+# The 0.x script put Rolecall in the home folder. Once the system package works, that program is
+# removed, so that AI clients do not keep starting it. Deleting is done by the new program
+# (internal/oldinstall, ADR-0025), as the Owner and never through sudo.
+
+# As for the tarball install, stop before anything if a Workspace is in the old program folder.
+stop_for_old_workspace() {
+  old_prefix=${ROLECALL_PREFIX:-${HOME:+$HOME/.local}}
+  case "$old_prefix" in
+    /*) ;;
+    *) return 0 ;;
+  esac
+  for dir in "$old_prefix/share/rolecall" "$old_prefix/share/rolecall.previous" "$old_prefix/share/rolecall.new"; do
+    refuse_user_data "$dir"
+  done
+}
+
+has_old_install() {
+  old_prefix=${ROLECALL_PREFIX:-${HOME:-}/.local}
+  for old_path in "$old_prefix/share/rolecall" "$old_prefix/share/rolecall.previous" "$old_prefix/share/rolecall.new" \
+    "$old_prefix/bin/rolecall" "$old_prefix/share/applications/$app_id.desktop" \
+    "$old_prefix/share/icons/hicolor/scalable/apps/$app_id.svg"; do
+    if [ -e "$old_path" ] || [ -L "$old_path" ]; then return 0; fi
+  done
+  return 1
+}
+
+# The new program must answer with the version that was asked for before anything is removed.
+new_package_works() {
+  answer=$(/usr/bin/rolecall --version 2>/dev/null) || return 1
+  case "$version" in
+    latest)
+      case "$answer" in
+        "rolecall v0."*) return 1 ;;
+        "rolecall v"*) return 0 ;;
+        *) return 1 ;;
+      esac
+      ;;
+    *) [ "$answer" = "rolecall $version" ] ;;
+  esac
+}
+
+remove_old_linux_install() {
+  # As root for somebody else, there is no telling whose files are whose.
+  if [ "$(id -u)" = 0 ] && { [ -n "${SUDO_USER:-}" ] || [ "$(stat -c %u -- "${HOME:-/}" 2>/dev/null)" != 0 ]; }; then
+    echo "Nothing was removed: an older Rolecall in a home folder can only be removed by its owner. Run this again as yourself, without sudo."
+    return 0
+  fi
+  if ! new_package_works; then
+    if has_old_install; then
+      echo "Nothing was removed: /usr/bin/rolecall does not run and report the new version, so the older Rolecall stays."
+    fi
+    return 0
+  fi
+  old_prefix=${ROLECALL_PREFIX:-${HOME:-}/.local}
+  old_entry="$old_prefix/share/applications/$app_id.desktop"
+  old_icon="$old_prefix/share/icons/hicolor/scalable/apps/$app_id.svg"
+  had_entry=
+  had_icon=
+  [ ! -f "$old_entry" ] || had_entry=1
+  [ ! -f "$old_icon" ] || had_icon=1
+  /usr/bin/rolecall old-install remove ||
+    echo "The older Rolecall could not be dealt with. Run this again; /usr/bin/rolecall is installed."
+  # Take the removed launcher and icon out of the desktop's caches.
+  if [ -n "$had_entry" ] && [ ! -e "$old_entry" ] && command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$old_prefix/share/applications" >/dev/null 2>&1 || true
+  fi
+  if [ -n "$had_icon" ] && [ ! -e "$old_icon" ] && command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t -f "$old_prefix/share/icons/hicolor" >/dev/null 2>&1 || true
+  fi
+}
+
+# The build without a window replaces its program folder in the home folder. Before anything there
+# changes, the new program refuses if that would delete something of the Owner's. Only releases
+# that carry the list of released files can do this. $1 is the unpacked release, $2 the prefix.
+check_home_update() {
+  # A folder of its own beside the program folder, because /tmp may not run programs.
+  staged=$(mktemp -d "$2/share/rolecall.check.XXXXXX")
+  cp "$1/rolecall" "$1/old-install-files.txt" "$staged/"
+  chmod 755 "$staged/rolecall"
+  verify_runs "$staged/rolecall" "rolecall"
+  "$staged/rolecall" old-install check || exit 1
+  rm -rf "$staged"
+  staged=
+}
+
+# Note what this release puts in its folder, so that the next update knows which files are its.
+list_installed_files() {
+  (cd "$1" && find . -type f -exec sha256sum {} +) | sed 's|  \./|  |' >"$tmp/installed-files.txt"
+  mv "$tmp/installed-files.txt" "$1/installed-files.txt"
+}
+
 install_linux_deb() {
+  stop_for_old_workspace
   verify_linux_package
   command -v apt-get >/dev/null 2>&1 || fail "apt-get is required to install this package"
   echo "Installing the Rolecall system package. sudo may ask for your administrator password."
@@ -378,15 +474,18 @@ install_linux_deb() {
   # for its prompts when there is one.
   install_with_sudo apt-get install "$tmp/$archive"
   echo "Installed Rolecall. Run /usr/bin/rolecall to open it."
+  remove_old_linux_install
   warn_legacy_linux_install
 }
 
 install_linux_arch() {
+  stop_for_old_workspace
   verify_linux_package
   command -v pacman >/dev/null 2>&1 || fail "pacman is required to install this package"
   echo "Installing the Rolecall system package. sudo may ask for your administrator password."
   install_with_sudo pacman -U --needed "$tmp/$archive"
   echo "Installed Rolecall. Run /usr/bin/rolecall to open it."
+  remove_old_linux_install
   warn_legacy_linux_install
 }
 
@@ -512,6 +611,10 @@ main() {
   for dir in "$home_dir" "$home_dir.previous" "$home_dir.new"; do
     refuse_user_data "$dir"
   done
+  if [ "$os" = linux ] && [ -f "$tmp/extract/old-install-files.txt" ]; then
+    check_home_update "$tmp/extract" "$prefix"
+    list_installed_files "$tmp/extract"
+  fi
   recover_swap "$home_dir"
   if [ -e "$home_dir" ] && [ ! -f "$home_dir/rolecall" ]; then
     fail "$home_dir exists and is not a rolecall install; remove it or set ROLECALL_PREFIX"

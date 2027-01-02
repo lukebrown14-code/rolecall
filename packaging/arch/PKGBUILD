@@ -79,6 +79,9 @@ package() {
   cp -R "$srcdir/rolecall-install/." "$pkgdir/usr/lib/rolecall/"
   install -dm755 "$pkgdir/usr/bin"
   ln -s ../lib/rolecall/rolecall "$pkgdir/usr/bin/rolecall"
+  # What Rolecall released up to now, so that install.sh can tell an old program's files from yours.
+  install -Dm644 scripts/tests/testdata/old-install/released-files.txt \
+    "$pkgdir/usr/lib/rolecall/old-install-files.txt"
 
   install -Dm644 packaging/linux/dev.rolecall.Rolecall.desktop \
     "$pkgdir/usr/share/applications/dev.rolecall.Rolecall.desktop"
