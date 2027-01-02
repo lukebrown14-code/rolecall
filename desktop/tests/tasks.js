@@ -49,6 +49,7 @@ const asks = (message) => ready('document.getElementById("leave").open', message
 
 const type = async (selector, text) => {
   await click(selector);
+  await ready(`document.activeElement === document.querySelector(${JSON.stringify(selector)})`, `${selector} did not take the focus`);
   await contents.insertText(text);
 };
 
@@ -220,6 +221,85 @@ async function aFormSentBeforeItIsReadyIsSentOnce() {
   }
 }
 
+// Holds the next request for a path. What it gives back says when the request is here, and
+// answers it with a page of the test's own. Nothing leaves the computer.
+async function hold(ending) {
+  const cdp = contents.debugger;
+  if (!cdp.isAttached()) cdp.attach();
+  let paused;
+  const heard = (_event, method, params) => {
+    if (method === "Fetch.requestPaused") paused ||= params.requestId;
+  };
+  cdp.on("message", heard);
+  await cdp.sendCommand("Fetch.enable", { patterns: [{ urlPattern: `*${ending}` }] });
+  const done = async (command, params) => {
+    await cdp.sendCommand(command, { requestId: paused, ...params });
+    cdp.off("message", heard);
+    await cdp.sendCommand("Fetch.disable");
+  };
+  return {
+    sent: () => until(() => paused, `Nothing was sent to ${ending}`),
+    release: () => done("Fetch.continueRequest"),
+    answer: (html) => done("Fetch.fulfillRequest", {
+      responseCode: 200, body: Buffer.from(html).toString("base64"),
+      responseHeaders: [{ name: "Content-Type", value: "text/html; charset=utf-8" }],
+    }),
+  };
+}
+
+// The Add form as the server draws it once it has read an ad. Rolecall reads no page on this
+// computer, so a fetch of a local one is refused. add_test.go covers the server's own part.
+const fetchedAd = (fields) => inPage(`fetch(new URL("leads/add", document.baseURI), { headers: { "HX-Request": "true" } })
+  .then((answer) => answer.text()).then((text) => {
+    const form = new DOMParser().parseFromString(text, "text/html");
+    for (const [id, value] of Object.entries(${JSON.stringify(fields)})) {
+      const field = form.getElementById("add-" + id);
+      field.setAttribute("value", value);
+      if (field.type === "textarea") field.textContent = value;
+    }
+    form.getElementById("add-description").open = true;
+    form.querySelector("form").insertAdjacentHTML("beforeend", "<span data-draft hidden></span>");
+    return form.body.innerHTML;
+  })`);
+
+// F5
+async function aFetchedAdFillsOnlyWhatIsStillEmpty() {
+  const ad = "https://example.test/jobs/slow";
+  const fetched = { url: ad, title: "Fetched role", company: "Fetched company", location: "Fetched town", jd: "The fetched ad." };
+  const field = (id) => valueOf(`#add-${id}`);
+  await addDialog("leads", { url: ad, location: "Typed before" });
+  let fetching = await hold("/leads/add/fetch");
+  const answer = await fetchedAd({ ...fetched, location: "Typed before" });
+  await click("#add-fetch");
+  await fetching.sent();
+  await type("#add-company", "Typed meanwhile");
+  await type("#add-title", "Half a");
+  await fetching.answer(answer);
+  await ready('document.getElementById("add-jd").value === "The fetched ad."', "The ad did not arrive");
+  await delay(200);
+  await contents.insertText(" title");
+  assert.deepEqual(
+    [await field("url"), await field("company"), await field("title"), await field("location")],
+    [ad, "Typed meanwhile", "Half a title", "Typed before"], "The ad replaced what was typed while it was fetched");
+
+  // The Owner gave up on the ad, and is adding another Lead.
+  await addDialog("leads", { url: ad });
+  fetching = await hold("/leads/add/fetch");
+  await click("#add-fetch");
+  await fetching.sent();
+  await click('.dialog-head [form="dialog-close"]');
+  await click("#dialog [data-discard-confirm]");
+  await ready('!document.getElementById("dialog").open', "The dialog did not close");
+  await click(".queue-add button");
+  await ready('!!document.querySelector(".add-form")', "The dialog did not open again");
+  await type("#add-title", "Another Lead");
+  await fetching.answer(answer);
+  await delay(500);
+  assert.equal(await field("title"), "Another Lead", "The ad arrived in another Lead's form");
+  await click('.dialog-head [form="dialog-close"]');
+  await click("#dialog [data-discard-confirm]");
+}
+
 async function test(window) {
   contents = window.webContents;
   await ready('document.querySelector("h1")?.textContent.trim() === "Today"', "Today did not load");
@@ -227,7 +307,8 @@ async function test(window) {
   for (const task of [
     theListStaysWhereItWasOnALiveRefresh, aReadingTabOpensNearItsTop,
     aSavedBackupIsNotAnUnsavedEdit,
-    aFormSentBeforeItIsReadyIsSentOnce, aDoubleClickChangesOneApplication]) {
+    aFormSentBeforeItIsReadyIsSentOnce, aDoubleClickChangesOneApplication,
+    aFetchedAdFillsOnlyWhatIsStillEmpty]) {
     if (only && !task.name.match(only)) continue;
     try {
       await task();

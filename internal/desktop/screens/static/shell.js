@@ -110,6 +110,38 @@
     return placed.length === kept.length;
   }
 
+  // What an Add form holds, by the id of each field. A fetch can take most of a minute, and the
+  // Owner goes on typing.
+  function holds(form) {
+    return new Map(all(form, "input[id], textarea, select").map(function (field) {
+      return [field.id, field.type === "checkbox" ? field.checked : field.value];
+    }));
+  }
+
+  // An answer that draws the form again leaves alone what has changed since it was asked for.
+  function keepTyped(detail, before) {
+    var form = document.querySelector(".add-form");
+    var answer = new DOMParser().parseFromString(detail.serverResponse, "text/html");
+    holds(form).forEach(function (value, id) {
+      if (before.get(id) !== value) {
+        [id, id + "-echo"].map(function (part) { return answer.getElementById(part); }).filter(Boolean).forEach(function (part) {
+          part.setAttribute("hx-preserve", "true");
+        });
+      }
+    });
+    detail.serverResponse = answer.body.innerHTML;
+  }
+
+  // Whether an answer would draw over a dialog that is no longer the one it was asked from: that
+  // one was closed, and another may be open. An ad nobody waits for is not shown at all.
+  function dialogMovedOn(request) {
+    var open = byId("dialog").open;
+    if (!request.fromDialog) {
+      return open && hasDraft(byId("dialog"));
+    }
+    return !request.elt.isConnected && (open || request.elt.id === "add-fetch");
+  }
+
   function showSave(form) {
     if (form.hasAttribute("data-typed")) {
       form.querySelector("[data-save]").hidden = !hasDraft(form);
@@ -349,6 +381,15 @@
     var cause = request.triggeringEvent;
     var page = document.querySelector("[data-keep-drafts]");
     var target = event.detail.target;
+    if (target.id === "dialog-body") {
+      if (dialogMovedOn(request)) {
+        event.detail.swapOverride = "none"; // what goes elsewhere on the page still does
+      } else if (request.typed) {
+        keepTyped(event.detail, request.typed);
+        var at = document.activeElement;
+        request.typingIn = at !== request.sentFrom && at.closest("#dialog-body") && at.matches("input, textarea, select") ? at.id : "";
+      }
+    }
     if (page) {
       var row = document.activeElement.closest("[data-setting]");
       request.settingRow = row && row.getAttribute("data-setting");
@@ -387,6 +428,11 @@
 
   document.addEventListener("htmx:afterSettle", function (event) {
     all(document, "[data-focus-record]").forEach(queueToggle);
+    // A redrawn form takes the focus to its first field. Not from someone who is typing.
+    var typingIn = byId(event.detail.requestConfig.typingIn);
+    if (typingIn) {
+      typingIn.focus();
+    }
     returnToSetting(event.detail.requestConfig.settingRow);
     if (event.detail.target.id === "dialog-body" && event.detail.requestConfig.elt.matches(".add-form")) {
       var link = document.querySelector("[data-saved-lead] a");
@@ -597,6 +643,12 @@
     form.sent = event.detail.requestConfig.parameters;
     var from = change && sender(form);
     var gone = false;
+    var request = event.detail.requestConfig;
+    request.fromDialog = form.closest("#dialog-body") !== null;
+    if (form.closest(".add-form")) {
+      request.typed = holds(form.closest(".add-form"));
+      request.sentFrom = document.activeElement;
+    }
     function read() {
       return new DOMParser().parseFromString(xhr.responseText, "text/html");
     }
@@ -622,7 +674,7 @@
       }, { once: true });
     }
     xhr.addEventListener("readystatechange", function () { // before htmx draws the answer
-      gone = !place.isConnected;
+      gone = !place.isConnected || place.id === "dialog-body" && dialogMovedOn(request);
     });
     xhr.addEventListener("load", function () {
       if (xhr.status >= 400) {
