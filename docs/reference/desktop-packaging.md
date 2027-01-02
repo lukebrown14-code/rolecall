@@ -69,3 +69,17 @@ Node tooling with `npm ci --prefix desktop`, then run
 Xvfb and AppArmor user namespace restrictions enabled. Supply two packages of
 that VM's architecture in ascending version order. The test checks both installed
 binaries' fuses, data preservation and the installed app's renderer isolation.
+
+On a clean Debian or Ubuntu container, add `--package-only` before the two paths.
+This checks the installed files and compares the fictional Workspace, backup, settings
+and old home-folder install after installation, upgrade, removal and purge.
+
+On the disposable Ubuntu desktop, open the installed app with a copy of
+`examples/workspace` and an empty Rolecall configuration. Check these actions in
+the installed app:
+
+- Press Ctrl+Shift+I and F12. Developer Tools should stay closed.
+- Open an Application's source link and check that it opens in the system browser.
+- Choose an Editor, open a Document and approve the Editor when Rolecall asks.
+- In Settings, save a backup to a new folder and restore it to a second new folder.
+  Open the restored Workspace and check that its Profile and Applications are present.

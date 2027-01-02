@@ -38,7 +38,7 @@ mkdir -p "$install" "$root/DEBIAN" "$root/etc/apparmor.d" "$docs" \
 mkdir -p "$scratch/npm/tests"
 cp desktop/package.json desktop/package-lock.json desktop/fuses.mjs "$scratch/npm/"
 cp desktop/tests/fuses.mjs "$scratch/npm/tests/"
-npm ci --prefix "$scratch/npm" --no-audit --no-fund
+npm ci --ignore-scripts --prefix "$scratch/npm" --no-audit --no-fund
 electron="$scratch/npm/node_modules/electron"
 ELECTRON_INSTALL_PLATFORM=linux ELECTRON_INSTALL_ARCH="$electron_arch" node "$electron/install.js"
 cp -R "$electron/dist/." "$install/"

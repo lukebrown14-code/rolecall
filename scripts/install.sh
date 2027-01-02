@@ -324,6 +324,38 @@ To install the build without a window, set ROLECALL_VARIANT=nogui and run this s
 To stay on 0.x, keep your current install or set ROLECALL_VERSION to a 0.x release tag."
 }
 
+install_linux_deb() {
+  expected=$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/checksums.txt")
+  [ -n "$expected" ] || no_linux_desktop_package
+  echo "Downloading $archive ($version)..."
+  download "$base/$archive" "$tmp/$archive" || fail "could not download $base/$archive"
+  [ "$(sha256 "$tmp/$archive")" = "$expected" ] || fail "checksum mismatch for $archive"
+  verify_signature || fail "installing a system package requires cosign and a verified release signature"
+  command -v apt-get >/dev/null 2>&1 || fail "apt-get is required to install this package"
+  echo "Installing the Rolecall system package. sudo may ask for your administrator password."
+  # In curl | sh, stdin is the script. Give sudo and apt the terminal
+  # for their prompts when there is one.
+  if ( : </dev/tty ) 2>/dev/null; then
+    sudo apt-get install "$tmp/$archive" </dev/tty || fail "could not install the Rolecall system package"
+  else
+    sudo apt-get install "$tmp/$archive" || fail "could not install the Rolecall system package"
+  fi
+  echo "Installed Rolecall. Run /usr/bin/rolecall to open it."
+  legacy_entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/$app_id.desktop"
+  if [ -f "$legacy_entry" ]; then
+    echo "The older launcher at $legacy_entry may hide /usr/share/applications/$app_id.desktop."
+    echo "Use /usr/bin/rolecall, or move the older launcher out of that applications folder to keep a backup."
+  fi
+  legacy_bin=$(command -v rolecall || true)
+  if [ -n "$legacy_bin" ] && [ "$legacy_bin" != /usr/bin/rolecall ]; then
+    echo "Your PATH resolves rolecall to $legacy_bin. Use /usr/bin/rolecall and update your AI client to that path."
+  fi
+  if [ "$legacy_bin" != "$HOME/.local/bin/rolecall" ] &&
+      { [ -x "$HOME/.local/bin/rolecall" ] || [ -L "$HOME/.local/bin/rolecall" ]; }; then
+    echo "The older command at $HOME/.local/bin/rolecall can take precedence on PATH. Use /usr/bin/rolecall in your terminal and AI client."
+  fi
+}
+
 main() {
   case "$(uname -s)" in
     Linux) os=linux ;;
@@ -378,70 +410,41 @@ main() {
 
   if [ "$os" = linux ] && [ "$variant" != nogui ]; then
     case "$version" in
-      v0.* | latest) ;;
+      v0.*) ;;
+      latest)
+        # An unversioned mirror may still contain only 0.x tarballs.
+        download "$base/checksums.txt" "$tmp/checksums.txt" || fail "could not download checksums.txt"
+        if awk '$2 ~ /^rolecall_linux_(amd64|arm64)\.deb$/ { found=1 } END { exit !found }' "$tmp/checksums.txt"; then
+          [ -n "$arch" ] && supports_linux_deb || no_linux_desktop_package
+          archive="rolecall_linux_${arch}.deb"
+        fi
+        ;;
       *)
         [ -n "$arch" ] && supports_linux_deb || no_linux_desktop_package
         archive="rolecall_linux_${arch}.deb"
+        download "$base/checksums.txt" "$tmp/checksums.txt" || fail "could not download checksums.txt"
         ;;
     esac
+  fi
+  [ -n "$arch" ] || fail "unsupported architecture $(uname -m)"
+  if [ "${archive##*.}" = deb ]; then
+    install_linux_deb
+    return
   fi
 
   prefix="${ROLECALL_PREFIX:-$HOME/.local}"
   home_dir="$prefix/share/rolecall"
   bin_dir="$prefix/bin"
 
-  download "$base/checksums.txt" "$tmp/checksums.txt" || fail "could not download checksums.txt"
-
-  # Only an unversioned mirror leaves version as "latest". A mirror with
-  # Debian packages follows V1 policy, even when it lacks this architecture.
-  if [ "$os" = linux ] && [ "$variant" != nogui ] && [ "$version" = latest ] &&
-      awk '$2 ~ /^rolecall_linux_(amd64|arm64)\.deb$/ { found=1 } END { exit !found }' "$tmp/checksums.txt"; then
-    [ -n "$arch" ] && supports_linux_deb || no_linux_desktop_package
-    archive="rolecall_linux_${arch}.deb"
-  fi
-
-  [ -n "$arch" ] || fail "unsupported architecture $(uname -m)"
-
-  expected=$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/checksums.txt")
-  case "$archive" in
-    *.deb)
-      [ -n "$expected" ] || no_linux_desktop_package
-      ;;
-    *) [ -n "$expected" ] || fail "$archive is not listed in checksums.txt" ;;
-  esac
   echo "Downloading $archive ($version)..."
   download "$base/$archive" "$tmp/$archive" || fail "could not download $base/$archive"
-  [ "$(sha256 "$tmp/$archive")" = "$expected" ] || fail "checksum mismatch for $archive"
-
-  if [ "${archive##*.}" = deb ]; then
-    verify_signature || fail "installing a system package requires cosign and a verified release signature"
-    command -v apt-get >/dev/null 2>&1 || fail "apt-get is required to install this package"
-    echo "Installing the Rolecall system package. sudo may ask for your administrator password."
-    # In curl | sh, stdin is the script. Give sudo and apt the terminal
-    # for their prompts when there is one.
-    if ( : </dev/tty ) 2>/dev/null; then
-      sudo apt-get install "$tmp/$archive" </dev/tty || fail "could not install the Rolecall system package"
-    else
-      sudo apt-get install "$tmp/$archive" || fail "could not install the Rolecall system package"
-    fi
-    echo "Installed Rolecall. Run /usr/bin/rolecall to open it."
-    legacy_entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/$app_id.desktop"
-    if [ -f "$legacy_entry" ]; then
-      echo "The older launcher at $legacy_entry may hide /usr/share/applications/$app_id.desktop."
-      echo "Use /usr/bin/rolecall, or move the older launcher out of that applications folder to keep a backup."
-    fi
-    legacy_bin=$(command -v rolecall || true)
-    if [ -n "$legacy_bin" ] && [ "$legacy_bin" != /usr/bin/rolecall ]; then
-      echo "Your PATH resolves rolecall to $legacy_bin. Use /usr/bin/rolecall and update your AI client to that path."
-    fi
-    if [ "$legacy_bin" != "$HOME/.local/bin/rolecall" ] &&
-        { [ -x "$HOME/.local/bin/rolecall" ] || [ -L "$HOME/.local/bin/rolecall" ]; }; then
-      echo "The older command at $HOME/.local/bin/rolecall can take precedence on PATH. Use /usr/bin/rolecall in your terminal and AI client."
-    fi
-    return
-  fi
+  [ -f "$tmp/checksums.txt" ] || download "$base/checksums.txt" "$tmp/checksums.txt" || fail "could not download checksums.txt"
 
   verify_signature || true
+
+  expected=$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/checksums.txt")
+  [ -n "$expected" ] || fail "$archive is not listed in checksums.txt"
+  [ "$(sha256 "$tmp/$archive")" = "$expected" ] || fail "checksum mismatch for $archive"
 
   if [ "$os" = "darwin" ] && [ "$archive" = "rolecall_macos_universal.dmg" ]; then
     install_macos_app "$tmp/$archive" "$bin_dir"
