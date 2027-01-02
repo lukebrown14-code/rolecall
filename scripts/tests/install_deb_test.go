@@ -34,10 +34,11 @@ func TestInstallLinuxV1ChoosesSignedDeb(t *testing.T) {
 			e.publish(name, []byte("fake package"))
 			e.publish("checksums.txt.sigstore.json", []byte("{}"))
 			e.stub("cosign", "exit 0")
+			e.systemPackages(updateKinds[0], "1.0.0")
 			e.stub("apt-get", "exit 99")
 			e.stub("sudo", `test "$1:$2" = apt-get:install &&
 				test "${3##*/}" = `+name+` && test "$(cat "$3")" = "fake package" &&
-				touch "$HOME/apt-called"`)
+				touch "$HOME/apt-called" && unpack`)
 			out, err := e.run("ROLECALL_VERSION=v1.0.0")
 			if err != nil || !exists(filepath.Join(e.home, "apt-called")) ||
 				!strings.Contains(out, "administrator password") {
@@ -62,10 +63,10 @@ func TestInstallLinuxV1ChoosesSignedArchPackage(t *testing.T) {
 			e.publish(name, []byte("fake package"))
 			e.publish("checksums.txt.sigstore.json", []byte("{}"))
 			e.stub("cosign", "exit 0")
-			e.stub("pacman", "exit 99")
+			e.systemPackages(updateKinds[1], "1.0.0")
 			e.stub("sudo", `test "$1:$2:$3" = pacman:-U:--needed &&
 				test "${4##*/}" = `+name+` && test "$(cat "$4")" = "fake package" &&
-				touch "$HOME/pacman-called"`)
+				touch "$HOME/pacman-called" && unpack`)
 			out, err := e.run("ROLECALL_VERSION=v1.0.0")
 			if err != nil || !exists(filepath.Join(e.home, "pacman-called")) ||
 				!strings.Contains(out, "administrator password") {
@@ -91,9 +92,9 @@ func TestInstallUnversionedArchMirror(t *testing.T) {
 			e.publish(name, []byte("fake package"))
 			e.publish("checksums.txt.sigstore.json", []byte("{}"))
 			e.stub("cosign", "exit 0")
-			e.stub("pacman", "exit 99")
+			e.systemPackages(updateKinds[1], "1.0.0")
 			e.stub("sudo", `test "$1:$2:$3" = pacman:-U:--needed &&
-				test "${4##*/}" = `+name+` && touch "$HOME/pacman-called"`)
+				test "${4##*/}" = `+name+` && touch "$HOME/pacman-called" && unpack`)
 			out, err := e.run("ROLECALL_VERSION=")
 			if err != nil || !exists(filepath.Join(e.home, "pacman-called")) ||
 				exists(filepath.Join(e.home, ".local", "bin", "rolecall")) {
@@ -213,8 +214,9 @@ func TestInstallUnversionedLinuxMirror(t *testing.T) {
 				e.publish("checksums.txt.sigstore.json", []byte("{}"))
 			}
 			e.stub("cosign", "exit 0")
+			e.systemPackages(updateKinds[0], "1.0.0")
 			e.stub("apt-get", "exit 99")
-			e.stub("sudo", `test "${3##*/}" = rolecall_linux_amd64.deb && touch "$HOME/apt-called"`)
+			e.stub("sudo", `test "${3##*/}" = rolecall_linux_amd64.deb && touch "$HOME/apt-called" && unpack`)
 			out, err := e.run("ROLECALL_VERSION=")
 			if tc.deb && !tc.wantDeb {
 				if err == nil || !strings.Contains(out, "desktop window has no package") {
@@ -251,9 +253,10 @@ func TestInstallDebWarnsAboutLegacyEntriesAndPassesStdin(t *testing.T) {
 	e.publish("rolecall_linux_amd64.deb", []byte("fake package"))
 	e.publish("checksums.txt.sigstore.json", []byte("{}"))
 	e.stub("cosign", "exit 0")
+	e.systemPackages(updateKinds[0], "1.0.0")
 	e.stub("apt-get", "exit 99")
-	e.stub("sudo", `if [ -t 0 ]; then exit 0; fi
-		read -r answer && test "$answer" = "yes" && touch "$HOME/apt-read-stdin"`)
+	e.stub("sudo", `if [ -t 0 ]; then unpack; exit 0; fi
+		read -r answer && test "$answer" = "yes" && touch "$HOME/apt-read-stdin" && unpack`)
 	out, err := e.runWithInput("yes\n", "ROLECALL_VERSION=v1.0.0", "XDG_DATA_HOME=")
 	if err != nil {
 		t.Fatalf("install V1: %v\n%s", err, out)
@@ -296,9 +299,9 @@ func TestInstallArchWarnsAboutLegacyEntries(t *testing.T) {
 	e.publish(name, []byte("fake package"))
 	e.publish("checksums.txt.sigstore.json", []byte("{}"))
 	e.stub("cosign", "exit 0")
-	e.stub("pacman", "exit 99")
+	e.systemPackages(updateKinds[1], "1.0.0")
 	e.stub("sudo", `test "$1:$2:$3" = pacman:-U:--needed &&
-		test "${4##*/}" = `+name+` && touch "$HOME/pacman-called"`)
+		test "${4##*/}" = `+name+` && touch "$HOME/pacman-called" && unpack`)
 	out, err := e.run("ROLECALL_VERSION=v1.0.0", "XDG_DATA_HOME=")
 	if err != nil || !exists(filepath.Join(e.home, "pacman-called")) {
 		t.Fatalf("install Arch package: %v\n%s", err, out)
@@ -328,11 +331,12 @@ func TestInstallDebReadsAptPromptFromTerminal(t *testing.T) {
 	e.publish("rolecall_linux_amd64.deb", []byte("fake package"))
 	e.publish("checksums.txt.sigstore.json", []byte("{}"))
 	e.stub("cosign", "exit 0")
+	e.systemPackages(updateKinds[0], "1.0.0")
 	e.stub("apt-get", "exit 99")
-	e.stub("sudo", `test -t 0 && touch "$HOME/apt-has-terminal"`)
+	e.stub("sudo", `test -t 0 && touch "$HOME/apt-has-terminal" && unpack`)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "script", "-qec", "cat ../install.sh | sh", "/dev/null")
+	cmd := exec.CommandContext(ctx, "script", "-qec", "cat '"+e.script+"' | sh", "/dev/null")
 	out, err := e.runCommand(cmd, "", "ROLECALL_VERSION=v1.0.0")
 	if err != nil || !exists(filepath.Join(e.home, "apt-has-terminal")) {
 		t.Fatalf("apt must receive the controlling terminal through a piped install: %v\n%s", err, out)

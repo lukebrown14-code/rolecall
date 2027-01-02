@@ -24,10 +24,11 @@ asks for your administrator password, it checks that:
 - Rolecall and every AI client of yours that uses it are closed
 - the download matches the release's checksum, and this project's release workflow signed that version
 
-With your password, it checks once more that the installed package has not changed, and that nobody
-else on this computer has Rolecall or an AI client open. It then starts apt or pacman. Do not start
-another install of Rolecall, or open it, in the moment between: nothing can check then. Afterwards
-the command reports success only if every file is right and Rolecall runs and gives the new version.
+With your password, it copies the download to a private folder and checks it again. It also checks
+that the installed package has not changed, and that nobody else on this computer has Rolecall or an
+AI client open. It then starts apt or pacman. Do not start another install of Rolecall, or open it, in
+the moment between: nothing can check then. Afterwards the command reports success only if every file
+is right and Rolecall runs and gives the new version.
 
 If a check fails, or you cancel, the old version stays. The command says why, and what is installed
 now. Two causes need a step from you:
@@ -38,24 +39,47 @@ now. Two causes need a step from you:
 
 If the install stops partway, for example in a power cut or on a full disk, Rolecall may not open.
 Your Workspace is not part of the package, so it is safe. Free some disk space if it is full, then
-**run the same command again**. It sees what is damaged and installs the package again. First do what
-the package manager asks for, if anything:
+**run the same command again**. It installs a damaged copy again. Two cases need a step first:
 
 - **Ubuntu and Debian:** apt may ask for `sudo dpkg --configure -a`.
 - **Arch Linux:** after a power cut, pacman may say that it cannot lock its database. Check that no other
-  package manager is running, then remove the lock: `sudo rm /var/lib/pacman/db.lck`. pacman may
-  also ask to remove the record of the unfinished install. Answer yes, and yes to the install after it.
-
-On Arch Linux, if that record was removed and the install after it stopped too, the command says that no
-package is installed. Download the package and [check it](../setup/install.md#verify-a-download).
-Then install it over the files that were left, which no package owns:
-
-```sh
-sudo pacman -U --overwrite '*rolecall*' ./rolecall_linux_amd64.pkg.tar.zst
-```
+  package manager is running, then remove the lock: `sudo rm /var/lib/pacman/db.lck`.
 
 If Rolecall cannot tell how it was installed, **Update** gives a command that opens the release page
 instead.
+
+### Repair an unfinished record on Arch Linux
+
+A power cut can also leave pacman with an unfinished record of Rolecall, which it cannot update. The
+command then stops and says so. First see what is there:
+
+```sh
+pacman -Dk
+pacman -Qo /usr/bin/rolecall /usr/lib/rolecall /usr/share/licenses/rolecall \
+  /usr/share/applications/dev.rolecall.Rolecall.desktop \
+  /usr/share/icons/hicolor/scalable/apps/dev.rolecall.Rolecall.svg
+```
+
+The first command names the unfinished record, such as `'rolecall-1.2.0-1'`. The second says who owns
+each file that the install left. Go on only if:
+
+- the record is `rolecall-` and the version, and not another package, such as `rolecall-git`
+- each path has no owner or does not exist. If a package owns one, stop: that file is not a leftover.
+
+Then remove that one record, and move the files aside. pacman asks before it removes the record. An
+error for a path that does not exist is fine.
+
+```sh
+sudo pacman -R rolecall
+sudo mkdir /root/rolecall-unfinished
+sudo mv /usr/bin/rolecall /root/rolecall-unfinished/command
+sudo mv /usr/lib/rolecall /root/rolecall-unfinished/program
+sudo mv /usr/share/licenses/rolecall /root/rolecall-unfinished/licenses
+sudo mv /usr/share/applications/dev.rolecall.Rolecall.desktop /root/rolecall-unfinished/
+sudo mv /usr/share/icons/hicolor/scalable/apps/dev.rolecall.Rolecall.svg /root/rolecall-unfinished/
+```
+
+[Install Rolecall](../setup/install.md) again. Once it opens, you can delete `/root/rolecall-unfinished`.
 
 ## Automatic backups and version rules
 

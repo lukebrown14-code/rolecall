@@ -56,6 +56,10 @@ COSIGN = """#!/bin/sh
 """
 
 
+def main_file(system):
+    return system.program.parent / "resources/app/main.js"
+
+
 def run(*command, **options):
     return subprocess.run(command, check=True, text=True, stdout=subprocess.PIPE, **options).stdout
 
@@ -70,7 +74,9 @@ class Deb:
         run("apt-get", "install", "-y", "--allow-downgrades", package)
 
     def exists(self):
-        return subprocess.run(["dpkg-query", "-W", "rolecall"], capture_output=True).returncode == 0
+        # dpkg can list a package that it once knew and no longer has.
+        query = subprocess.run(["dpkg-query", "-W", "-f=${db:Status-Status}", "rolecall"], capture_output=True, text=True)
+        return query.stdout not in ("", "not-installed")
 
     def state(self):
         return run("dpkg-query", "-W", "-f=${Status} ${Version}", "rolecall") + run("dpkg", "--audit")
@@ -87,6 +93,30 @@ class Deb:
 
     def fill_the_disk(self, _):
         """dpkg undoes an install that does not fit."""
+
+    def damages(self):
+        """Ways to break the installed copy that the package manager alone does not always notice."""
+        yield "a changed file", lambda: main_file(self).write_text("fictional damage")
+        yield "a desktop program that cannot start", lambda: (self.program.parent / "rolecall-desktop").chmod(0o644)
+
+        def forget():
+            Path("/var/lib/dpkg/info/rolecall.md5sums").unlink()
+            main_file(self).write_text("fictional damage")
+        yield "a changed file and no list to check it with", forget
+
+    def newer_revision(self, package, scratch):
+        def change(root):
+            control = root / "DEBIAN/control"
+            control.write_text(re.sub(r"(?m)^(Version: .*)$", r"\1-1", control.read_text()))
+        return self.changed(package, scratch, change)
+
+    def changed(self, package, scratch, change):
+        root, changed = scratch / "variant", scratch / "variant.deb"
+        run("dpkg-deb", "-R", package, root)
+        change(root)
+        run("dpkg-deb", "-Znone", "-b", root, changed)
+        shutil.rmtree(root)
+        return changed
 
     @contextlib.contextmanager
     def locked(self):
@@ -107,12 +137,7 @@ class Deb:
             script.chmod(0o755)
 
         for name, change in (("needs a newer system", missing), ("fails while installing", stops)):
-            root, changed = scratch / "variant", scratch / "variant.deb"
-            run("dpkg-deb", "-R", package, root)
-            change(root)
-            run("dpkg-deb", "-Znone", "-b", root, changed)
-            shutil.rmtree(root)
-            yield name, changed, []
+            yield name, self.changed(package, scratch, change), []
 
 
 class Arch:
@@ -159,6 +184,28 @@ class Arch:
         install.wait()
         Path("/var/lib/pacman/db.lck").unlink()
 
+    def damages(self):
+        """Ways to break the installed copy that the package manager alone does not always notice."""
+        yield "a changed file", lambda: main_file(self).write_text("fictional damage")
+
+        def forget():
+            Path("/var/lib/pacman/local", self.state().replace(" ", "-"), "mtree").unlink()
+            main_file(self).write_text("fictional damage")
+        yield "a changed file and no list to check it with", forget
+
+    def newer_revision(self, package, scratch):
+        return self.changed(package, scratch, lambda info: re.sub(r"(?m)^(pkgver = .*)-1$", r"\1-2", info))
+
+    def changed(self, package, scratch, change):
+        root, changed = scratch / "variant", scratch / "variant.pkg.tar"
+        root.mkdir()
+        run("bsdtar", "-xpf", package, "-C", root)
+        info = root / ".PKGINFO"
+        info.write_text(change(info.read_text()))
+        run("bsdtar", "-cf", changed, "-C", root, *sorted(os.listdir(root)))
+        shutil.rmtree(root)
+        return changed
+
     @contextlib.contextmanager
     def locked(self):
         lock = Path("/var/lib/pacman/db.lck")
@@ -169,13 +216,7 @@ class Arch:
             lock.unlink()
 
     def variants(self, package, scratch):
-        root, changed = scratch / "variant", scratch / "variant.pkg.tar"
-        root.mkdir()
-        run("bsdtar", "-xpf", package, "-C", root)
-        with open(root / ".PKGINFO", "a") as info:
-            info.write("depend = rolecall-test-missing\n")
-        run("bsdtar", "-cf", changed, "-C", root, *sorted(os.listdir(root)))
-        shutil.rmtree(root)
+        changed = self.changed(package, scratch, lambda info: info + "depend = rolecall-test-missing\n")
         yield "needs a newer system", changed, [(SKIP, b"y\n")]
 
 
@@ -184,7 +225,8 @@ class GitHub:
 
     def __init__(self, scratch):
         # meanwhile is what happens on this machine while the signature downloads.
-        self.online, self.files, self.cut, self.meanwhile = True, {}, None, None
+        # cut is a file that arrives without its last bytes: as many as missing, or else half of it.
+        self.online, self.files, self.cut, self.missing, self.meanwhile = True, {}, None, 0, None
         key, self.certificate = scratch / "key.pem", scratch / "certificate.pem"
         hosts = ("api.github.com", "github.com", "raw.githubusercontent.com")
         run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=Rolecall test",
@@ -227,7 +269,7 @@ class GitHub:
                 self.send_header("Connection", "close")
                 self.end_headers()
                 if github.cut and address.endswith(github.cut):
-                    body = body[:len(body) // 2]
+                    body = body[:-github.missing or len(body) // 2]
                 self.wfile.write(body)
 
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
@@ -310,7 +352,8 @@ class Owner:
         return records
 
     def paste(self, command, answers=(), env=()):
-        """Run command in a terminal. Each answer is a prompt to wait for and what to type."""
+        """Run command in a terminal. Each answer is a prompt to wait for, and what to
+        type or a function that returns it."""
         answers, output, seen, unexpected = list(answers), b"", 0, False
         pid, terminal = pty.fork()
         if pid == 0:
@@ -331,7 +374,8 @@ class Owner:
             if answers and answers[0][0].search(output[seen:]):
                 seen = len(output)
                 time.sleep(0.3)  # sudo discards what was typed before it turned echo off
-                os.write(terminal, answers.pop(0)[1])
+                answer = answers.pop(0)[1]
+                os.write(terminal, answer() if callable(answer) else answer)
             elif not answers and (PROMPT.search(output[seen:]) or PROCEED.search(output[seen:])):
                 os.write(terminal, CTRL_C)
                 unexpected = True
@@ -397,6 +441,23 @@ def records(workspace):
         with contextlib.closing(sqlite3.connect(Path(copied) / "rolecall.sqlite")) as database:
             tables = [name for name, in database.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
             return {name: sorted(map(repr, database.execute(f'SELECT * FROM "{name}"'))) for name in tables}
+
+
+def follow_the_guide(record, cleanup):
+    """Run the commands that the upgrade guide gives for an unfinished pacman record."""
+    guide = (SOURCE / "docs/handbook/operations/upgrade-and-rollback.md").read_text()
+    section = guide.partition("### Repair an unfinished record on Arch Linux\n")[2].partition("\n## ")[0]
+    look, repair = re.findall(r"```sh\n(.*?)```", section, re.DOTALL)
+    seen = subprocess.run(["sh", "-c", look], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+    assert f"'rolecall-{record}'" in seen and "No package owns /usr/lib/rolecall" in seen, seen
+    assert "is owned by" not in seen, seen
+    aside = Path("/root/rolecall-unfinished")
+    assert not aside.exists()
+    cleanup.callback(shutil.rmtree, aside, ignore_errors=True)
+    print(seen, flush=True)
+    subprocess.run(["sh", "-c", repair], text=True, input="y\n")  # fails for a file that was not installed yet
+    assert (aside / "program").exists() and not Arch().exists() and not Arch.program.parent.exists()
+    print("ok: the guide's commands clear it away", flush=True)
 
 
 def same(before, after, what):
@@ -510,13 +571,16 @@ def check(system, old, new, scratch, cleanup):
         system.install(old)
         same(program, tree(system.program.parent), "the installed program")
 
-    still = f"This command changed nothing. Rolecall {system.recorded(old_version)} is installed."
+    now = f"Rolecall {system.recorded(old_version)} is installed."
+    still, stays = f"This command changed nothing. {now}", "cancelled or did not finish"
     github.online = False
     refused("no internet", "curl: (", script_arrived=False)
     github.online = False
     refused("no internet, with wget", "failed", command=with_wget, env=owner.without_curl, script_arrived=False)
-    github.cut = "/install.sh"
-    refused("script stops downloading partway", "curl: (", script_arrived=False)
+    for missing in (0, 6, 1):
+        github.cut, github.missing = "/install.sh", missing
+        refused(f"script arrives without {missing or 'half of its'} bytes", "curl: (", script_arrived=False)
+    github.missing = 0
     github.cut = f"/{file}"
     refused("package stops downloading partway", "could not download", still)
     github.files[base + "checksums.txt"] = f"{'0' * 64}  {file}\n".encode()
@@ -525,15 +589,23 @@ def check(system, old, new, scratch, cleanup):
     refused("signature of another release", "did not verify", still)
     github.release(tag, file, old)
     refused("older package under the new version", f"the download is not Rolecall {new_version}", still)
-    refused("wrong password", "cancelled or could not be installed", still, answers=[wrong] * 3)
+    refused("wrong password", stays, f"Now: {now}", answers=[wrong] * 3)
     refused("cancelled at the password", answers=[(PROMPT, CTRL_C)])
     if system.name == "arch":
-        refused("cancelled at pacman's question", "cancelled or could not be installed", still, answers=[right, (PROCEED, b"n\n")])
+        refused("cancelled at pacman's question", stays, f"Now: {now}", answers=[right, (PROCEED, b"n\n")])
     with system.locked():
-        refused("another program is installing software", "wait for it to finish", still, answers=[right])
+        refused("another program is installing software", "wait for\nit to finish", f"Now: {now}", answers=[right])
     for name, package, more in system.variants(new, scratch):
         github.release(tag, file, package)
-        refused(name, "cancelled or could not be installed", still, answers=[right, *more])
+        refused(name, stays, f"Now: {now}", answers=[right, *more])
+
+    def swap_the_download():
+        for download in Path("/tmp").glob(f"*/{file}"):
+            if download.owner() == OWNER:
+                download.write_bytes(old.read_bytes())
+        return right[1]
+    refused("download changes after the check", "the download changed after it was checked", still,
+            answers=[(PROMPT, swap_the_download)])
     with ai_client(owner.start, "/usr/bin/rolecall", "mcp") as client:
         refused("an AI client is open", f"still open (process {client.pid})", still)
     other = scratch / "other-home"
@@ -557,22 +629,54 @@ def check(system, old, new, scratch, cleanup):
         system.fill_the_disk(cleanup)
         if system.name == "arch":
             status, output = owner.paste(command, install)
-            assert status != 0 and "the update did not finish" in output and "Updated Rolecall" not in output, output
+            assert status != 0 and stays in output and "Updated Rolecall" not in output, output
             print("ok: the disk fills up, and the update says that it did not finish", flush=True)
         else:
-            refused("the disk fills up", "disk has free", still, answers=install)
+            refused("the disk fills up", stays, f"Now: {now}", answers=install)
         make_room()
         updated("the same command works after making room", answers=install)
     put_old_back()
 
     updated(f"updated {old_version} to {new_version}", answers=install)
+    for name, damage in system.damages():
+        damage()
+        updated(f"the same command repairs {name}", "installs it again", answers=install)
+
+    # The same version can be packaged twice. The command must not go back to the first one.
+    newer = system.newer_revision(new, scratch)
+    system.install(newer)
+    main_file(system).write_text("fictional damage")
+    status, output = owner.paste(command)
+    assert status != 0 and "is newer than" in output and "but some of its files are missing or changed" in output, output
+    system.install(new)
+    print("ok: a newer revision of the package stays", flush=True)
+
     if system.name == "arch":
         system.stop_partway(new)
-        remove = re.compile(rb"remove these packages\? \[Y/n\] (\x1b\[\?25h)?$")
-        updated("the same command finishes an install that lost power", "installs it again",
-                answers=[right, (remove, b"y\n"), (PROCEED, b"y\n")])
-    (system.program.parent / "resources/app/main.js").write_text("fictional damage")
-    updated("the same command repairs a damaged copy", "installs it again", answers=install)
+        before = tree(system.program.parent)
+        status, output = owner.paste(command)
+        assert status != 0 and f"record of Rolecall {system.recorded(new_version)} is unfinished" in output, output
+        assert "This command changed nothing." in output, output
+        same(before, tree(system.program.parent), "the program folder")
+        print("ok: an install that lost power is named, and left alone", flush=True)
+        follow_the_guide(system.recorded(new_version), cleanup)
+    else:
+        system.remove()
+
+    # Install from nothing. The package manager can also end without installing.
+    first = command.replace(f" ROLECALL_UPDATE={system.name}", "")
+    for name, package, more in system.variants(new, scratch):
+        github.release(tag, file, package)
+        status, output = owner.paste(first, [right, *more])
+        assert status != 0 and stays in output and "No Rolecall system package is installed." in output, output
+        assert "Installed Rolecall" not in output and not system.program.exists(), output
+        system.remove()  # dpkg can keep settings
+    github.release(tag, file, new)
+    print("ok: a first install that installs nothing says so", flush=True)
+    status, output = owner.paste(first, install)
+    assert status == 0 and "Installed Rolecall." in output and system.state() == system.working(new_version), output
+    same(home, tree(owner.home), "the home folder")
+    print("ok: a first install works", flush=True)
 
     # Nothing to do, and no way back to an older version.
     for again, env, want in (

@@ -39,10 +39,11 @@ set -eu
 
 repo="lukebrown14-code/rolecall"
 app_id="dev.rolecall.Rolecall"
+upgrade_guide="https://github.com/$repo/blob/main/docs/handbook/operations/upgrade-and-rollback.md"
 
 fail() {
   echo "rolecall install: $*" >&2
-  [ -z "${updating:-}" ] || say_installed >&2
+  [ -z "${outcome:-}" ] || say_installed >&2
   exit 1
 }
 
@@ -368,10 +369,6 @@ run_with_sudo() {
   fi
 }
 
-install_with_sudo() {
-  run_with_sudo "$@" || fail "could not install the Rolecall system package"
-}
-
 warn_legacy_linux_install() {
   legacy_entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/$app_id.desktop"
   if [ -f "$legacy_entry" ]; then
@@ -394,8 +391,10 @@ after_linux_package() {
 }
 
 install_linux_deb() {
+  kind=deb
   verify_linux_package
   command -v apt-get >/dev/null 2>&1 || fail "apt-get is required to install this package"
+  read_download
   echo "Installing the Rolecall system package. sudo may ask for your administrator password."
   install_with_sudo apt-get install "$tmp/$archive"
   echo "Installed Rolecall. Run /usr/bin/rolecall to open it."
@@ -403,12 +402,43 @@ install_linux_deb() {
 }
 
 install_linux_arch() {
+  kind=arch
   verify_linux_package
   command -v pacman >/dev/null 2>&1 || fail "pacman is required to install this package"
+  read_download
   echo "Installing the Rolecall system package. sudo may ask for your administrator password."
   install_with_sudo pacman -U --needed "$tmp/$archive"
   echo "Installed Rolecall. Run /usr/bin/rolecall to open it."
   after_linux_package
+}
+
+# Set target, the full version of the verified package.
+read_download() {
+  case "$kind" in
+    deb) target=$(dpkg-deb --show --showformat='${Package} ${Version}' "$tmp/$archive") || target= ;;
+    arch) target=$(pacman -Qp "$tmp/$archive") || target= ;;
+  esac
+  case "$target" in
+    "rolecall "?*) target="${target#rolecall }" ;;
+    *) fail "the download is not a Rolecall package" ;;
+  esac
+}
+
+# Run the package manager through sudo. Return only if that version is now installed and works:
+# pacman also succeeds when it is told to skip the package.
+install_with_sudo() {
+  status=0
+  run_with_sudo "$@" || status=$?
+  [ "$status" != 93 ] || fail "nothing was installed" # update_step_script said why
+  outcome="Now:"
+  read_installed
+  if [ "$status" != 0 ] || [ "$health" != good ] || [ "$have" != "$target" ]; then
+    fail "the install was cancelled or did not finish. Your Workspace was not touched.
+If apt or pacman asked for something, do that. If another program is installing software, wait for
+it to finish. Check that the disk has free space. If a system package is missing or too old, update
+your whole system. Then run this command again. If that fails, see
+$upgrade_guide"
+  fi
 }
 
 # What an update must ask both as the Owner, before it downloads, and as root, just before it
@@ -417,6 +447,11 @@ update_step_script() {
   cat <<'STEP'
 set -u
 action=$1 kind=$2
+
+stop() {
+  echo "rolecall install: $*" >&2
+  exit 93
+}
 
 # The package manager's own record, as "STATE VERSION", or nothing.
 record() {
@@ -436,29 +471,22 @@ case "$action" in
   record) record ;;
   running) running ;;
   install)
-    expected=$3 package=$4
-    if [ "$(record)" != "$expected" ]; then
-      echo "rolecall install: the installed Rolecall changed while this command was running. Run it again." >&2
-      exit 93
-    fi
+    expected=$3 package=$4 sum=$5
+    # Only root can change this copy, so what is checked here is what gets installed.
+    unset TMPDIR
+    copy=$(mktemp -d) || exit 1
+    trap 'rm -rf "$copy"' EXIT
+    trap 'exit 1' HUP INT TERM
+    cp "$package" "$copy/" || exit 1
+    package="$copy/${package##*/}"
+    [ "$(sha256sum "$package" | cut -d' ' -f1)" = "$sum" ] || stop "the download changed after it was checked"
+    [ "$(record)" = "$expected" ] || stop "the installed Rolecall changed while this command was running. Run it again"
     open=$(running)
-    if [ -n "$open" ]; then
-      echo "rolecall install: Rolecall or an AI client that uses it is still open, maybe for another person (process ${open% })." >&2
-      echo "Close it, then run this command again." >&2
-      exit 93
-    fi
+    [ -z "$open" ] || stop "Rolecall or an AI client that uses it is still open, maybe for another person (process ${open% }).
+Close it, then run this command again."
     case "$kind" in
       deb) apt-get install --reinstall "$package" ;; # without it, apt skips a damaged copy of this version
-      arch)
-        if LC_ALL=C pacman -Dk 2>&1 | grep -q "'rolecall-"; then
-          # Losing power partway leaves a record that pacman can remove but not replace. Then no
-          # package owns the files that it had already written, so let this one take them over.
-          echo "An earlier install stopped partway. pacman will remove its record, then install again."
-          pacman -R rolecall && pacman -U --overwrite '*rolecall*' "$package"
-        else
-          pacman -U "$package"
-        fi
-        ;;
+      arch) pacman -U "$package" ;;
     esac
     ;;
 esac
@@ -472,113 +500,71 @@ update_step() {
 # Read what is installed now. recorded is the package manager's record, have its version, and
 # health is "good", "damaged" or "none".
 read_installed() {
-  recorded=$(update_step record "$update") || recorded=
+  recorded=$(update_step record "$kind") || recorded=
   have="${recorded#* }"
   case "$recorded" in
     "" | not-installed* | config-files*) health=none ;;
-    installed*) if program_is_whole; then health=good; else health=damaged; fi ;;
+    installed*) if package_is_whole; then health=good; else health=damaged; fi ;;
     *) health=damaged ;;
   esac
 }
 
 # The record alone proves nothing: pacman writes it even when the disk fills up partway. Every file
 # of the program must match the package, and the program must run and give the package's version.
-program_is_whole() {
-  case "$update" in
+# A check that cannot answer counts as a failure.
+package_is_whole() {
+  case "$kind" in
     deb)
-      differs=$(LC_ALL=C dpkg --verify rolecall 2>&1 | grep -e '^dpkg' -e ' /opt/rolecall/' -e "$app_id") || true
+      program=/opt/rolecall
+      dpkg-query --control-show rolecall md5sums 2>/dev/null | grep -q '/resources/app/main\.js$' || return 1
+      report=$(LC_ALL=C dpkg --verify rolecall 2>&1) || [ -n "$report" ] || return 1
       ;;
     arch)
-      differs=$(LC_ALL=C pacman -Qkk rolecall 2>&1 | grep -e '^error:' -e ' /usr/lib/rolecall/' -e "$app_id") || true
+      program=/usr/lib/rolecall
+      report=$(LC_ALL=C pacman -Qkk rolecall 2>&1) || true
+      case "$report" in *" total files, "*) ;; *) return 1 ;; esac
       ;;
   esac
-  [ -z "$differs" ] || return 1
+  ! printf '%s\n' "$report" | grep -q -e '^dpkg' -e '^error:' -e " $program/" -e "$app_id" || return 1
+  [ -x "$program/rolecall-desktop" ] || return 1 # dpkg does not look at permissions
   says=$(/usr/bin/rolecall --version 2>/dev/null) || return 1
   # A preview is 1.0.0-preview.1 to the program, 1.0.0~preview.1 to dpkg and 1.0.0preview.1 to pacman.
-  packaged="$have"
-  [ "$update" = deb ] || packaged="${have%-*}"
-  [ "$(printf '%s' "$says" | tr -d '~-')" = "rolecall v$(printf '%s' "$packaged" | tr -d '~-')" ]
+  [ "$(printf '%s' "$says" | tr -d '~-')" = "rolecall v$(printf '%s' "${have%-*}" | tr -d '~-')" ]
 }
 
-# The last line of an update that installed nothing. It reads the system again, as another program
-# may have changed it.
+# The last line of a failure: what is installed now, whoever put it there.
 say_installed() {
   read_installed
   case "$health" in
-    good) echo "This command changed nothing. Rolecall $have is installed." ;;
-    damaged) echo "This command changed nothing. Rolecall $have is installed, but some of its files are missing or changed." ;;
-    none) echo "This command changed nothing. No Rolecall system package is installed." ;;
+    good) echo "$outcome Rolecall $have is installed." ;;
+    damaged) echo "$outcome Rolecall $have is installed, but some of its files are missing or changed, so it may not open." ;;
+    none) echo "$outcome No Rolecall system package is installed." ;;
   esac
 }
 
-# Print whether package version $1 is older or newer than $2, or the same. Fail if neither
-# package manager's answer makes sense.
-compare_versions() {
-  case "$update" in
-    deb)
-      for order in lt:older eq:same gt:newer; do
-        answer=0
-        dpkg --compare-versions "$1" "${order%:*}" "$2" || answer=$?
-        case "$answer" in
-          0) echo "${order#*:}"; return ;;
-          1) ;;
-          *) return 1 ;;
-        esac
-      done
-      return 1
-      ;;
-    arch)
-      answer=$(vercmp "$1" "$2") || return 1
-      case "$answer" in
-        -1) echo older ;;
-        0) echo same ;;
-        1) echo newer ;;
-        *) return 1 ;;
-      esac
-      ;;
+# Stop unless the installed version is at most $1. An error is not an answer.
+refuse_older() {
+  answer=0
+  case "$kind" in
+    deb) dpkg --compare-versions "$have" le "$1" || answer=$? ;;
+    arch) answer=$(vercmp "$have" "$1") || answer=error ;;
+  esac
+  case "$answer" in
+    0 | -1) ;;
+    1) fail "the installed Rolecall is newer than $1" ;;
+    *) fail "could not compare Rolecall $have with $1" ;;
   esac
 }
 
-# The signed package must also say that it is the version asked for. Sets target, its full version.
-check_package_version() {
-  case "$update" in
-    deb) found=$(dpkg-deb --show --showformat='${Package} ${Version}' "$tmp/$archive") || found= ;;
-    arch) found=$(pacman -Qp "$tmp/$archive") || found= ;;
-  esac
-  target="${found#rolecall }"
-  found_version="$target"
-  [ "$update" = deb ] || found_version="${target%-*}"
-  [ "$found" = "rolecall $target" ] && [ "$found_version" = "$wanted" ] || fail "the download is not Rolecall ${version#v}"
-}
-
-# sudo or the package manager ($1) failed, or did not do what it said. Work out what is true now.
-update_failed() {
-  read_installed
-  if [ "$health" = good ] && [ "$recorded" = "installed $target" ]; then
-    fail "Rolecall ${version#v} is installed, but $1 reported a problem. Read its messages above."
-  elif [ "$health" = good ] && [ "$recorded" = "$recorded_before" ]; then
-    updating=1
-    fail "the update was cancelled or could not be installed.
-If another program is installing software, wait for it to finish. Check that the disk has free
-space. If a system package is missing or too old, update your whole system. Then run this command again."
-  elif [ "$health" = good ]; then
-    fail "Rolecall $have is installed now, not ${version#v}. Another program may have changed it."
-  fi
-  fail "the update did not finish, so Rolecall may not open yet. Your Workspace was not touched.
-Check that the disk has free space. If $1 asked for something, do that. Then run this command
-again to finish. If that fails, see
-https://github.com/$repo/blob/$version/docs/handbook/operations/upgrade-and-rollback.md"
-}
-
-# Update an installed system package. It never installs Rolecall a second time, changes the kind
-# of install or goes back to an older version, and all its checks come before the install.
+# Update an installed system package, or install the same version again if it is damaged. It never
+# changes the kind of install or goes back to an older version, and stops at anything else.
 update_linux_package() {
   case "$version" in
     v[0-9]*.[0-9]*.[0-9]*) ;;
     *) fail "ROLECALL_UPDATE needs the version in ROLECALL_VERSION, such as v1.2.0" ;;
   esac
   # The package scripts spell a preview so that it is older than its finished version.
-  case "$update" in
+  case "$kind" in
     deb)
       archive="rolecall_linux_${arch}.deb"
       wanted=$(printf '%s' "${version#v}" | sed 's/-/~/')
@@ -591,19 +577,21 @@ update_linux_package() {
 
   read_installed
   [ "$health" != none ] || fail "no Rolecall system package is installed here, so there is nothing to update"
-  updating=1 # from here, fail also says what is installed
-  order=$(compare_versions "$have" "$wanted") || fail "could not compare Rolecall $have with ${version#v}"
-  case "$order:$health" in
-    newer:*) fail "the installed Rolecall is newer than ${version#v}" ;;
-    same:good)
+  outcome="This command changed nothing."
+  if [ "$kind" = arch ] && LC_ALL=C pacman -Dk 2>&1 | grep -qF "'rolecall-$have'"; then
+    fail "pacman's record of Rolecall $have is unfinished, so an install was cut off. To repair it, see
+$upgrade_guide"
+  fi
+  refuse_older "$wanted"
+  if [ "${have%-*}" = "$wanted" ]; then
+    if [ "$health" = good ]; then
       echo "Rolecall ${version#v} is already installed. Nothing was changed."
       return
-      ;;
-    same:*) echo "Some files of Rolecall $have are missing or changed, so this command installs it again." ;;
-  esac
+    fi
+    echo "Some files of Rolecall $have are missing or changed, so this command installs it again."
+  fi
   recorded_before="$recorded"
-  have_before="$have"
-  open=$(update_step running "$update")
+  open=$(update_step running "$kind")
   [ -z "$open" ] || fail "Rolecall or an AI client that uses it is still open (process ${open% }).
 Close it, then run this command again."
   command -v sudo >/dev/null 2>&1 || fail "sudo is required to update a system package"
@@ -612,22 +600,12 @@ Close it, then run this command again."
   awk -v f="$archive" '$2 == f { found=1 } END { exit !found }' "$tmp/checksums.txt" ||
     fail "Rolecall ${version#v} has no package for this computer"
   verify_linux_package
-  check_package_version
+  read_download
+  [ "${target%-*}" = "$wanted" ] || fail "the download is not Rolecall ${version#v}"
+  refuse_older "$target"
 
-  echo "Updating Rolecall from $have_before to ${version#v}. sudo may ask for your administrator password."
-  updating=
-  manager=apt-get
-  [ "$update" = deb ] || manager=pacman
-  status=0
-  run_with_sudo sh -c "$(update_step_script)" rolecall-update install "$update" "$recorded_before" "$tmp/$archive" || status=$?
-  if [ "$status" = 93 ]; then # it said why
-    say_installed >&2
-    exit 1
-  fi
-  [ "$status" = 0 ] || update_failed "$manager"
-  # pacman also succeeds when the Owner answers that it may skip the package.
-  read_installed
-  [ "$health" = good ] && [ "$recorded" = "installed $target" ] || update_failed "$manager"
+  echo "Updating Rolecall from $have to ${version#v}. sudo may ask for your administrator password."
+  install_with_sudo sh -c "$(update_step_script)" rolecall-update install "$kind" "$recorded_before" "$tmp/$archive" "$expected"
   echo "Updated Rolecall to ${version#v}. Open it, then your AI client."
   after_linux_package
 }
@@ -661,11 +639,11 @@ main() {
       ;;
   esac
 
-  update="${ROLECALL_UPDATE:-}"
-  case "$update" in
+  kind="${ROLECALL_UPDATE:-}"
+  case "$kind" in
     "") ;;
     deb | arch) [ "$os" = linux ] && [ -n "$arch" ] || fail "no Rolecall system package runs on $(uname -s) $(uname -m)" ;;
-    *) fail "unsupported ROLECALL_UPDATE '$update' (expected empty, deb or arch)" ;;
+    *) fail "unsupported ROLECALL_UPDATE '$kind' (expected empty, deb or arch)" ;;
   esac
 
   tmp=$(mktemp -d)
@@ -691,7 +669,7 @@ main() {
     base="https://github.com/$repo/releases/download/$version"
   fi
 
-  if [ -n "$update" ]; then
+  if [ -n "$kind" ]; then
     update_linux_package
     return
   fi
@@ -805,4 +783,6 @@ main() {
   finish_install "$bin_abs" "$bin_dir"
 }
 
-main "$@"
+# In curl | sh, a download that stops early still runs what arrived. Without its last byte, which is
+# this brace, nothing here runs. So no line may follow it, not even an empty one.
+{ main "$@"; }

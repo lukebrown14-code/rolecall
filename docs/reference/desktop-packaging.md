@@ -148,16 +148,21 @@ same machine answers for GitHub, so nothing is published. apt, pacman, sudo, cur
 Each failure must show an error, and leave the package, the program's files and the whole home folder
 as they were:
 
-- no internet, or the script or package cut off partway
+- no internet, or the package or the script cut off partway, even by one byte
 - a wrong checksum, another release's signature, or an older package under the new version
 - a wrong password, or a cancelled install
 - apt or pacman in use, a missing dependency, or a package that fails while installing
 - an AI client still open, for this account or another one
-- another program installing Rolecall after the command's first check
+- another program changing the download, or installing Rolecall, after the command's first check
 
 The disk also fills up during an install. dpkg puts the old version back. pacman does not, so the
-command must say that the update did not finish. The same command must then repair it, as well as an
-Arch install that lost power and a copy with a changed file.
+command must say that the update did not finish. The same command must then repair it, as well as a
+copy with a changed file, with or without the list to check it with. It must not replace a newer
+revision of the package.
+
+On Arch, the test cuts an install off. The command must stop at the unfinished record, and the commands
+in the [upgrade guide](../handbook/operations/upgrade-and-rollback.md#repair-an-unfinished-record-on-arch-linux)
+must clear it away. Last, a first install must work, and must not claim success when nothing was installed.
 
 The update must then work, keep every file, and let the new version read every record. Running the
 command again, or for an older version, must change nothing.

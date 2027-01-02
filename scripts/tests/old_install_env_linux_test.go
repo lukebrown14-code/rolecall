@@ -133,6 +133,14 @@ func newOldMachine(t *testing.T) *oldMachine {
 	}
 	m.stub("cosign", "exit 0")
 	m.stub("apt-get", "exit 99") // only sudo may run it
+	// The script asks these what apt did. They know no more than whether it unpacked the package.
+	m.stub("dpkg-query", `[ -f "`+m.unpacked+`" ] || exit 1
+case "$1" in
+  --control-show) echo "0  opt/rolecall/resources/app/main.js" ;;
+  *) echo "installed `+strings.TrimPrefix(newVersion, "v")+`" ;;
+esac`)
+	m.stub("dpkg-deb", "echo rolecall "+strings.TrimPrefix(newVersion, "v"))
+	m.stub("dpkg", "exit 0")
 	m.stub("sudo", m.sudoScript(m.unpack()))
 	// These refresh shared caches. The real ones would add files that differ between computers.
 	m.stub("update-desktop-database", "exit 0")
