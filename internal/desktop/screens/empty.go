@@ -74,7 +74,7 @@ func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *tracke
 			for _, c := range spec.views {
 				if c.view == m.View {
 					there := state
-					there.view, there.sort, there.app, there.auto = c.value, "", "", false
+					there.view, there.sort = c.value, ""
 					e.Actions = append(e.Actions, link{Label: strconv.Itoa(m.Count) + " in " + c.label, Href: a.address(spec.screen, there)})
 				}
 			}

@@ -11,11 +11,10 @@ import (
 )
 
 const (
-	paramLayout  = "layout"
-	paramColumn  = "column"
-	paramCompare = "compare"
-	layoutBoard  = "board"
-	layoutTable  = "table"
+	paramLayout = "layout"
+	paramColumn = "column"
+	layoutBoard = "board"
+	layoutTable = "table"
 
 	pipelineLayoutCookie   = "rolecall_pipeline_layout"
 	pipelineLayoutLifetime = 365 * 24 * time.Hour
@@ -26,7 +25,7 @@ type pipelineField struct {
 }
 
 var pipelineOptional = []pipelineField{
-	{paramTrack, wordTrack}, {"interest", "Interest"}, {"salary", "Salary"},
+	{paramTrack, wordTrack}, {"interest", "Interest"}, {paramSalary, "Salary"},
 	{"arrangement", "Arrangement"}, {"deadline", "Deadline"}, {paramSource, "Source"},
 }
 
@@ -55,7 +54,7 @@ func (r queueRow) Column(key string) string {
 		return r.Track
 	case "interest":
 		return r.Interest
-	case "salary":
+	case paramSalary:
 		return r.Salary
 	case "arrangement":
 		return r.Arrangement
@@ -114,24 +113,6 @@ var boardStages = []string{store.StatusLead, store.StatusShortlisted, string(tra
 	store.StatusApplied, labelInterview, store.StatusOffer, store.StatusAccepted,
 	string(tracker.ViewClosed), store.StatusDismissed, string(tracker.ViewFiltered), unreadableStage}
 
-// The default record belongs to the first visible card, even if the table's
-// saved order starts with a later stage. Explicit links keep their selection.
-func firstBoardCard(rows []entry) *store.Application {
-	best, rank := &rows[0].app, len(boardStages)
-	for i := range rows {
-		app := &rows[i].app
-		if app.Malformed == nil {
-			if stage := slices.Index(boardStages, tracker.Stage(*app)); stage >= 0 && stage < rank {
-				best, rank = app, stage
-				if rank == 0 {
-					break
-				}
-			}
-		}
-	}
-	return best
-}
-
 // The rows are already filtered and sorted. Appending to each column preserves
 // their relative order, including the saved order when no override is selected.
 func (a *app) pipelineBoard(rows []queueRow) []pipelineColumn {
@@ -142,7 +123,7 @@ func (a *app) pipelineBoard(rows []queueRow) []pipelineColumn {
 			order = append(order, row.Tag)
 		}
 		if row.Tag != unreadableStage {
-			row.Move = a.path("/move") + "?" + url.Values{fieldApp: {row.App}}.Encode()
+			row.Move = a.path(movePath) + "?" + url.Values{fieldApp: {row.App}}.Encode()
 		}
 		byStage[row.Tag] = append(byStage[row.Tag], row)
 	}

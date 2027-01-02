@@ -31,7 +31,9 @@ flowchart TD
     Offer --> Closed
 ```
 
-- **Add, edit, and move:** Choose **Add a Lead** (Title and Company required), or paste a job URL and select **Fetch the ad**. Use **Edit** to record next steps and People, **Move** (or bulk selection) to change Status, and **Undo** to reverse your last change.
+- **Add, edit, and move:** Choose **Add a Lead** (Title and Company required), or paste a job URL and select **Fetch the ad**. Each Application has a page with its dates, notes, Fit, ad, files and People. Its Status opens **Change Status**, which bulk selection also offers, and **Undo** reverses your last change.
+- **Interviews:** An interview's page has a **Briefing**: when, where, who, your notes, questions to rehearse and what you sent. Afterwards, choose **Record how it went**.
+- **Mistakes:** In **Change Status**, choose **Put it back** when a Status was recorded by mistake. The history keeps both, and counts leave the mistake out.
 - **Live refresh:** Open views refresh automatically over Server-Sent Events whenever `rolecall mcp` or your Editor updates Workspace files.
 
 ## Use Rolecall without an AI client

@@ -123,7 +123,7 @@ func (a *app) bulkFormFor(sel bulkSelection, target string) bulkForm {
 	}
 	form := bulkForm{Target: target, Picks: sel.Picks, Seen: bulkSeen(sel.Picks)}
 	for _, t := range targets {
-		form.Targets = append(form.Targets, choice{Value: t, Label: stageTarget(t)})
+		form.Targets = append(form.Targets, choice{Value: t, Label: t})
 	}
 	booked := 0
 	for i := range form.Picks {

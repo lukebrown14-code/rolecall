@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -447,7 +448,7 @@ func (a *app) answerAdd(w http.ResponseWriter, t *template.Template, answer addA
 	if addFromScreen(from) == leadsScreen.Path && folder != "" {
 		answer.Selection = a.addSelection(folder, from)
 	}
-	if answer.Selection == nil && folder != "" {
+	if folder != "" {
 		answer.Open = &link{Label: "Open on Leads", Href: a.path(leadsScreen.Path) + "?app=" + url.QueryEscape(a.id(folder))}
 	}
 	draw(w, t, "add-answer", answer)
@@ -466,10 +467,12 @@ func (a *app) addSelection(folder, from string) *page {
 	if u, err := url.Parse(from); err == nil {
 		state = leadsList.readState(u.Query())
 	}
-	state.app, state.auto = id, false
-	data := a.buildList(leadsList, state, apps, env, ws, wholeList, false)
-	if data.Pane.ID != id {
-		data = a.buildList(leadsList, listState{app: id}, apps, env, ws, wholeList, false)
+	if state.app != "" {
+		return nil // another Application is open, and stays open
+	}
+	data := a.buildList(leadsList, state, apps, env, ws)
+	if !slices.Contains(rowIDs(data), id) {
+		data = a.buildList(leadsList, listState{}, apps, env, ws)
 	}
 	return &page{Data: data}
 }

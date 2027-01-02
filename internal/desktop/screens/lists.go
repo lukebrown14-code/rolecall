@@ -13,21 +13,23 @@ import (
 )
 
 // The list screens: Leads, Drafts, Submitted, Pipeline and Search all. All that one shows is
-// in its address: view, track, sort, q and app, with
-// list=1 for automatic selection (a narrow window then shows the list) and from on
-// Search all. The domain rules in internal/tracker determine membership and order.
+// in its address: view, track, sort and q. With app, the address is that Application's own page
+// (record.go), and the rest says which list it was opened from. The domain rules in
+// internal/tracker determine membership and order.
 
 // The address parameters.
 const (
 	paramView   = "view"
 	paramTrack  = "track"
 	paramSource = "source"
+	paramSalary = "salary"
 	paramSort   = "sort"
 	paramText   = "q"
 	paramApp    = "app"
 	viewReady   = "ready"
-	paramList   = "list"
 	paramFrom   = "from"
+	// fromToday marks a record opened from Today, which Back then goes to.
+	fromToday = "today"
 
 	// trackPrefix marks a chosen Track, so that none reads as All and "t:" as No track.
 	trackPrefix = "t:"
@@ -74,7 +76,7 @@ var (
 		{label: "All statuses"},
 		{value: "applied", label: store.StatusApplied},
 		{value: "interviewing", label: store.StatusInterviewing},
-		{value: "offer", label: store.StatusOffer},
+		{value: toneOffer, label: store.StatusOffer},
 		{value: "accepted", label: store.StatusAccepted},
 		{value: "rejected", label: store.StatusRejected},
 		{value: "withdrawn", label: store.StatusWithdrawn},
@@ -88,9 +90,9 @@ var (
 		{value: viewReady, label: labelReady, view: tracker.ViewReady},
 		{value: "applied", label: "Applied", view: tracker.ViewApplied},
 		{value: "interviewing", label: labelInterview, view: tracker.ViewInterviewing},
-		{value: "offer", label: "Offer", view: tracker.ViewOffer},
+		{value: toneOffer, label: "Offer", view: tracker.ViewOffer},
 		{value: "accepted", label: "Accepted", view: tracker.ViewAccepted},
-		{value: "closed", label: labelClosed, view: tracker.ViewClosed},
+		{value: toneClosed, label: labelClosed, view: tracker.ViewClosed},
 		{value: "follow-ups", label: followUpDue, view: tracker.ViewFollowUps},
 	}}
 	searchList = &listSpec{screen: searchScreen, key: "search", views: searchViews()}
@@ -147,8 +149,8 @@ func (s *listSpec) view(value string) viewChoice {
 // both use the one set.
 func (a *app) listTemplates() *template.Template {
 	// Parse the frames before the components that fill their blocks.
-	return a.parse("templates/split.html", "templates/list.html", "templates/application.html",
-		"templates/empty.html", "templates/lists/*.html", "templates/application/*.html", "templates/today/*.html")
+	return a.parse("templates/split.html", "templates/list.html", "templates/record.html", "templates/empty.html",
+		"templates/lists/*.html", "templates/record/*.html", "templates/application/*.html", "templates/today/*.html")
 }
 
 // listRoutes registers the list screens.
@@ -157,9 +159,8 @@ func (a *app) listRoutes(r router, settingsT *template.Template) {
 	a.hub.onFoldersChange(a.snapshot.dropFolders)
 	t := a.listTemplates()
 	a.addRoutes(r, t)
-	a.detailRoutes(r, t)
-	r.post(applicationEventsPath, a.saveApplicationEvent(t))
-	r.post(interviewPreparationPath, a.saveInterviewPreparation(t))
+	a.recordRoutes(r, t)
+	a.fileRoutes(r, t)
 	a.moveRoutes(r, t)
 	r.post("/undo", a.undo(t, settingsT))
 	a.editRoutes(r, t)
@@ -179,8 +180,7 @@ type headView struct {
 	Back              *link
 	Search            searchField
 	View, Track, Sort selectBox
-	Chosen, From, Tab string
-	Auto              bool
+	From              string
 	Focus             bool // put the cursor in the search when the page opens
 }
 
@@ -193,52 +193,51 @@ type footView struct {
 	Bulk bool
 }
 
-// listPageData is what a list screen's templates draw.
+// listPageData is what a list screen's templates draw: a list, or the one Application its
+// address names.
 type listPageData struct {
-	splitFrame
-	Name       string // the chosen Application's, for a narrow window
-	Head       headView
-	Rows       []queueRow
-	Board      []pipelineColumn
-	Table      *pipelineTable
-	Closed     []queueRow
-	ClosedOpen bool
-	Empty      *emptyState
-	Foot       footView
-	Pane       recordView
-	Parts      listParts
+	URL    string // the address of what the page shows, for the location bar
+	Record *recordPage
+	Head   headView
+	Rows   []queueRow
+	Board  []pipelineColumn
+	Table  *pipelineTable
+	Closed []queueRow
+	Empty  *emptyState
+	Foot   footView
 }
 
-// listParts is which of the queue and the record an answer holds. The other stays on the
-// page as it is: a long queue is most of a page, and choosing a row changes none of it.
-type listParts struct{ Queue, Record bool }
-
-var wholeList = listParts{Queue: true, Record: true}
+// PageTitle names the page in the window's title. A list goes by its screen.
+func (d listPageData) PageTitle() string {
+	if d.Record == nil || d.Record.Company == "" {
+		return ""
+	}
+	if d.Record.Brief != nil {
+		return "Briefing, " + d.Record.Company
+	}
+	return d.Record.Company
+}
 
 // recordBodyID is the element holding the open record. It refreshes itself, so it is both
 // the target and the trigger of a live refresh.
 const recordBodyID = "record-body"
 
-// partsFor is what an htmx request swaps, by its target, or false for a full page. A row
-// (its target is the record pane) may still get the queue: see buildList.
-func partsFor(r *http.Request) (listParts, bool) {
+// fragment is the template an htmx request swaps, by its target, or "" for a full page.
+func fragment(r *http.Request, data listPageData) string {
 	if r.Header.Get("HX-Request") == "" {
-		return wholeList, false
+		return ""
 	}
 	switch r.Header.Get("HX-Target") {
-	case "rows": // live refresh
-		return listParts{Queue: true}, true
-	case "record": // a row
-		return listParts{Record: true}, true
 	case recordBodyID:
-		if r.Header.Get("HX-Trigger") == recordBodyID { // live refresh
-			return listParts{Record: true}, true
+		if data.Record != nil {
+			return recordBodyID
 		}
-		return wholeList, true // a reading tab, which every row's address carries
-	case "row-list": // the filters
-		return wholeList, true
+	case "rows", "row-list": // a live refresh, or the filters
+		if data.Record == nil {
+			return "list-parts"
+		}
 	}
-	return wholeList, false
+	return ""
 }
 
 // listPage draws one list screen. htmx takes the parts it needs from the whole page.
@@ -254,16 +253,15 @@ func (a *app) listPage(w http.ResponseWriter, r *http.Request, t *template.Templ
 	if spec == pipelineList {
 		state.layout = rememberPipelineLayout(w, r, state.layout)
 	}
-	parts, fragment := partsFor(r)
-	data := a.buildList(spec, state, apps, env, ws, parts, r.Header.Get("HX-Trigger") == recordBodyID)
-	if fragment {
-		a.renderPart(w, t, "list-parts", spec.screen, data)
+	data := a.buildList(spec, state, apps, env, ws)
+	if part := fragment(r, data); part != "" {
+		a.renderPart(w, t, part, spec.screen, data)
 		return
 	}
 	a.render(w, t, spec.screen, data)
 }
 
-func (a *app) buildList(spec *listSpec, state listState, apps []store.Application, env tracker.Env, ws workspaceFacts, parts listParts, refreshed bool) listPageData {
+func (a *app) buildList(spec *listSpec, state listState, apps []store.Application, env tracker.Env, ws workspaceFacts) listPageData {
 	tracks := tracker.Tracks(apps, ws.tracks)
 	trackName, onTrack := strings.CutPrefix(state.track, trackPrefix)
 	if onTrack && trackName != "" && !slices.Contains(tracks, trackName) {
@@ -288,31 +286,20 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	x := tracker.NewIndex(apps)
 	found := spec.find(x, apps, q, v)
 
-	wanted := a.folderOf(state.app)
-	chosen, source := found.selectRecord(wanted, state.layout == layoutBoard)
-	if !refreshed && source == selectedDefault {
-		// The row that was chosen has gone.
-		parts.Queue = true
+	if spec != searchList {
+		a.remember(spec, state)
 	}
-	var notice *paneNotice
-	if source == selectedDefault {
-		state.auto = true
-		if refreshed && wanted != "" {
-			notice = a.movedNotice(apps, wanted)
+	data := listPageData{URL: a.address(spec.screen, state)}
+	if state.app != "" {
+		ids := make([]string, 0, len(found.rows)+len(found.closed))
+		for _, e := range slices.Concat(found.rows, found.closed) {
+			ids = append(ids, a.id(e.app.Folder))
 		}
+		data.Record = a.recordPage(spec, state, all, ids, env, ws)
+		return data
 	}
-	state.app = ""
-	if chosen != nil {
-		state.app = a.id(chosen.Folder)
-	}
-	canonical := a.address(spec.screen, state)
 
-	data := listPageData{
-		splitFrame: splitFrame{Record: state.app, ListFirst: state.app == "" || state.auto || state.compare},
-		Parts:      parts,
-		Name:       spec.screen.Name,
-		Head:       a.head(spec, state, env, v, sorts, tracks, found.counts),
-	}
+	data.Head = a.head(spec, state, v, sorts, tracks, found.counts)
 	if spec == pipelineList {
 		data.Head.Filters = pipelineFilters(all, state.fields)
 	}
@@ -322,24 +309,20 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 			strconv.Itoa(found.sentClosed) + " closed"
 	}
 	rows := func(entries []entry) []queueRow {
-		if len(entries) == 0 || !parts.Queue {
+		if len(entries) == 0 {
 			return nil
 		}
 		out := make([]queueRow, 0, len(entries))
 		for _, e := range entries {
-			id := a.id(e.app.Folder)
 			row := a.row(e, spec, v, env, ws)
 			picked := state
-			picked.app, picked.auto = id, false
-			picked.compare = false
-			row.App, row.Href, row.Current, row.Pick = id, a.address(spec.screen, picked),
-				id == state.app && (spec != pipelineList || !state.auto), spec.supportsBulk()
+			picked.app = a.id(e.app.Folder)
+			row.App, row.Href, row.Pick = picked.app, a.address(spec.screen, picked), spec.supportsBulk()
 			out = append(out, row)
 		}
 		return out
 	}
-	data.Rows = rows(found.rows)
-	data.Closed, data.ClosedOpen = rows(found.closed), source == selectedClosed
+	data.Rows, data.Closed = rows(found.rows), rows(found.closed)
 	if state.layout == layoutBoard {
 		data.Board = a.pipelineBoard(data.Rows)
 	}
@@ -350,37 +333,17 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	if len(found.rows)+len(found.closed) == 0 {
 		data.Empty = a.emptyList(spec, state, v, x, all, q)
 	}
-	switch {
-	case !parts.Record:
-		// The page keeps the record it shows.
-	case chosen != nil:
-		data.Name = name(state.app, *chosen)
-		data.Pane = a.record(*chosen, env)
-		if spec == pipelineList {
-			data.Pane.HideFocus = true
-		}
-		data.Pane.Detail = a.detail(*chosen, env, ws, spec, state, data.Pane.Timing)
-	default:
-		empty := data.Empty
-		if empty != nil && empty.Clear != "" {
-			empty = &emptyState{Heading: "No application selected", Text: "Choose an application from the queue."}
-		}
-		if len(found.closed) > 0 {
-			empty = &emptyState{Heading: "Choose an application", Text: "Open Closed to review submitted applications."}
-		}
-		data.Pane = recordView{Empty: empty}
-	}
-	data.Pane.URL, data.Pane.Notice = canonical, notice
-
-	if spec != searchList {
-		// Navigation restores the browser’s layout preference, even if an old tab refreshed last.
-		state.layout = ""
-		if spec == pipelineList {
-			state.compare = true
-		}
-		a.lists.set(spec.screen.Path, state.query())
-	}
 	return data
+}
+
+// remember keeps the list as the Owner has it, for when they come back. The layout is the
+// browser's to keep: an old tab that refreshed last must not change it.
+func (a *app) remember(spec *listSpec, state listState) {
+	if state.from == fromToday {
+		return // the address holds no list they chose
+	}
+	state.layout, state.app, state.brief = "", "", ""
+	a.lists.set(spec.screen.Path, state.query())
 }
 
 // id is an Application folder as an address names it: its path under jobs/.
@@ -419,14 +382,11 @@ func name(id string, a store.Application) string {
 	return a.CompanyLabel()
 }
 
-func (a *app) head(spec *listSpec, state listState, env tracker.Env, v viewChoice, sorts []sortChoice, tracks []string, counts []int) headView {
+func (a *app) head(spec *listSpec, state listState, v viewChoice, sorts []sortChoice, tracks []string, counts []int) headView {
 	h := headView{
 		Path:   a.path(spec.screen.Path),
 		Title:  spec.screen.Name,
-		Chosen: state.app,
-		Auto:   state.auto && state.app != "",
 		From:   state.from,
-		Tab:    state.tab,
 		Search: searchField{Label: "Filter", Name: "Filter " + spec.screen.Name + " by company or title", Value: state.text, Placeholder: "Company or title"},
 		View:   selectBox{ID: paramView, Name: paramView, Label: "View", Bare: true, Selected: v.value},
 		Track: selectBox{ID: paramTrack, Name: paramTrack, Label: wordTrack, Bare: true, Selected: state.track,
@@ -482,7 +442,7 @@ func (state listState) filtered() bool {
 }
 
 func (state listState) cleared() listState {
-	return listState{layout: state.layout, columns: state.columns, compare: state.compare, from: state.from}
+	return listState{layout: state.layout, columns: state.columns, from: state.from}
 }
 
 func (a *app) foot(spec *listSpec, state listState, v viewChoice, found listing) footView {

@@ -153,7 +153,7 @@ func trackBreakdown(track string, use int, apps []store.Application) string {
 	for _, part := range []struct {
 		n     int
 		label string
-	}{{closed, "closed"}, {dismissed, "dismissed"}, {unreadable, "unreadable"}} {
+	}{{closed, toneClosed}, {dismissed, "dismissed"}, {unreadable, "unreadable"}} {
 		if part.n > 0 {
 			out += ", " + strconv.Itoa(part.n) + " " + part.label
 		}

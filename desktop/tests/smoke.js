@@ -432,31 +432,33 @@ async function changeTheme(window, mode) {
 
 async function downloadFiles(window) {
   const contents = window.webContents;
-  await contents.executeJavaScript('document.querySelector(\'nav[aria-label="Work"] a[href$="/submitted"]\').click()');
-  await waitFor(contents, 'document.querySelector("h1")?.textContent.trim() === "Submitted"',
-    "Submitted did not load");
+  await contents.executeJavaScript('document.querySelector(\'nav[aria-label="Work"] a[href$="/drafts"]\').click()');
+  await waitFor(contents, 'document.querySelector("h1")?.textContent.trim() === "Drafts"', "Drafts did not load");
   const href = await contents.executeJavaScript(`(async () => {
     for (const row of document.querySelectorAll("a.queue-row")) {
       const response = await fetch(row.href);
       const html = await response.text();
-      if (html.includes('id="download-all-pdfs"') && html.includes('Download the built')) return row.href;
+      if (html.includes('id="download-every-pdf"')) return row.href;
     }
     return "";
   })()`);
   assert.ok(href, "No fictional Application with built PDFs was available");
   await contents.executeJavaScript(`location.assign(${JSON.stringify(href)})`);
-  await waitFor(contents, '!!document.querySelector("#download-all-pdfs")', "The Application PDFs did not load");
+  const builtPDF = '#documents .menu-list button[hx-post*="/files/download?"][hx-post*="kind=pdf"]';
+  await waitFor(contents, `!!document.querySelector('${builtPDF}')`, "The Application PDFs did not load");
   const details = await contents.executeJavaScript(`(() => {
-    const button = document.querySelector('#application-files button[aria-label^="Download the built"]');
-    const name = button?.closest(".file")?.querySelector(".filename span")?.textContent.trim();
-    return button && name ? { name, href: button.getAttribute("hx-post") } : null;
+    const button = document.querySelector('${builtPDF}');
+    return { name: button.title, href: button.getAttribute("hx-post") };
   })()`);
-  assert.ok(details, "There was no built PDF to download");
+  assert.ok(details.name, "There was no built PDF to download");
   const selected = process.env.ROLECALL_TEST_DOWNLOADS;
-  const builtPDF = '#application-files button[aria-label^="Download the built"]';
+  const downloadPDF = async () => {
+    await contents.executeJavaScript(`void (document.querySelector('${builtPDF}').closest("details").open = true)`);
+    await clickWhenReady(contents, builtPDF);
+  };
 
   // A missing folder gives a clear reason and offers the native folder picker.
-  await clickWhenReady(contents, builtPDF);
+  await downloadPDF();
   await waitFor(contents, '!!document.querySelector("#dialog-body .error-text")', "The missing Downloads folder was not explained");
   const folderError = await contents.executeJavaScript('document.querySelector("#dialog-body .error-text").textContent');
   assert.match(folderError, /does not exist/);
@@ -468,14 +470,14 @@ async function downloadFiles(window) {
   await waitFor(contents, 'document.querySelector("#feedback")?.textContent.includes("Saved Downloads:")',
     "The Downloads folder picker did not save the chosen folder");
   const savedPath = path.join(selected, details.name);
-  await clickWhenReady(contents, builtPDF);
+  await downloadPDF();
   await until(() => existsSync(savedPath), "The chosen folder did not receive the PDF");
   await waitFor(contents, 'document.querySelector("#feedback")?.textContent.includes("Saved ")',
     "The downloaded PDF did not report a save");
   const original = readFileSync(savedPath);
 
   // A clash pauses for the Owner and Skip keeps the existing bytes.
-  await clickWhenReady(contents, builtPDF);
+  await downloadPDF();
   await waitFor(contents, 'document.querySelector("#dialog-body")?.textContent.includes("already exists")',
     "A single-file name clash was not shown");
   await clickWhenReady(contents, '#dialog-body button[name="action"][value="skip"]');
@@ -484,7 +486,8 @@ async function downloadFiles(window) {
   assert.deepEqual(readFileSync(savedPath), original, "Skip replaced the existing file");
 
   // Download all warns about the same name, then records the Owner's choice.
-  await clickWhenReady(contents, "#download-all-pdfs");
+  await contents.executeJavaScript('void (document.getElementById("all-files").open = true)');
+  await clickWhenReady(contents, "#download-every-pdf");
   await waitFor(contents, 'document.querySelector("#dialog-body")?.textContent.includes("already exists")',
     "Download all did not warn about a name clash");
   await clickWhenReady(contents, '#dialog-body button[name="action"][value="skip"]');
@@ -513,7 +516,7 @@ async function downloadFiles(window) {
       } else callback({});
     });
   });
-  await clickWhenReady(contents, builtPDF);
+  await downloadPDF();
   release = await held;
   const closed = once(window, "closed");
   window.close();
@@ -567,11 +570,7 @@ async function readAd(contents, href) {
     event.preventDefault();
     downloads.push(true);
   });
-  await contents.executeJavaScript(`void (() => {
-    const url = new URL(${JSON.stringify(href)});
-    url.searchParams.set("tab", "jd");
-    location.assign(url);
-  })()`);
+  await contents.executeJavaScript(`void location.assign(${JSON.stringify(href)})`);
   const ad = '[...document.querySelectorAll(".prose")].find(el => el.innerText.includes("EndOfFictionalAd508"))';
   await waitFor(contents, '!!' + ad, "The full job ad did not load");
   const before = contents.getURL();

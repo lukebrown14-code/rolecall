@@ -6,7 +6,7 @@
 {{- define "queue-row"}}
 <li>
 {{- if .Pick}}{{template "queue-pick" .}}{{end}}
-<a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}} title="{{.Title}}">
+<a class="queue-row" id="row-{{.App}}" href="{{.Href}}" title="{{.Title}}">
 {{template "company-symbol" .Company}}
 <strong>{{.Company}}</strong>
 {{- if or .Meter (and .Tag (ne .Tag "—"))}}

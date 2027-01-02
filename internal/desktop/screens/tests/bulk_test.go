@@ -384,9 +384,9 @@ func TestBulkDoubleSubmitWritesOnce(t *testing.T) {
 		"Undone · Moved 2 applications to Dismissed")
 }
 
-// A ready Draft's files carry an "I've applied" button that opens the Move dialog at
-// Applied; a Draft with a Document still missing has none, and neither has a Lead.
-func TestAppliedButtonUnderAReadyDraftsFiles(t *testing.T) {
+// A Draft offers to be recorded as applied. The button is the page's main one only when its
+// files are ready, and a Lead has none.
+func TestADraftOffersToBeRecordedAsApplied(t *testing.T) {
 	t.Parallel()
 	pdf := "%PDF-1.4\n%%EOF\n"
 	covered := map[string]string{"attached/resume/Sam.pdf": pdf, "attached/cover-letter/Let.pdf": pdf}
@@ -400,14 +400,13 @@ func TestAppliedButtonUnderAReadyDraftsFiles(t *testing.T) {
 		t.Fatalf("derived Ready rows %v", got)
 	}
 	page := pane(t, s.get("/drafts?app=SWE%2Fready", ""))
-	says(t, page, `id="record-applied"`, "I’ve applied", `to=Applied`)
-	says(t, s.get("/move?app=SWE%2Fready&to=Applied", ""), "Move Acme", "Mark as applied")
+	says(t, page, `id="do-record" class="button button-primary"`, "Record as applied", `to=Applied`)
+	says(t, s.get("/move?app=SWE%2Fready&to=Applied", ""), "Change the Status of Acme", "Record as applied")
 
-	for _, at := range []string{"/drafts?app=SWE%2Fpartial", "/leads?app=SWE%2Flead"} {
-		if pane := pane(t, s.get(at, "")); strings.Contains(pane, `id="record-applied"`) {
-			t.Errorf("%s offers I’ve applied", at)
-		}
-	}
+	partial := pane(t, s.get("/drafts?app=SWE%2Fpartial", ""))
+	says(t, partial, "Record as applied")
+	silent(t, partial, `id="do-record" class="button button-primary"`)
+	silent(t, pane(t, s.get("/leads?app=SWE%2Flead", "")), "Record as applied")
 }
 
 // A file change is written and its Undo recorded under one lock, so a move from another tab

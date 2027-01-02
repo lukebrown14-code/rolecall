@@ -461,7 +461,7 @@ func TestAddPostNeedsThePagesToken(t *testing.T) {
 	}
 }
 
-func TestAddSelectsTheNewLeadOnLeads(t *testing.T) {
+func TestAddShowsTheNewLeadOnLeads(t *testing.T) {
 	t.Parallel()
 	r, cookie, root := addServer(t, addWS)
 	token := addToken(t, r, cookie)
@@ -474,8 +474,8 @@ func TestAddSelectsTheNewLeadOnLeads(t *testing.T) {
 		t.Fatalf("no Lead was created")
 	}
 	id := "SWE/lumen-ferry-cloud-engineer-2026-12-14"
-	if !strings.Contains(page, `data-rolecall-app="`+id+`"`) || !strings.Contains(page, "hx-swap-oob") {
-		t.Errorf("the Leads screen was not told to select %s: %q", id, page)
+	if !strings.Contains(page, `id="row-`+id+`"`) || !strings.Contains(page, "hx-swap-oob") {
+		t.Errorf("the Leads screen was not sent %s: %q", id, page)
 	}
 }
 
@@ -714,7 +714,7 @@ func TestAddFromAnyScreenLinksToTheNewLead(t *testing.T) {
 		wantLink bool
 	}{
 		{"/today", true}, {"/drafts", true}, {"/pipeline?view=applied", true}, {"/search?q=x", true}, {"/stats", true}, {"", true},
-		{"/leads", false}, {"/leads?track=SWE", false},
+		{"/leads", true}, {"/leads?track=SWE", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.from, func(t *testing.T) {

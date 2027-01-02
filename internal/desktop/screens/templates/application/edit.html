@@ -2,17 +2,6 @@
    date and People blocks. The fields, their rules and what a save writes are
    internal/tracker's. */ -}}
 
-{{- define "record-edit"}}
-{{- if .App}}<button type="button" class="row-action edit-open" id="edit-record" hx-get="{{path "/edit"}}?app={{urlquery .ID}}" hx-target="#dialog-body" hx-disinherit="*" aria-haspopup="dialog">{{template "icon-edit"}}Edit</button>{{end}}
-{{- end}}
-
-{{- define "record-timing-edit"}}
-{{- $focus := .TimingEdit}}
-{{- if $focus}}<button type="button" class="edit-pencil" id="edit-timing" hx-get="{{path "/edit"}}?app={{urlquery .ID}}&focus={{$focus}}" hx-target="#dialog-body" hx-disinherit="*" aria-haspopup="dialog" aria-label="Edit {{.Timing.Heading}}" title="Edit">{{template "icon-edit"}}</button>{{end}}
-{{- end}}
-
-{{- define "record-people-edit"}}<button type="button" class="edit-pencil" id="edit-people" hx-get="{{path "/edit"}}?app={{urlquery .ID}}&focus=people" hx-target="#dialog-body" hx-disinherit="*" aria-haspopup="dialog" aria-label="Edit People" title="Edit">{{template "icon-edit"}}</button>{{end}}
-
 {{define "edit-dialog"}}
 <form class="edit-form" hx-post="{{.Action}}" hx-target="#dialog-body">
 {{- template "dialog-head" .Title}}

@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"html/template"
 	"net/http"
 	"slices"
@@ -48,6 +49,9 @@ type todayAction struct {
 	ID, Label, Name string // Name is what a screen reader says, with the company in it
 	Href, Get, Post string
 	Fields          []hiddenField
+	Open            string // a web address outside Rolecall
+	Copy            string // text to copy
+	Write           bool   // Get is a POST that answers in the dialog, as a download does
 	Primary, Quiet  bool
 }
 
@@ -124,6 +128,7 @@ type todayVisit struct {
 type finishedRow struct {
 	seq   uint64
 	moved bool
+	said  string // what was done, when the Application itself does not say it
 }
 
 func (v *todayVisit) start() {
@@ -132,14 +137,14 @@ func (v *todayVisit) start() {
 	v.done, v.seen, v.latest = nil, nil, ""
 }
 
-// finish keeps the Application's rows, ticked. seq is the change, for its Undo button.
-func (v *todayVisit) finish(app string, seq uint64, moved bool) {
+// finish keeps the Application's rows, ticked.
+func (v *todayVisit) finish(app string, done finishedRow) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.done == nil {
 		v.done = map[string]finishedRow{}
 	}
-	v.done[app], v.latest = finishedRow{seq: seq, moved: moved}, app
+	v.done[app], v.latest = done, app
 }
 
 // undone forgets what finish kept.
@@ -285,7 +290,7 @@ func (d todayDrawing) agenda(page *todayPage, today tracker.Today) {
 		up = slices.IndexFunc(todays, func(i tracker.Dated) bool { return !i.Passed(now) })
 	}
 	at := -1
-	group(partToday, "Today", "", todays, func(i tracker.Dated) todayRow {
+	group(partToday, wordToday, "", todays, func(i tracker.Dated) todayRow {
 		at++
 		row := d.row(i, true)
 		row.Now = at == up
@@ -366,7 +371,7 @@ func (d todayDrawing) row(i tracker.Dated, main bool) todayRow {
 	id := a.id(i.App.Folder)
 	company := name(id, i.App)
 	row := todayRow{
-		ID: "dated-" + strconv.Itoa(int(i.Kind)) + "-" + id, app: id, Href: a.home(i.App).Href, Company: company, Title: i.Title,
+		ID: "dated-" + strconv.Itoa(int(i.Kind)) + "-" + id, app: id, Href: a.fromTodayTo(i.App), Company: company, Title: i.Title,
 		Big: main, Late: i.Day.Before(store.Today(now)), Details: d.details(i),
 	}
 	if i.Event != nil {
@@ -395,7 +400,7 @@ func (d todayDrawing) row(i tracker.Dated, main bool) todayRow {
 func datedWord(i tracker.Dated) string {
 	switch i.Kind {
 	case tracker.DatedInterview:
-		return "interview"
+		return eventInterview
 	case tracker.DatedAssessment:
 		return "assessment due"
 	case tracker.DatedReply:
@@ -486,27 +491,32 @@ func firstNames(contacts []store.Contact) string {
 // actions offers the one thing to do about a row, then a quieter one.
 func (d todayDrawing) actions(i tracker.Dated, row todayRow, main bool) []todayAction {
 	open := todayAction{ID: "do-" + row.ID, Label: openLabel, Name: "Open " + row.Company, Href: row.Href, Primary: main}
-	interviews := row.Href + "&tab=interviews"
-	if i.Event != nil {
-		interviews += "#application-event-" + strconv.FormatInt(i.Event.ID, 10)
+	ref := eventRef(i)
+	dialog := func(id, label, path string) todayAction {
+		return todayAction{ID: id, Label: label, Name: label + " with " + row.Company, Get: d.app.dialogHref(path, row.app, paramEvent, ref)}
 	}
-	reschedule := d.changeDate(i.App, row.ID, "Reschedule", string(tracker.KeyNextAt))
-	if i.Event != nil {
-		reschedule = todayAction{ID: "date-" + row.ID, Label: "Reschedule", Name: "Reschedule with " + row.Company, Href: interviews, Quiet: true}
+	reschedule := dialog("date-"+row.ID, "Reschedule", eventWhenPath)
+	reschedule.Quiet = true
+	if i.Kind == tracker.DatedReply {
+		reschedule = d.replyDate(i.App, row.ID, "Change date")
+		reschedule.Quiet = true
 	}
 	switch i.Kind {
 	case tracker.DatedInterview, tracker.DatedAssessment:
-		if i.Passed(d.env.Now) && i.Event != nil {
-			return []todayAction{{ID: open.ID, Label: "Record how it went", Name: "Record how it went with " + row.Company, Href: interviews, Primary: main}, reschedule}
+		if i.Passed(d.env.Now) {
+			how := dialog(open.ID, wordHow, eventOutcomePath)
+			how.Primary = main
+			return []todayAction{how, reschedule}
 		}
-		return []todayAction{{ID: open.ID, Label: "Prepare", Name: "Prepare for " + row.Company, Href: interviews, Primary: main}, reschedule}
+		brief := row.Href + "&" + paramBrief + "=" + ref
+		return []todayAction{{ID: open.ID, Label: "Prepare", Name: "Prepare for " + row.Company, Href: brief, Primary: main}, reschedule}
 	case tracker.DatedCloses, tracker.DatedExpiry:
 		switch {
 		case i.App.Status == store.StatusLead:
 			return []todayAction{d.move(i.App, store.StatusShortlisted, "Shortlist", "Shortlist "+row.Company, open.ID, main), d.dismiss(i.App, row.ID)}
 		case tracker.Stage(i.App) == string(tracker.ViewReady):
 			return []todayAction{{ID: open.ID, Label: "Record as applied", Name: "Record " + row.Company + " as applied", Primary: main,
-				Get: d.app.addressOf("/move", fieldApp, row.app, fieldTo, store.StatusApplied)},
+				Get: d.app.addressOf(movePath, fieldApp, row.app, fieldTo, store.StatusApplied, fieldOpened, modeOnly)},
 				{ID: "open-" + row.ID, Label: openLabel, Name: open.Name, Href: row.Href, Quiet: true}}
 		}
 		return []todayAction{open}
@@ -517,7 +527,7 @@ func (d todayDrawing) actions(i tracker.Dated, row todayRow, main bool) []todayA
 // move changes the Status at once, as the Move dialog would.
 func (d todayDrawing) move(a store.Application, to, label, name, id string, main bool) todayAction {
 	app := d.app.id(a.Folder)
-	return todayAction{ID: id, Label: label, Name: name, Post: d.app.path("/move"), Primary: main,
+	return todayAction{ID: id, Label: label, Name: name, Post: d.app.path(movePath), Primary: main,
 		Fields: []hiddenField{{Name: fieldApp, Value: app}, {Name: fieldTo, Value: to}, {Name: fieldSeen, Value: seenAt(app, a.Status)}}}
 }
 
@@ -534,16 +544,22 @@ func (d todayDrawing) changeDate(a store.Application, row, label, field string) 
 		Get: d.app.dialogHref(editPath, app, paramFocus, field)}
 }
 
+// replyDate asks when an offer needs its answer.
+func (d todayDrawing) replyDate(a store.Application, row, label string) todayAction {
+	app := d.app.id(a.Folder)
+	return todayAction{ID: "date-" + row, Label: label, Name: label + " for " + name(app, a), Get: d.app.dialogHref(recordWhenPath, app, paramFor, forReply)}
+}
+
 // beside fills the column at the side.
 func (d todayDrawing) beside(page *todayPage, today tracker.Today) {
 	a, now := d.app, d.env.Now
 	plain := func(x store.Application, part, note string) todayRow {
 		id := a.id(x.Folder)
-		return todayRow{ID: part + "-" + id, app: id, Href: a.home(x).Href, Company: name(id, x), Sub: note}
+		return todayRow{ID: part + "-" + id, app: id, Href: a.fromTodayTo(x), Company: name(id, x), Sub: note}
 	}
 	for _, x := range today.Offers {
 		row := plain(x, "offer", "No reply date recorded")
-		row.Actions = []todayAction{d.changeDate(x, row.ID, "Add reply date", string(tracker.KeyNextAt))}
+		row.Actions = []todayAction{d.replyDate(x, row.ID, "Add reply date")}
 		if x.NextStep != nil {
 			at, days, _ := schedule.DaysFrom(x.NextStep.Day(), now)
 			row.Sub = "Reply by "
@@ -627,17 +643,16 @@ func (d todayDrawing) followUp(f tracker.FollowUp) todayRow {
 	case f.App.Status == store.StatusInterviewing:
 		since = "the last step"
 	}
-	row := todayRow{ID: "follow-" + id, app: id, Href: a.home(f.App).Href, Company: company,
+	row := todayRow{ID: "follow-" + id, app: id, Href: a.fromTodayTo(f.App), Company: company,
 		Sub: plural(schedule.DaysBetween(f.Since, store.Today(d.env.Now)), "day", "days") + " since " + since}
 	row.Actions = []todayAction{{ID: "do-" + row.ID, Label: "Followed up", Name: "Followed up with " + company,
 		Post: a.path("/move/followed-up"), Fields: []hiddenField{{Name: fieldApp, Value: id}}}}
 	closed := d.move(f.App, store.StatusRejected, "No reply. Close it", "No reply from "+company+". Close it", "quiet-"+row.ID, false)
 	closed.Fields = append(closed.Fields, hiddenField{Name: fieldCloseReason, Value: store.CloseReasons[0]})
-	later := d.changeDate(f.App, row.ID, "Remind me later…", string(tracker.KeyNextAt))
-	later.Name = "Remind me later about " + company
-	later.Quiet = false
+	later := todayAction{ID: "date-" + row.ID, Label: "Remind me later…", Name: "Remind me later about " + company,
+		Get: a.dialogHref(recordWhenPath, id, paramFor, forLater)}
 	row.Menu = []todayAction{
-		{ID: "no-" + row.ID, Label: "They said no…", Name: company + " said no", Get: a.addressOf("/move", fieldApp, id, fieldTo, store.StatusRejected)},
+		{ID: "no-" + row.ID, Label: "They said no…", Name: company + " said no", Get: a.addressOf(movePath, fieldApp, id, fieldTo, store.StatusRejected, fieldOpened, modeOnly)},
 		later, closed,
 	}
 	return row
@@ -655,7 +670,7 @@ func (d todayDrawing) hold(part string, rows []todayRow) []todayRow {
 		now, there := d.apps[row.app]
 		row.Done = ""
 		if there {
-			row.Done = d.finished(now)
+			row.Done = cmp.Or(visit.done[row.app].said, d.finished(now))
 		}
 		row.Undo = nil
 		if undo != nil && undo.seq == visit.done[row.app].seq {
@@ -750,7 +765,7 @@ func (d todayDrawing) doneToday(page *todayPage, apps []store.Application) []tod
 		if at == "" {
 			continue
 		}
-		all = append(all, done{at: at, row: todayRow{ID: "done-" + id, app: id, Href: d.app.home(a).Href, Company: name(id, a), Done: d.finished(a)}})
+		all = append(all, done{at: at, row: todayRow{ID: "done-" + id, app: id, Href: d.app.fromTodayTo(a), Company: name(id, a), Done: d.finished(a)}})
 	}
 	slices.SortStableFunc(all, func(a, b done) int { return strings.Compare(b.at, a.at) })
 	var out []todayRow

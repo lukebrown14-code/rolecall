@@ -3,8 +3,6 @@
 
   var key = "rolecall-search-return";
   var queue = document.getElementById("rows");
-  var record = document.getElementById("record");
-  var split = document.querySelector(".split");
   var search = document.querySelector(".spine-search");
   var back = document.querySelector(".queue-back");
   var disclosures = ["closed"];
@@ -50,14 +48,12 @@
         disclosure.open = true;
       }
     }
-    split.dataset.pane = origin.pane;
     requestAnimationFrame(function () {
       queue.scrollTo(origin.queueLeft, origin.queueTop);
-      record.scrollTop = origin.recordTop;
     });
   }
 
-  if (!back && search) {
+  if (!back && search && queue) {
     search.addEventListener("click", function (event) {
       if (!ordinaryClick(event)) {
         return;
@@ -65,10 +61,8 @@
       remember({
         page: page,
         query: location.search,
-        pane: split.dataset.pane,
         queueTop: queue.scrollTop,
         queueLeft: queue.scrollLeft,
-        recordTop: record.scrollTop,
         open: disclosures.filter(function (id) {
           var disclosure = document.getElementById(id);
           return disclosure && disclosure.open;

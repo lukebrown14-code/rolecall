@@ -22,7 +22,7 @@
    Owner's own. */}}
 {{define "move-reason"}}
 <div class="field move-block">
-<label for="move-reason">Close reason · optional</label>
+<label for="move-reason">Why did it end? <span class="muted">optional</span></label>
 <input id="move-reason" name="close_reason" value="{{.Value}}" list="move-reasons" autocomplete="off">
 <datalist id="move-reasons">{{range .Suggested}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</datalist>
 </div>

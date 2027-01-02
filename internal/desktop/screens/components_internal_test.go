@@ -5,11 +5,11 @@ import (
 	"testing"
 )
 
-// All three row renderers must submit the same Application ID for a bulk move
-// and label the current Application, even when drawn on their own.
+// All three row renderers must submit the same Application ID for a bulk move,
+// even when drawn on its own.
 func TestSelectionAcrossRowComponents(t *testing.T) {
 	tpl := (&app{}).listTemplates()
-	row := queueRow{App: "design/fern", Company: "Fern & Fig", Pick: true, Current: true}
+	row := queueRow{App: "design/fern", Company: "Fern & Fig", Pick: true}
 	for _, name := range []string{"queue-row", "pipeline-table", "pipeline-card"} {
 		t.Run(name, func(t *testing.T) {
 			var out strings.Builder
@@ -20,7 +20,7 @@ func TestSelectionAcrossRowComponents(t *testing.T) {
 			if err := tpl.ExecuteTemplate(&out, name, data); err != nil {
 				t.Fatal(err)
 			}
-			for _, want := range []string{`data-mark="ink" aria-hidden="true">FF</span>`, `data-bulk-pick`, `name="pick" value="design/fern"`, `aria-label="Select Fern &amp; Fig"`, `aria-current="true"`} {
+			for _, want := range []string{`data-mark="ink" aria-hidden="true">FF</span>`, `data-bulk-pick`, `name="pick" value="design/fern"`, `aria-label="Select Fern &amp; Fig"`} {
 				if strings.Count(out.String(), want) != 1 {
 					t.Errorf("want one %s in %s", want, out.String())
 				}
@@ -53,9 +53,8 @@ func TestCompanyMotif(t *testing.T) {
 func TestListDialogsAndRecordControlsLoadTogether(t *testing.T) {
 	tpl := (&app{}).listTemplates()
 	for _, name := range []string{
-		"add-lead", "add-selected", "bulk-dialog", "today",
-		"record-actions", "record-edit", "record-facts", "edit-dialog", "move-dialog",
-		"application-events", "open-in-editor",
+		"add-lead", "bulk-dialog", "today",
+		"record-body", "record-form", "edit-dialog", "move-dialog",
 	} {
 		part := tpl.Lookup(name)
 		if part == nil || strings.TrimSpace(part.Tree.Root.String()) == "" {

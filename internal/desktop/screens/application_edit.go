@@ -58,20 +58,6 @@ const (
 	editPeopleMax = 100
 )
 
-// TimingEdit is the field the pencil beside the record's main date opens on, "" for no
-// pencil: a Dismissed Application has no date to edit there.
-func (v recordView) TimingEdit() string {
-	switch {
-	case v.App == nil || v.App.Status == store.StatusDismissed:
-		return ""
-	case v.App.Unsent():
-		return string(tracker.KeyCloses)
-	case store.ClosedStatus(v.App.Status):
-		return string(tracker.KeyCloseReason)
-	}
-	return string(tracker.KeyNextAt)
-}
-
 // editRoutes registers the Edit dialog with the list screens' templates, whose parts a
 // save answers with.
 func (a *app) editRoutes(r router, t *template.Template) {

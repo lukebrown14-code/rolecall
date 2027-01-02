@@ -138,10 +138,10 @@ func (s *Server) dueReminders() *reminderCheck {
 		for _, event := range allEvents[app.Folder] {
 			var label, setting string
 			switch event.Kind {
-			case "interview":
+			case eventInterview:
 				label, setting = labelInterview, cfg.InterviewAlert
 			case "assessment":
-				label, setting = "Assessment", cfg.AssessmentAlert
+				label, setting = labelAssessment, cfg.AssessmentAlert
 			default:
 				continue
 			}

@@ -22,11 +22,12 @@ import (
 const showcaseEnv = "ROLECALL_SHOWCASE"
 
 type showcaseQueue struct {
-	splitFrame
+	Record  *string // never set: this is the list, not a record
+	Head    headView
+	URL     string
 	Search  searchField
 	Selects []selectBox
 	Rows    []queueRow
-	Tabs    tabStrip
 }
 
 type showcaseDesk struct {
@@ -77,23 +78,17 @@ func showcase(t *testing.T) map[string]string {
 	two := meter{Done: 1, Total: 2, Label: "1 of 2 files available"}
 	four := meter{Done: 3, Total: 4, Label: "3 of 4 steps done"}
 	page("queue.html", parse("templates/split.html"), todayScreen, showcaseQueue{
-		splitFrame: splitFrame{Record: "Platform/fern-fig"},
-		Search:     searchField{Label: "Filter", Name: "Filter Today by company or title", Placeholder: "Company or title"},
+		Search: searchField{Label: "Filter", Name: "Filter Today by company or title", Placeholder: "Company or title"},
 		Selects: []selectBox{
 			{ID: "view", Name: "view", Label: "View", Bare: true, Options: []choice{{"today", "Today"}, {"soon", "Closing soon"}}, Selected: "today"},
 			{ID: "track", Name: "track", Label: "Track", Bare: true, Options: []choice{{"", "All Tracks"}, {"SWE", "SWE"}}},
 			{ID: "sort", Name: "sort", Label: "Sort", Bare: true, Options: []choice{{"soonest", "Soonest"}, {"company", "Company"}}, Selected: "soonest"},
 		},
 		Rows: []queueRow{
-			{App: "Platform/fern-fig", Href: a.path("/today?app=Platform%2Ffern-fig"), Company: "Fern & Fig", Title: "Infrastructure Engineer", Tag: "Applied", Task: "Follow-up · 26 Nov", Current: true},
+			{App: "Platform/fern-fig", Href: a.path("/today?app=Platform%2Ffern-fig"), Company: "Fern & Fig", Title: "Infrastructure Engineer", Tag: "Applied", Task: "Follow-up · 26 Nov"},
 			{App: "SWE/orbit-loom", Href: a.path("/today?app=SWE%2Forbit-loom"), Company: "Orbit Loom", Title: "Staff Software Engineer, Data Infrastructure and Developer Experience", Meter: &two, Note: "Melbourne · Hybrid", Detail: "16 Dec"},
 			{App: "SWE/paper-kite", Href: a.path("/today?app=SWE%2Fpaper-kite"), Company: "Paper Kite", Title: "API Engineer", Tag: "Good fit", Task: "Closes 19 Dec", Detail: "19 Dec"},
 		},
-		Tabs: tabStrip{Label: "Application sections", Target: "#reading", Current: "overview", Tabs: []readingTab{
-			{ID: "overview", Label: "Overview", Href: a.path("/today?tab=overview")},
-			{ID: "jd", Label: "JD", Href: a.path("/today?tab=jd")},
-			{ID: "notes", Label: "Notes", Href: a.path("/today?tab=notes"), Count: 2},
-		}},
 	})
 
 	statuses := []choice{{"", "Choose status"}, {"Draft", "Draft"}, {"Applied", "Applied"}}
@@ -139,19 +134,14 @@ func TestShowcaseDrawsEveryPart(t *testing.T) {
 	pages := showcase(t)
 	for page, wants := range map[string][]string{
 		"queue.html": {
-			`<div class="split" data-screen="today" data-pane="record">`, `data-pane-switch`, `class="search-field"`,
+			`<div class="split" data-screen="today">`, `class="search-field"`,
 			`<input type="search" id="q" name="q" value="" placeholder="Company or title" aria-label="Filter Today by company or title"`,
 			`<select id="view" name="view" aria-label="View">`, `<option value="today" selected>Today</option>`,
-			`id="row-Platform/fern-fig" href="/today?app=Platform%2Ffern-fig" aria-current="true"`,
+			`id="row-Platform/fern-fig" href="/today?app=Platform%2Ffern-fig"`,
 			`<span class="queue-task">Follow-up · 26 Nov</span>`, `<span class="meter" role="img" aria-label="1 of 2 files available"><i class="filled"></i><i></i><b>1/2</b></span>`,
-			`<button type="button" id="tab-overview" aria-pressed="true" hx-get="/today?tab=overview" hx-target="#reading"`,
-			`id="tab-jd" aria-pressed="false"`, `>Notes<sup>2</sup></button>`,
-			`hx-select-oob="#row-list,#pane-name,#queue-foot"`, `data-rolecall-app="Platform/fern-fig"`, `data-rolecall-apps`,
-			// A button in the record must not take the live refresh's target and swap.
-			`hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap">`,
+			`data-rolecall-apps`,
 			// The counts under the queue follow a live refresh as the rows do.
 			`hx-select-oob="#queue-foot" hx-swap="innerHTML"`, `<div id="queue-foot" class="queue-foot"><span>3 applications</span>`,
-			`<strong id="pane-name">Fern &amp; Fig</strong>`,
 		},
 		"desk.html": {
 			`<nav class="directory desk-nav" aria-label="Profile sections">`, `<a href="#main" aria-current="page">Contact<small>Ada Quill</small></a>`, `<a href="#main">Headlines</a>`,

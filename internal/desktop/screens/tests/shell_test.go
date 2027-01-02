@@ -153,6 +153,13 @@ func TestTheWindowOpensOnThePagesPaper(t *testing.T) {
 	}
 }
 
+// A message starts beside the menu. One centred on the window lost its first words under it.
+func TestAMessageIsNotUnderTheMenu(t *testing.T) {
+	t.Parallel()
+	rule := between(t, read(t, "../static/app.css"), "\n.feedback {", "}")
+	says(t, rule, "left: calc(var(--spine-w)", "max-width: min(34rem, calc(100vw - var(--spine-w)")
+}
+
 // Colours live in the tokens and nowhere else: not in the rules under them, and not in a
 // screen's own stylesheet.
 func TestNoColourOutsideTheTokens(t *testing.T) {
@@ -267,16 +274,18 @@ for (let i = 0; i < 4; i++) {
 }
 console.log(pressed.join(" "));
 
-// A narrow window switches panes, and takes focus with it.
-const filter = element({}), record = element({});
-ids.record = record;
-const split = element({ dataset: { screen: "leads" }, querySelector: (s) => s === "[data-pane-focus]" ? filter : null });
-split.setAttribute("data-pane", "record");
-const press = () => listeners.click({ target: { closest: (s) => s === ".split" ? split : s === "[data-pane-switch]" ? {} : null } });
-press();
-console.log(split.getAttribute("data-pane"), filter.focused);
-press();
-console.log(split.getAttribute("data-pane"), record.focused);
+// A dialog opens on its first field, unless it says where to start.
+const first = element({}), chosen = element({});
+const opens = (starts) => {
+  dialog.open = false;
+  dialog.querySelector = (s) => s === "[autofocus]" ? (starts ? chosen : null) : first;
+  dialogBody.firstElementChild = {};
+  listeners["htmx:afterSwap"](answer);
+  return first.focused;
+};
+console.log("first field", opens(false), opens(true));
+dialog.open = false;
+dialog.querySelector = () => null;
 
 // A page of settings: saving one form carries another's typed text across the redraw, but
 // lets the saved one be drawn afresh.
@@ -366,8 +375,7 @@ func TestShellScript(t *testing.T) {
 		"details true",
 		"open close",
 		"held+asks held held+asks held",
-		"list 1",
-		"record 1",
+		"first field 1 1",
 		"kept f-warn redrawn true",
 		"homeless false",
 		"waits goes waits goes",

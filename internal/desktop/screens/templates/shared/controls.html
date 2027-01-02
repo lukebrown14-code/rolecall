@@ -45,15 +45,6 @@
 {{- end}}
 {{- end}}
 
-{{- /* tabs (tabStrip): reading tabs. A tab swaps Target, which holds the tabs themselves. */}}
-{{- define "tabs"}}
-<div class="tabs" role="group" aria-label="{{.Label}}">
-{{- range .Tabs}}
-<button type="button" id="tab-{{.ID}}" aria-pressed="{{eq .ID $.Current}}" hx-get="{{.Href}}" hx-target="{{$.Target}}" hx-select="{{$.Target}}" hx-swap="outerHTML" hx-push-url="true">{{.Label}}{{if .Count}}<sup>{{.Count}}</sup>{{end}}</button>
-{{- end}}
-</div>
-{{- end}}
-
 {{- /* choice-control (choiceControl): a short set of buttons that save at once. Settings
    uses it. */}}
 {{- define "choice-control"}}

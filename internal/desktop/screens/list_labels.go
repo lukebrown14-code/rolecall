@@ -14,10 +14,13 @@ import (
 )
 
 const (
-	labelReady     = "Ready"
-	labelClosed    = "Closed"
-	labelFiltered  = "Filtered"
-	labelInterview = "Interview"
+	labelReady      = "Ready"
+	labelClosed     = "Closed"
+	labelFiltered   = "Filtered"
+	labelInterview  = "Interview"
+	labelAssessment = "Assessment"
+	labelChase      = "Follow up"
+	wordToday       = "Today"
 )
 
 // The words on a queue row. Which dates matter, and when, are internal/tracker's and
@@ -97,7 +100,7 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env tracker.Env, ws wor
 
 func pipelineTask(r store.Application, stage string, env tracker.Env) (action, when string) {
 	if schedule.FollowUpDue(r, env.Now, env.FollowUpDays) {
-		action = "Follow up"
+		action = labelChase
 		if len(r.Contacts) != 0 && r.Contacts[0].Name != "" {
 			action += " with " + r.Contacts[0].Name
 		}
@@ -261,23 +264,6 @@ func upcomingStep(a store.Application, env tracker.Env) *store.NextStep {
 		return nil
 	}
 	return a.NextStep
-}
-
-// struckStep is the next step to show struck through: one whose day has passed on a record
-// still open, or the step of a closed record (Rejected or Withdrawn), which meta.yml keeps
-// though the appointment no longer holds. nil when the step is already the record's main
-// date, or the record is Dismissed: nothing is booked for a role that is not pursued.
-func struckStep(a store.Application, env tracker.Env) (step *store.NextStep, closed bool) {
-	if a.NextStep == nil || a.Status == store.StatusDismissed {
-		return nil, false
-	}
-	if !schedule.OpenStatus(a.Status) {
-		return a.NextStep, true
-	}
-	if _, days, ok := schedule.DaysFrom(a.NextStep.Day(), env.Now); ok && days < 0 {
-		return a.NextStep, false
-	}
-	return nil, false
 }
 
 // nextStepName is what a booked next step is called when its Status gives it no other name.

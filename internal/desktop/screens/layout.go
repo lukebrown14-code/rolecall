@@ -112,6 +112,14 @@ type page struct {
 	hrefs map[string]string // where each screen's spine link goes, by its path
 }
 
+// Title is the page in the window's title: what it is about, or its screen.
+func (p page) Title() string {
+	if d, ok := p.Data.(interface{ PageTitle() string }); ok && d.PageTitle() != "" {
+		return d.PageTitle()
+	}
+	return p.Screen.Name
+}
+
 // Href is where the spine's link for a screen goes.
 func (p page) Href(s screen) string { return p.hrefs[s.Path] }
 
@@ -141,19 +149,20 @@ func (a *app) renderPart(w http.ResponseWriter, t *template.Template, name strin
 		RootClass: a.rootClass(),
 		Updates:   a.updateView(), FirstBackup: a.firstBackupNotice(), PrivacyNotes: a.workspace.NewPrivacyNotes(),
 		DatabaseReplaced: a.workspace.DatabaseReplaced(), OldRecords: a.oldRecordsNotice(),
-		DueToday: a.cachedDueToday(), hrefs: a.spineLinks(s),
+		DueToday: a.cachedDueToday(), hrefs: a.spineLinks(s, data),
 	})
 }
 
 // spineLinks is where each spine link goes from the current screen. A list comes
 // back as it was left, and Today starts fresh. The open list's own link is empty, which a
 // browser reads as the address it is on, filters changed since the page loaded and all.
-// Search all is told where the Owner was.
-func (a *app) spineLinks(current screen) map[string]string {
+// Search all is told where the Owner was. From a record, its list's link goes back to the list.
+func (a *app) spineLinks(current screen, data any) map[string]string {
 	links := map[string]string{}
+	list, _ := data.(listPageData)
 	for _, s := range workScreens {
 		links[s.Path] = a.href(s)
-		if s == current && s != todayScreen {
+		if s == current && s != todayScreen && list.Record == nil {
 			links[s.Path] = ""
 		}
 	}

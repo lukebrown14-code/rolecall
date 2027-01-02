@@ -363,7 +363,7 @@ func (a *app) statsNow(apps []store.Application, now time.Time, days int) statsN
 		})
 	}
 	for _, x := range due.FollowUps {
-		out.Rows = append(out.Rows, a.statsNowRow(x, "Follow up"))
+		out.Rows = append(out.Rows, a.statsNowRow(x, labelChase))
 	}
 	for _, x := range due.NextSteps {
 		out.Rows = append(out.Rows, a.statsNowRow(x, statsNextStep(x.NextStep, now)))

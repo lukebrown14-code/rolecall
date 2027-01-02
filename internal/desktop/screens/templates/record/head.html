@@ -1,0 +1,99 @@
+{{- /* The head of a record: the date that matters, what the Application wants, and its facts. */ -}}
+{{define "record-nav"}}
+<div class="record-nav">
+<a class="back" id="record-back" href="{{.Back.Href}}">{{template "icon-back"}}{{.Back.Label}}</a>
+{{- with .Pager}}
+<nav class="pager" aria-label="Read in order">
+<span class="muted">{{.At}} of {{.Of}}</span>
+{{with .Previous}}<a class="button quiet" id="record-previous" href="{{.Href}}" aria-label="Previous: {{.Label}}" title="{{.Label}}">{{template "icon-back"}}Previous</a>{{else}}<span class="button quiet off" aria-hidden="true">{{template "icon-back"}}Previous</span>{{end}}
+{{with .Next}}<a class="button quiet" id="record-next" href="{{.Href}}" aria-label="Next: {{.Label}}" title="{{.Label}}">Next{{template "icon-move"}}</a>{{else}}<span class="button quiet off" aria-hidden="true">Next{{template "icon-move"}}</span>{{end}}
+</nav>
+{{- end}}
+</div>
+{{- end}}
+
+{{define "record-head"}}
+<header class="record-head">
+{{- template "record-nav" .}}
+<div class="moment">
+{{- with .Moment}}
+<div class="when{{if .Late}} late{{end}}{{if .Ended}} ended{{end}}{{if .None}} none{{end}}"><strong><span{{if .Now}} class="stroke"{{end}}>{{.Top}}</span></strong><span>{{.Sub}}</span></div>
+{{- end}}
+<div class="what">
+<h1>{{.Company}}</h1>
+<p class="role">{{.Title}}</p>
+<p class="state-line{{if .Moment.Late}} late{{end}}">{{.Line}}</p>
+<div class="actions">
+{{- if .Chased}}
+<span class="did">{{template "icon-tick"}}Followed up today{{with .ChasedUndo}} <button type="button" id="undo-chased" class="text-btn" hx-post="{{.Href}}" hx-swap="none" aria-label="Undo {{.Label}}">Undo</button>{{end}}</span>
+{{- end}}
+{{- range .Actions}}{{template "today-action" .}}{{end}}
+{{- template "today-action" .Edit}}
+<details class="menu">
+<summary id="more-record" class="button button-outline" aria-label="More for {{.Company}}">More{{template "icon-chevron"}}</summary>
+<div class="menu-list">{{range .Menu}}{{template "today-action" .}}{{end}}</div>
+</details>
+</div>
+{{- range .Notices}}
+<p class="notice">{{template "icon-info"}}<span>{{.}}</span></p>
+{{- end}}
+{{- with .Twin}}
+<p class="notice">{{template "icon-info"}}<span>This may be the same role as <a href="{{.Href}}">another {{.Label}} application</a>, at {{$.TwinStatus}}.</span></p>
+{{- end}}
+</div>
+</div>
+<dl class="facts">
+<div><dt>Status</dt><dd><button type="button" class="status-button" id="change-status" hx-get="{{.ChangeStatus}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Change Status. Now {{.Status}}"><i class="node {{.Stage}}" aria-hidden="true"></i>{{.Status}}{{template "icon-chevron"}}</button></dd></div>
+{{- $fit := .Fit}}
+{{- if .SetFit}}
+<div><dt><label for="record-fit">Fit</label></dt><dd><form hx-post="{{.SetFit}}" hx-trigger="change" hx-swap="none"><select id="record-fit" name="fit" data-instant>
+{{- range .Fits}}<option value="{{.Value}}"{{if eq .Label $fit}} selected{{end}}>{{.Label}}</option>{{end -}}
+</select></form></dd></div>
+{{- else}}
+<div><dt>Fit</dt><dd>{{with .Fit}}{{.}}{{else}}<span class="muted">Not assessed</span>{{end}}</dd></div>
+{{- end}}
+{{- with .Interest}}
+<div>
+{{- if .Action}}<dt><label for="record-interest">Interest</label></dt><dd><form hx-post="{{.Action}}" hx-trigger="change" hx-swap="none"><input type="hidden" name="was" value="{{.Was}}"><select id="record-interest" name="owner_interest" data-instant><option value="">Not set</option>
+{{- $owner := .Owner}}{{range .Options}}<option value="{{.}}"{{if eq . $owner}} selected{{end}}>{{.}}</option>{{end -}}
+</select></form></dd>
+{{- else}}<dt>Interest</dt><dd>{{with .Was}}{{.}}{{else}}<span class="muted">Not set</span>{{end}}</dd>{{end}}</div>
+{{- end}}
+{{- with .Pay}}
+{{- if .Offered}}
+<div><dt>Offered</dt><dd><span><strong>{{.Offered}}</strong>{{with .Advertised}}, advertised {{.}}{{end}}</span></dd></div>
+{{- else if or .Advertised .Found (not $.AddFacts)}}
+<div><dt>Pay</dt><dd>{{with .Advertised}}{{.}}{{else}}<span class="muted">Not stated</span>{{end}}{{if .Found}}<span class="from-note">{{.Said}} {{template "today-action" .Found}}</span>{{end}}</dd></div>
+{{- end}}
+{{- end}}
+{{- if or .Place (not .AddFacts)}}
+<div><dt>{{.PlaceLabel}}</dt><dd>{{with .Place}}{{.}}{{else}}<span class="muted">Not recorded</span>{{end}}</dd></div>
+{{- end}}
+<div><dt>Track</dt><dd>{{.Track}}</dd></div>
+{{- with .AddFacts}}
+<div class="add-facts">{{template "record-add" .}}</div>
+{{- end}}
+</dl>
+{{- with .From}}
+<p class="meta">{{.}}</p>
+{{- end}}
+</header>
+{{- end}}
+
+{{- /* record-add (todayAction): a quiet button that adds something. */}}
+{{define "record-add"}}<button type="button" id="{{.ID}}" class="button quiet" hx-get="{{.Get}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="{{.Name}}">{{template "icon-plus"}}{{.Label}}</button>{{end}}
+
+{{- /* record-run (recordPage): what happened, today, and what is booked. record.js scrolls it to
+   today and says when its start is out of sight. */}}
+{{define "record-run"}}
+<div class="run-wrap" role="region" aria-label="Timeline of {{.Company}}">
+<ol class="run{{if .Ended}} ended{{end}}">
+{{- range .Stops}}
+<li class="{{.Class}}"{{with .Title}} title="{{.}}"{{end}}><span class="node" aria-hidden="true"></span>{{with .Gap}}<span class="gap">{{.}}</span>{{end}}<strong>{{.Label}}</strong><span class="on">{{.On}}</span></li>
+{{- end}}
+</ol>
+</div>
+{{- with .Began}}
+<p class="run-start meta">{{.}}</p>
+{{- end}}
+{{- end}}

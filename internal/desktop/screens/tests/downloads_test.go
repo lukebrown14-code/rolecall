@@ -201,7 +201,7 @@ status_log:
 	env := startDownloads(t, root, "downloads = "+strconv.Quote(dlDir)+"\n", h)
 
 	// Record pane renders POST buttons (not <a download>) when a host is present.
-	recordPage := pane(t, env.get("/pipeline", ""))
+	recordPage := pane(t, env.get("/pipeline?app=SWE%2Ffern", ""))
 	if strings.Contains(recordPage, " download ") || strings.Contains(recordPage, " download>") {
 		t.Errorf("native host record still renders browser download links:\n%s", recordPage)
 	}
@@ -534,8 +534,8 @@ status_log:
 	// With a host: shown on a record with built PDFs, hidden on a record with no built PDFs.
 	native := startDownloads(t, root, "downloads = "+strconv.Quote(dlDir)+"\n", &fakeHost{})
 	withPDFs := pane(t, native.get("/drafts?app=SWE%2Fwith-pdfs", ""))
-	if !strings.Contains(withPDFs, "Download all PDFs") {
-		t.Errorf("native record with PDFs missing Download all PDFs:\n%s", withPDFs)
+	if !strings.Contains(withPDFs, "Download every PDF") {
+		t.Errorf("native record with PDFs missing Download every PDF:\n%s", withPDFs)
 	}
 	dlAllURL := address(t, withPDFs, "hx-post", "/files/download-all")
 	if !strings.Contains(dlAllURL, "app=SWE%2Fwith-pdfs") {
@@ -544,7 +544,7 @@ status_log:
 	assertNoInlineMarkup(t, "record with Download all PDFs", withPDFs)
 	_, withAll := native.fetch(address(t, withPDFs, "hx-get", "/files/all"))
 	if !strings.Contains(withAll, "Download all PDFs") {
-		t.Errorf("Files and inputs dialog with PDFs missing Download all PDFs:\n%s", withAll)
+		t.Errorf("Files and inputs dialog with PDFs missing Download every PDF:\n%s", withAll)
 	}
 
 	noPDFs := pane(t, native.get("/drafts?app=SWE%2Fno-pdfs", ""))

@@ -32,7 +32,7 @@ func TestSubmittedGroupsCurrentStatuses(t *testing.T) {
 	if opening, _, _ := strings.Cut(closed, ">"); strings.Contains(opening, " open") {
 		t.Error("Closed opens by default")
 	}
-	says(t, page, "<h1>Submitted</h1>", footCount(6), "6 sent · 4 active · 2 closed", `data-rolecall-app="SWE/accepted"`)
+	says(t, page, "<h1>Submitted</h1>", footCount(6), "6 sent · 4 active · 2 closed")
 	says(t, closed, "Closed · 2")
 
 	for _, view := range []string{"applied", "interviewing", "offer", "accepted", "rejected", "withdrawn"} {
@@ -42,19 +42,13 @@ func TestSubmittedGroupsCurrentStatuses(t *testing.T) {
 			if want := []string{"SWE/" + view}; !slices.Equal(rows, want) {
 				t.Errorf("rows = %v, want %v", rows, want)
 			}
-			says(t, page, `data-rolecall-app="SWE/`+view+`"`, "<span>1 of 6 applications</span>")
+			says(t, page, "<span>1 of 6 applications</span>")
 			silent(t, page, `<details id="closed"`)
-			if view == "applied" {
-				says(t, pane(t, page), `id="record-followed-up"`, "Record follow-up")
-			}
-			if view == "rejected" || view == "withdrawn" {
-				silent(t, pane(t, page), `id="record-followed-up"`, "Record follow-up")
-			}
 		})
 	}
 }
 
-func TestSubmittedClosedSelectionAndEmptyFilter(t *testing.T) {
+func TestSubmittedOpensAClosedRecordWithWhatWasSent(t *testing.T) {
 	t.Parallel()
 	s := startSubmitted(t,
 		record{"SWE/active", bulkMeta("Applied", "Active Example"), nil},
@@ -66,24 +60,21 @@ func TestSubmittedClosedSelectionAndEmptyFilter(t *testing.T) {
 	)
 
 	page := s.get("/submitted?app=SWE%2Fclosed", "")
-	closed := between(t, page, `<details id="closed"`, "</details>")
-	opening, _, _ := strings.Cut(closed, ">")
-	says(t, opening, " open")
-	says(t, closed, `id="row-SWE/closed"`, `aria-current="true"`)
 	says(t, page, `data-rolecall-app="SWE/closed"`)
 	record := pane(t, page)
-	silent(t, record, `id="record-followed-up"`, "Record follow-up", `id="working-files"`)
-	says(t, record, "Submitted files", "Read only", "Working files")
+	silent(t, record, "Followed up today", `id="documents"`)
+	says(t, record, "What you sent", "Kept as sent, read-only", "These can still change. The copy you sent cannot.")
 	read := address(t, record, "hx-get", "sent=sent%2Fresume.md")
 	if res, content := s.fetch(read); res.StatusCode != http.StatusOK || !strings.Contains(content, "Submitted résumé") {
 		t.Errorf("submitted résumé reader = %d, %q", res.StatusCode, content)
 	}
-	download := address(t, record, "href", "file=sent%2Fresume.md")
+	_, all := s.fetch(address(t, record, "hx-get", "/files/all"))
+	download := address(t, all, "href", "file=sent%2Fresume.md")
 	if res, content := s.fetch(download); res.StatusCode != http.StatusOK || content != "# Submitted résumé\n" {
 		t.Errorf("submitted résumé download = %d, %q", res.StatusCode, content)
 	}
 
-	empty := s.get("/submitted?view=offer&app=SWE%2Fclosed", "view")
+	empty := s.get("/submitted?view=offer", "view")
 	rows, _ := listed(t, empty)
 	if len(rows) != 0 {
 		t.Errorf("empty filter lists %v", rows)

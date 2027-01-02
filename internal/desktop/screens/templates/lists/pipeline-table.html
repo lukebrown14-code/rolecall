@@ -24,7 +24,7 @@
 {{end}}
 
 {{define "pipeline-application"}}
-<a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>
+<a class="queue-row" id="row-{{.App}}" href="{{.Href}}">
 {{template "company-symbol" .Company}}
 <strong>{{.Company}}</strong><span class="pipeline-role">{{.Title}}</span></a>
 {{end}}

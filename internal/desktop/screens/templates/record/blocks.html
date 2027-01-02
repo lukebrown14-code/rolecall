@@ -1,0 +1,122 @@
+{{- /* The main column of a record: dates, notes, Fit and the ad. */ -}}
+{{define "record-dates"}}
+{{- if .Show}}
+<section class="block" id="dates" aria-labelledby="dates-heading">
+<div class="block-head"><h2 id="dates-heading">Interviews and dates</h2>{{with .Add}}{{template "record-add" .}}{{end}}</div>
+{{- if .Rows}}
+<ol class="events">
+{{- range .Rows}}
+<li class="{{if .Off}}off{{else if .Late}}late{{end}}">
+<div class="when"><strong>{{.Day}}</strong>{{with .Clock}}<span>{{.}}</span>{{end}}</div>
+<div class="what"><h3>{{.Title}}</h3>
+{{- if .Off}}
+<p class="meta">{{.Off}}</p>
+{{- else}}
+<p class="meta">{{.About}}</p>
+{{- with .Notes}}<p class="meta lines">{{.}}</p>{{end}}
+{{- if .Outcome}}<p class="outcome lines">{{.Outcome}}</p>{{else if .Late}}<p class="meta">Nothing recorded yet.</p>{{end}}
+{{- end}}
+</div>
+{{- if .Actions}}
+<div class="do">{{range .Actions}}{{template "today-action" .}}{{end}}</div>
+{{- end}}
+</li>
+{{- end}}
+</ol>
+{{- else}}
+<p class="muted">No dates yet. Add the first one so it shows on Today.</p>
+{{- end}}
+</section>
+{{- end}}
+{{- end}}
+
+{{define "record-notes"}}
+<section class="block" id="notes" aria-labelledby="notes-heading">
+<div class="block-head"><h2 id="notes-heading">Your notes</h2>
+{{- with .Edit}}<button type="button" id="edit-notes" class="button quiet" hx-get="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Edit all your notes">{{template "icon-edit"}}Edit all</button>{{end}}</div>
+{{- template "record-notes-text" .}}
+</section>
+{{- end}}
+
+{{define "record-notes-text"}}
+{{- with .Problem}}<p class="error-text">{{.}}</p>{{end}}
+{{- with .Body}}<div class="notes">{{.}}</div>{{end}}
+{{- template "note-form" .Form}}
+{{- end}}
+
+{{- /* note-form (noteForm): the box that adds a note. A refusal redraws it out of band, with
+   what was typed. */}}
+{{define "note-form"}}
+<form id="note-form" class="note-form" hx-post="{{.Action}}" hx-swap="none" hx-disabled-elt="find button"{{if .OOB}} hx-swap-oob="true"{{end}}>
+<input type="hidden" name="was" value="{{.Was}}">
+<label class="visually-hidden" for="note-text">Add a note</label>
+<textarea id="note-text" name="note" rows="2" placeholder="Add a note"{{if .Error}} aria-invalid="true" aria-describedby="note-error" autofocus{{end}}>{{.Value}}</textarea>
+{{- with .Error}}<p class="error-text" id="note-error" role="alert">{{.}}</p>{{end}}
+{{- if .Value}}<span data-draft hidden></span>{{end}}
+<button type="submit" id="note-save" class="button-outline">Save note</button>
+</form>
+{{- end}}
+
+{{define "record-fit"}}
+<section class="block" id="fit" aria-labelledby="fit-heading">
+<div class="block-head"><h2 id="fit-heading">Fit{{with .Level}}: {{.}}{{end}}</h2></div>
+{{- if .Evidence}}<p class="serif lines">{{.Evidence}}</p>
+{{- else if or .Doc.HTML .Doc.Empty}}{{template "record-document" .Doc}}
+{{- else}}<p class="muted">Not assessed yet.</p>{{end}}
+{{- if or .Gaps .GapDoc.HTML .GapDoc.Empty}}
+<h3 class="minor">Gaps your Profile does not cover</h3>
+{{- with .Gaps}}<p class="serif lines">{{.}}</p>{{end}}
+{{- template "record-document" .GapDoc}}
+<p class="hint">Documents never claim these.</p>
+{{- end}}
+{{- with .Carries}}<h3 class="minor">What carries over</h3><p class="serif lines">{{.}}</p>{{end}}
+{{- with .Unclear}}<h3 class="minor">Not clear from the ad</h3><p class="serif lines">{{.}}</p>{{end}}
+{{- if .Suggest}}
+<h3 class="minor">Your Interest is not set</h3>
+<p>Your AI client suggests <strong>{{.Suggested}}</strong>.{{with .Reason}} {{.}}{{end}}</p>
+<div class="after">{{template "today-action" .Suggest}}</div>
+{{- end}}
+{{- if or .Earlier .EarlierDoc.HTML .EarlierDoc.Empty}}
+<details class="fold small" id="earlier-fit">
+<summary><h3>Earlier judgement</h3></summary>
+{{- with .Earlier}}<p class="muted">It was {{.}}.</p>{{end}}
+{{- template "record-document" .EarlierDoc}}
+</details>
+{{- end}}
+</section>
+{{- end}}
+
+{{define "record-ad"}}
+<section class="block" id="ad" aria-labelledby="ad-heading">
+<div class="block-head"><h2 id="ad-heading">The ad</h2>
+{{- with .URL}}<a class="button quiet" id="ad-open" href="{{.}}" target="_blank" rel="noopener noreferrer">Open ad</a>{{end}}</div>
+{{- with .Partial}}<p class="notice">{{template "icon-info"}}<span>{{.}}</span></p>{{end}}
+{{- with .Facts}}
+<dl class="ad-facts">
+{{- range .}}
+<div><dt>{{.Label}}</dt><dd>{{if .Href}}<a href="{{.Href}}" target="_blank" rel="noopener noreferrer">{{.Value}}</a>{{else}}{{.Value}}{{end}}{{with .Warn}}<span class="error-text">{{.}}</span>{{end}}</dd></div>
+{{- end}}
+</dl>
+{{- end}}
+{{- if .Has}}
+<details class="ad-text" id="ad-text-kept"{{if .Open}} open{{end}}>
+<summary>{{if .Open}}The text as saved{{else}}Read the text as saved{{end}}</summary>
+{{- template "record-document" .Doc}}
+</details>
+{{- else if .Paste}}
+<form class="note-form" hx-post="{{.Paste}}" hx-swap="none" hx-disabled-elt="find button">
+<label for="ad-paste">Ads get taken down. Paste the text here to keep it.</label>
+<textarea id="ad-paste" name="ad" rows="5"></textarea>
+<button type="submit" id="ad-keep" class="button-outline">Keep this text</button>
+</form>
+{{- else}}{{template "record-document" .Doc}}
+{{- end}}
+</section>
+{{- end}}
+
+{{- /* A file, or the words that stand for it. */}}
+{{define "record-document"}}
+{{- if .HTML}}{{.HTML}}
+{{- else if .Empty}}<p class="muted">{{.Empty}}</p>
+{{- end}}
+{{- end}}

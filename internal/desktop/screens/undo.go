@@ -96,6 +96,16 @@ func (h *undoHolder) current() *undoAction {
 	return h.action
 }
 
+// followUpOf is the Undo button while the last change is the follow-up recorded for id, else nil.
+func (h *undoHolder) followUpOf(id string) *undoAction {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.action == nil || h.about.followedUp != id {
+		return nil
+	}
+	return h.action
+}
+
 // run returns the label and target of the change n names. A stale n undoes nothing.
 // Failed changes can be retried unless they return lostUndo.
 func (h *undoHolder) run(n uint64) (label string, about undoTarget, err error) {

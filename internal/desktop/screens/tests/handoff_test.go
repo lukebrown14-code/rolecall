@@ -55,7 +55,7 @@ func TestDesktopHandoffUnavailableKeepsManualPath(t *testing.T) {
 		t.Setenv("ROLECALL_HANDOFF_ADAPTER", adapter)
 		s := startLists(t, workspaceWith(t, record{"SWE/fern", draftMeta, nil}))
 		page := s.get("/drafts?app=SWE%2Ffern", "")
-		href := address(t, pane(t, page), "href", "/handoff?")
+		href := address(t, pane(t, page), "hx-get", "/handoff?")
 		_, handoff := s.fetch(href)
 		if !strings.Contains(handoff, "Harness unavailable") || strings.Contains(handoff, "Start handoff") {
 			t.Fatal("unavailable Harness offered a launch instead of manual instructions")
@@ -86,13 +86,10 @@ func TestApplicationOffersCopyPromptsForHandoffTasks(t *testing.T) {
 			t.Errorf("Application page did not offer prompt %q", prompt)
 		}
 	}
-	if strings.Count(page, `class="link record-copy-prompt"`) != 4 {
-		t.Fatalf("got %d copy prompts, want the four existing handoff tasks", strings.Count(page, `class="link record-copy-prompt"`))
-	}
 	if !strings.Contains(fullPage, `role="status"`) || !strings.Contains(page, `data-copy-fallback`) {
 		t.Fatal("copy prompts need an announced result and visible fallback text")
 	}
-	prompts := regexp.MustCompile(`class="link record-copy-prompt"[^>]* data-copy="([^"]+)"`).FindAllStringSubmatch(page, -1)
+	prompts := regexp.MustCompile(`data-copy="([^"]+)" data-copied="[^"]+ prompt copied\."`).FindAllStringSubmatch(page, -1)
 	if len(prompts) != 4 {
 		t.Fatalf("read the text of %d copy prompts, want 4", len(prompts))
 	}
@@ -108,7 +105,7 @@ func TestApplicationOffersCopyPromptsForHandoffTasks(t *testing.T) {
 func TestApplicationCopyPromptsKeepConfiguredHandoffAvailable(t *testing.T) {
 	s, _ := startHandoff(t, "complete")
 	page := pane(t, s.get("/drafts?app=SWE%2Ffern", ""))
-	if got := strings.Count(page, `class="link record-copy-prompt"`); got != 4 {
+	if got := strings.Count(page, ` prompt copied."`); got != 4 {
 		t.Fatalf("got %d copy prompts with an adapter configured, want four", got)
 	}
 	handoff := s.get("/handoff?app=SWE%2Ffern", "")
@@ -153,7 +150,7 @@ func startHandoff(t *testing.T, mode string) (signed, string) {
 func handoffForm(t *testing.T, s signed) (string, url.Values) {
 	t.Helper()
 	page := s.get("/drafts?app=SWE%2Ffern", "")
-	_, handoff := s.fetch(address(t, pane(t, page), "href", "/handoff?"))
+	_, handoff := s.fetch(address(t, pane(t, page), "hx-get", "/handoff?"))
 	match := regexp.MustCompile(`name="version" value="([^"]+)"`).FindStringSubmatch(handoff)
 	if match == nil {
 		t.Fatal("missing handoff form")

@@ -207,9 +207,9 @@ func TestSearchAllListsEveryGroupAndGoesBack(t *testing.T) {
 	}
 	s.get("/drafts?view=deadlines", "")
 	page := s.get("/search?from=drafts", "")
-	want := `href="` + s.base + `/drafts?app=`
+	want := `href="` + s.base + `/drafts?view=deadlines"`
 	back := between(t, page, `<a class="link queue-back"`, `</a>`)
-	if !strings.Contains(back, want) || !strings.Contains(back, "view=deadlines") || !strings.Contains(back, "Back to Drafts") {
+	if !strings.Contains(back, want) || !strings.Contains(back, "Back to Drafts") {
 		t.Errorf("back = %q, want Drafts as it was left", back)
 	}
 	for _, from := range []string{"", "nowhere", "//example.test"} {
@@ -260,7 +260,7 @@ func TestAnUnreadableApplicationKeepsItsPlaceAndNoCount(t *testing.T) {
 	root := testenv.ImportedFixture(t, fixture)
 	s := startLists(t, root)
 	damage(t, root, "SWE/fern")
-	page := s.get("/leads?app=SWE%2Ffern", "")
+	page := s.get("/leads", "")
 	rows, _ := listed(t, page)
 	if !slices.Contains(rows, "SWE/fern") {
 		t.Fatalf("Leads lists %v without the unreadable one", rows)
@@ -320,43 +320,37 @@ func TestIDsFromTheAddressNeverLeaveJobs(t *testing.T) {
 		}
 	}
 	page := s.get("/leads?app=SWE%2Facme", "")
-	if !strings.Contains(page, "Acme Example") || strings.Contains(page, "javascript:") {
+	if !strings.Contains(page, "Acme Example") || len(addresses(page, "href", "javascript:")) > 0 {
 		t.Error("the record is missing, or links an address that is not a web one")
 	}
 }
 
-func TestLiveRefreshReadsAgainAndSaysWhyTheRecordChanged(t *testing.T) {
+// A record that leaves the list it was opened from stays open, and says what it is now.
+func TestLiveRefreshKeepsTheRecordThatLeftTheList(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	write(t, filepath.Join(root, "jobs", "SWE", "acme", "meta.yml"), meta("Acme Example", "Lead"))
 	write(t, filepath.Join(root, "jobs", "SWE", "beta", "meta.yml"), meta("Beta Example", "Lead"))
 	s := startLists(t, root)
-	s.get("/leads?app=SWE%2Facme", "")
+	says(t, pane(t, s.get("/leads?app=SWE%2Facme", "")), "1 of 2", "Now Lead")
 	moveOn(t, root, "SWE/acme", "Applied")
 
 	// htmx's request reads what the watcher vouches for, so it sees the change once that
 	// has been told.
-	var page string
 	for wait := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		page = s.get("/leads?app=SWE%2Facme", "record-body")
-		if rows, _ := listed(t, page); slices.Equal(rows, []string{"SWE/beta"}) {
+		if rows, _ := listed(t, s.get("/leads", "row-list")); slices.Equal(rows, []string{"SWE/beta"}) {
 			break
 		}
 		if time.Now().After(wait) {
 			t.Fatal("the list never saw the change")
 		}
 	}
-	if !strings.Contains(page, "Acme Example is no longer in this list · now in") || !strings.Contains(page, `data-rolecall-app="SWE/beta"`) {
-		t.Error("the record changed with no reason given")
-	}
-	// It says where the record went, and links to it there.
-	if !regexp.MustCompile(`now in <a class="link" href="/[^"]*/pipeline\?app=SWE%2Facme&amp;view=applied">Pipeline › Applied</a>`).MatchString(page) {
-		t.Errorf("the notice does not link to where the record went:\n%s", between(t, page, `class="record-notice"`, "</p>"))
-	}
+	record := s.get("/leads?app=SWE%2Facme", "record-body")
+	says(t, record, `data-rolecall-app="SWE/acme"`, "Now Applied", "1 of 2", `aria-label="Next: Beta Example"`)
 }
 
 // Stats links to /<screen>?app=<id>: each of those addresses shows that Application.
-func TestEveryStatsLinkSelectsItsApplication(t *testing.T) {
+func TestEveryStatsLinkOpensItsApplication(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	add := func(name, status string, lines ...string) {
@@ -378,7 +372,7 @@ func TestEveryStatsLinkSelectsItsApplication(t *testing.T) {
 		target := strings.TrimPrefix(html.UnescapeString(m[1]), s.base)
 		id := parse(t, target).Query().Get("app")
 		page := s.get(target, "")
-		if !strings.Contains(page, `data-rolecall-app="`+id+`"`) || !strings.Contains(page, `data-pane="record"`) {
+		if !strings.Contains(page, `data-rolecall-app="`+id+`"`) {
 			t.Errorf("%s does not show %s", target, id)
 		}
 	}

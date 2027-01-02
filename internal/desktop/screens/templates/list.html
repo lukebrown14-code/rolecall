@@ -1,10 +1,9 @@
-{{- /* The list screens: Leads, Drafts, Submitted, Pipeline and Search all, in the queue and
-   record frame (split.html). The data is listPageData (lists.go).
+{{- /* The list screens: Leads, Drafts, Submitted, Pipeline and Search all (split.html). The data is
+   listPageData (lists.go).
 
-   The form asks for the screen's own address and takes the rows, the record, the pane
-   name and the foot from it. The selects, and what the form carries for the chosen
-   Application, are in #selects, which every answer replaces (hx-swap-oob), so the view
-   counts and Tracks follow live refresh too. The Add button in lists/add.html takes the headView. */ -}}
+   The form asks for the screen's own address and takes the rows and the foot from it. The
+   selects are in #selects, which every answer replaces (hx-swap-oob), so the view counts and
+   Tracks follow live refresh too. The Add button in lists/add.html takes the headView. */ -}}
 
 {{define "styles"}}
 <link rel="stylesheet" href="{{path "/static/screens/lists.css"}}">
@@ -12,8 +11,8 @@
 <link rel="stylesheet" href="{{path "/static/screens/application-edit.css"}}">
 <script src="{{path "/static/screens/lists.js"}}" defer></script>
 <script src="{{path "/static/screens/search-return.js"}}" defer></script>
-<link rel="stylesheet" href="{{path "/static/screens/application-detail.css"}}">
-<script src="{{path "/static/screens/application-detail.js"}}" defer></script>
+<link rel="stylesheet" href="{{path "/static/screens/record.css"}}">
+<script src="{{path "/static/screens/record.js"}}" defer></script>
 <link rel="stylesheet" href="{{path "/static/screens/bulk.css"}}">
 <script src="{{path "/static/screens/bulk.js"}}" defer></script>
 {{- end}}
@@ -30,7 +29,7 @@
 </ul>
 {{- end}}
 {{- if .Closed}}
-<details id="closed" class="queue-closed"{{if .ClosedOpen}} open{{end}}>
+<details id="closed" class="queue-closed">
 <summary>Closed · {{len .Closed}}</summary>
 <ul class="queue-list">
 {{- range .Closed}}{{template "queue-row" .}}{{end}}
@@ -38,7 +37,7 @@
 </details>
 {{- end}}
 {{- with .Empty}}
-<div class="queue-empty" hx-boost="false">{{template "state" .}}</div>
+<div class="queue-empty">{{template "state" .}}</div>
 {{- end}}
 {{- end}}
 {{- end}}
@@ -59,5 +58,3 @@
 {{- end}}
 {{- end}}
 {{- end}}
-
-{{- define "record-name"}}{{.Data.Name}}{{end}}

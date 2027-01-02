@@ -5,7 +5,7 @@
 {{- range .Targets.Likely}}{{template "move-option" .}}{{if and .Checked (eq $.Focus "target")}} autofocus{{end}}{{template "move-option-end" .}}{{end}}
 {{- with .Targets.Other}}
 <details id="move-other"{{if $.Targets.OtherOpen}} open{{end}}>
-<summary>Other statuses</summary>
+<summary>Another Status</summary>
 {{- range .}}{{template "move-option" .}}{{if and .Checked (eq $.Focus "target")}} autofocus{{end}}{{template "move-option-end" .}}{{end}}
 </details>
 {{- end}}
@@ -16,9 +16,8 @@
    closes it. */}}
 {{define "move-option"}}
 <label class="option">
-<span><input type="radio" id="move-to-{{.Status}}" name="to" value="{{.Status}}" required{{if .Checked}} checked{{end}} hx-get="{{.Href}}" hx-include="closest form" hx-target="#dialog-body" hx-sync="#dialog-body:replace"
+<span><input type="radio" id="move-to-{{.Status}}" name="to" value="{{.Status}}"{{if .Checked}} checked{{end}} hx-get="{{.Href}}" hx-include="closest form" hx-target="#dialog-body" hx-sync="#dialog-body:replace"
 {{- end}}
-{{- define "move-option-end"}}>{{.Label}}</span>
-<span aria-hidden="true">→</span>
+{{- define "move-option-end"}}><strong>{{.Status}}</strong><span class="muted">{{.Means}}</span></span>
 </label>
 {{- end}}

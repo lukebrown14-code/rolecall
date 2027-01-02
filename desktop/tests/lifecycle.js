@@ -637,7 +637,7 @@ async function aRefusalIsSaidWhenItsFormHasGone() {
       state = await run.do("state");
       if (state.said) break;
     }
-    assert.match(state.said, /Owner Interest could not be saved/, "The refusal was lost");
+    assert.match(state.said, /Not saved\..*still writing to this Workspace/, "The refusal was lost");
     await assertTitlePutBack(run);
   } finally {
     release();

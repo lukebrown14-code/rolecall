@@ -236,7 +236,7 @@ func (a *app) sourceForm(title, old string, src store.Source, rev store.Revision
 		}
 		return out
 	}
-	name := field{ID: "source-name", Name: fieldName, Label: "Name", Value: src.Name, Placeholder: "linkedin", Required: true}
+	name := field{ID: "source-name", Name: fieldName, Label: "Name", Value: src.Name, Placeholder: sourceLinkedIn, Required: true}
 	platform := field{ID: "source-platform", Name: "platform", Label: "API platform", Value: src.Platform,
 		Placeholder: "greenhouse", Hint: "api only: " + strings.Join(store.SourcePlatforms, ", ")}
 	targets := field{ID: "source-targets", Name: "targets", Label: "API targets", Value: strings.Join(src.Targets, ", "),

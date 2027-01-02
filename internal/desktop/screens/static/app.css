@@ -229,7 +229,6 @@
   --radius-row: var(--r);
   --radius-sheet: var(--r-l);
   --row-y: .68rem;
-  --w: max(20rem, 27vw);
   --motion: 140ms;
   --desk-width: var(--page-max);
   --directory: 12rem;
@@ -510,11 +509,6 @@ sup, .mono {
   flex-wrap: wrap;
 }
 
-.grow {
-  flex: 1;
-  min-width: 0;
-}
-
 .stack {
   display: grid;
   gap: 1.15rem;
@@ -636,6 +630,48 @@ button:disabled {
 
 .button-wide {
   width: 100%;
+}
+
+.button.quiet {
+  color: var(--act);
+}
+
+.text-btn {
+  min-height: 1.5rem;
+  margin-left: var(--s-2);
+  padding: 0;
+  color: var(--act);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+
+/* The next thing to happen: one pass of the highlighter. */
+.stroke {
+  --cut: calc(1.75rem * var(--slant));
+  position: relative;
+  isolation: isolate;
+  display: inline-block;
+  margin-left: -.75rem;
+  padding: 0 .75rem;
+  color: var(--on-hi);
+}
+
+.stroke::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--hi);
+  clip-path: polygon(var(--cut) 0, 100% 0, calc(100% - var(--cut)) 100%, 0 100%);
+  content: "";
+}
+
+.tick {
+  width: 1.375rem;
+  height: 1.375rem;
+  color: var(--talk);
+  stroke-dasharray: 1;
 }
 
 /* A small menu on a <details class="menu">: shell.js closes it. */
@@ -1058,14 +1094,10 @@ main:focus {
   min-height: 0;
 }
 
-.pane-switch {
-  display: none;
-}
-
 .queue {
   display: flex;
   flex-direction: column;
-  width: var(--w);
+  flex: 1;
   min-width: 0;
   min-height: 0;
   background: var(--index);
@@ -1229,29 +1261,6 @@ main:focus {
   overflow-wrap: anywhere;
 }
 
-/* The notch answers "which one?". The row's quiet text stays readable on the fill. */
-.queue-row[aria-current="true"] {
-  --gray: var(--selection-muted);
-  color: var(--on-selection);
-  background: var(--selection);
-}
-
-.queue-row[aria-current="true"]::before {
-  position: absolute;
-  left: 0;
-  border: 6px solid transparent;
-  border-left: 8px solid;
-  content: "";
-}
-
-.queue-row[aria-current="true"] .queue-task {
-  color: inherit;
-}
-
-.queue-row[aria-current="true"]:focus-visible {
-  outline-color: var(--on-selection);
-}
-
 .queue-foot {
   display: flex;
   flex-wrap: wrap;
@@ -1261,95 +1270,6 @@ main:focus {
   padding: .72rem 1.5vw;
   border-top: var(--hair) solid var(--line);
   font-size: var(--small);
-}
-
-.record {
-  flex: 1;
-  min-width: 0;
-  overflow: auto;
-}
-
-[data-focus-record][aria-expanded="true"] svg:last-child,
-[data-focus-record][aria-expanded="false"] svg:first-child {
-  display: none;
-}
-
-/* Focus: the record alone, asked for with [data-focus-record]. */
-.split.focused .queue {
-  display: none;
-}
-
-/* A record: the lede across the top, then reading beside the rail. */
-.spread {
-  display: grid;
-  --pad: clamp(1rem, 2.1vw, 2rem);
-  grid-template-columns: minmax(0, 1fr) 20.375rem;
-  column-gap: var(--pad);
-  align-items: start;
-  max-width: 86rem;
-  margin: auto;
-  padding: .95rem var(--pad) 3rem;
-}
-
-.lede {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: .15rem .6rem;
-  margin-bottom: 1rem;
-  overflow-wrap: anywhere;
-}
-
-.lede section {
-  grid-column: 1 / -1;
-}
-
-.lede h2 {
-  margin-top: .28rem;
-  font: 500 1.3rem/1.2 var(--sans);
-  letter-spacing: -.035em;
-}
-
-.lede .caps {
-  display: flex;
-  align-items: center;
-  gap: .55rem;
-  min-height: 2.4rem;
-  flex-wrap: wrap;
-}
-
-.lede-facts {
-  margin-top: .48rem;
-  color: var(--gray);
-  line-height: 1.65;
-  overflow-wrap: anywhere;
-}
-
-.lede-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: end;
-  align-items: center;
-  gap: .4rem;
-}
-
-.dot {
-  display: inline-block;
-  width: .8em;
-  height: .8em;
-  border-radius: 50%;
-  background: var(--blue);
-}
-
-.spread-main {
-  margin-bottom: var(--stack-gap, 0);
-}
-
-.rail-block {
-  margin-bottom: 1.3rem;
-  padding-top: .65rem;
-  border-top: var(--divider) solid;
 }
 
 .rail h2 {
@@ -1432,24 +1352,13 @@ main:focus {
   box-shadow: var(--sheet-shadow);
 }
 
-.desk-main, .desk-sheet .rail {
+.desk-sheet .rail {
   min-width: 0;
 }
 
 .desk-sheet .rail {
   padding-inline-start: clamp(.75rem, 1.75vw, 1.35rem);
   border-inline-start: var(--hair) solid var(--line);
-}
-
-.desk-sheet .rail-block {
-  padding-top: .65rem;
-  border-color: var(--line);
-  border-width: var(--hair);
-}
-
-.desk-sheet .rail-block:first-child {
-  padding-top: 0;
-  border-top: 0;
 }
 
 .desk .sub {
@@ -1467,10 +1376,6 @@ main:focus {
 .desk :is(.sub h2, .rail-block h2) {
   font: 700 1.1875rem/1.2 var(--sans);
   letter-spacing: -.015em;
-}
-
-.desk .rail-block h2 {
-  margin-top: 0;
 }
 
 .directory {
@@ -1713,36 +1618,6 @@ input:is([type="radio"], [type="checkbox"]) {
   outline-color: var(--on-selection);
 }
 
-/* Reading tabs */
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: clamp(8px, 1.05vw, 20px);
-  margin-bottom: 1.2rem;
-  border-top: var(--divider) solid;
-  border-bottom: var(--hair) solid var(--line);
-}
-
-.tabs button {
-  position: relative;
-  min-height: 2.85rem;
-  padding: 0;
-  font-weight: 500;
-}
-
-.tabs [aria-pressed="true"] {
-  font-weight: bold;
-}
-
-.tabs [aria-pressed="true"]::after {
-  position: absolute;
-  bottom: -1px;
-  left: 0;
-  width: 100%;
-  border-bottom: 3px solid;
-  content: "";
-}
-
 /* Segmented meter: done of total, one slanted segment each. */
 .meter {
   display: inline-flex;
@@ -1907,12 +1782,11 @@ input:is([type="radio"], [type="checkbox"]) {
    or focus is on it; its Undo stays in the spine. */
 .feedback {
   position: fixed;
-  bottom: 1rem;
-  left: 50%;
+  bottom: var(--s-4);
+  left: calc(var(--spine-w) + var(--s-4));
   z-index: 1;
   width: max-content;
-  max-width: 90vw;
-  transform: translateX(-50%);
+  max-width: min(34rem, calc(100vw - var(--spine-w) - 2rem));
   overflow-wrap: anywhere;
 }
 
@@ -2009,10 +1883,6 @@ input:is([type="radio"], [type="checkbox"]) {
     margin-bottom: .6rem;
   }
 
-  .lede-facts {
-    margin-top: .35rem;
-  }
-
   .copy {
     font-size: 1.14rem;
     line-height: 1.37;
@@ -2025,31 +1895,6 @@ input:is([type="radio"], [type="checkbox"]) {
   .sub {
     margin: .85rem 0 .45rem;
     padding-top: .79rem;
-  }
-
-  .tabs {
-    margin-bottom: .78rem;
-  }
-
-  .rail-block {
-    margin-bottom: 1.05rem;
-  }
-}
-
-/* Stacked, through 89.5rem, or 104.5rem with 120% text. Media queries count rem from the
-   browser's own text size. */
-@media (max-width: 89.5rem) {
-
-  .spread {
-    grid-template-columns: minmax(0, 1fr);
-    --stack-gap: 1.3rem;
-  }
-}
-
-@media (max-width: 104.5rem) {
-  .large .spread {
-    grid-template-columns: minmax(0, 1fr);
-    --stack-gap: 1.3rem;
   }
 }
 
@@ -2076,41 +1921,10 @@ input:is([type="radio"], [type="checkbox"]) {
     flex-direction: column;
   }
 
-  .pane-switch {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: .75rem;
-    min-height: 2.2rem;
-    padding: 0 1rem;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .pane-switch button {
-    flex: none;
-    color: var(--link);
-  }
-
-  .pane-switch strong {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .split:not([data-pane="list"]) :is(.queue, .when-list),
-  .split[data-pane="list"] :is(.record, .when-record),
-  [data-focus-record] {
-    display: none;
-  }
-
-  .queue, .split.focused .queue {
+  .queue {
     width: 100%;
     flex: 1;
     border-right: 0;
-  }
-
-  .split.focused:not([data-pane="list"]) .queue {
-    display: none;
   }
 
   .queue-head {
@@ -2129,7 +1943,7 @@ input:is([type="radio"], [type="checkbox"]) {
     padding-inline: 1rem;
   }
 
-  .spread, .state, .workspace {
+  .state, .workspace {
     padding: 1rem;
   }
 
@@ -2195,13 +2009,6 @@ input:is([type="radio"], [type="checkbox"]) {
   }
 }
 
-@media (max-width: 39.25rem) {
-  .lede-actions {
-    grid-column: 1 / -1;
-    justify-content: start;
-  }
-}
-
 /* Leave room between controls and records on desktop without crowding short panes. */
 @media (min-width: 64.26rem) and (min-height: 42rem) {
   .split:not([data-screen="pipeline"]) .queue-title-block {
@@ -2260,7 +2067,7 @@ input:is([type="radio"], [type="checkbox"]) {
     text-underline-offset: .3em;
   }
 
-  .queue-row[aria-current="true"], .directory [aria-current="page"], .option:has(input:checked) {
+  .directory [aria-current="page"], .option:has(input:checked) {
     border: 2px solid Highlight;
   }
 
@@ -2449,11 +2256,6 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--gray);
 }
 
-.queue-list .queue-row[aria-current="true"] .queue-tag {
-  color: var(--selection-muted);
-}
-
-
 .queue-list .company-mark {
   position: absolute;
   top: .8rem;
@@ -2554,21 +2356,11 @@ input:is([type="radio"], [type="checkbox"]) {
   }
 
   .split:not([data-screen="pipeline"]) .queue {
-    width: clamp(20rem, 27vw, 25rem);
     padding-inline: 1.1rem;
   }
 
   .split:not([data-screen="pipeline"]) .queue :is(.queue-head, .queue-foot) {
     padding-inline: .9375rem;
-  }
-
-  .split:not([data-screen="pipeline"]) .record {
-    border-left: 1px solid var(--rule);
-  }
-
-  .spread {
-    --pad: clamp(1.5rem, 3.05vw, 2.5rem);
-    padding-top: 1.75rem;
   }
 }
 
@@ -2616,21 +2408,6 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--gray);
   font-weight: 600;
   font-size: var(--small);
-}
-
-/* Divide the two reading columns only while they are side by side. */
-@media (min-width: 89.51rem) {
-  .spread > .rail {
-    border-inline-start: var(--hair) solid var(--line);
-    padding-inline-start: 1.5rem;
-  }
-}
-
-@media (max-width: 104.5rem) {
-  .large .spread > .rail {
-    border-inline-start: 0;
-    padding-inline-start: 0;
-  }
 }
 
 /* Update controls share the shell's surfaces and sit above the work area. */

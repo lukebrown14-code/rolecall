@@ -15,19 +15,17 @@ import (
 type listState struct {
 	layout                  string // Pipeline presentation
 	columns                 []pipelineField
-	compare                 bool // Pipeline comparison is open with a selected record
 	fields                  tracker.PipelineFields
 	view, track, sort, text string
-	app                     string // an Application id
-	tab                     string // the record's reading tab, "" for the first
-	auto                    bool   // app was not picked by the Owner
-	from                    string // Search all: the screen to go back to
+	app                     string // an Application id: its page, not the list
+	brief                   string // the briefing for one of its dates
+	from                    string // Today, or on Search all the screen to go back to
 }
 
 // readState reads an address, keeping only what the screen offers.
 func (s *listSpec) readState(q url.Values) listState {
 	v := s.view(q.Get(paramView))
-	st := listState{view: v.value, text: q.Get(paramText), app: q.Get(paramApp), auto: q.Get(paramList) == "1"}
+	st := listState{view: v.value, text: q.Get(paramText), app: q.Get(paramApp), brief: q.Get(paramBrief)}
 	for len(st.text) > maxSearch || !utf8.ValidString(st.text) {
 		_, size := utf8.DecodeLastRuneInString(st.text)
 		st.text = strings.ToValidUTF8(st.text[:len(st.text)-size], "")
@@ -38,15 +36,16 @@ func (s *listSpec) readState(q url.Values) listState {
 	if s == pipelineList {
 		st.layout = pipelineLayout(q.Get(paramLayout))
 		st.columns = pipelineFields(q[paramColumn])
-		st.compare = q.Get(paramCompare) == "1"
-		st.fields = tracker.PipelineFields{Fit: q.Get("fit"), Interest: q.Get("interest"), Salary: q.Get("salary"), Arrangement: q.Get("arrangement"), Deadline: q.Get("deadline"), Source: q.Get(paramSource)}
+		st.fields = tracker.PipelineFields{Fit: q.Get("fit"), Interest: q.Get("interest"), Salary: q.Get(paramSalary), Arrangement: q.Get("arrangement"), Deadline: q.Get("deadline"), Source: q.Get(paramSource)}
 	}
-	st.tab = readTab(q.Get(paramTab))
 	if i := slices.IndexFunc(s.sorts(v), func(c sortChoice) bool { return c.value == q.Get(paramSort) }); i >= 0 {
 		st.sort = s.sorts(v)[i].value
 	}
-	if s == searchList {
-		if from := q.Get(paramFrom); from != "" && from != strings.TrimPrefix(todayScreen.Path, "/") && screenKeyed(from) != nil {
+	switch from := q.Get(paramFrom); {
+	case from == fromToday && st.app != "":
+		st.from = from
+	case s == searchList:
+		if from != "" && from != strings.TrimPrefix(todayScreen.Path, "/") && screenKeyed(from) != nil {
 			st.from = from
 		}
 	}
@@ -63,7 +62,7 @@ func (st listState) query() string {
 	}
 	set("fit", st.fields.Fit)
 	set("interest", st.fields.Interest)
-	set("salary", st.fields.Salary)
+	set(paramSalary, st.fields.Salary)
 	set("arrangement", st.fields.Arrangement)
 	set("deadline", st.fields.Deadline)
 	set(paramSource, st.fields.Source)
@@ -71,19 +70,13 @@ func (st listState) query() string {
 	for _, field := range st.columns {
 		q.Add(paramColumn, field.Key)
 	}
-	if st.compare {
-		set(paramCompare, "1")
-	}
 	set(paramView, st.view)
 	set(paramTrack, st.track)
 	set(paramSort, st.sort)
 	set(paramText, st.text)
 	set(paramApp, st.app)
-	set(paramTab, st.tab)
+	set(paramBrief, st.brief)
 	set(paramFrom, st.from)
-	if st.auto && st.app != "" {
-		q.Set(paramList, "1")
-	}
 	return q.Encode()
 }
 
@@ -117,6 +110,11 @@ func (a *app) home(r store.Application) link {
 	return link{Label: searchScreen.Name, Href: a.address(searchScreen, listState{app: a.id(r.Folder)})}
 }
 
+// fromTodayTo is home for a link on Today, where the record's Back then goes.
+func (a *app) fromTodayTo(r store.Application) string {
+	return a.home(r).Href + "&" + paramFrom + "=" + fromToday
+}
+
 // screenKeyed is the screen Search all can go back to by that name, or nil.
 func screenKeyed(key string) *screen {
 	for _, s := range []screen{todayScreen, leadsScreen, draftsScreen, submittedScreen, pipelineScreen, statsScreen, profileScreen, settingsScreen} {
@@ -127,11 +125,29 @@ func screenKeyed(key string) *screen {
 	return nil
 }
 
-// listMemory keeps each list's last filters and chosen Application for this run, so that
-// moving between screens does not lose them. Today and Search all start fresh.
+// listMemory keeps each list's last filters for this run, so that moving between screens does
+// not lose them, and the order of the lists the Owner opened a record from. Today and Search all start fresh.
 type listMemory struct {
 	mu      sync.Mutex
 	queries map[string]string // by screen path
+	orders  map[string][]string
+}
+
+// maxOrders is how many lists' orders are kept. Every filter typed makes another.
+const maxOrders = 50
+
+// order is the ids of a list as they stand, or as they stood when app was last among them.
+func (m *listMemory) order(list string, ids []string, app string) []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !slices.Contains(ids, app) {
+		return m.orders[list]
+	}
+	if m.orders == nil || len(m.orders) >= maxOrders {
+		m.orders = map[string][]string{}
+	}
+	m.orders[list] = ids
+	return ids
 }
 
 func (m *listMemory) set(path, query string) {

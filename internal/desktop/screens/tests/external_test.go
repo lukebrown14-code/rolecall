@@ -82,7 +82,7 @@ func TestOpenInEditorComposesTheEditorsCommand(t *testing.T) {
 		"attached/resume/-odd name.md": "# x\n",
 	}})
 	s, e := externalStart(t, root, "code --wait", "code")
-	page := s.get("/drafts?app="+url.QueryEscape(odd)+"&tab=jd", "")
+	page := s.get("/drafts?app="+url.QueryEscape(odd), "")
 
 	// A graphical editor: rolecall's own shell action, with the file as one literal
 	// argument, never spliced into the script text.
@@ -99,14 +99,6 @@ func TestOpenInEditorComposesTheEditorsCommand(t *testing.T) {
 	}
 	if strings.Contains(e.started[0].Args[2], "Lead") {
 		t.Errorf("the path was spliced into the script: %q", e.started[0].Args[2])
-	}
-
-	// The reading tab draws the button for the file it shows, and only for one it shows.
-	if !strings.Contains(page, "Open in editor jd.md") {
-		t.Error("the JD tab has no Open in editor button")
-	}
-	if overview := s.get("/drafts?app="+url.QueryEscape(odd), ""); len(addresses(overview, "hx-post", "kind=page")) != 0 {
-		t.Error("the Overview tab draws a button for a tab file it does not show")
 	}
 
 	// The Files dialog offers the editor for each file it lists, a file not written yet
@@ -253,12 +245,12 @@ func TestAdLinkIsWebOnlyAndOpensInANewTab(t *testing.T) {
 	s := startLists(t, root)
 	page := s.get("/drafts?app=SWE%2Ffern", "")
 
-	_, ad := s.fetch(address(t, page, "hx-get", "/record/ad"))
+	ad := recordPart(t, page, "ad")
 	if !strings.Contains(ad, `href="https://example.test/fern"`) || !strings.Contains(ad, `rel="noopener noreferrer"`) || !strings.Contains(ad, `target="_blank"`) {
 		t.Errorf("the ad link is not a new-tab web link: %s", ad)
 	}
-	if !strings.Contains(ad, `data-copy="https://example.test/fern"`) {
-		t.Errorf("the ad has no Copy link: %s", ad)
+	if !strings.Contains(page, `data-copy="https://example.test/fern"`) {
+		t.Errorf("the ad has no Copy link: %s", page)
 	}
 
 	// javascript: is not opened, and draws no Open ad or Copy link.
@@ -266,10 +258,8 @@ func TestAdLinkIsWebOnlyAndOpensInANewTab(t *testing.T) {
 	if strings.Contains(script, "href=\"javascript:") {
 		t.Errorf("a javascript: url became a link: %s", script)
 	}
-	_, dialog := s.fetch(address(t, script, "hx-get", "/record/ad"))
-	if strings.Contains(dialog, `href="javascript:`) || strings.Contains(dialog, "data-copy") ||
-		strings.Contains(dialog, "Open ad") || strings.Contains(dialog, "Copy link") {
-		t.Errorf("a javascript: url drew an action: %s", dialog)
+	if strings.Contains(script, `data-copy="javascript:`) || strings.Contains(script, "Open ad") || strings.Contains(script, "Copy the ad") {
+		t.Errorf("a javascript: url drew an action: %s", script)
 	}
 }
 

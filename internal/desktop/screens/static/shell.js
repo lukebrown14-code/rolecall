@@ -2,9 +2,6 @@
    no state of its own beyond the page, and adds no keyboard shortcuts.
 
    Markup it answers to (internal/desktop/screens/README.md):
-     [data-pane-switch]     a narrow window: the queue or the record
-     .queue-row             choosing a row shows its record
-     [data-focus-record]    the record alone, the queue hidden
      #dialog-body           a swap opens the dialog, an empty one closes it
      [data-draft]           unsaved text the page must not replace or drop quietly
      [data-keep-drafts]     a page of small forms: one saved leaves the others' text alone
@@ -22,8 +19,8 @@
 (function () {
   "use strict";
 
-  var NARROW = "(max-width: 64.25rem)";
   var REFRESH = "rolecall:refresh";
+  var FIELD = "input:not([type=hidden]), textarea, select";
 
   function all(root, selector) {
     return Array.prototype.slice.call(root.querySelectorAll(selector));
@@ -48,6 +45,13 @@
       }
       return field.value !== field.defaultValue;
     });
+  }
+
+  function focusField(dialog) {
+    var field = !dialog.querySelector("[autofocus]") && dialog.querySelector(FIELD);
+    if (field) {
+      field.focus();
+    }
   }
 
   function hasDraft(root) {
@@ -284,41 +288,15 @@
     }
   });
 
-  function queueToggle(button) {
-    var visible = !button.closest(".split.focused");
-    button.setAttribute("aria-expanded", String(visible));
-    button.title = visible ? "Hide queue" : "Show queue";
-    button.setAttribute("aria-label", button.title);
-  }
-
   document.addEventListener("click", function (event) {
     if (event.target.closest("[data-dismiss-lead]")) {
       byId("feedback").replaceChildren();
       (document.querySelector(".spine-add") || byId("main")).focus();
       return;
     }
-    var split = event.target.closest(".split");
     var keep = event.target.closest("[data-keep-editing]");
     if (keep) {
       keepEditing(keep.closest("dialog"));
-    }
-    if (!split) {
-      return;
-    }
-    if (event.target.closest("[data-pane-switch]")) {
-      var list = split.getAttribute("data-pane") !== "list";
-      split.setAttribute("data-pane", list ? "list" : "record");
-      var current = split.querySelector('.queue-row[aria-current="true"]');
-      var entry = current && current.getClientRects().length ? current : split.querySelector("[data-pane-focus]");
-      (list ? entry || byId("rows") : byId("record")).focus({preventScroll: split.dataset.screen === "pipeline"});
-    }
-    if (event.target.closest(".queue-row") && split.dataset.screen !== "pipeline") {
-      split.setAttribute("data-pane", "record");
-    }
-    var focus = event.target.closest("[data-focus-record]");
-    if (focus) {
-      split.classList.toggle("focused");
-      queueToggle(focus);
     }
   });
 
@@ -359,37 +337,21 @@
       } else if (!dialog.open) {
         dialog.openerId = document.activeElement.id;
         dialog.showModal();
+        focusField(dialog); // rather than Close, which comes first
       }
     }
   });
 
   document.addEventListener("htmx:afterSettle", function (event) {
-    all(document, "[data-focus-record]").forEach(queueToggle);
     returnToSetting(event.detail.requestConfig.settingRow);
+    if (event.detail.target.id === "dialog-body" && byId("dialog").open && document.activeElement === document.body) {
+      focusField(byId("dialog")); // it was refused, and the button pressed is redrawn
+    }
     if (event.detail.target.id === "dialog-body" && event.detail.requestConfig.elt.matches(".add-form")) {
       var link = document.querySelector("[data-saved-lead] a");
       if (link && !byId("dialog").open) {
         link.focus();
       }
-    }
-    // A row chosen by keyboard, or in a window that then hides the queue, takes focus to
-    // the record's main action.
-    var request = event.detail.requestConfig;
-    var record = byId("record");
-    if (request && request.elt.matches(".record-follow-up")) {
-      var undo = document.querySelector("#feedback button[aria-label]");
-      var retry = byId("record-followed-up");
-      if (undo || retry) {
-        (undo || retry).focus();
-      }
-      return;
-    }
-    if (!record || !request || !request.elt.classList.contains("queue-row")) {
-      return;
-    }
-    var keyboard = request.triggeringEvent && request.triggeringEvent.detail === 0;
-    if (keyboard || window.matchMedia(NARROW).matches || record.closest('[data-screen="pipeline"]')) {
-      (record.querySelector("[data-row-focus]") || byId("record-move") || record).focus();
     }
   });
 
@@ -430,7 +392,7 @@
     question.siblings.forEach(function (element) { element.inert = false; });
     var field = question.returnFocus;
     if (!field || !field.matches("input, textarea, select")) {
-      field = dialog.querySelector("input:not([type=hidden]), textarea, select");
+      field = dialog.querySelector(FIELD);
     }
     if (field) {
       field.focus();
@@ -525,12 +487,6 @@
   // in the feedback box.
   function sayFailure(form, from, message) {
     if (form.isConnected) {
-      var followUp = form.matches(".record-follow-up") && form.querySelector(".follow-up-error");
-      if (followUp) {
-        followUp.textContent = message;
-        watch(followUp, from, message);
-        return;
-      }
       var open = byId("dialog");
       var error = open && open.open && open.querySelector("[data-dialog-error]");
       if (error) {

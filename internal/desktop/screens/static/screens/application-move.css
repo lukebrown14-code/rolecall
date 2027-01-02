@@ -1,8 +1,4 @@
-/* The Move dialog and the record's Status buttons (templates/application/move-dialog.html). */
 
-.lede-actions .row-action {
-  margin: 0;
-}
 
 .move-form > p,
 .move-block {
@@ -62,4 +58,26 @@
 
 .move-when {
   font-weight: 600;
+}
+
+.move-targets .option > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s-3);
+}
+
+.move-targets .option strong {
+  font-weight: 600;
+}
+
+.move-more .form-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3);
+}
+
+.mistake {
+  margin-top: var(--s-4);
+  color: var(--ink-2);
 }

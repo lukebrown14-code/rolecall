@@ -231,7 +231,7 @@ func TestApplicationsArchive(t *testing.T) {
 	put(t, filepath.Join(dir, "meta.yml"), "invalid\n")
 	ws := migratedStore(t, root)
 	desktop := signedInMover(t, startWithStore(t, ws), root)
-	says(t, desktop.get("/record/ad?app=_archive%2Fold"), "Old Systems")
+	says(t, desktop.get("/files/all?app=_archive%2Fold"), "Old Systems")
 	result := restartClient(t, migratedStore(t, root))("get_application", map[string]any{"id": "_archive/old"})
 	says(t, result.Content[0].(*sdk.TextContent).Text, contact)
 	if err := ws.Patch(dir, map[string]string{"title": "Changed"}); err == nil {

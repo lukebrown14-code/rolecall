@@ -42,14 +42,25 @@ type InterviewPreparationVersion struct {
 	InterviewPreparation
 }
 
-func prepareInterviewContent(prep InterviewPreparation) ([]byte, []byte, error) {
+// sourced refuses preparation that does not say where each answer comes from, which is what an AI
+// client must do.
+func (prep InterviewPreparation) sourced() error {
 	if len(prep.Practice) == 0 {
-		return nil, nil, &EventInputError{"add at least one practice question"}
+		return &EventInputError{"add at least one practice question"}
 	}
 	for _, item := range prep.Practice {
 		example, evidence, gap := strings.TrimSpace(item.Example), strings.TrimSpace(item.Evidence), strings.TrimSpace(item.Gap)
 		if strings.TrimSpace(item.Question) == "" || (example == "") != (evidence == "") || (example == "" && gap == "") {
-			return nil, nil, &EventInputError{"each practice question needs a sourced example or an explicit evidence gap"}
+			return &EventInputError{"each practice question needs a sourced example or an explicit evidence gap"}
+		}
+	}
+	return nil
+}
+
+func prepareInterviewContent(prep InterviewPreparation) ([]byte, []byte, error) {
+	for _, item := range prep.Practice {
+		if strings.TrimSpace(item.Question) == "" {
+			return nil, nil, &EventInputError{"write the question"}
 		}
 	}
 	for _, question := range prep.QuestionsForEmployer {
@@ -57,7 +68,7 @@ func prepareInterviewContent(prep InterviewPreparation) ([]byte, []byte, error) 
 			return nil, nil, &EventInputError{"employer questions cannot be blank"}
 		}
 	}
-	practice, err := json.Marshal(prep.Practice)
+	practice, err := json.Marshal(append([]InterviewPractice{}, prep.Practice...))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -88,6 +99,15 @@ func (e EventDetails) CanPrepare(now time.Time) bool {
 
 // SaveInterviewPreparation appends private practice material tied to the event revision the Owner or Harness read.
 func (s *Store) SaveInterviewPreparation(id string, eventID, seen int64, prep InterviewPreparation) (InterviewPreparationVersion, error) {
+	if err := prep.sourced(); err != nil && eventID > 0 && seen > 0 {
+		return InterviewPreparationVersion{}, err
+	}
+	return s.EditInterviewPreparation(id, eventID, seen, prep)
+}
+
+// EditInterviewPreparation is SaveInterviewPreparation for the Owner's own edits. They may write a
+// question before they have an answer, and take the last one away.
+func (s *Store) EditInterviewPreparation(id string, eventID, seen int64, prep InterviewPreparation) (InterviewPreparationVersion, error) {
 	if eventID <= 0 || seen <= 0 {
 		return InterviewPreparationVersion{}, &EventInputError{"supply the event ID and its current revision"}
 	}

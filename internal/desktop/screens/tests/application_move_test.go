@@ -250,30 +250,56 @@ func offeredTargets(page string) (out []string) {
 
 var readyFiles = []string{"out/Ada Resume Role.pdf", "out/Ada Role Cover Letter.pdf", "resume.md", "jd.md"}
 
+// actionIDs are the buttons and links beside a record's name, in order, the filled one starred,
+// then what is behind More.
+func actionIDs(t *testing.T, page string) (shown, menu []string) {
+	t.Helper()
+	head, more, _ := strings.Cut(between(t, page, `<div class="actions">`, `</details>`), `<div class="menu-list">`)
+	read := func(part string) (out []string) {
+		for _, m := range regexp.MustCompile(`<(?:button|a)[^>]* id="([^"]+)"[^>]*>`).FindAllStringSubmatch(part, -1) {
+			id := m[1]
+			if strings.Contains(m[0], "button-primary") {
+				id += "*"
+			}
+			out = append(out, id)
+		}
+		return out
+	}
+	return read(head), read(more)
+}
+
+// Each Status has its own next action, filled, and the same Edit and More after it.
 func TestRecordOffersItsActions(t *testing.T) {
 	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "lead", company: "Acme", status: "Lead"},
-		moveRecord{slug: "applied", company: "Globex", status: "Applied"},
-		moveRecord{slug: "offer", company: "Initech", status: "Offer"})
-	for _, c := range []struct {
-		page                    string
-		dismiss, followUp, move bool
-	}{
-		{"/leads?app=SWE%2Flead", true, false, true},
-		{"/pipeline?app=SWE%2Fapplied", false, true, true},
-		{"/pipeline?app=SWE%2Foffer", false, false, true},
+		moveRecord{slug: "draft", company: "Hooli", status: "Draft"},
+		moveRecord{slug: "ready", company: "Umbrella", status: "Draft", files: readyFiles},
+		moveRecord{slug: "late", company: "Soylent", status: "Draft", lines: []string{"closes: 2026-11-01"}},
+		moveRecord{slug: "due", company: "Globex", status: "Applied"},
+		moveRecord{slug: "chased", company: "Stark", status: "Applied", lines: []string{"followed_up: " + moveNow.AddDate(0, 0, -1).Format(time.DateOnly)}},
+		moveRecord{slug: "offer", company: "Initech", status: "Offer"},
+		moveRecord{slug: "answer", company: "Wayne", status: "Offer", lines: []string{"next_step: {at: 2026-12-03, what: Reply}"}},
+		moveRecord{slug: "closed", company: "Cyberdyne", status: "Rejected"},
+		moveRecord{slug: "aside", company: "Tyrell", status: "Dismissed"})
+	for _, c := range []struct{ slug, shown, menu string }{
+		{"lead", "do-record* dismiss-record edit-record", "add-event record-move"},
+		{"draft", "do-record edit-record", "dismiss-record add-event record-move"},
+		{"ready", "do-record* edit-record", "dismiss-record add-event record-move"},
+		{"late", "dismiss-record* date-record edit-record", "add-event record-move"},
+		{"due", "also-record* talk-record edit-record", "date-follow-SWE/due quiet-follow-SWE/due no-record add-event record-move"},
+		{"chased", "also-record talk-record edit-record", "date-follow-SWE/chased quiet-follow-SWE/chased no-record add-event record-move"},
+		{"offer", "do-record* reply-record edit-record", "no-record add-event record-move"},
+		{"answer", "reply-record* edit-record", "redate-record no-record add-event record-move"},
+		{"closed", "edit-record", "record-move"},
+		{"aside", "do-record* edit-record", "record-move"},
 	} {
-		page := m.get(c.page)
-		actions := between(t, page, `<div class="lede-actions">`, `</div>`)
-		timing := between(t, page, `<section class="record-task" aria-label="Application task">`, `</section>`)
-		for _, b := range []struct {
-			part, want string
-			on         bool
-		}{{actions, `>Dismiss</button>`, c.dismiss}, {actions, `id="record-move"`, c.move}, {timing, `>Record follow-up</button>`, c.followUp}} {
-			if strings.Contains(b.part, b.want) != b.on {
-				t.Errorf("%s: %q shown %v, want %v", c.page, b.want, !b.on, b.on)
-			}
+		shown, menu := actionIDs(t, m.get("/search?app=SWE%2F"+c.slug))
+		if got := strings.Join(shown, " "); got != c.shown {
+			t.Errorf("%s offers %s, want %s", c.slug, got, c.shown)
+		}
+		if got := strings.Join(menu, " "); got != c.menu {
+			t.Errorf("%s has %s behind More, want %s", c.slug, got, c.menu)
 		}
 	}
 }
@@ -287,8 +313,14 @@ func TestMoveDialogOffersWhatEachStatusAllows(t *testing.T) {
 		moveRecord{slug: "kept", company: "Initech", status: "Rejected", lines: []string{"close_reason: salary"}, files: []string{"sent/resume.md"}})
 	before := m.meta("draft")
 
+	// Nothing is chosen for the Owner, and each Status says what it means.
 	page := m.get("/move?app=SWE%2Fdraft")
-	says(t, page, "Move Acme", "Currently Draft", "Mark as applied", "Nothing will be sent by Rolecall",
+	says(t, page, "Change the Status of Acme", "It is at Draft.", "You sent it", ">Save</button>")
+	silent(t, page, " checked", `name="force"`, `name="application_id"`, "Recorded as sent")
+	says(t, m.post("/move", m.shown("draft")), "Choose a Status first.")
+
+	page = m.get("/move?app=SWE%2Fdraft&to=Applied")
+	says(t, page, "Record as applied", "Nothing will be sent by Rolecall",
 		"Ada.pdf · attached", "No attachment or built PDF", "Missing cover letter", "Its Documents are not Ready", `name="force"`, `name="application_id"`)
 	silent(t, page, `name="close_reason"`, "checked></label>")
 	if strings.Contains(page, `name="force" value="1" checked`) {
@@ -298,15 +330,15 @@ func TestMoveDialogOffersWhatEachStatusAllows(t *testing.T) {
 		t.Errorf("a Draft is offered %v", got)
 	}
 
-	says(t, m.get("/move?app=SWE%2Fready"), "Ada Resume Role.pdf · built PDF", "Ada Role Cover Letter.pdf · built PDF")
-	silent(t, m.get("/move?app=SWE%2Fready"), `name="force"`, "Missing")
+	says(t, m.get("/move?app=SWE%2Fready&to=Applied"), "Ada Resume Role.pdf · built PDF", "Ada Role Cover Letter.pdf · built PDF")
+	silent(t, m.get("/move?app=SWE%2Fready&to=Applied"), `name="force"`, "Missing")
 
 	page = m.get("/move?app=SWE%2Fapplied")
-	if got := offeredTargets(page); slices.Contains(got, "Dismissed") || !slices.Equal(got[:3], []string{"Interviewing", "Rejected", "Withdrawn"}) {
+	if got := offeredTargets(page); slices.Contains(got, "Dismissed") || !slices.Equal(got[:3], []string{"Interviewing", "Offer", "Rejected"}) {
 		t.Errorf("an Applied Application is offered %v", got)
 	}
 	silent(t, page, `name="close_reason"`, "Recorded as sent")
-	says(t, m.get("/move?app=SWE%2Fapplied&to=Rejected"), `name="close_reason"`, "Close reason · optional", "No response", "Move to Rejected")
+	says(t, m.get("/move?app=SWE%2Fapplied&to=Rejected"), `name="close_reason"`, "Why did it end?", "No response", "Move to Rejected")
 
 	// A closed one keeps its reason in the field, and one with a sent/ says what becomes of it.
 	says(t, m.get("/move?app=SWE%2Fkept&to=Withdrawn"), `name="close_reason" value="salary"`)
@@ -335,7 +367,7 @@ func TestMoveToAppliedAsksThenRecordsWhatWasSent(t *testing.T) {
 	}
 
 	page = m.postFrom("/drafts?app=SWE%2Fdraft", "/move", m.shown("draft", "to", "Applied", "application_id", "REQ-42", "force", "1"))
-	says(t, page, "Acme · Moved to Applied", "Undo last change", `id="row-list"`)
+	says(t, page, "Acme · Moved to Applied", "Undo last change", `id="record-body"`)
 	m.wantHistory("draft", "Lead", "Draft", "Applied")
 	manifest, err := os.ReadFile(filepath.Join(m.folder("draft"), "sent", "manifest.yml"))
 	if err != nil {
@@ -361,7 +393,7 @@ func TestSentPreviewUsesNewestBuiltPDF(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(m.root, "jobs", "SWE", "ready", "out", "Ada Resume Role.pdf"), old, old); err != nil {
 		t.Fatal(err)
 	}
-	page := m.get("/move?app=SWE%2Fready")
+	page := m.get("/move?app=SWE%2Fready&to=Applied")
 	says(t, page, "resume-acme.pdf · built PDF")
 	silent(t, page, "Ada Resume Role.pdf")
 }
@@ -372,7 +404,7 @@ func TestSentPreviewIncludesOptionalAndOtherPDFs(t *testing.T) {
 		lines: []string{"cover_letter_requirement: omitted"}, files: []string{
 			"out/Ada Resume Role.pdf", "out/Ada Role Cover Letter.pdf", "out/Portfolio.pdf", "attached/cover-letter/Intro.pdf",
 		}})
-	page := m.get("/move?app=SWE%2Fready")
+	page := m.get("/move?app=SWE%2Fready&to=Applied")
 	says(t, page, "Ada Resume Role.pdf · built PDF", "Cover letter · Optional", "Intro.pdf · attached",
 		"Ada Role Cover Letter.pdf · built PDF", "Other PDFs", "Portfolio.pdf")
 	silent(t, page, `name="force"`, "Missing cover letter")
@@ -502,7 +534,7 @@ func TestAStaleMoveIsRefused(t *testing.T) {
 	m.elsewhere("lead", "Applied")
 	changed := m.meta("lead")
 	page := m.postFrom("/leads?app=SWE%2Flead", "/move", dialog)
-	says(t, page, "Not moved · changed to Applied elsewhere · Acme", `id="row-list"`)
+	says(t, page, "Not moved · changed to Applied elsewhere · Acme", `id="record-body"`)
 	silent(t, page, "Moved to", "Undo last change<small>")
 	if m.meta("lead") != changed {
 		t.Errorf("a stale move wrote meta.yml:\n%s", m.meta("lead"))
@@ -525,7 +557,7 @@ func TestAStaleMoveIsRefused(t *testing.T) {
 	m.wantHistory("lead", "Lead", "Applied")
 
 	// Drawn again, the dialog shows where it is now and moves from there.
-	says(t, m.get("/move?app=SWE%2Flead"), "Currently Applied")
+	says(t, m.get("/move?app=SWE%2Flead"), "It is at Applied.")
 	says(t, m.move("lead", "Interviewing"), "Acme · Moved to Interviewing")
 	m.wantHistory("lead", "Lead", "Applied", "Interviewing")
 }
@@ -536,7 +568,7 @@ func TestAStaleDismissIsRefused(t *testing.T) {
 	t.Parallel()
 	m := moveStart(t, moveRecord{slug: "lead", company: "Acme", status: "Lead"})
 
-	actions := between(t, m.get("/leads?app=SWE%2Flead"), `<div class="lede-actions">`, `data-focus-record`)
+	actions := between(t, m.get("/leads?app=SWE%2Flead"), `<div class="actions">`, `</details>`)
 	seen := seenIn(t, actions)
 	if seen != "SWE%2Flead=Lead" {
 		t.Fatalf("the Dismiss button carries %q, want the Lead it shows", seen)
@@ -630,24 +662,26 @@ func TestAMoveSaysWhereTheRecordWent(t *testing.T) {
 		}
 	}
 
-	page := m.dismiss("/leads?app=SWE%2Flead", "lead")
+	page := m.dismiss("/leads", "lead")
 	says(t, page, "Acme · Dismissed")
 	want(page, "/leads", "app=SWE%2Flead&view=dismissed", "Leads › Dismissed")
 
 	// Undone from where it went, it leaves that view again.
-	undo := m.postFrom("/leads?view=dismissed&app=SWE%2Flead", "/undo?n="+undoSeq(t, page), nil)
+	undo := m.postFrom("/leads?view=dismissed", "/undo?n="+undoSeq(t, page), nil)
 	says(t, undo, "Undone · Acme · Dismissed")
 	want(undo, "/leads", "app=SWE%2Flead", "Leads")
 
-	page = m.postFrom("/drafts?app=SWE%2Fdraft", "/move", m.shown("draft", "to", "Applied"))
+	page = m.postFrom("/drafts", "/move", m.shown("draft", "to", "Applied"))
 	want(page, "/pipeline", "app=SWE%2Fdraft&view=applied", "Pipeline › Applied")
 	// Undone on the screen it came from, it is back in view.
 	undo = m.postFrom("/drafts", "/undo?n="+undoSeq(t, page), nil)
 	says(t, undo, "Undone · Globex · Moved to Applied")
 	want(undo)
 
-	// Search all still lists it, and a move with no list on screen has none to leave.
-	want(m.postFrom("/search?app=SWE%2Ffound", "/move", m.shown("found", "to", "Draft")))
+	// Search all still lists it, its own page still shows it, and a move with no list on
+	// screen has none to leave.
+	want(m.postFrom("/leads?app=SWE%2Ffound", "/move", m.shown("found", "to", "Shortlisted")))
+	want(m.postFrom("/search", "/move", m.shown("found", "to", "Draft")))
 	want(m.move("found", "Lead"))
 }
 
@@ -831,8 +865,35 @@ func TestMoveAsksAboutAnAppointment(t *testing.T) {
 	says(t, m.move("role", "Offer", "plan", "reschedule", "booked", seen, "new_at", "2026-12-03 10:30", "new_what", "Phone screen"), "Enter a different date")
 	m.wantHistory("role", "Lead", "Interviewing")
 
-	says(t, m.move("role", "Offer", "plan", "keep", "booked", seen), "Moved to Offer")
+	// An offer's next step is the day it needs an answer, so an appointment kept becomes a
+	// date of its own.
+	dates := func(m *mover) (out []string) {
+		events, err := m.other().ApplicationEvents("SWE/role")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range events {
+			if !e.TakenBack() {
+				out = append(out, e.At+" "+e.Title+" "+e.Outcome)
+			}
+		}
+		return out
+	}
+	page = m.move("role", "Offer", "plan", "keep", "booked", seen, "reply_day", "2026-12-03")
+	says(t, page, "Moved to Offer · reply by")
+	says(t, m.meta("role"), `next_step: {at: 2026-12-03, what: "Reply to the offer"}`)
+	if got := dates(m); !slices.Equal(got, []string{"2026-12-03T10:30 Phone screen "}) {
+		t.Errorf("an appointment kept beside an offer: %q", got)
+	}
+	// Both fall on one day, and the record shows both.
+	record := m.get("/pipeline?app=SWE%2Frole")
+	says(t, record, "reply due", "Phone screen")
+	silent(t, record, "no reply date")
+	says(t, m.undo(page), "Undone · Relay · Moved to Offer")
 	says(t, m.meta("role"), booked)
+	if got := dates(m); len(got) != 0 {
+		t.Errorf("Undo left %q", got)
+	}
 
 	m = start()
 	page = m.move("role", "Withdrawn", "plan", "clear", "booked", seen)
@@ -842,8 +903,8 @@ func TestMoveAsksAboutAnAppointment(t *testing.T) {
 	says(t, m.meta("role"), booked)
 
 	m = start()
-	page = m.move("role", "Offer", "plan", "reschedule", "booked", seen, "new_at", "19 Dec 15:00", "new_what", "Decision")
-	says(t, page, "Moved to Offer · appointment moved")
+	page = m.move("role", "Applied", "force", "1", "plan", "reschedule", "booked", seen, "new_at", "19 Dec 15:00", "new_what", "Decision")
+	says(t, page, "Moved to Applied · appointment moved")
 	says(t, m.meta("role"), `next_step: {at: 2026-12-19T15:00, what: "Decision"}`)
 	says(t, m.undo(page), "Undone")
 	says(t, m.meta("role"), booked)
@@ -870,45 +931,27 @@ func TestDismissAsksWhenAnAppointmentIsBooked(t *testing.T) {
 	if w.Header().Get("HX-Retarget") != "#dialog-body" || w.Header().Get("HX-Reswap") != "innerHTML" {
 		t.Errorf("the dialog is not sent to the dialog: %v", w.Header())
 	}
-	says(t, w.Body.String(), "Move Acme", "Appointment · 3 Dec", "Move to Dismissed")
+	says(t, w.Body.String(), "Change the Status of Acme", "Appointment · 3 Dec", "Move to Dismissed")
 	m.wantHistory("lead", "Lead")
 	says(t, m.move("lead", "Dismissed", "plan", "clear", "booked", "2026-12-03 "), "Moved to Dismissed")
 }
 
-var selected = regexp.MustCompile(`id="record-body"[^>]*?data-rolecall-app="([^"]*)"`)
-
-func TestAChangeChoosesTheNextRow(t *testing.T) {
+// A change made in a list redraws the list under its filters; one made on a record redraws
+// that record, wherever the change put it.
+func TestAChangeRedrawsWhatItWasMadeOn(t *testing.T) {
 	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "a", company: "Alpha Co", status: "Lead"},
 		moveRecord{slug: "b", company: "Beta Co", status: "Lead"},
 		moveRecord{slug: "c", company: "Gamma Co", status: "Lead"},
 		moveRecord{slug: "other", company: "Zorg", status: "Lead", lines: []string{"fit: Poor"}})
+	page := m.dismiss("/leads?q=Co&sort=company", "a")
+	says(t, page, `id="row-list"`, `hx-swap-oob="true"`, `id="queue-foot"`, `id="selects"`, `id="row-SWE/b"`, `id="row-SWE/c"`, "2 applications")
+	silent(t, page, `id="row-SWE/a"`, `id="row-SWE/other"`, `id="record-body"`)
 
-	next := func(page, want string) {
-		t.Helper()
-		found := selected.FindStringSubmatch(page)
-		if found == nil {
-			t.Fatalf("the answer chooses no row:\n%s", page)
-		}
-		if found[1] != want {
-			t.Errorf("chose %s, want %s", found[1], want)
-		}
-		says(t, page, `id="row-list"`, `hx-swap-oob="true"`, `id="queue-foot"`, `id="selects"`, `id="pane-name"`)
-	}
-	// The filter and sort stay, and the row after the one that left is chosen.
-	on := "/leads?q=Co&sort=company&app=SWE%2Fa"
-	page := m.dismiss(on, "a")
-	next(page, "SWE/b")
-	silent(t, page, `id="row-SWE/a"`, `id="row-SWE/other"`)
-	says(t, page, `id="row-SWE/c"`, "2 applications")
-	if !strings.Contains(page, `value="SWE/b"`) {
-		t.Error("the filter form does not carry the new choice")
-	}
-	// The last row leaving chooses the one before it.
-	next(m.dismiss("/leads?q=Co&sort=company&app=SWE%2Fc", "c"), "SWE/b")
-	// A row that stays stays chosen.
-	next(m.dismiss("/search?app=SWE%2Fb", "b"), "SWE/b")
+	page = m.dismiss("/leads?q=Co&sort=company&app=SWE%2Fc", "c")
+	says(t, page, `id="record-body"`, `data-rolecall-app="SWE/c"`, `hx-swap-oob="true"`, "Restore to Leads")
+	silent(t, page, `id="row-list"`)
 	// The last one leaves an empty list that says so.
-	says(t, m.dismiss("/leads?q=Zorg&app=SWE%2Fother", "other"), "No matching applications")
+	says(t, m.dismiss("/leads?q=Zorg", "other"), "No matching applications")
 }

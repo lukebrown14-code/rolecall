@@ -25,9 +25,12 @@ var handoffScreen = screen{Name: "Harness handoff", Path: handoffPath}
 var handoffTasks = [...]struct{ ID, Label, PromptPhrase string }{
 	{"assess-fit", "Assess Fit", "assess my Fit"},
 	{"draft-documents", "Draft Documents", "draft Documents"},
-	{"prepare-interview", "Prepare for an interview", "prepare for an interview"},
+	{"prepare-interview", promptInterview, "prepare for an interview"},
 	{"draft-follow-up", "Draft a follow-up", "draft a follow-up"},
 }
+
+// promptInterview is the task a briefing offers.
+const promptInterview = "Prepare for an interview"
 
 type copyPrompt struct{ Label, Text string }
 

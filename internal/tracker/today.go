@@ -181,7 +181,7 @@ func sortDated(all []Dated) {
 }
 
 // booked is an Application's events with no outcome, then its next step unless an event holds
-// the same appointment.
+// the same appointment. An offer's next step is its answer, which no event holds.
 func booked(a store.Application, events []store.ApplicationEvent, now time.Time) []Dated {
 	var out []Dated
 	add := func(d Dated, at string) {
@@ -214,7 +214,7 @@ func booked(a store.Application, events []store.ApplicationEvent, now time.Time)
 		}
 	}
 	step := a.NextStep
-	if step == nil || slices.ContainsFunc(out, func(d Dated) bool {
+	if step == nil || a.Status != store.StatusOffer && slices.ContainsFunc(out, func(d Dated) bool {
 		return d.Day.Format(time.DateOnly) == step.Day() && (d.Time == step.Time() || step.Time() == "")
 	}) {
 		return out

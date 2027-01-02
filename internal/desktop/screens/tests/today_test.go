@@ -149,15 +149,15 @@ func TestTodayFollowsSavedEvents(t *testing.T) {
 	page := m.get("/today")
 	says(t, between(t, page, `id="week"`, "</section>"), "Saturday 7", "15:00", "Boundary interview")
 	says(t, between(t, page, `id="ready-heading"`, "</section>"), "The resume is ready. Closes Thu 5 Nov")
-	save := func(revision, date, outcome string) string {
+	ref := strconv.FormatInt(event.ID, 10)
+	save := func(button, day, field, value string) string {
 		t.Helper()
-		says(t, m.post("/record/interviews", form("fern", "event_id", strconv.FormatInt(event.ID, 10),
-			"revision", revision, "kind", "interview", "title", "Boundary interview", "date", date, "outcome", outcome)), "Event saved")
+		silent(t, m.change(button, "kind", "interview", "title", "Boundary interview", "day", day, field, value), "error-text\" id=")
 		return m.get("/today")
 	}
-	page = save("1", "2026-11-08", "")
-	silent(t, page, "Boundary interview")
+	page = save("edit-"+ref, "2026-11-08", "", "")
+	silent(t, page, ">Boundary interview<")
 	says(t, page, "One more date after Sat 7 Nov")
-	says(t, save("2", "2026-11-01", ""), "Boundary interview", "tab=interviews#application-event-")
-	silent(t, save("3", "2026-11-01", "Completed"), "Boundary interview")
+	says(t, save("edit-"+ref, "2026-11-01", "", ""), "Boundary interview")
+	silent(t, save("edit-"+ref, "2026-11-01", "outcome", "Completed"), ">Boundary interview<")
 }

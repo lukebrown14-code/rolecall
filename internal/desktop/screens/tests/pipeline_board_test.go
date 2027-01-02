@@ -17,7 +17,7 @@ func pipelineIDs(page string) (ids []string) {
 	return ids
 }
 
-func TestPipelineStartsInComparisonAndRestoresTheSelectedRecord(t *testing.T) {
+func TestPipelineStartsInComparisonAndKeepsItBehindARecord(t *testing.T) {
 	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "acme", company: "Acme", status: "Lead", lines: []string{"closes: 2026-12-25"}},
@@ -27,25 +27,24 @@ func TestPipelineStartsInComparisonAndRestoresTheSelectedRecord(t *testing.T) {
 		return between(t, page, `id="row-list"`, `id="queue-foot"`)
 	}
 	comparison := m.get("/pipeline")
-	says(t, comparison, `data-screen="pipeline" data-pane="list"`, `id="layout-table" value="table" checked`)
+	says(t, comparison, `data-screen="pipeline"`, `id="layout-table" value="table" checked`)
 	defaultTable := queue(comparison)
 	says(t, defaultTable, `<th scope="col">Application</th>`, `<th scope="col">Stage</th>`,
 		`<th scope="col">Fit</th>`, `<th scope="col">Next step</th>`, `<th scope="col">When</th>`,
 		"Review opportunity", "Unrated", "Closes 25 Dec", "No deadline")
-	silent(t, defaultTable, `<th scope="col">Track</th>`, `aria-current="true"`)
+	silent(t, defaultTable, `<th scope="col">Track</th>`)
 
-	const filters = "app=SWE%2Facme&column=track&column=track&column=unknown&sort=company"
-	record := m.get("/pipeline?" + filters)
-	says(t, record, `data-screen="pipeline" data-pane="record"`, "Back to Pipeline")
-	returned := m.get("/pipeline?compare=1&" + filters)
-	says(t, returned, `data-screen="pipeline" data-pane="list"`, `id="pipeline-column-track" value="track" checked`)
+	const filters = "column=track&column=track&column=unknown&sort=company"
+	record := pane(t, m.get("/pipeline?app=SWE%2Facme&"+filters))
+	returned := m.get(strings.TrimPrefix(address(t, record, "href", "/pipeline"), m.base))
+	says(t, returned, `id="pipeline-column-track" value="track" checked`)
 	rows := queue(returned)
-	says(t, rows, `<th scope="col">Track</th>`, `app=SWE%2Facme&amp;column=track&amp;sort=company" aria-current="true"`)
+	says(t, rows, `<th scope="col">Track</th>`, `app=SWE%2Facme&amp;column=track&amp;sort=company"`)
 	if strings.Count(rows, `<th scope="col">Track</th>`) != 1 {
 		t.Error("the Track column appears more than once")
 	}
 	silent(t, rows, "column=unknown")
-	board := queue(m.get("/pipeline?layout=board&compare=1&" + filters))
+	board := queue(m.get("/pipeline?layout=board&" + filters))
 	says(t, board, `data-status="Lead">Lead</h2>`, `aria-label="Actions for Acme"`, "Review opportunity", "Closes 25 Dec", "No deadline")
 }
 
@@ -129,8 +128,9 @@ func TestPipelineBoardUsesTheSharedMoveDialog(t *testing.T) {
 		t.Fatal("Aster's card did not open its Move dialog")
 	}
 	dialog := m.get(strings.TrimPrefix(cardMove[1], m.base))
-	says(t, dialog, "Mark as applied", "Its Documents are not Ready")
+	says(t, dialog, "Change the Status of Aster")
 	silent(t, dialog, `id="move-to-Ready"`)
+	says(t, m.get("/move?app=SWE%2Fdraft&to=Applied"), "Record as applied", "Its Documents are not Ready")
 
 	values := form("draft", "seen", seenIn(t, dialog), "to", "Applied")
 	refused := m.postFrom(board, "/move", values)

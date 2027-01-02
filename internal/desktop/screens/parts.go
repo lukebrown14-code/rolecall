@@ -6,15 +6,6 @@ package screens
 // link is a text link.
 type link struct{ Label, Href string }
 
-// splitFrame is what templates/split.html needs; a queue screen's data embeds it.
-type splitFrame struct {
-	// Record is the id of the Application the record pane shows, so live refresh can tell
-	// when to re-read it. Empty when it shows none.
-	Record string
-	// ListFirst makes a narrow window show the queue rather than the record.
-	ListFirst bool
-}
-
 // searchField is a queue's Filter box. Name is its accessible name.
 type searchField struct{ Label, Name, Value, Placeholder string }
 
@@ -51,19 +42,6 @@ type selectBox struct {
 	Focus           bool
 }
 
-// readingTab is one of a tabStrip. ID is unique on the page.
-type readingTab struct {
-	ID, Label, Href string
-	Count           int
-}
-
-// tabStrip is the reading tabs. Current is the ID of the open one, and Target the
-// selector of the element a tab swaps.
-type tabStrip struct {
-	Label, Target, Current string
-	Tabs                   []readingTab
-}
-
 // queueRow is one Application in a queue. Meter, when set, takes Tag's place.
 type queueRow struct {
 	Move                                                        string
@@ -76,7 +54,6 @@ type queueRow struct {
 	When                                                        string // Pipeline's action date or urgency
 	Note                                                        string // quiet metadata
 	Detail                                                      string // a date, at the row's end
-	Current                                                     bool
 	// Pick draws the row's bulk-selection checkbox (the work lists, bulk.go).
 	Pick bool
 }
@@ -155,9 +132,9 @@ type feedback struct {
 	Quiet bool
 	// moved is the Application a change moved, so answerChange can tell whether it left
 	// the list and fill Where.
-	moved          string
-	changed        string // the Application an edit or a follow-up was about
-	failedFollowUp string // show the failure beside this record’s retry button
+	moved   string
+	changed string // the Application an edit or a follow-up was about
+	said    string // what its row on Today then says, for a change with words of its own
 }
 
 // emptyState is a screen or pane with nothing to show. Primary is the one action the

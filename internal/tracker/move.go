@@ -168,15 +168,15 @@ type moveOrder struct {
 // groups apart. A Dismissed one leads with the Status it goes back to.
 func MoveTargets(a store.Application) (targets []string, likely int) {
 	order := map[string]moveOrder{
-		store.StatusShortlisted:  {[]string{store.StatusDraft, store.StatusApplied}, []string{store.StatusDismissed}},
-		store.StatusAccepted:     {[]string{store.StatusOffer, store.StatusWithdrawn}, nil},
-		store.StatusLead:         {[]string{store.StatusDraft, store.StatusApplied}, []string{store.StatusDismissed}},
-		store.StatusDraft:        {[]string{store.StatusApplied}, []string{store.StatusLead, store.StatusDismissed}},
-		store.StatusApplied:      {[]string{store.StatusInterviewing, store.StatusRejected, store.StatusWithdrawn}, []string{store.StatusOffer}},
+		store.StatusLead:         {[]string{store.StatusShortlisted, store.StatusDraft, store.StatusApplied}, []string{store.StatusDismissed}},
+		store.StatusShortlisted:  {[]string{store.StatusDraft, store.StatusApplied}, []string{store.StatusLead, store.StatusDismissed}},
+		store.StatusDraft:        {[]string{store.StatusApplied}, []string{store.StatusShortlisted, store.StatusLead, store.StatusDismissed}},
+		store.StatusApplied:      {[]string{store.StatusInterviewing, store.StatusOffer, store.StatusRejected, store.StatusWithdrawn}, nil},
 		store.StatusInterviewing: {[]string{store.StatusOffer, store.StatusRejected, store.StatusWithdrawn}, []string{store.StatusApplied}},
-		store.StatusOffer:        {[]string{store.StatusWithdrawn, store.StatusRejected}, nil},
+		store.StatusOffer:        {[]string{store.StatusAccepted, store.StatusWithdrawn, store.StatusRejected}, []string{store.StatusInterviewing}},
+		store.StatusAccepted:     {[]string{store.StatusWithdrawn, store.StatusOffer}, nil},
 		store.StatusRejected:     {[]string{store.StatusInterviewing, store.StatusApplied}, nil},
-		store.StatusWithdrawn:    {[]string{store.StatusInterviewing, store.StatusApplied}, nil},
+		store.StatusWithdrawn:    {[]string{store.StatusApplied, store.StatusInterviewing}, nil},
 		store.StatusDismissed:    {[]string{statusBeforeDismissed(a.StatusLog)}, nil},
 	}[a.Status]
 	for _, s := range slices.Concat(order.likely, order.then, store.Statuses) {
