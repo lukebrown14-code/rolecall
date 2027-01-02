@@ -175,6 +175,9 @@ func (w *Window) Run(ctx context.Context, opts Options) error {
 // local folder path. ok is false with a nil error when the Owner cancels the dialog. A
 // cancelled ctx returns at once but leaves the dialog for the Owner to close.
 func (w *Window) PickFolder(ctx context.Context, title, initial string) (string, bool, error) {
+	if asking.Load() {
+		return "", false, errQuestionOpen
+	}
 	cTitle := C.CString(title)
 	defer C.free(unsafe.Pointer(cTitle))
 	cInitial := C.CString(initial)

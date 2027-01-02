@@ -370,6 +370,17 @@ static void open_external_uri(rolecall_app_state *state, const char *uri) {
 #endif
 }
 
+/* The app opens no script dialogs. One from a page could cover a native question and, once
+ * closed, uncover it under a click. Leaving the page stays allowed. */
+static gboolean on_script_dialog(WebKitWebView *web_view, WebKitScriptDialog *dialog, gpointer user_data) {
+    (void)web_view;
+    (void)user_data;
+    if (webkit_script_dialog_get_dialog_type(dialog) == WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM) {
+        webkit_script_dialog_confirm_set_confirmed(dialog, TRUE);
+    }
+    return TRUE;
+}
+
 static gboolean on_decide_policy(
     WebKitWebView *web_view,
     WebKitPolicyDecision *decision,
@@ -498,6 +509,7 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
 
     g_signal_connect(web_view, "decide-policy", G_CALLBACK(on_decide_policy), state);
     g_signal_connect(web_view, "create", G_CALLBACK(on_create_web_view), state);
+    g_signal_connect(web_view, "script-dialog", G_CALLBACK(on_script_dialog), NULL);
 
     gtk_window_set_child(GTK_WINDOW(window), GTK_WIDGET(web_view));
 

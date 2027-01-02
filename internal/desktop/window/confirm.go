@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
+	"time"
 )
 
 const (
@@ -13,7 +15,38 @@ const (
 	questionCharacters = 160
 	// lineCharacters is where a message breaks a line, as a command may hold no spaces.
 	lineCharacters = 32
+	// answerAfter is how long a message must be up before it can be accepted, as a page can
+	// time it so that a click meant for something else lands on it.
+	answerAfter = time.Second
 )
+
+// asking is set while an Editor question is up. The process has one window.
+var asking atomic.Bool
+
+var errQuestionOpen = errors.New("answer the Editor question first")
+
+// holdQuestion marks an Editor question as up until the returned function is called. No
+// folder dialog opens meanwhile: closing it would uncover a message already old enough to
+// accept.
+func holdQuestion() func() {
+	asking.Store(true)
+	return func() { asking.Store(false) }
+}
+
+// answeredInView asks until the answer is a refusal, or an acceptance of a message that was
+// up for answerAfter. A quicker acceptance asks the same thing again.
+func answeredInView(ask func() (bool, error), now func() time.Time) (bool, error) {
+	for {
+		shown := now()
+		yes, err := ask()
+		if err != nil || !yes {
+			return false, err
+		}
+		if now().Sub(shown) >= answerAfter {
+			return true, nil
+		}
+	}
+}
 
 // question is one native message with two buttons: Cancel, the default, and accept.
 type question struct {
@@ -52,14 +85,17 @@ func chunks(text string, size int) []string {
 
 // ConfirmEditor shows the Owner the whole Editor command, quoted by config.EditorPrompt, in
 // native messages over the window, and reports whether they approved it. Cancel is the default
-// button. Cancelling or closing any message refuses.
+// button. Cancelling or closing any message refuses. An acceptance counts only once its
+// message has been up for a second.
 func (w *Window) ConfirmEditor(ctx context.Context, command string) (bool, error) {
 	questions, err := editorQuestions(command)
 	if err != nil {
 		return false, err
 	}
+	defer holdQuestion()()
 	for _, q := range questions {
-		if yes, err := w.confirm(ctx, q); err != nil || !yes {
+		ask := func() (bool, error) { return w.confirm(ctx, q) }
+		if yes, err := answeredInView(ask, time.Now); err != nil || !yes {
 			return false, err
 		}
 	}

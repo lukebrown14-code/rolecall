@@ -1,8 +1,10 @@
 package window
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The Owner sees every character of a long command, and can approve only at its end.
@@ -41,5 +43,50 @@ func TestEditorQuestionsRefuseUnquotedText(t *testing.T) {
 		if _, err := editorQuestions(command); err == nil {
 			t.Errorf("showed %q", command)
 		}
+	}
+}
+
+// A click already on its way when a message appears does not accept it. Refusing always works.
+func TestAQuickClickDoesNotAccept(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name    string
+		yes     []bool
+		after   []time.Duration
+		want    bool
+		showing int
+	}{
+		{"read first", []bool{true}, []time.Duration{answerAfter}, true, 1},
+		{"too quick, then read", []bool{true, true}, []time.Duration{answerAfter - time.Millisecond, answerAfter}, true, 2},
+		{"too quick, then refused", []bool{true, false}, []time.Duration{0, 0}, false, 2},
+		{"refused at once", []bool{false}, []time.Duration{0}, false, 1},
+	} {
+		var clock time.Time
+		shown := 0
+		yes, err := answeredInView(func() (bool, error) {
+			i := shown
+			shown++
+			clock = clock.Add(c.after[i])
+			return c.yes[i], nil
+		}, func() time.Time { return clock })
+		if err != nil || yes != c.want || shown != c.showing {
+			t.Errorf("%s: %t after %d showings (%v), want %t after %d", c.name, yes, shown, err, c.want, c.showing)
+		}
+	}
+}
+
+// No folder dialog opens while an Editor question is up, so none can be closed to uncover it.
+func TestNoFolderDialogOverAnEditorQuestion(t *testing.T) {
+	// Not parallel: it holds the process-wide question.
+	w := New()
+	var during []error
+	done := holdQuestion()
+	_, _, err := w.PickFolder(t.Context(), "Pick", "")
+	during = append(during, err)
+	done()
+	_, _, err = w.PickFolder(t.Context(), "Pick", "")
+	during = append(during, err)
+	if !slices.Equal([]bool{during[0] == errQuestionOpen, during[1] == errQuestionOpen}, []bool{true, false}) {
+		t.Errorf("folder dialogs during and after a question: %v", during)
 	}
 }

@@ -422,6 +422,12 @@ static NSMenuItem *rolecall_add_item(NSMenu *menu, NSString *title, SEL action, 
         rolecallConfirmDone(_handle, reqID, 0, "desktop window is not running");
         return;
     }
+    /* A second sheet waits its turn, so the question would come into view later than it was
+     * asked, and could be accepted as soon as it did. */
+    if (_window.attachedSheet != nil) {
+        rolecallConfirmDone(_handle, reqID, 0, "close the open window dialog first");
+        return;
+    }
     NSAlert *alert = [[NSAlert alloc] init];
     alert.alertStyle = NSAlertStyleWarning;
     alert.messageText = message;
