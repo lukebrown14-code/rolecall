@@ -287,20 +287,28 @@ V1 is released from (`v1`, until it is merged into `main`):
 
 ```sh
 tag=v0.Y.Z    # the published release to add
-list=$PWD/scripts/tests/testdata/old-install/released-files.txt
-work=$(mktemp -d)
-gh release download "$tag" --dir "$work" --pattern 'rolecall_*linux_*.tar.gz' --pattern checksums.txt
-(cd "$work" && sha256sum --check --ignore-missing checksums.txt)    # each archive must say OK
-for archive in "$work"/*.tar.gz; do
-  mkdir "$archive.files" && tar -xzf "$archive" -C "$archive.files"
-  (cd "$archive.files" && find . -type f -printf '%P\0' | xargs -0 sha256sum | sed "s|  |  $tag/|")
-done >> "$list"
-LC_ALL=C sort -u -k2,2 -k1,1 -o "$list" "$list"
+(
+  set -euo pipefail    # any failed step stops here, and the list stays as it was
+  list=$PWD/scripts/tests/testdata/old-install/released-files.txt
+  work=$(mktemp -d)
+  gh release download "$tag" --dir "$work" --pattern 'rolecall_*linux_*.tar.gz' --pattern checksums.txt
+  cp "$list" "$work/list"
+  cd "$work"
+  for archive in *.tar.gz; do
+    awk -v name="$archive" '$2 == name' checksums.txt | sha256sum --check --strict -
+    mkdir "$archive.files"
+    tar -xzf "$archive" -C "$archive.files"
+    (cd "$archive.files" && find . -type f -printf '%P\0' | xargs -0 sha256sum | sed "s|  |  $tag/|") >> list
+  done
+  LC_ALL=C sort -u -k2,2 -k1,1 -o list list
+  cp list "$list" && echo "Added $tag."
+)
 ```
 
-Then add the tag to `linuxPrograms` in `scripts/tests/old_install_linux_test.go`, with the number of
-Linux archives, and run `go test -tags nogui ./scripts/tests -run OldInstall`. If the release changed
-where `install.sh` puts files, add it to `oldReleases` too, with its script and file list. See
+It must end with `Added`. Then add the tag to `linuxPrograms` in
+`scripts/tests/old_install_linux_test.go`, with the number of Linux archives, and run
+`go test -tags nogui ./scripts/tests -run OldInstall`. If the release changed where `install.sh` puts
+files, add it to `oldReleases` too, with its script and file list. See
 `scripts/tests/testdata/old-install/README.md`.
 
 ### Recovering from a bad release

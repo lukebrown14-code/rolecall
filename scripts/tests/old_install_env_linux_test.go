@@ -41,8 +41,14 @@ import (
 // What the harness keeps away from this computer:
 //   - Every program it starts has a temporary HOME, an environment of its own and a PATH that holds
 //     only the stand-ins and the tools named below. It runs no program outside the temporary folder.
-//   - A script that names any other system path, such as /usr/bin/sudo, is not run (systemPathsLeft).
-//     That reads the text. It cannot see a path that the script puts together while it runs.
+//   - Commands that would bring the usual environment or PATH back are not on it. In their place are
+//     stand-ins that run nothing and fail the test (resets).
+//   - A script whose text names any other system path, such as /usr/bin/sudo, or sets a PATH of its
+//     own, is not run (systemPathsLeft).
+//
+// The limit: this is not a sandbox. The text check cannot see a path or a PATH that the script puts
+// together while it runs, such as "$empty/usr/bin/sudo" or an eval. Read a draft before running it
+// here, and run one you do not trust in a container.
 //
 // The steps (stepScript) are uses of rm, mv and the like. If #541 deletes from Go, the harness must
 // count and stop each deletion there instead. The tests that use steps fail until it does.
@@ -63,13 +69,17 @@ const (
 var systemPaths = []string{"/usr/bin/rolecall", "/opt/rolecall", "/usr/lib/rolecall", "/usr/share/rolecall", "/usr/share/applications"}
 
 // tools are the commands of this computer that a script under test may use. None can become root,
-// install a package or reach the network, apart from curl, which only gets file:// addresses.
+// install a package, reach the network or start a program with another PATH. curl has a stand-in that
+// only gets file:// addresses.
 var tools = []string{
-	"awk", "basename", "cat", "chmod", "cmp", "comm", "cp", "curl", "cut", "date", "diff", "dirname",
-	"env", "expr", "false", "find", "grep", "gzip", "head", "id", "ls", "ln", "mkdir", "mktemp", "mv", "od",
+	"awk", "basename", "cat", "chmod", "cmp", "comm", "cp", "cut", "date", "diff", "dirname",
+	"expr", "false", "find", "grep", "gzip", "head", "id", "ls", "ln", "mkdir", "mktemp", "mv", "od",
 	"printf", "readlink", "realpath", "rm", "rmdir", "sed", "sh", "sha256sum", "sleep", "sort", "stat",
-	"tail", "tar", "tee", "test", "timeout", "touch", "tr", "true", "uname", "uniq", "unlink", "wc", "xargs",
+	"tail", "tar", "tee", "test", "touch", "tr", "true", "uname", "uniq", "unlink", "wc", "xargs",
 }
+
+// resets are commands that can start a program with the usual environment or PATH, or as someone else.
+var resets = []string{"env", "getconf", "bash", "busybox", "su", "doas", "pkexec"}
 
 // pending541 skips a test until #541 writes the code it checks.
 func pending541(t *testing.T) {
@@ -90,6 +100,10 @@ type oldMachine struct {
 	sudoLog   string
 	unpacked  string // exists once the stand-in for apt has put the package in place
 	tools     string
+	escaped   string // names what the script used of resets
+	// pluginInUse is set by a test in which something of the Owner's leads into the old Plugin. The
+	// plugin folder then stays whole.
+	pluginInUse bool
 	// installed is what the old script added, as the tests found it on disk.
 	installed snapshot
 }
@@ -105,7 +119,7 @@ func newOldMachine(t *testing.T) *oldMachine {
 	m.prefix = filepath.Join(m.home, ".local")
 	m.steps = filepath.Join(t.TempDir(), "steps")
 	m.sudoLog, m.unpacked = filepath.Join(m.steps, "sudo.log"), filepath.Join(m.steps, "unpacked")
-	m.tools = t.TempDir()
+	m.tools, m.escaped = t.TempDir(), filepath.Join(m.steps, "escaped")
 	for _, tool := range tools {
 		link(t, realTool(t, tool), filepath.Join(m.tools, tool))
 	}
@@ -113,6 +127,10 @@ func newOldMachine(t *testing.T) *oldMachine {
 		must(t, os.MkdirAll(folder, 0o755))
 	}
 	m.linuxRelease("ubuntu", "24.04")
+	m.stub("curl", "exec "+realTool(t, "curl")+" --proto '=file' \"$@\"")
+	for _, command := range resets {
+		m.stub(command, `echo "`+command+` $*" >> "`+m.escaped+`"; exit 99`)
+	}
 	m.stub("cosign", "exit 0")
 	m.stub("apt-get", "exit 99") // only sudo may run it
 	m.stub("sudo", m.sudoScript(m.unpack()))
@@ -189,12 +207,20 @@ func (m *oldMachine) fillHome() {
 		".local/share/icons/hicolor/scalable/apps/org.example.Other.svg": "<svg/>",
 		".local/bin/rolecall-report":                                     "#!/bin/sh\n",
 		".local/bin/rolecall.new.txt":                                    "notes\n",
+		// The clients that docs/harnesses.md names, connected as it says. None of this uses the old Plugin.
+		".claude.json":                                    mcpEntry,
+		".gemini/settings.json":                           mcpEntry,
+		".config/opencode/opencode.json":                  `{"mcp": {"servers": {"rolecall": {"type": "local", "command": ["rolecall", "mcp"]}}}}` + "\n",
+		".codex/config.toml":                              "[mcp_servers.rolecall]\ncommand = \"rolecall\"\nargs = [\"mcp\"]\n",
+		"clones/rolecall/plugin/skills/rolecall/SKILL.md": "The Owner's clone.\n",
+		".claude/skills/letters/SKILL.md":                 "The Owner's skill.\n",
 	} {
 		write(m.t, m.owner(path), content, 0o644)
 	}
-	// The old guide told Owners of other AI clients to link the skills like this.
-	link(m.t, m.program("plugin/skills/rolecall"), m.owner(".agents/skills/rolecall"))
+	link(m.t, m.owner("clones/rolecall/plugin/skills/rolecall"), m.owner(".agents/skills/rolecall"))
 }
+
+const mcpEntry = `{"mcpServers": {"rolecall": {"command": "rolecall", "args": ["mcp", "--dir", "~/.rolecall/workspace"]}}}` + "\n"
 
 // usePrefix makes the old install, and the V1 install after it, use ROLECALL_PREFIX.
 func (m *oldMachine) usePrefix(prefix string) { m.prefix, m.setPrefix = prefix, true }
@@ -321,6 +347,9 @@ func (m *oldMachine) installV1(settings ...string) (string, error) {
 		env = append(env, "ROLECALL_PREFIX="+m.prefix)
 	}
 	out, err := m.runScript(script, nil, append(env, settings...)...)
+	if log, _ := os.ReadFile(m.escaped); len(log) != 0 {
+		m.t.Errorf("the script tried to leave the stand-ins: %s\n%s", log, out)
+	}
 	// Administrator access is for the package only, never for deleting.
 	if log, _ := os.ReadFile(m.sudoLog); len(log) != 0 {
 		for _, line := range strings.Split(strings.TrimSpace(string(log)), "\n") {
@@ -398,14 +427,19 @@ func (m *oldMachine) runInside(program string, args ...string) (string, error) {
 }
 
 var (
-	systemPath = regexp.MustCompile(`/+(?:bin|boot|etc|home|lib|lib32|lib64|media|mnt|opt|root|run|sbin|srv|usr|var)\b[^\s"';|&<>()]*`)
-	// Either would find the real commands again.
-	pathReset = regexp.MustCompile(`\bcommand\s+-p\b|\bPATH=|\bgetconf\b`)
+	systemPath = regexp.MustCompile(`/+(?:bin|boot|etc|home|lib|lib32|lib64|media|mnt|nix|opt|root|run|sbin|snap|srv|usr|var)\b[^\s"';|&<>()]*`)
+	// Each of these would find the real commands again.
+	pathReset = regexp.MustCompile(strings.Join([]string{
+		`\bcommand\s+(?:-\w+\s+)*-\w*p`,
+		`\bPATH=`, `\$\{PATH:?=`, `(?:^|[;|&({!]|\b(?:do|then|else|if|while|until))\s*(?:unset|read|local|typeset)\b[^;|&]*\bPATH\b`,
+		`\b(?:env|getconf|busybox)\b`, `\b(?:sh|bash)\s+-\w*l`, `\bexec\s+-\w*c`,
+		`/proc/\S*/(?:root|cwd)\b`,
+	}, "|"))
 )
 
 // systemPathsLeft returns what in script could reach a real system folder or command: each path that
-// starts at the root and is not in dir, and each way to put the usual PATH back. Lines that are only
-// a comment do not count.
+// starts at the root and is not in dir, and each way to put the usual PATH or environment back. Lines
+// that are only a comment do not count. Today's script needs no exception but the release file.
 func systemPathsLeft(script, dir string) []string {
 	var left []string
 	for _, line := range strings.Split(script, "\n") {
@@ -626,7 +660,8 @@ func (m *oldMachine) recognised(state snapshot, folder string) bool {
 
 // afterRemoval is what before should become: without each file the old script installed and nobody
 // changed, and without the program folders that are then empty. A file is the script's only if it is
-// in a folder with a recognised program, or is the launcher, icon or command of one.
+// in a folder with a recognised program, or is the launcher, icon or command of one. An old Plugin in
+// use stays whole.
 func (m *oldMachine) afterRemoval(before snapshot) snapshot {
 	want := maps.Clone(before)
 	_, exists := before[m.key(m.program(""))]
@@ -637,7 +672,7 @@ func (m *oldMachine) afterRemoval(before snapshot) snapshot {
 	var folders []string
 	for path, entry := range m.installed {
 		folder := m.programFolder(filepath.Join(m.dir, path))
-		if folder != "" && !m.recognised(before, folder) {
+		if folder != "" && !m.recognised(before, folder) || m.pluginInUse && within(path, m.key(m.program("plugin"))) {
 			continue
 		}
 		if !strings.HasPrefix(entry, "d") {

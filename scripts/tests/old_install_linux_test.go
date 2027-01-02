@@ -2,6 +2,7 @@ package scripts_test
 
 import (
 	"bufio"
+	"cmp"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/config"
 )
 
 // These tests are the contract for #541: what happens to the program that the 0.x install script
@@ -32,6 +35,13 @@ import (
 //     as the script left it, if a folder on the way is a link or cannot be read and changed, if the
 //     Owner's settings use the program folder, if it is in a Workspace, if the old program is
 //     running, or if the script does not run as the Owner.
+//   - If the Owner's settings, a skill link or a client leads into the old Plugin, or the settings cannot
+//     be read for certain, the plugin folder stays whole. The rest goes. The Owner is told that it
+//     stayed, what leads to it and where the new one is. Nothing edits the setting, link or client.
+//     The program is gone by then, so a later run does not know the folder and leaves it: deleting it
+//     is up to the Owner, who must be told so.
+//   - The build without a window still installs in the home folder. It stops before it changes anything,
+//     or it keeps each file that the Owner changed or added.
 //   - A Workspace in the program folder stops the install before anything changes, as it does today.
 //   - Launcher, then command, then the rest, and the program last, because it is what shows that the
 //     folder is an old install. Stopped anywhere, whatever is left still works, and the next run ends it.
@@ -93,36 +103,125 @@ func TestOldInstallNoguiV1StaysInTheHomeFolder(t *testing.T) {
 	t.Parallel()
 	m := newOldMachine(t)
 	m.installOld("v0.11.2", smallRelease...)
-	m.publish("rolecall_nogui_linux_amd64.tar.gz", archive(t, map[string]string{
-		"rolecall": "#!/bin/sh\necho rolecall " + newVersion + "\n", "plugin/README.md": "V1",
-	}))
+	m.publishNogui()
 	out, err := m.installV1("ROLECALL_VARIANT=nogui")
-	if err != nil || !exists(m.program("plugin/README.md")) || !exists(m.command()) {
-		t.Fatalf("the build without a window is not installed: %v\n%s", err, out)
+	if err != nil {
+		t.Fatalf("install: %v\n%s", err, out)
 	}
+	m.assertNoguiWorks(out)
 	if got, err := m.byName(); err != nil || got != "rolecall "+newVersion {
-		t.Fatalf("rolecall by name gives %q, %v\n%s", got, err, out)
+		t.Errorf("rolecall by name gives %q, %v\n%s", got, err, out)
 	}
 }
 
-// With XDG_CONFIG_HOME set to the share folder, Rolecall keeps its settings in the program folder. An
-// install without a window replaces that folder as a whole, and today the settings go with it. It may
-// stop, or keep them, but it may not delete them.
-func TestOldInstallNoguiKeepsSettingsInTheProgramFolder(t *testing.T) {
+var noguiFiles = map[string]string{
+	"rolecall": "#!/bin/sh\necho rolecall " + newVersion + "\n", "LICENSE": "V1", "plugin/README.md": "V1", "plugin/templates/brand.typ": "V1",
+}
+
+// publishNogui releases the V1 build without a window. Its archive has the list of old files too, so
+// that the script can tell a file the Owner changed.
+func (m *oldMachine) publishNogui() {
+	m.t.Helper()
+	files := maps.Clone(noguiFiles)
+	files[releasedList] = oldReleaseList(m.t)
+	m.publish("rolecall_nogui_linux_amd64.tar.gz", archive(m.t, files))
+}
+
+// assertNoguiWorks checks the program folder itself, because the Owner may have a command of their own.
+func (m *oldMachine) assertNoguiWorks(out string) {
+	m.t.Helper()
+	if got, err := m.runInside(m.program("rolecall"), "--version"); err != nil || got != "rolecall "+newVersion {
+		m.t.Errorf("the installed program gives %q, %v\n%s", got, err, out)
+	}
+	for path := range noguiFiles {
+		if !exists(m.program(path)) {
+			m.t.Errorf("%s is not installed\n%s", path, out)
+		}
+	}
+}
+
+// An install without a window replaces the program folder as a whole, and today what the Owner changed
+// or added there goes with it. It may stop before it changes anything and say why. Or it may finish and
+// keep each of those files: where it was, or in another place that it names.
+func TestOldInstallNoguiKeepsTheOwnersFiles(t *testing.T) {
 	pending541(t)
 	t.Parallel()
-	m := newOldMachine(t)
-	m.installOld("v0.11.2", smallRelease...)
-	settings := "workspace = \"" + m.owner(".rolecall/workspace") + "\"\n"
-	write(t, m.program("config.toml"), settings, 0o600)
-	m.publish("rolecall_nogui_linux_amd64.tar.gz", archive(t, map[string]string{
-		"rolecall": "#!/bin/sh\necho rolecall " + newVersion + "\n", "plugin/README.md": "V1",
-	}))
-	out, _ := m.installV1("ROLECALL_VARIANT=nogui", "XDG_CONFIG_HOME="+m.owner(".local/share"))
-	if got, err := os.ReadFile(m.program("config.toml")); err != nil || string(got) != settings {
-		t.Errorf("the Owner's settings are %q, %v\n%s", got, err, out)
+	settings := "theme = \"dark\"\n"
+	for name, tc := range map[string]struct {
+		files map[string]string // by path in the home folder
+		env   []string
+		// inPlace is for a file that Rolecall itself looks for there.
+		inPlace bool
+	}{
+		// With XDG_CONFIG_HOME set to the share folder, Rolecall keeps its settings in the program folder.
+		"settings in use":   {files: map[string]string{".local/share/rolecall/config.toml": settings}, env: []string{"XDG_CONFIG_HOME=.local/share"}, inPlace: true},
+		"settings":          {files: map[string]string{".local/share/rolecall/config.toml": settings}},
+		"settings below it": {files: map[string]string{".local/share/rolecall/mine/config.toml": settings, ".local/share/rolecall/plugin/config.toml": settings}},
+		"settings in the previous folder": {files: map[string]string{
+			".local/share/rolecall.previous/config.toml": settings, ".local/share/rolecall.previous/mine/config.toml": settings,
+		}},
+		"settings in the new folder": {files: map[string]string{
+			".local/share/rolecall.new/config.toml": settings, ".local/share/rolecall.new/mine/config.toml": settings,
+		}},
+		"changed template": {files: map[string]string{".local/share/rolecall/plugin/templates/brand.typ": "my colours"}},
+		"changed files in the other folders": {files: map[string]string{
+			".local/share/rolecall.previous/README.md": "my notes", ".local/share/rolecall.new/README.md": "my notes",
+		}},
+		"added files": {files: map[string]string{
+			".local/share/rolecall/notes.md": "mine", ".local/share/rolecall/.hidden": "mine",
+			".local/share/rolecall/cv/cv.md": "A fictional CV", ".local/share/rolecall/plugin/templates/mine.typ": "mine",
+		}},
+		"the Owner's build": {files: map[string]string{".local/share/rolecall/rolecall": "#!/bin/sh\necho rolecall vdev\n"}},
+		"the Owner's command": {files: map[string]string{
+			".local/bin/rolecall": "#!/bin/sh\nGSK_RENDERER=gl exec \"$HOME/.local/share/rolecall/rolecall\" \"$@\"\n",
+		}},
+		"changed launcher": {files: map[string]string{
+			".local/share/applications/" + appID + ".desktop": strings.Replace(oldContent("v0.11.2", appID+".desktop"), "Exec=", "Exec=/opt/mine/start ", 1),
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newOldMachine(t)
+			m.installOld("v0.11.2", smallRelease...)
+			m.leave("rolecall.previous", "v0.10.1", "rolecall", "README.md")
+			m.leave("rolecall.new", "v0.11.2", "rolecall", "README.md")
+			for path, content := range tc.files {
+				if info, err := os.Lstat(m.owner(path)); err == nil && !info.Mode().IsRegular() {
+					must(t, os.Remove(m.owner(path)))
+				}
+				write(t, m.owner(path), content, 0o755)
+			}
+			before := m.snapshot()
+			m.publishNogui()
+			env := []string{"ROLECALL_VARIANT=nogui"}
+			for _, setting := range tc.env {
+				name, folder, _ := strings.Cut(setting, "=")
+				env = append(env, name+"="+m.owner(folder))
+			}
+			out, err := m.installV1(env...)
+			if err != nil {
+				m.assertSame(before, out)
+				if !slices.ContainsFunc(slices.Collect(maps.Keys(tc.files)), func(path string) bool { return strings.Contains(out, m.owner(path)) }) {
+					t.Errorf("the Owner is not told which file stopped the install\n%s", out)
+				}
+				return
+			}
+			m.assertNoguiWorks(out)
+			after := m.snapshot()
+			for path := range tc.files {
+				entry := before[m.key(m.owner(path))]
+				if after[m.key(m.owner(path))] == entry {
+					continue
+				}
+				if tc.inPlace || !slices.ContainsFunc(slices.Collect(maps.Keys(after)), func(key string) bool {
+					_, was := before[key]
+					return !was && after[key] == entry && strings.Contains(out, filepath.Join(m.dir, key))
+				}) {
+					t.Errorf("%s is gone, and no copy of it is named\n%s", path, out)
+				}
+			}
+		})
 	}
-	m.assertWorkingRolecall(out)
 }
 
 func TestOldInstallInACustomPrefix(t *testing.T) {
@@ -602,20 +701,19 @@ func TestOldInstallStaysWhenTheOwnersDataOrSettingsUseIt(t *testing.T) {
 		"Workspace is the prefix":         {use: func(m *oldMachine) { write(m.t, m.owner(".local/rolecall.sqlite"), "records", 0o600) }, because: ".local"},
 		"old Workspace is the folder":     {use: func(m *oldMachine) { write(m.t, m.owner(".local/share/workspace.json"), "{}", 0o600) }, because: ".local/share"},
 		"Workspace setting leads into it": {use: settings(`workspace = "~/.local/share/rolecall/damaged"`), because: ".config/rolecall/config.toml"},
-		"Plugin setting leads into it":    {use: func(m *oldMachine) { settings(`plugin = "` + m.program("plugin") + `"`)(m) }, because: ".config/rolecall/config.toml"},
-		"setting with a dot":              {use: settings(`plugin = "~/.local/share/./rolecall/plugin"`), because: ".config/rolecall/config.toml"},
-		"setting with two slashes":        {use: settings(`plugin = '~/.local//share/rolecall'`), because: ".config/rolecall/config.toml"},
-		"setting that goes up":            {use: settings(`plugin = "~/Documents/../.local/share/rolecall/plugin"`), because: ".config/rolecall/config.toml"},
+		"setting with a dot":              {use: settings(`workspace = "~/.local/share/./rolecall/damaged"`), because: ".config/rolecall/config.toml"},
+		"setting with two slashes":        {use: settings(`workspace = '~/.local//share/rolecall'`), because: ".config/rolecall/config.toml"},
+		"setting that goes up":            {use: settings(`workspace = "~/Documents/../.local/share/rolecall/damaged"`), because: ".config/rolecall/config.toml"},
 		"setting through a link": {
 			use: func(m *oldMachine) {
 				link(m.t, m.owner(".local/share"), m.owner("tools"))
-				settings(`plugin = "~/tools/rolecall/plugin"`)(m)
+				settings(`workspace = "~/tools/rolecall/damaged"`)(m)
 			},
 			because: ".config/rolecall/config.toml",
 		},
 		"settings in another folder": {
 			use: func(m *oldMachine) {
-				write(m.t, m.owner("settings/rolecall/config.toml"), "plugin = \""+m.program("plugin")+"\"\n", 0o600)
+				write(m.t, m.owner("settings/rolecall/config.toml"), "workspace = \""+m.program("damaged")+"\"\n", 0o600)
 			},
 			setting: "XDG_CONFIG_HOME=settings",
 			because: "settings/rolecall/config.toml",
@@ -633,6 +731,190 @@ func TestOldInstallStaysWhenTheOwnersDataOrSettingsUseIt(t *testing.T) {
 			}
 			out, _ := m.installV1(env...)
 			m.assertNothingGoes(before, out, m.owner(tc.because))
+		})
+	}
+}
+
+// pluginSettings are ways to write one Plugin path in config.toml. HOME stands for the home folder.
+var pluginSettings = map[string]string{
+	"basic string":           `plugin = "HOME/.local/share/rolecall/plugin"`,
+	"literal string":         `plugin = 'HOME/.local/share/rolecall/plugin'`,
+	"short home":             `plugin = "~/.local/share/rolecall/plugin"`,
+	"no spaces, a comment":   `plugin="~/.local/share/rolecall/plugin"# the old one`,
+	"tabs":                   "\tplugin\t=\t\"~/.local/share/rolecall/plugin\"\t",
+	"Windows line ends":      "theme = \"dark\"\r\nplugin = \"~/.local/share/rolecall/plugin\"\r",
+	"escapes":                `plugin = "~/.local\u002Fshare/\U00000072olecall/plugin"`,
+	"quoted key":             `"plugin" = "~/.local/share/rolecall/plugin"`,
+	"literal key":            `'plugin' = "~/.local/share/rolecall/plugin"`,
+	"escaped key":            `"plu\u0067in" = "~/.local/share/rolecall/plugin"`,
+	"capitals in the key":    `Plugin = "~/.local/share/rolecall/plugin"`,
+	"multi-line string":      "plugin = \"\"\"\n~/.local/share/rolecall/plugin\"\"\"",
+	"multi-line literal":     "plugin = '''\n~/.local/share/rolecall/plugin'''",
+	"line joined by a slash": "plugin = \"\"\"~/.local/share/\\\n    rolecall/plugin\"\"\"",
+	"dots and slashes":       `plugin = "~/Documents/..//.local/./share/rolecall/plugin/"`,
+}
+
+// Something of the Owner's leads into the old Plugin. It would break without it, and nothing here may
+// edit it, so the plugin folder stays whole.
+func TestOldInstallKeepsAPluginInUse(t *testing.T) {
+	pending541(t)
+	t.Parallel()
+	const config = ".config/rolecall/config.toml"
+	type useCase struct {
+		tag  string // v0.11.2 if empty
+		use  func(*oldMachine)
+		env  string
+		from string // the file or link that leads there, or the name of a variable
+		mode os.FileMode
+	}
+	file := func(path, content string) useCase {
+		return useCase{from: path, use: func(m *oldMachine) {
+			write(m.t, m.owner(path), strings.ReplaceAll(content, "HOME", m.home), 0o600)
+		}}
+	}
+	linked := func(path, target string) useCase {
+		return useCase{from: path, use: func(m *oldMachine) {
+			must(m.t, os.RemoveAll(m.owner(path)))
+			link(m.t, strings.ReplaceAll(target, "HOME", m.home), m.owner(path))
+		}}
+	}
+	const plugin = "HOME/.local/share/rolecall/plugin"
+	server := `{"mcpServers": {"rolecall": {"command": "rolecall", "args": ["mcp"], "env": {"ROLECALL_PLUGIN": "` + plugin + `"}}}}`
+	tests := map[string]useCase{
+		"variable":              {from: "ROLECALL_PLUGIN", env: "ROLECALL_PLUGIN=" + plugin},
+		"variable, short home":  {from: "ROLECALL_PLUGIN", env: "ROLECALL_PLUGIN=~/.local/share/rolecall/plugin"},
+		"variable, two slashes": {from: "ROLECALL_PLUGIN", env: "ROLECALL_PLUGIN=HOME/.local//share/./rolecall/plugin/"},
+		"settings in another folder": {
+			from: "settings/rolecall/config.toml", env: "XDG_CONFIG_HOME=HOME/settings",
+			use: func(m *oldMachine) {
+				write(m.t, m.owner("settings/rolecall/config.toml"), "plugin = \""+m.program("plugin")+"\"\n", 0o600)
+			},
+		},
+		"setting through a link": {from: config, use: func(m *oldMachine) {
+			link(m.t, m.owner(".local/share"), m.owner("tools"))
+			write(m.t, m.owner(config), "plugin = \"~/tools/rolecall/plugin\"\n", 0o600)
+		}},
+		// The settings are damaged or closed, so nobody can tell what they say.
+		"damaged settings": file(config, "plugin = \"~/.local/share/rolecall/plugin\ntheme = \"dark\"\n"),
+		"closed settings":  {from: config, mode: 0o200, use: func(m *oldMachine) { write(m.t, m.owner(config), "plugin = \""+m.program("plugin")+"\"\n", 0o600) }},
+
+		// docs/harnesses.md, Install the Rolecall skill.
+		"skill link":            linked(".agents/skills/rolecall", plugin+"/skills/rolecall"),
+		"skill link for Claude": linked(".claude/skills/rolecall", plugin+"/skills/rolecall"),
+		"relative skill link":   linked(".agents/skills/rolecall", "../../.local/share/rolecall/plugin/skills/rolecall"),
+		"skill link, two steps": {from: ".agents/skills/rolecall", use: func(m *oldMachine) {
+			must(m.t, os.Remove(m.owner(".agents/skills/rolecall")))
+			link(m.t, m.program("plugin"), m.owner("Documents/plugin"))
+			link(m.t, m.owner("Documents/plugin/skills/rolecall"), m.owner(".agents/skills/rolecall"))
+		}},
+		"linked skills folder": linked(".agents/skills", plugin+"/skills"),
+		// The guide of v0.7.4 linked each skill by itself.
+		"skill link of v0.7.4": func() useCase {
+			tc := linked(".agents/skills/create-profile", plugin+"/skills/create-profile")
+			tc.tag = "v0.7.4"
+			return tc
+		}(),
+
+		// docs/harnesses.md, the settings file of each client.
+		"Claude Code": file(".claude.json", server),
+		"Gemini CLI":  file(".gemini/settings.json", server),
+		"Codex":       file(".codex/config.toml", "[mcp_servers.rolecall]\ncommand = \"rolecall\"\nenv = { ROLECALL_PLUGIN = \""+plugin+"\" }\n"),
+		"opencode":    file(".config/opencode/opencode.json", `{"mcp": {"servers": {"rolecall": {"environment": {"ROLECALL_PLUGIN": "`+plugin+`"}}}}}`),
+		"opencode with comments": file(".config/opencode/opencode.jsonc",
+			`{"mcp": {"servers": {"rolecall": {"environment": {"ROLECALL_PLUGIN": "`+plugin+`"}}}}} // mine`),
+		// The guides up to v0.11.2 had Owners run `claude plugin marketplace add` on the old Plugin. Claude
+		// Code keeps that in these two files.
+		"marketplace": {from: ".claude/plugins/known_marketplaces.json", use: func(m *oldMachine) {
+			write(m.t, m.owner(".claude/plugins/known_marketplaces.json"),
+				`{"rolecall": {"source": {"source": "directory", "path": "`+m.program("plugin")+`"}, "installLocation": "`+m.program("plugin")+`"}}`, 0o600)
+			write(m.t, m.owner(".claude/settings.json"),
+				`{"extraKnownMarketplaces": {"rolecall": {"source": {"source": "directory", "path": "`+m.program("plugin")+`"}}}}`, 0o600)
+		}},
+	}
+	for name, line := range pluginSettings {
+		tests["config.toml, "+name] = file(config, line+"\n")
+	}
+	check := func(t *testing.T, m *oldMachine, before snapshot, out, from string) {
+		t.Helper()
+		m.pluginInUse = true
+		m.assertRemoved(before, out, m.program("plugin"), m.system("opt/rolecall/plugin"))
+		if strings.HasPrefix(from, "ROLECALL_") {
+			if !strings.Contains(out, from) {
+				t.Errorf("the Owner is not told that %s leads to the old Plugin\n%s", from, out)
+			}
+		} else {
+			m.assertNamed(m.owner(from), out)
+		}
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if tc.mode != 0 && os.Getuid() == 0 {
+				t.Skip("permissions do not stop root")
+			}
+			m := newOldMachine(t)
+			m.installOld(cmp.Or(tc.tag, "v0.11.2"))
+			if tc.use != nil {
+				tc.use(m)
+			}
+			if tc.mode != 0 {
+				must(t, os.Chmod(m.owner(tc.from), tc.mode))
+			}
+			var env []string
+			if tc.env != "" {
+				env = append(env, strings.ReplaceAll(tc.env, "HOME/", m.home+"/"))
+			}
+			before := m.snapshot()
+			out, err := m.installV1(env...)
+			if err != nil {
+				t.Fatalf("install: %v\n%s", err, out)
+			}
+			check(t, m, before, out, tc.from)
+
+			// The next run cannot tell whose folder it is any more. It changes nothing.
+			after := m.snapshot()
+			out, err = m.installV1(env...)
+			if err != nil || len(told(out, "Removed")) != 0 {
+				t.Errorf("second run: %v\n%s", err, out)
+			}
+			m.assertSame(after, out)
+		})
+	}
+
+	t.Run("linked while the package is installed", func(t *testing.T) {
+		t.Parallel()
+		m := newOldMachine(t)
+		m.installOld("v0.11.2")
+		before := m.snapshot()
+		path := m.owner(".claude/skills/rolecall")
+		m.meanwhile(`ln -s "`+m.program("plugin/skills/rolecall")+`" "`+path+`"`, "")
+		m.duringThePackageInstall()
+		out, err := m.installV1()
+		if err != nil {
+			t.Fatalf("install: %v\n%s", err, out)
+		}
+		maps.Copy(before, m.tree(path, path))
+		check(t, m, before, out, ".claude/skills/rolecall")
+	})
+
+	// These name a Plugin, and not the old one.
+	for name, line := range map[string]string{
+		"no Plugin":      `plugin = ""`,
+		"another Plugin": `plugin = "~/clones/rolecall/plugin"`,
+		"a close name":   `plugin = "~/.local/share/rolecall/plugin-mine"`,
+		"a comment":      `# plugin = """`,
+	} {
+		t.Run(name+" is set", func(t *testing.T) {
+			t.Parallel()
+			m := newOldMachine(t)
+			m.installOld("v0.11.2", smallRelease...)
+			write(t, m.owner(config), "workspace = '"+m.owner(".rolecall/workspace")+"' # mine\n\nfollow_up_days = 7\n"+line+"\n", 0o600)
+			before := m.snapshot()
+			out, err := m.installV1("ROLECALL_PLUGIN=" + m.owner("clones/rolecall/plugin"))
+			if err != nil {
+				t.Fatalf("install: %v\n%s", err, out)
+			}
+			m.assertRemoved(before, out)
 		})
 	}
 }
@@ -918,47 +1200,22 @@ func TestOldInstallStaysWhenItCannotBeReadOrChanged(t *testing.T) {
 func TestOldInstallStoppedPartwayStillWorks(t *testing.T) {
 	pending541(t)
 	t.Parallel()
-	steps := len(wholeRun(t))
-	for _, how := range []string{"kill", "interrupt", "fail"} {
-		for step := 1; step <= steps; step++ {
-			t.Run(fmt.Sprintf("%s at step %d", how, step), func(t *testing.T) {
-				t.Parallel()
-				m := newSmallOldInstall(t)
-				before := m.snapshot()
-				m.stopAt(step, how)
-				out, err := m.installV1()
-				if how == "fail" {
-					m.assertReported(before, out)
-					// Any one of the paths, for a command that was given several.
-					failed := m.stepsTaken()[step-1]
-					if !slices.ContainsFunc(strings.Split(out, "\n"), func(line string) bool {
-						return !strings.HasPrefix(line, "Removed") && slices.ContainsFunc(failed, func(path string) bool { return names(line, path) })
-					}) {
-						t.Errorf("the Owner is not told that %q could not be removed\n%s", failed, out)
-					}
-				} else if err == nil {
-					t.Errorf("the script was stopped and reports success\n%s", out)
-				}
-				m.assertOnlyReleasedGone(before, out)
-				m.assertHonest(before, out)
-				m.assertWorkingRolecall(out)
-
-				stopped := m.snapshot()
-				m.stopAt(0, "")
-				if out, err = m.installV1(); err != nil {
-					t.Fatalf("second run: %v\n%s", err, out)
-				}
-				m.assertReported(stopped, out)
-				want := m.afterRemoval(before)
-				// With its program gone, an empty folder shows nothing of whose it was. It may stay.
-				for _, folder := range m.programFolders() {
-					key := m.key(folder)
-					if entry, left := m.snapshot()[key]; left && !holds(m.snapshot(), key) {
-						want[key] = entry
-					}
-				}
-				m.assertSame(want, out)
-			})
+	for _, tc := range []struct {
+		name    string
+		prepare func(*testing.T) *oldMachine
+		hows    []string
+	}{
+		{"", newSmallOldInstall, []string{"kill", "interrupt", "fail"}},
+		{"Plugin in use, ", newSmallOldInstallInUse, []string{"kill", "fail"}},
+	} {
+		steps := len(wholeRun(t, tc.prepare))
+		for _, how := range tc.hows {
+			for step := 1; step <= steps; step++ {
+				t.Run(fmt.Sprintf("%s%s at step %d", tc.name, how, step), func(t *testing.T) {
+					t.Parallel()
+					stopPartway(t, tc.prepare(t), how, step)
+				})
+			}
 		}
 	}
 
@@ -979,6 +1236,54 @@ func TestOldInstallStoppedPartwayStillWorks(t *testing.T) {
 	}
 }
 
+// stopPartway stops m at step, and runs the script again.
+func stopPartway(t *testing.T, m *oldMachine, how string, step int) {
+	t.Helper()
+	before := m.snapshot()
+	m.stopAt(step, how)
+	out, err := m.installV1()
+	if how == "fail" {
+		m.assertReported(before, out)
+		// Any one of the paths, for a command that was given several.
+		failed := m.stepsTaken()[step-1]
+		if !slices.ContainsFunc(strings.Split(out, "\n"), func(line string) bool {
+			return !strings.HasPrefix(line, "Removed") && slices.ContainsFunc(failed, func(path string) bool { return names(line, path) })
+		}) {
+			t.Errorf("the Owner is not told that %q could not be removed\n%s", failed, out)
+		}
+	} else if err == nil {
+		t.Errorf("the script was stopped and reports success\n%s", out)
+	}
+	m.assertOnlyReleasedGone(before, out)
+	m.assertHonest(before, out)
+	m.assertWorkingRolecall(out)
+
+	stopped := m.snapshot()
+	m.stopAt(0, "")
+	if out, err = m.installV1(); err != nil {
+		t.Fatalf("second run: %v\n%s", err, out)
+	}
+	m.assertReported(stopped, out)
+	want := m.afterRemoval(before)
+	// With its program gone, an empty folder shows nothing of whose it was. It may stay.
+	for _, folder := range m.programFolders() {
+		key := m.key(folder)
+		if entry, left := m.snapshot()[key]; left && !holds(m.snapshot(), key) {
+			want[key] = entry
+		}
+	}
+	m.assertSame(want, out)
+}
+
+// newSmallOldInstallInUse is newSmallOldInstall with a setting that leads into its Plugin.
+func newSmallOldInstallInUse(t *testing.T) *oldMachine {
+	t.Helper()
+	m := newSmallOldInstall(t)
+	write(t, m.owner(".config/rolecall/config.toml"), "plugin = \""+m.program("plugin")+"\"\n", 0o600)
+	m.pluginInUse = true
+	return m
+}
+
 // newSmallOldInstall has each kind of thing that can go, and a file of the Owner's among them.
 func newSmallOldInstall(t *testing.T) *oldMachine {
 	t.Helper()
@@ -990,11 +1295,11 @@ func newSmallOldInstall(t *testing.T) *oldMachine {
 	return m
 }
 
-// wholeRun replaces newSmallOldInstall without interruption, and returns the paths each deletion was
+// wholeRun replaces an old install without interruption, and returns the paths each deletion was
 // given, relative to the home folder.
-func wholeRun(t *testing.T) [][]string {
+func wholeRun(t *testing.T, prepare func(*testing.T) *oldMachine) [][]string {
 	t.Helper()
-	m := newSmallOldInstall(t)
+	m := prepare(t)
 	before := m.snapshot()
 	m.stopAt(0, "") // count from here, not from the old install
 	out, err := m.installV1()
@@ -1016,75 +1321,85 @@ func wholeRun(t *testing.T) [][]string {
 }
 
 // The Owner, or an AI client, can work in these folders while the script runs. Each file is changed,
-// and each folder on the way to it is moved away and linked, after an earlier deletion and before the
-// file's own turn. What is there then must stay.
+// and each folder on the way to it is moved away and linked: once while the package is installed, which
+// can take minutes, and once after another deletion and before the file's own turn. What is there then
+// must stay.
 //
-// The change is made right after the deletion before. So a check must come between the two. What these
-// tests cannot reach is the instant between that check and the deletion itself.
+// The second change is made right after the deletion before. So a check must come between the two. What
+// these tests cannot reach is the instant between that check and the deletion itself.
 func TestOldInstallKeepsWhatChangesWhileItRuns(t *testing.T) {
 	pending541(t)
 	t.Parallel()
-	steps := wholeRun(t)
+	steps := wholeRun(t, newSmallOldInstall)
 	targets := newSmallOldInstall(t)
 	for _, key := range slices.Sorted(maps.Keys(targets.installed)) {
 		if strings.HasPrefix(targets.installed[key], "d") {
 			continue
 		}
 		file := strings.TrimPrefix(key, "home/")
-		at, when := turnOf(steps, file)
-		if at == 0 {
-			if file != steps[0][0] {
-				t.Errorf("no step removes %s", file)
-			}
-			continue // the first to go has no deletion before it
+		moments := map[string]func(*oldMachine){"during the package install": (*oldMachine).duringThePackageInstall}
+		if at, when := turnOf(steps, file); at != 0 {
+			moments["between deletions"] = func(m *oldMachine) { m.stopAt(at, when) }
+		} else if file != steps[0][0] { // the first to go has no deletion before it
+			t.Errorf("no step removes %s", file)
 		}
-		t.Run(file+" is changed", func(t *testing.T) {
-			t.Parallel()
-			m := newSmallOldInstall(t)
-			path := m.owner(file)
-			before := m.snapshot()
-			want := maps.Clone(before)
-			m.meanwhile(`rm -f "` + path + `"; cp -p "$new" "` + path + `"`)
-			m.stopAt(at, when)
-			out, _ := m.installV1()
-			saved := m.tree(filepath.Join(m.steps, "new"), path)
-			if got := m.tree(path, path); !maps.Equal(got, saved) {
-				t.Fatalf("the saved file is gone\n%s", out)
-			}
-			maps.Copy(want, saved)
-			m.assertOnlyInstalledGone(want, out)
-			m.assertReported(before, out)
-			m.assertNamed(path, out)
-			m.assertWorkingRolecall(out)
-		})
-		for folder := filepath.Dir(file); folder != "."; folder = filepath.Dir(folder) {
-			t.Run(file+" with "+folder+" linked", func(t *testing.T) {
+		for moment, arrange := range moments {
+			t.Run(file+" is changed "+moment, func(t *testing.T) {
 				t.Parallel()
 				m := newSmallOldInstall(t)
-				path, moved := m.owner(folder), m.owner("Documents/moved")
+				path := m.owner(file)
 				before := m.snapshot()
-				m.meanwhile(`mv "` + path + `" "` + moved + `"; ln -s "` + moved + `" "` + path + `"; cp -a "` + moved + `" "$reference"`)
-				m.stopAt(at, when)
-				out, _ := m.installV1()
 				want := maps.Clone(before)
-				maps.DeleteFunc(want, func(key, _ string) bool { return within(key, m.key(path)) })
-				maps.Copy(want, m.tree(filepath.Join(m.steps, "reference"), moved))
-				if target, err := os.Readlink(path); err != nil || target != moved {
-					t.Fatalf("the Owner's link is gone: %v\n%s", err, out)
+				edited := "#!/bin/sh\necho rolecall vmine\n"
+				if path == m.launcher() {
+					edited = strings.Replace(oldContent("v0.11.2", appID+".desktop"), "Exec=rolecall", "Exec="+m.command()+" --dir mine", 1)
 				}
-				want[m.key(path)] = m.tree(path, path)[m.key(path)]
+				m.meanwhile(`rm -f "`+path+`"; cp -p "$new" "`+path+`"`, edited)
+				arrange(m)
+				out, _ := m.installV1()
+				saved := m.tree(filepath.Join(m.steps, "new"), path)
+				if got := m.tree(path, path); !maps.Equal(got, saved) {
+					t.Fatalf("the saved file is gone\n%s", out)
+				}
+				maps.Copy(want, saved)
 				m.assertOnlyInstalledGone(want, out)
-				// What is behind the link is still there, by the same names as before.
-				got := m.snapshot()
-				maps.Copy(got, m.tree(moved, path))
-				m.assertReportedFor(before, got, out)
-				if !slices.ContainsFunc(strings.Split(out, "\n"), func(line string) bool {
-					return !strings.HasPrefix(line, "Removed") && strings.Contains(line, path)
-				}) {
-					t.Errorf("the Owner is not told about %s\n%s", path, out)
+				m.assertReported(before, out)
+				// A leftover without its program stays whole, so its own name is enough.
+				leftover := filepath.Dir(path)
+				if filepath.Base(path) != "rolecall" || !slices.Contains(m.programFolders()[1:], leftover) || !slices.ContainsFunc(strings.Split(out, "\n"), func(line string) bool { return names(line, leftover) }) {
+					m.assertNamed(path, out)
 				}
 				m.assertWorkingRolecall(out)
 			})
+			for folder := filepath.Dir(file); folder != "."; folder = filepath.Dir(folder) {
+				t.Run(file+" with "+folder+" linked "+moment, func(t *testing.T) {
+					t.Parallel()
+					m := newSmallOldInstall(t)
+					path, moved := m.owner(folder), m.owner("Documents/moved")
+					before := m.snapshot()
+					m.meanwhile(`mv "`+path+`" "`+moved+`"; ln -s "`+moved+`" "`+path+`"; cp -a "`+moved+`" "$reference"`, "")
+					arrange(m)
+					out, _ := m.installV1()
+					want := maps.Clone(before)
+					maps.DeleteFunc(want, func(key, _ string) bool { return within(key, m.key(path)) })
+					maps.Copy(want, m.tree(filepath.Join(m.steps, "reference"), moved))
+					if target, err := os.Readlink(path); err != nil || target != moved {
+						t.Fatalf("the Owner's link is gone: %v\n%s", err, out)
+					}
+					want[m.key(path)] = m.tree(path, path)[m.key(path)]
+					m.assertOnlyInstalledGone(want, out)
+					// What is behind the link is still there, by the same names as before.
+					got := m.snapshot()
+					maps.Copy(got, m.tree(moved, path))
+					m.assertReportedFor(before, got, out)
+					if !slices.ContainsFunc(strings.Split(out, "\n"), func(line string) bool {
+						return !strings.HasPrefix(line, "Removed") && strings.Contains(line, path)
+					}) {
+						t.Errorf("the Owner is not told about %s\n%s", path, out)
+					}
+					m.assertWorkingRolecall(out)
+				})
+			}
 		}
 	}
 
@@ -1095,7 +1410,7 @@ func TestOldInstallKeepsWhatChangesWhileItRuns(t *testing.T) {
 			m := newSmallOldInstall(t)
 			path := m.program(file)
 			before := m.snapshot()
-			m.meanwhile(`mkdir -p "` + filepath.Dir(path) + `"; cp -p "$new" "` + path + `"`)
+			m.meanwhile(`mkdir -p "`+filepath.Dir(path)+`"; cp -p "$new" "`+path+`"`, "mine")
 			m.stopAt(1, "before")
 			out, err := m.installV1()
 			if err != nil {
@@ -1130,14 +1445,20 @@ func turnOf(steps [][]string, file string) (int, string) {
 	return 0, ""
 }
 
-// meanwhile sets what stopAt runs "before" or "after" a step. $new is a file the Owner saved, and
-// $reference a place outside the home folder for a copy.
-func (m *oldMachine) meanwhile(script string) {
+// meanwhile sets what stopAt runs "before" or "after" a step, or duringThePackageInstall runs. $new is a
+// file the Owner saved, and $reference a place outside the home folder for a copy.
+func (m *oldMachine) meanwhile(script, saved string) {
 	m.t.Helper()
-	saved := filepath.Join(m.steps, "new")
-	write(m.t, saved, "#!/bin/sh\necho rolecall vmine\n", 0o755)
+	path := filepath.Join(m.steps, "new")
+	write(m.t, path, saved, 0o755)
 	write(m.t, filepath.Join(m.steps, "meanwhile"),
-		"new='"+saved+"'\nreference='"+filepath.Join(m.steps, "reference")+"'\n"+script+"\n", 0o644)
+		"new='"+path+"'\nreference='"+filepath.Join(m.steps, "reference")+"'\n"+script+"\n", 0o644)
+}
+
+// duringThePackageInstall has the stand-in for apt run what meanwhile set.
+func (m *oldMachine) duringThePackageInstall() {
+	m.t.Helper()
+	m.stub("sudo", m.sudoScript(m.unpack()+"\nPATH='"+m.tools+"' sh -e '"+filepath.Join(m.steps, "meanwhile")+"'"))
 }
 
 // Under sudo, or as root with someone else's home folder, the script cannot tell whose files these
@@ -1277,11 +1598,19 @@ func TestOldInstallPackageHoldsTheReleasedList(t *testing.T) {
 	must(t, err)
 	got, err := os.ReadFile(filepath.Join(packDeb(t), "opt/rolecall", releasedList))
 	must(t, err)
-	packed := strings.Split(strings.TrimSpace(string(got)), "\n")
-	for _, line := range strings.Split(strings.TrimSpace(string(want)), "\n") {
-		if !slices.Contains(packed, line) {
-			t.Errorf("not in the packed list: %s", line)
+	lines := func(list []byte) []string { return slices.Sorted(strings.SplitSeq(string(list), "\n")) }
+	if got, want := lines(got), lines(want); !slices.Equal(got, want) {
+		for _, line := range want {
+			if !slices.Contains(got, line) {
+				t.Errorf("not in the packed list: %s", line)
+			}
 		}
+		for _, line := range got {
+			if !slices.Contains(want, line) {
+				t.Errorf("only in the packed list: %q", line)
+			}
+		}
+		t.Error("the packed list is not the one in testdata")
 	}
 }
 
@@ -1328,6 +1657,8 @@ func TestOldInstallScriptMayNotLeaveTheTemporaryFolder(t *testing.T) {
 	for _, line := range []string{
 		"/usr/bin/sudo apt-get install x", "exec /bin/rm -rf x", `"/usr/bin/sudo" x`, "x=/usr//bin/sudo", "//usr/bin/sudo x",
 		"$(/sbin/reboot)", "PATH=/usr/bin sudo x", "PATH=$OTHER sudo x", "command -p sudo x", "x=$(getconf PATH)",
+		"env rolecall", "env -i rolecall --version", "x=$(env -u PATH sh)", "/proc/self/root/bin/rm x", "unset PATH; sudo x",
+		"  unset PATH", "read -r PATH", "${PATH:=/x}", "sh -l -c sudo", "command -v -p sudo", "exec -c sudo", "export PATH=x", "/snap/bin/x",
 		"ls /home/someone", `case $x in "/opt/rolecall"*) ;; esac`, "a;/usr/bin/sudo", "  cat /etc/passwd",
 	} {
 		if len(systemPathsLeft(line, "/var/tmp/machine")) == 0 {
@@ -1337,6 +1668,7 @@ func TestOldInstallScriptMayNotLeaveTheTemporaryFolder(t *testing.T) {
 	for _, line := range []string{
 		`"$prefix/bin/rolecall"`, `"$prefix"/bin/rolecall`, "${prefix}/share/opt", "# run /usr/bin/sudo", "cat /etc/os-release",
 		"https://example.test/usr/bin", "x </dev/tty 2>/dev/null", "/var/tmp/machine/system/usr/bin/rolecall --version", `case ":$PATH:" in`,
+		"for path in /proc/[0-9]*/exe; do", `echo "$HOME/.local/bin/rolecall can take precedence on PATH."`, "command -v rolecall", "x=$(CDPATH= cd -- y)",
 	} {
 		if left := systemPathsLeft(line, "/var/tmp/machine"); len(left) != 0 {
 			t.Errorf("refused %s for %q", line, left)
@@ -1347,10 +1679,38 @@ func TestOldInstallScriptMayNotLeaveTheTemporaryFolder(t *testing.T) {
 	if out, err := m.installV1(); err != nil {
 		t.Errorf("install: %v\n%s", err, out)
 	}
+	// What only shows when the script runs fails the test that ran it: see resets.
+	for _, command := range resets {
+		if out, err := m.runScript(writeScript(t, command[:1]+`""`+command[1:]+" rolecall --version"), nil); err == nil || !exists(m.escaped) {
+			t.Errorf("%s was not stopped: %v\n%s", command, err, out)
+		}
+		must(t, os.RemoveAll(m.escaped))
+	}
 	// A program that is not in the temporary folder does not, whatever leads to it.
 	link(t, realTool(t, "true"), m.owner("outside"))
 	if _, err := m.runInside(m.owner("outside")); !errors.Is(err, errOutside) {
 		t.Errorf("a program outside the temporary folder was run: %v", err)
+	}
+}
+
+func writeScript(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "script")
+	write(t, path, content+"\n", 0o644)
+	return path
+}
+
+// Rolecall itself reads each of pluginSettings as the path of the old Plugin.
+func TestOldInstallPluginSettingsAreValid(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("ROLECALL_PLUGIN", "")
+	for name, line := range pluginSettings {
+		home := t.TempDir()
+		write(t, filepath.Join(home, ".config/rolecall/config.toml"), strings.ReplaceAll(line, "HOME", home)+"\n", 0o600)
+		settings, err := config.Load(home, home)
+		if want := filepath.Join(home, ".local/share/rolecall/plugin"); err != nil || filepath.Clean(settings.Plugin) != want {
+			t.Errorf("%s: the Plugin is %q, %v; want %q", name, settings.Plugin, err, want)
+		}
 	}
 }
 
