@@ -10,6 +10,8 @@ cd "$(dirname "$0")/../.."
 
 package_info() { bsdtar -xOf "$1" .PKGINFO; }
 package_name() { package_info "$1" | sed -n 's/^pkgname = //p'; }
+# What the app calls a package's version: 1.0.0-preview.1 for pacman's 1.0.0preview.1-1.
+app_version() { package_version "$1" | sed -E 's/-[^-]*$//; s/^([0-9.]+)([a-z])/\1-\2/'; }
 package_version() { package_info "$1" | sed -n 's/^pkgver = //p'; }
 for package in "$old" "$new"; do
     test "$(package_name "$package")" = rolecall
@@ -65,7 +67,7 @@ as_owner() {
 installed() {
     test "$(pacman -Q rolecall | awk '{print $2}')" = "$(package_version "$1")"
     test "$(readlink -f /usr/bin/rolecall)" = /usr/lib/rolecall/rolecall
-    test "$(/usr/bin/rolecall --version)" = "rolecall v$(package_version "$1" | sed 's/-[^-]*$//')"
+    test "$(/usr/bin/rolecall --version)" = "rolecall v$(app_version "$1")"
     test "$(/usr/bin/rolecall --version)" = "rolecall v$(node -p "require('/usr/lib/rolecall/resources/app/package.json').version")"
     test -x /usr/lib/rolecall/rolecall-desktop
     node desktop/tests/fuses.mjs /usr/lib/rolecall/rolecall-desktop

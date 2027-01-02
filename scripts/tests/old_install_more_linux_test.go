@@ -71,6 +71,7 @@ var archCases = map[string]func(*testing.T){
 	"StaysForALinkOrLauncherThatNoScriptWrites":   TestOldInstallStaysForALinkOrLauncherThatNoScriptWrites,
 	"StaysWhenRunFromACopyOfThePackage":           TestOldInstallStaysWhenRunFromACopyOfThePackage,
 	"StaysWhenThePersonCannotStartTheWindow":      TestOldInstallStaysWhenThePersonCannotStartTheWindow,
+	"GoesWhenThePackageIsAlreadyInstalled":        TestOldInstallGoesWhenThePackageIsAlreadyInstalled,
 	"KeepsAPluginThatMayBeUsed":                   TestOldInstallKeepsAPluginThatMayBeUsed,
 	"TellsFullPathClientsWhatToDo":                TestOldInstallTellsFullPathClientsWhatToDo,
 	"StaysWhileAHardLinkRuns":                     TestOldInstallStaysWhileAHardLinkRuns,

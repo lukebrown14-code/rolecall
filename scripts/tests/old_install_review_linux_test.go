@@ -428,6 +428,39 @@ func TestOldInstallNoguiAsRoot(t *testing.T) {
 			})
 		}
 	}
+	// The scripts up to 0.12 left the files of root's install with the number of the account that
+	// built the release. Only the folder is root's.
+	unpackedByRoot := func(m *oldMachine) {
+		asRoot(m, true)
+		write(m.t, filepath.Join(m.steps, "builder"), m.program(""), 0o644)
+	}
+	for name, start := range noguiStarts {
+		t.Run("its files keep the builder's number "+name, func(t *testing.T) {
+			t.Parallel()
+			m := newOldMachine(t)
+			start(m)
+			unpackedByRoot(m)
+			out, err := m.upgradeNogui(newVersion)
+			if err != nil {
+				t.Fatalf("install: %v\n%s", err, out)
+			}
+			m.assertInstalledAt(m.prefix+"/share", m.prefix+"/bin", newVersion, out)
+		})
+		t.Run("a third account's file among them "+name, func(t *testing.T) {
+			t.Parallel()
+			m := newOldMachine(t)
+			start(m)
+			unpackedByRoot(m)
+			write(t, filepath.Join(m.steps, "others"), m.program("LICENSE"), 0o644)
+			before := m.snapshot()
+			out, err := m.upgradeNogui(newVersion)
+			if err == nil {
+				t.Errorf("want the update to stop\n%s", out)
+			}
+			m.assertSame(before, out)
+			m.assertNamed(m.program("LICENSE"), out)
+		})
+	}
 	t.Run("first install", func(t *testing.T) {
 		t.Parallel()
 		m := newOldMachine(t)
@@ -583,11 +616,43 @@ func TestOldInstallStaysWhenThePersonCannotStartTheWindow(t *testing.T) {
 	m.installOld("v0.11.2", smallRelease...)
 	must(t, os.Chmod(m.packaged("opt/rolecall/rolecall-desktop"), 0o601))
 	before := m.snapshot()
+	// The script takes this for a package that did not install whole.
 	out, err := m.installV1()
+	if err == nil {
+		t.Errorf("the window cannot be started, and the install reports success\n%s", out)
+	}
+	m.assertNothingGoes(before, out, `did not install`)
+	// Run by hand, the clean-up has its own check.
+	out, err = m.runInside(m.system("usr/bin/rolecall"), "old-install", "remove")
 	if err != nil {
-		t.Fatalf("install: %v\n%s", err, out)
+		t.Fatalf("remove: %v\n%s", err, out)
 	}
 	m.assertNothingGoes(before, out, `(?i)incomplete`)
+}
+
+// The command that the installed app shows removes an old install too, and so finishes a clean-up
+// that was cut short.
+func TestOldInstallGoesWhenThePackageIsAlreadyInstalled(t *testing.T) {
+	t.Parallel()
+	m := newOldMachine(t)
+	kind := "deb"
+	if m.arch {
+		kind = "arch"
+	}
+	if out, err := m.installV1(); err != nil {
+		t.Fatalf("install: %v\n%s", err, out)
+	}
+	m.installOld("v0.11.2", smallRelease...)
+	before := m.snapshot()
+	out, err := m.installV1("ROLECALL_UPDATE=" + kind)
+	if err != nil || !strings.Contains(out, "already installed") {
+		t.Fatalf("update: %v\n%s", err, out)
+	}
+	m.assertRemoved(before, out)
+	// Nothing after the clean-up speaks of what it removed as if it were there.
+	if strings.Contains(out, "older launcher") || strings.Contains(out, "older command") {
+		t.Errorf("the Owner is warned about something that is gone\n%s", out)
+	}
 }
 
 // What leads to the old Plugin, or may, keeps it.

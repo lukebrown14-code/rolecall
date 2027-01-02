@@ -136,7 +136,14 @@ func newOldMachine(t *testing.T) *oldMachine {
 	}
 	if m.arch {
 		m.linuxRelease("arch", "rolling")
-		m.stub("pacman", "exit 99") // only sudo may run it
+		// Like dpkg-query below. Only sudo may install.
+		m.stub("pacman", `case "$1" in
+  -Q) [ -f "`+m.unpacked+`" ] || exit 1; echo "rolecall `+strings.TrimPrefix(newVersion, "v")+`-1" ;;
+  -Qkk) echo "rolecall: 3 total files, 0 altered files" ;;
+  -Qp) echo "rolecall `+strings.TrimPrefix(newVersion, "v")+`-1" ;;
+  -Dk) ;;
+  *) exit 99 ;;
+esac`)
 		m.publish("rolecall_linux_amd64.pkg.tar.zst", []byte("fictional package"))
 	} else {
 		m.linuxRelease("ubuntu", "24.04")
@@ -148,6 +155,14 @@ func newOldMachine(t *testing.T) *oldMachine {
 	}
 	m.stub("cosign", "exit 0")
 	m.stub("apt-get", "exit 99") // only sudo may run it
+	// The script asks these what apt did. They know no more than whether it unpacked the package.
+	m.stub("dpkg-query", `[ -f "`+m.unpacked+`" ] || exit 1
+case "$1" in
+  --control-show) echo "0  opt/rolecall/resources/app/main.js" ;;
+  *) echo "installed `+strings.TrimPrefix(newVersion, "v")+`" ;;
+esac`)
+	m.stub("dpkg-deb", "echo rolecall "+strings.TrimPrefix(newVersion, "v"))
+	m.stub("dpkg", "exit 0")
 	m.stub("sudo", m.sudoScript(m.unpack()))
 	// These refresh shared caches. The real ones would add files that differ between computers.
 	m.stub("update-desktop-database", "exit 0")
@@ -265,13 +280,18 @@ func standIn() int {
 		env.UID, _ = strconv.Atoi(strings.TrimSpace(string(content)))
 	}
 	// Nor can it give a file away: "owner" is who the files of the test are said to belong to,
-	// all but the one path that "others" names.
+	// all but the one path that "others" names. What is in the folder that "builder" names is
+	// said to belong to the account that built the release, as after root unpacked an archive.
 	if content, err := os.ReadFile(filepath.Join(steps, "owner")); err == nil {
 		owner, _ := strconv.Atoi(strings.TrimSpace(string(content)))
 		others, _ := os.ReadFile(filepath.Join(steps, "others"))
+		builder, _ := os.ReadFile(filepath.Join(steps, "builder"))
 		env.Owner = func(path string, uid int) int {
 			if uid != os.Getuid() || path == string(others) {
 				return uid
+			}
+			if len(builder) != 0 && strings.HasPrefix(path, string(builder)+"/") {
+				return uid + 1
 			}
 			return owner
 		}

@@ -59,8 +59,9 @@ func makeReleaseNote(tag, body string, date time.Time, security bool) releaseNot
 }
 
 type updateCard struct {
-	Release               releaseInfo
-	Command, Instructions string
+	Release releaseInfo
+	Guide   updateGuide
+	Backup  string // where Settings saves a backup
 }
 
 type cornerPopUp struct {
@@ -76,8 +77,9 @@ func (a *app) updateCardRoutes(r router, t *template.Template) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		command, instructions := updateCommand(found.Tag)
-		draw(w, t, "update-card", updateCard{Release: found, Command: command, Instructions: instructions})
+		draw(w, t, "update-card", updateCard{
+			Release: found, Guide: updateCommand(req.Context(), found.Tag), Backup: a.settingsHref(settingsView{Page: pageBackup}),
+		})
 	})
 	r.post("/updates/pop-up", func(w http.ResponseWriter, req *http.Request) {
 		found := a.updateView().Available

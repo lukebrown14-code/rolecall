@@ -2,6 +2,8 @@
 pkgname=rolecall
 pkgver=1.0.0
 pkgrel=1
+# pacman needs 1.0.0preview.1 to sort a preview before 1.0.0. The tag and the app say 1.0.0-preview.1.
+_version=$(sed -E 's/^([0-9.]+)([a-z])/\1-\2/' <<< "$pkgver")
 pkgdesc='Track job applications, deadlines, and follow-ups locally'
 arch=('x86_64' 'aarch64')
 url='https://github.com/lukebrown14-code/rolecall'
@@ -22,9 +24,9 @@ if [[ -n ${ROLECALL_SOURCE_DIR:-} ]]; then
   # Lets CI and local maintainers package the checked-out source without a release tag.
   _source_dir=$ROLECALL_SOURCE_DIR
 else
-  source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+  source=("$pkgname-$_version.tar.gz::$url/archive/refs/tags/v$_version.tar.gz")
   sha256sums=('SKIP')
-  _source_dir="$srcdir/$pkgname-$pkgver"
+  _source_dir="$srcdir/$pkgname-$_version"
 fi
 
 _electron_arch() {
@@ -64,11 +66,11 @@ build() {
   node -e 'const fs = require("node:fs"); const [src, dest, version] = process.argv.slice(1);
 const { name, main } = JSON.parse(fs.readFileSync(src));
 fs.writeFileSync(dest, JSON.stringify({ name, main, version, desktopName: "dev.rolecall.Rolecall.desktop" }) + "\n");' \
-    desktop/package.json "$_install/resources/app/package.json" "$pkgver"
+    desktop/package.json "$_install/resources/app/package.json" "$_version"
   cp desktop/main.js desktop/menu.js "$_install/resources/app/"
 
   CGO_ENABLED=0 GOOS=linux GOARCH="$(_go_arch)" go build -trimpath -tags nogui \
-    -ldflags "-s -w -X main.version=v$pkgver" -o "$_install/rolecall" ./cmd/rolecall
+    -ldflags "-s -w -X main.version=v$_version" -o "$_install/rolecall" ./cmd/rolecall
   scripts/stage-plugin.sh "$_install"
 }
 

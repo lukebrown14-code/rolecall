@@ -68,6 +68,9 @@ ROLECALL_SOURCE_DIR="$(git rev-parse --show-toplevel)" makepkg -si
 Without `ROLECALL_SOURCE_DIR`, `makepkg` downloads the tag named by `pkgver`. That only works
 after the tag is published.
 
+Write a preview's `pkgver` as `1.0.0preview.1`. pacman then sorts it below 1.0.0, which
+`1.0.0_preview.1` is not. The app and the tag call it `1.0.0-preview.1`.
+
 Pacman installs Electron's runtime libraries, including GTK 3 and `libcups`.
 Rolecall uses `xdg-utils` to open documents and links. It does not require a print server.
 
@@ -92,7 +95,8 @@ gh workflow run go.yml --ref v1 -f arch_packages=true
 
 For a pull request, replace `v1` with its branch name. The two Arch jobs run only
 when requested. They use native GitHub runners and separate Arch filesystems to
-build two preview versions, test the upgrade and upload the newer package.
+build two 1.0.0 previews and 1.0.0. They test the upgrade between the previews, run the
+[update command](#update-command-test) from a preview to 1.0.0 and upload the newer preview.
 Download `tester-rolecall-arch-amd64` for x86_64 or `tester-rolecall-arch-arm64`
 for aarch64. Use fictional data or a copy of your Workspace. In the extracted
 folder, run `sha256sum -c checksums.txt`. These previews are for testing only.
@@ -111,7 +115,8 @@ Node tooling with `npm ci --prefix desktop`, then run
 `desktop/tests/installed-deb.sh OLD.deb NEW.deb` on a clean Ubuntu VM with sudo,
 Xvfb and AppArmor user namespace restrictions enabled. Supply two packages of
 that VM's architecture in ascending version order. The test checks both installed
-binaries' fuses, data preservation and the installed app's renderer isolation.
+binaries' fuses, data preservation and the installed app's renderer isolation. It then
+builds 1.0.0, so it also needs Go, and runs the [update command test](#update-command-test).
 
 In a clean Debian or Ubuntu container, run `apt-get update` first. Add `--package-only` before the two paths.
 This checks the installed files and compares the fictional Workspace, backup, settings
@@ -126,3 +131,44 @@ the installed app:
 - Choose an Editor, open a Document and approve the Editor when Rolecall asks.
 - In Settings, save a backup to a new folder and restore it to a second new folder.
   Open the restored Workspace and check that its Profile and Applications are present.
+
+## Update command test
+
+`desktop/tests/update-command.py OLD NEW` runs the command that an installed copy shows under
+**Update**. Run it as root on a disposable Debian, Ubuntu or Arch machine with curl, OpenSSL,
+Python, sudo and wget. `NEW` must be a finished version, such as 1.0.0. In Docker, add
+`--cap-add SYS_ADMIN --cap-add SYS_PTRACE --security-opt apparmor=unconfined`: the test mounts a
+small disk, and root must see every account's programs. Never add them outside a disposable container.
+
+The test installs `OLD`, opens it in Browser mode and copies the command from the card. It then
+pastes the command into a terminal as a new account, whose sudo asks for a password. A proxy on the
+same machine answers for GitHub, so nothing is published. apt, pacman, sudo, curl and
+`install.sh` are the real ones. Cosign is a stand-in, because only the release workflow can sign.
+
+Each failure must show an error, and leave the package, the program's files and the whole home folder
+as they were:
+
+- no internet, or the package or the script cut off partway, even by one byte
+- a wrong checksum, another release's signature, or an older package under the new version
+- a wrong password, or a cancelled install
+- apt or pacman in use, a missing dependency, or a package that fails while installing
+- an AI client still open, for this account or another one
+- another program changing the download, or installing Rolecall, after the command's first check
+
+The disk also fills up during an install. dpkg puts the old version back. pacman does not, so the
+command must say that the update did not finish. The same command must then repair it, as well as a
+copy with a changed file, with or without the list to check it with. It must not replace a newer
+revision of the package, and nor must the quick installer from the
+[install guide](../handbook/setup/install.md).
+
+On Arch, the test cuts an install off. The command must stop at the unfinished record, and the commands
+in the [upgrade guide](../handbook/operations/upgrade-and-rollback.md#repair-an-unfinished-record-on-arch-linux)
+must clear it away. Last, a first install must work. It must refuse another version than the release's, and must not claim
+success when nothing was installed.
+
+The update must then work, keep every file, and let the new version read every record. Running the
+command again, or for an older version, must change nothing.
+
+A first install, an update and running the command again must each remove a fictional 0.x install
+from the account's home folder, and keep a file of the account's own in it. The released files that
+ship hold real releases only, so the test adds its own to a copy of `NEW`.

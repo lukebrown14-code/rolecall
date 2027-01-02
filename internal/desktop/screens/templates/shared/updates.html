@@ -86,12 +86,20 @@
 </section>
 {{end}}
 {{if .Release.Limited}}<p class="muted">Some release notes may be unavailable.</p>{{end}}
-<p class="update-command-instructions">{{.Instructions}}</p>
 </div>
 <footer>
+{{with .Guide.Unknown}}<p>{{.}}</p>
+{{else}}<p>To update:</p>
+<ol class="update-command-steps">
+<li>Save a backup in <a href="{{.Backup}}">Settings → Backup and export</a>. This command does not save one.</li>
+<li>Copy the command.</li>
+<li>Close Rolecall. In Browser mode, also stop it in its terminal.</li>
+<li>Close any AI client that uses Rolecall.</li>
+<li>Open {{.Guide.Terminal}}, paste the command and press Enter.{{if .Guide.Package}} It checks the download with Cosign, then asks for your administrator password.{{end}}</li>
+</ol>{{end}}
 {{/* The installer tickets can replace the command and add progress here. */}}
 <div class="update-command">
-<code>{{.Command}}</code>
+<code>{{.Guide.Command}}</code>
 <button type="button" class="button-outline" data-update-copy>Copy</button>
 </div>
 <div class="update-card-actions">

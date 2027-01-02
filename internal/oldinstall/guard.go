@@ -54,16 +54,32 @@ func linkReason(link string) string {
 
 func unreadable(path string) string { return show(path) + " cannot be read or changed." }
 
+// owner is who path belongs to.
+func (r *runner) owner(path string, at unix.Stat_t) int {
+	if r.env.Owner != nil {
+		return r.env.Owner(path, int(at.Uid))
+	}
+	return int(at.Uid)
+}
+
 // anothers says that path belongs to somebody other than the person running this, or "".
 func (r *runner) anothers(path string, at unix.Stat_t) string {
-	owner := int(at.Uid)
-	if r.env.Owner != nil {
-		owner = r.env.Owner(path, owner)
-	}
-	if owner == r.env.UID {
+	if r.owner(path, at) == r.env.UID {
 		return ""
 	}
 	return show(path) + " belongs to another user. Only its owner can remove an older Rolecall. Run this again as yourself, without sudo."
+}
+
+// builder is who else the files in a program folder may belong to, besides the person running
+// this. An archive that root unpacks keeps, on every file, the number of the account that built
+// the release, and the scripts up to 0.12 unpacked it so. The program says which number that is.
+func (r *runner) builder(folder string) int {
+	var at unix.Stat_t
+	program := filepath.Join(folder, program)
+	if r.env.UID != 0 || unix.Lstat(program, &at) != nil {
+		return r.env.UID
+	}
+	return r.owner(program, at)
 }
 
 // unfit is what stops any deletion at p: a mount, a folder that cannot be changed, or a thing that
@@ -81,7 +97,11 @@ func (r *runner) unfit(p places, folders ...string) string {
 		}
 	}
 	for _, path := range p.everything() {
-		if reason := r.notMine(path); reason != "" {
+		inside := r.env.UID
+		if slices.Contains(p.folders(), path) {
+			inside = r.builder(path)
+		}
+		if reason := r.notMine(path, r.env.UID, inside); reason != "" {
 			return reason
 		}
 	}
@@ -131,15 +151,16 @@ func (r *runner) mounted(p places) (string, error) {
 }
 
 // notMine says why path, or something in it, is not for this user to remove: it is another
-// user's, or nobody can tell what is behind it. Links are not followed.
-func (r *runner) notMine(path string) string {
+// user's, or nobody can tell what is behind it. Links are not followed. also is who else path may
+// belong to, and inside who else what is in it may belong to.
+func (r *runner) notMine(path string, also, inside int) string {
 	var at unix.Stat_t
 	if err := unix.Lstat(path, &at); errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENOTDIR) {
 		return ""
 	} else if err != nil {
 		return unreadable(path)
 	}
-	if reason := r.anothers(path, at); reason != "" {
+	if reason := r.anothers(path, at); reason != "" && r.owner(path, at) != also {
 		return reason
 	}
 	switch at.Mode & unix.S_IFMT {
@@ -153,7 +174,7 @@ func (r *runner) notMine(path string) string {
 			return unreadable(path)
 		}
 		for _, entry := range entries {
-			if reason := r.notMine(filepath.Join(path, entry.Name())); reason != "" {
+			if reason := r.notMine(filepath.Join(path, entry.Name()), inside, inside); reason != "" {
 				return reason
 			}
 		}

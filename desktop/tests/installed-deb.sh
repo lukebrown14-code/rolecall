@@ -1,6 +1,7 @@
 #!/bin/sh
-# Run on a disposable Ubuntu VM with sudo and Xvfb. Use --package-only on Debian
+# Run on a disposable Ubuntu VM with sudo, Xvfb, Node.js and Go. Use --package-only on Debian
 # or Ubuntu containers to check package operations without launching the app.
+# OLD is a version or preview before 1.0.0, which the update test installs over it.
 set -eu
 
 launch=1
@@ -131,3 +132,9 @@ install_and_check "$new" Reinstall
 as_root apt-get purge -y rolecall
 check_removed
 unchanged 'Direct purge'
+
+if [ "$launch" -eq 1 ]; then
+    # Rolecall offers finished versions only, and the packages under test are previews.
+    scripts/package-deb.sh 1.0.0 "$(dpkg --print-architecture)" "$scratch/release"
+    sudo python3 desktop/tests/update-command.py "$old" "$scratch/release/$(basename "$old")"
+fi

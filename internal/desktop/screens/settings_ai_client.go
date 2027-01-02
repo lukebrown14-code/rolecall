@@ -62,7 +62,7 @@ func (a *app) connectAIPage(id string, read *settingsRead) (*connectAIView, erro
 	}
 	windows := runtime.GOOS == windowsOS
 	v := &connectAIView{
-		Shell:     "a terminal",
+		Shell:     anyTerminal,
 		Workspace: workspace,
 		Claude:    chosen.id == "claude",
 		OpenCode:  chosen.id == opencodeClient,

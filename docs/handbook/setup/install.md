@@ -14,7 +14,7 @@ Run the installer on Linux or macOS.
 curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh
 ```
 
-Confirm the install with `rolecall --version` and `rolecall doctor`. Run the same command to update. APT installs the Ubuntu and Debian desktop packages; pacman installs the Arch package. Use `/usr/bin/rolecall --version` if an older copy appears first on your `PATH`. Never store a Workspace inside `Rolecall.app` or `~/.local/share/rolecall`; the installer aborts rather than overwriting user data there.
+Confirm the install with `rolecall --version` and `rolecall doctor`. Run the same command to update. For a Linux desktop package, close Rolecall and your AI clients first: the command makes the [same checks](../operations/upgrade-and-rollback.md#update-a-linux-package) as the app's update command, and never installs an older version. APT installs the Ubuntu and Debian desktop packages; pacman installs the Arch package. Use `/usr/bin/rolecall --version` if an older copy appears first on your `PATH`. Never store a Workspace inside `Rolecall.app` or `~/.local/share/rolecall`; the installer aborts rather than overwriting user data there.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -22,6 +22,7 @@ Confirm the install with `rolecall --version` and `rolecall doctor`. Run the sam
 | `ROLECALL_VERSION` | latest release; on macOS, the newest with a Mac download | Pin an exact release tag, such as `v0.11.2` |
 | `ROLECALL_PREFIX` | `~/.local` | Install prefix for archives. System packages ignore this setting. |
 | `ROLECALL_APP_DIR` | `/Applications` (or `~/Applications`) | Target folder for `Rolecall.app` on macOS desktop installs |
+| `ROLECALL_UPDATE` | unset | `deb` or `arch`: only update that system package, never make a first install. The app's [update command](../operations/upgrade-and-rollback.md#update-a-linux-package) sets it. |
 
 ## macOS
 
@@ -57,6 +58,8 @@ On 0.x Linux machines with 8 GiB of RAM or less, Rolecall defaults to software r
 
 Run the install command again, as yourself and without `sudo`. Once the 1.0 package is installed, the script removes the program that a 0.x script put in `~/.local` (or in `ROLECALL_PREFIX`), so `rolecall` starts the new version. It does not touch your Workspace, Rolecall settings or AI client settings.
 
+The script does this after every install or update of the package, and when the package is already installed. This includes the update command that the app shows. Running it again finishes a clean-up that stopped.
+
 It removes only files that are unchanged from a 0.x release, and it says what it did:
 
 | You see | What happened | What to do |
@@ -75,6 +78,7 @@ If an AI client starts Rolecall by a full path such as `~/.local/bin/rolecall`, 
 
 Nothing is removed if any of these is true:
 
+- The new package did not install completely.
 - You run it as `root`, or the old install belongs to another user.
 - The old install is reached through a link, or something is mounted inside it.
 - The old program is running or was changed.
@@ -85,10 +89,12 @@ Nothing is removed if any of these is true:
 With `ROLECALL_VARIANT=nogui`, the new version goes into the same folder as the old one. The script stops and changes nothing if:
 
 - the folder holds files that you added or changed: move them somewhere else, then run it again
-- `ROLECALL_PREFIX` is not a full path, or has `.` or `..` in it
-- one of the folders it installs into is a link, or is reached through one
-- you run it as `root` over an earlier install
-- something is mounted inside the old install
+- Python left `__pycache__` folders there when it ran the old Plugin: the script names them, and you can delete them
+- `ROLECALL_PREFIX` has `..` after a link, so it could mean two folders
+- the program folder, `share/rolecall`, is a link, or something is mounted inside it
+- the install belongs to another user, or you run it with `sudo` over your own install
+
+`bin` and `share` may be links, for example into a dotfiles folder. `root` can update an install that `root` made for itself.
 
 The previous files are then deleted one by one. Anything saved there while the script ran stays, in `rolecall.previous`, and the script names it.
 
