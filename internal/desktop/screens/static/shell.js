@@ -157,20 +157,67 @@
       }
     });
     detail.serverResponse = answer.body.innerHTML;
-    if (another && detail.target.contains(under)) {
-      var row = detail.requestConfig.elt; // it opens once the dialog has closed
-      byId("dialog").addEventListener("close", function () { setTimeout(press, 0, row); }, { once: true });
-      return false;
+    if (another) {
+      // Once the dialog has closed, a row chosen before it opens. Anything else has had its
+      // answer, so the record is only read again.
+      var asked = detail.requestConfig;
+      var row = asked.verb === "get" && !isRefresh(asked) && detail.target.contains(under) ? asked.elt : null;
+      byId("dialog").addEventListener("close", function () {
+        setTimeout(row ? press : refreshNow, 0, row || "record-body");
+      }, { once: true });
+      if (detail.target.contains(under)) {
+        detail.underDialog = true;
+        return false;
+      }
     }
     return !homeless.some(function (form) { return detail.target.contains(form); });
   }
 
-  // The record a dialog lies over, which a row chosen before must not replace meanwhile. What the
-  // dialog itself changes can bring another.
+  // The record a dialog lies over, which the answer to something pressed before must not replace
+  // meanwhile. What the open dialog itself changes can bring another.
   function recordUnderDialog(detail) {
     var dialog = byId("dialog");
-    return dialog && dialog.open && detail.requestConfig.verb === "get" ? byId("record-body") : null;
+    var own = detail.requestConfig.fromDialog && detail.requestConfig.elt.isConnected;
+    return dialog && dialog.open && !own ? byId("record-body") : null;
   }
+
+  function isRefresh(request) {
+    return Boolean(request.triggeringEvent) && request.triggeringEvent.type === REFRESH;
+  }
+
+  // Asks for a part of the page again, as a live refresh does.
+  function refreshNow(id) {
+    var part = byId(id);
+    behind.delete(id);
+    if (part) {
+      window.htmx.process(part); // it can have been drawn just now
+      window.htmx.trigger(part, REFRESH);
+    }
+  }
+
+  // The parts whose live refresh was turned down, because they held text that was not saved. Each
+  // is asked for again once that text is saved or dropped, and no field of it is in use.
+  var behind = new Set();
+  function catchUp() {
+    if (byId("dialog").open || drafts().length) {
+      return;
+    }
+    behind.forEach(function (id) {
+      var part = byId(id);
+      // A page that keeps drafts keeps the field in use as well.
+      var inUse = part && !part.matches("[data-keep-drafts]") && part.contains(document.activeElement.closest("form"));
+      if (!inUse && !(part && hasDraft(part))) {
+        refreshNow(id);
+      }
+    });
+  }
+  ["htmx:afterSettle", "rolecall:kept", "focusout"].forEach(function (type) {
+    document.addEventListener(type, function () {
+      if (behind.size) {
+        setTimeout(catchUp);
+      }
+    });
+  });
 
   function unfold(element) {
     for (var fold = element.closest("details"); fold; fold = fold.parentElement.closest("details")) {
@@ -454,11 +501,7 @@
     form.xhr.addEventListener("loadend", function () {
       setTimeout(function () {
         target.refreshHeld = false;
-        var now = byId(target.id);
-        if (now) {
-          window.htmx.process(now); // it can have been drawn just now
-          window.htmx.trigger(now, REFRESH);
-        }
+        refreshNow(target.id);
       });
     });
   }
@@ -708,7 +751,6 @@
     if (request.elt.id !== "list-form") {
       holdRows();
     }
-    var cause = request.triggeringEvent;
     var page = document.querySelector("[data-keep-drafts]");
     var target = event.detail.target;
     // Once another record is open, take only the message of a change, and leave the page alone.
@@ -734,7 +776,7 @@
       var row = document.activeElement.closest("[data-setting]");
       request.settingRow = row && row.getAttribute("data-setting");
     }
-    var refresh = cause && cause.type === REFRESH;
+    var refresh = isRefresh(request);
     var busy = refresh && all(target, "form").find(sending);
     if (busy) {
       refreshOnceAnswered(target, busy);
@@ -743,9 +785,12 @@
     }
     var kept = keepDrafts(event.detail, request.elt);
     // Live refresh never takes away what someone is writing.
-    if (refresh ? target === page ? !kept : hasDraft(target) : !kept) {
+    if (!kept || refresh && target !== page && hasDraft(target)) {
       event.detail.shouldSwap = false;
-      if (!refresh && !recordUnderDialog(event.detail)) {
+      if (refresh && target.id) {
+        behind.add(target.id);
+      }
+      if (!refresh && !event.detail.underDialog) {
         tell("The page was not redrawn, because it holds text you have not saved.");
       }
       return;

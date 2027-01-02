@@ -9,7 +9,8 @@
 {{if not .Draft}}<p>No readable text extracted. Paste facts from the original below.</p>{{end}}
 <form id="f-facts" hx-post="{{path "/profile/onboarding"}}">
 <input type="hidden" name="revision" value="{{.Revision}}">
-<label>Professional facts<textarea name="text" rows="10" required>{{.Draft}}</textarea></label>
+<label>Professional facts<textarea name="text" rows="10" required>
+{{.Draft}}</textarea></label>
 <div class="cluster cluster-wrap">
 <button class="button-primary" name="action" value="confirm">Confirm facts</button>
 <button name="action" value="discard" formnovalidate>Discard draft and keep original</button>

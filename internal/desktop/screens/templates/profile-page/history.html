@@ -55,7 +55,8 @@
 {{end}}
 
 {{define "profile-fields"}}
-<label>Text<textarea name="text" required maxlength="16000">{{with .}}{{.Text}}{{end}}</textarea></label>
+<label>Text<textarea name="text" required maxlength="16000">
+{{with .}}{{.Text}}{{end}}</textarea></label>
 <label>Source<input name="source" required maxlength="1000" value="{{with .}}{{.Source}}{{end}}"></label>
 <label>Related Application (optional)<input name="application" placeholder="Track/folder" value="{{with .}}{{.Application}}{{end}}"></label>
 <label>Reason (optional)<input name="reason" maxlength="1000"></label>

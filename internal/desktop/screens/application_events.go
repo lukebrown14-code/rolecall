@@ -20,11 +20,27 @@ type eventForm struct {
 	AppID        string
 	ID, Revision int64
 	Details      store.EventDetails
-	Refused      bool // typed, and not saved
+	// The times as their fields hold them. Details joins each, which a time with no date does
+	// not survive.
+	Schedule, Deadline eventTime
+	Refused            bool // typed, and not saved
 }
 
-func (f eventForm) Schedule() store.NextStep { return store.NextStep{At: f.Details.At} }
-func (f eventForm) Deadline() store.NextStep { return store.NextStep{At: f.Details.Deadline} }
+// eventTime is the date field and the time field of one moment.
+type eventTime struct{ Day, Time string }
+
+func eventTimeOf(at string) eventTime {
+	step := store.NextStep{At: at}
+	return eventTime{Day: step.Day(), Time: step.Time()}
+}
+
+// at is the moment as the store keeps it.
+func (t eventTime) at() string {
+	if t.Time == "" {
+		return t.Day
+	}
+	return t.Day + "T" + t.Time
+}
 
 type applicationEventsView struct {
 	AppID            string
@@ -41,7 +57,8 @@ func (v applicationEventsView) Form(event store.ApplicationEvent) eventForm {
 	if v.Draft != nil && v.Draft.ID == event.ID {
 		return *v.Draft
 	}
-	return eventForm{AppID: v.AppID, ID: event.ID, Revision: event.Revision, Details: event.EventDetails}
+	return eventForm{AppID: v.AppID, ID: event.ID, Revision: event.Revision, Details: event.EventDetails,
+		Schedule: eventTimeOf(event.At), Deadline: eventTimeOf(event.Deadline)}
 }
 
 func (v applicationEventsView) NewForm() eventForm {
@@ -155,19 +172,12 @@ func readEventForm(values url.Values) (eventForm, error) {
 			return form, err
 		}
 	}
+	form.Schedule = eventTime{Day: values.Get("date"), Time: values.Get("time")}
+	form.Deadline = eventTime{Day: values.Get("deadline_date"), Time: values.Get("deadline_time")}
 	form.Details = store.EventDetails{
-		Kind: values.Get("kind"), Title: values.Get("title"),
-		At: eventDateTime(values.Get("date"), values.Get("time")), Place: values.Get("place"),
-		Contacts: values.Get("contacts"), Notes: values.Get("notes"),
-		Deadline: eventDateTime(values.Get("deadline_date"), values.Get("deadline_time")),
-		Outcome:  values.Get("outcome"), NextStep: values.Get("next_step"),
+		Kind: values.Get("kind"), Title: values.Get("title"), At: form.Schedule.at(), Place: values.Get("place"),
+		Contacts: values.Get("contacts"), Notes: values.Get("notes"), Deadline: form.Deadline.at(),
+		Outcome: values.Get("outcome"), NextStep: values.Get("next_step"),
 	}
 	return form, nil
-}
-
-func eventDateTime(date, clock string) string {
-	if clock == "" {
-		return date
-	}
-	return date + "T" + clock
 }

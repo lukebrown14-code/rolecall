@@ -444,12 +444,25 @@ async function interviewTextIsNotDroppedWithoutAsking() {
   // A refused save draws the text again, and it is still not saved.
   await click("#application-events > details > summary");
   await type(title, "No date");
-  await inPage(`void (document.querySelector('#application-events > details [name="time"]').value = "10:00")`);
+  const part = (name) => `#application-events > details [name="${name}"]`;
+  const set = (values) => inPage(`void Object.entries(${JSON.stringify(values)}).forEach(([field, value]) => { document.querySelector(field).value = value; })`);
+  await set({ [part("time")]: "10:30", [part("deadline_time")]: "17:45" });
   await click("#application-events > details .button-primary");
   await ready('!!document.querySelector("#application-events > [role=alert]")', "A time without a date was not refused");
   await delay(200);
   await inPage(`void (document.querySelector('${question}').form.reset())`);
-  await keepsAfterAsking("#tab-overview", { [title]: "No date" }, "A tab after a refusal");
+  const kept = { [title]: "No date", [part("time")]: "10:30", [part("deadline_time")]: "17:45" };
+  await keepsAfterAsking("#tab-overview", kept, "A tab after a refusal");
+  // With the dates it lacked, it is saved with the times typed before.
+  await set({ [part("date")]: "2999-01-03", [part("deadline_date")]: "2999-01-02" });
+  await click("#application-events > details .button-primary");
+  await ready(hasEvent("No date"), "The corrected event was not saved");
+  for (const at of ["2999-01-03T10:30", "2999-01-02T17:45"]) {
+    assert.ok(await inPage(`!!document.querySelector('#application-events time[datetime="${at}"]')`), `The event is not at ${at}`);
+  }
+  await inPage('void document.getElementById("feedback").replaceChildren()'); // it lies over the fields below
+  await click("#application-events > details > summary");
+  await type(title, "Not wanted");
 
   // Discard goes where it was asked to.
   await click("#tab-overview");
@@ -1164,6 +1177,76 @@ async function aRowWaitsForTheDialog() {
   await ready(`document.querySelector("#record-body h1").textContent !== ${JSON.stringify(from)}`, "The row did not open after the dialog");
 }
 
+// Nor does the answer to a change made just before it opened bring another Application under it.
+// The record is read again once the dialog has closed, and the change is not sent again.
+// It needs Mallee to be due a follow-up, so it runs before the cases that change Mallee.
+async function aChangeWaitsForTheDialog() {
+  await open("today?sort=company");
+  await click(`[id="row-${mallee}"]`);
+  await ready('document.querySelector("#record-body h1").textContent.includes("Mallee")', "Mallee did not open");
+  await openTab("notes");
+  await inPage(`void (window.sends = 0, document.addEventListener("htmx:beforeSend", ({ detail }) => {
+    if (detail.requestConfig.path.includes("/move/followed-up")) window.sends++;
+  }))`);
+  const from = await company();
+  const changing = await hold("/move/followed-up");
+  await click("#record-followed-up");
+  await changing.sent();
+  await click("#add-note");
+  await ready('!!document.querySelector("#note-text")', "Add note did not open");
+  await type("#note-text", "Typed under it");
+  await inPage('void (window.old = document.getElementById("record-body"))');
+  await changing.release();
+  await ready('!!document.getElementById("feedback").textContent.trim()', "The change was not said");
+  await delay(300);
+  assert.equal(await company(), from, "Another Application came under the dialog");
+  assert.equal(await valueOf("#note-text"), "Typed under it");
+  assert.ok(await inPage("window.old.isConnected"), "The record was drawn again under the dialog");
+  await click('.dialog-head [form="dialog-close"]');
+  await click("#dialog [data-discard-confirm]");
+  await ready("!window.old.isConnected", "The record was not read again after the dialog");
+  assert.equal(await inPage("window.sends"), 1, "The change was sent again");
+}
+
+// Nor does a live refresh.
+async function aLiveRefreshWaitsForTheDialog() {
+  await open(address("submitted", mallee));
+  const from = await company();
+  await click("#edit-record");
+  await ready('!!document.querySelector(".edit-form")', "Edit did not open");
+  const refreshing = await hold("/submitted*");
+  await askForRefresh("#record-body");
+  await refreshing.sent();
+  await refreshing.answer('<div id="record-body" data-rolecall-app="SWE/another"><h1>Another</h1></div>');
+  await delay(300);
+  assert.equal(await company(), from, "A live refresh took the record from under the dialog");
+  await click('.dialog-head [form="dialog-close"]');
+  await ready("!window.old.isConnected", "The record was not read again after the dialog");
+}
+
+// A live refresh that typed text turned down comes once the text is saved or cleared.
+async function aRefreshComesOnceTheTextHasGone() {
+  const title = newEvent("title");
+  await open(address("submitted", mallee, "interviews"));
+  for (const go of [
+    async () => {
+      await inPage(`void (() => {
+        const field = document.querySelector('${title}');
+        field.value = "";
+        field.blur();
+      })()`);
+    },
+    () => click("#event-form-0 .button-primary"),
+  ]) {
+    await typeUntil(title, () => contents.insertText("Held"), `document.querySelector('${title}').value.includes("Held")`, "Nothing was typed");
+    await askForRefresh("#record-body");
+    await delay(700);
+    assert.ok(await inPage("window.old.isConnected"), "A live refresh drew over typed text");
+    await go();
+    await ready("!window.old.isConnected", "The live refresh that was turned down never came");
+  }
+}
+
 // A button in a dialog can draw its form again. Nothing typed meanwhile is lost to that.
 async function aDialogBeingRedrawnCannotBeChanged() {
   await open(address("submitted", mallee));
@@ -1192,7 +1275,7 @@ async function test(window) {
   for (const task of [
     theListStaysWhereItWasOnALiveRefresh, aReadingTabOpensNearItsTop,
     aSavedBackupIsNotAnUnsavedEdit,
-    aFormSentBeforeItIsReadyIsSentOnce, aDoubleClickChangesOneApplication,
+    aFormSentBeforeItIsReadyIsSentOnce, aChangeWaitsForTheDialog, aDoubleClickChangesOneApplication,
     aFetchedAdFillsOnlyWhatIsStillEmpty, interviewTextIsNotDroppedWithoutAsking,
     aTabWaitsForAnEventBeingSaved, aTabOpensThoughTheRecordIsRedrawn, profileTextIsNotDroppedWithoutAsking,
     aLinkInADialogAsksFirst, goingBackAsksFirst, aDraftStaysWithItsApplication,
@@ -1200,7 +1283,8 @@ async function test(window) {
     aLateAnswerLeavesTheDialogAlone, anImportLosesNoAnswer, aWiderRedrawLosesNoText, aModifiedPressStillAsks,
     aBackupFolderStaysWhileItIsSaved, aLateDialogDoesNotOpen, aClearedLinkOpensNothing,
     typingWhileAPageLoadsKeepsThisOne, aRefreshWaitsForWhatIsBeingSaved, halfADateIsTyping,
-    aRowWaitsForTheDialog, aDialogBeingRedrawnCannotBeChanged, switchingTheWorkspaceAsksFirst]) {
+    aRowWaitsForTheDialog, aLiveRefreshWaitsForTheDialog,
+    aRefreshComesOnceTheTextHasGone, aDialogBeingRedrawnCannotBeChanged, switchingTheWorkspaceAsksFirst]) {
     if (only && !task.name.match(only)) continue;
     try {
       await task();

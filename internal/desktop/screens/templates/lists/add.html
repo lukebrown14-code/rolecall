@@ -36,7 +36,9 @@
 <p>{{.Intro}} {{range $i, $l := .Links}}{{if $i}}, {{end}}<a class="link" href="{{$l.Href}}">{{$l.Label}}</a>{{end}}</p>
 <label class="pick"><input type="checkbox" id="add-override" name="override" value="1" autofocus>This is a different role</label>
 </div>
-{{- end}}
+{{- else}}{{if .Override}}
+<label class="pick"><input type="checkbox" id="add-override" name="override" value="1" checked>This is a different role</label>
+{{- end}}{{end}}
 {{template "select" .CoverLetter}}
 <details id="add-description"{{if .AdOpen}} open{{end}}>
 <summary>Job description</summary>

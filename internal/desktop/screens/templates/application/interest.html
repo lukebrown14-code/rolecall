@@ -11,7 +11,7 @@
 <label for="owner-interest">Owner Interest</label>
 <select id="owner-interest" name="owner_interest">
 <option value="">Use prediction</option>
-{{- range .Options}}<option value="{{.}}"{{if eq . $.Owner}} selected{{end}}>{{.}}</option>{{end}}
+{{- range .Options}}<option value="{{.}}"{{if eq . $.Chosen}} selected{{end}}>{{.}}</option>{{end}}
 </select>
 <button type="submit" class="button-outline">Save Interest</button>
 </form>

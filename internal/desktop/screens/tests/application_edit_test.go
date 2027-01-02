@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
-	"golang.org/x/net/html"
 )
 
 // editMeta is an Application with what a save must keep: a booked step, a plain contact
@@ -67,67 +66,10 @@ func (m *mover) edit(slug string) *editing {
 // readForm is the dialog's form in page, with what the browser would send from it.
 func (m *mover) readForm(page string) *editing {
 	m.t.Helper()
-	doc, err := html.Parse(strings.NewReader(page))
-	if err != nil {
-		m.t.Fatal(err)
-	}
-	e := &editing{m: m, page: page, form: url.Values{}}
-	var walk func(n *html.Node, inForm bool)
-	attr := func(n *html.Node, key string) (string, bool) {
-		for _, a := range n.Attr {
-			if a.Key == key {
-				return a.Val, true
-			}
-		}
-		return "", false
-	}
-	text := func(n *html.Node) string {
-		var b strings.Builder
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			b.WriteString(c.Data)
-		}
-		return b.String()
-	}
-	walk = func(n *html.Node, inForm bool) {
-		if class, _ := attr(n, "class"); n.Data == "form" && class == "edit-form" {
-			inForm = true
-			action, _ := attr(n, "hx-post")
-			e.action = strings.TrimPrefix(action, m.base)
-		}
-		name, named := attr(n, "name")
-		if inForm && named {
-			switch n.Data {
-			case "input":
-				kind, _ := attr(n, "type")
-				_, checked := attr(n, "checked")
-				value, _ := attr(n, "value")
-				if kind != "checkbox" || checked {
-					e.form.Add(name, value)
-				}
-			case "textarea":
-				e.form.Add(name, text(n))
-			case "select":
-				chosen, first := "", true
-				for c := n.FirstChild; c != nil; c = c.NextSibling {
-					if c.Data != "option" {
-						continue
-					}
-					value, _ := attr(c, "value")
-					if _, ok := attr(c, "selected"); ok || first {
-						chosen, first = value, false
-					}
-				}
-				e.form.Add(name, chosen)
-			}
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c, inForm)
-		}
-	}
-	walk(doc, false)
-	if e.action == "" {
-		m.t.Fatalf("no Edit form in:\n%s", page)
-	}
+	e := &editing{m: m, page: page}
+	var action string
+	e.form, action = formIn(m.t, page, "/edit?")
+	e.action = strings.TrimPrefix(action, m.base)
 	return e
 }
 

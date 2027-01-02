@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"html/template"
@@ -281,20 +282,23 @@ func (a *app) trackNewHandler(t *template.Template) http.HandlerFunc {
 // refuse, such as a case twin of one already listed, is refused with nothing written.
 func (a *app) addTrack(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if tooMuchText(w, r) {
+			return
+		}
 		name := strings.TrimSpace(r.FormValue(fieldName))
 		ws, expected, err := a.currentSettings()
 		if err != nil {
-			a.formError(w, t, err, nil)
+			keepForm(w, err.Error())
 			return
 		}
 		if err := addTrackRefusal(name, ws.Tracks); err != nil {
-			draw(w, t, "settings-form", a.trackNameForm(name, err.Error()))
+			draw(w, t, "settings-form", asTyped(a.trackNameForm(name, err.Error()), r))
 			return
 		}
 		tracks := append(slices.Clone(ws.Tracks), name)
 		back, err := expected.Undoable(func(s *store.Store) error { return s.SetTracks(tracks) }, staleTrack(name), name)
 		if err != nil {
-			draw(w, t, "settings-form", a.trackNameForm(name, settingsError(err)))
+			draw(w, t, "settings-form", asTyped(a.trackNameForm(name, settingsError(err)), r))
 			return
 		}
 		a.answerSaved(w, r, t, settingsView{Page: pageTracks}, saved{ID: trackID(name), Message: "Added Track " + name,
@@ -341,26 +345,29 @@ func (a *app) renameForm(old, value, errMsg string) settingsForm {
 // A name the Track list would refuse is refused with nothing written.
 func (a *app) renameTrack(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if tooMuchText(w, r) {
+			return
+		}
 		old := strings.TrimSpace(r.FormValue(fieldOld))
 		name := strings.TrimSpace(r.FormValue(fieldName))
 		ws, err := a.workspace.Settings()
 		if err != nil || ws.Err != nil {
-			a.formError(w, t, err, ws.Err)
+			keepForm(w, cmp.Or(err, ws.Err).Error())
 			return
 		}
 		if !slices.Contains(ws.Tracks, old) {
-			draw(w, t, "feedback", feedback{Message: notSuchTrack})
+			keepForm(w, notSuchTrack)
 			return
 		}
 		others := slices.DeleteFunc(slices.Clone(ws.Tracks), func(t string) bool { return t == old })
 		if err := store.ValidTrackName(name, others); err != nil {
-			draw(w, t, "settings-form", a.renameForm(old, name, err.Error()))
+			draw(w, t, "settings-form", asTyped(a.renameForm(old, name, err.Error()), r))
 			return
 		}
 		if r.FormValue("confirm") == "" {
 			impact, err := a.workspace.TrackRenameImpact(old)
 			if err != nil {
-				a.formError(w, t, err, nil)
+				keepForm(w, err.Error())
 				return
 			}
 			draw(w, t, "settings-form", a.renameConfirmForm(old, name, impact))
@@ -368,7 +375,7 @@ func (a *app) renameTrack(t *template.Template) http.HandlerFunc {
 		}
 		res, err := a.workspace.RenameTrack(old, name)
 		if err != nil {
-			a.formError(w, t, err, nil)
+			keepForm(w, err.Error())
 			return
 		}
 		a.snapshot.drop()

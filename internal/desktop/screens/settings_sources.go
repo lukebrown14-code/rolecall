@@ -310,11 +310,14 @@ func (a *app) sourceEditHandler(t *template.Template) http.HandlerFunc {
 // saveSource is POST /settings/source/save: an add when old is empty, an edit otherwise.
 func (a *app) saveSource(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if tooMuchText(w, r) {
+			return
+		}
 		old := strings.TrimSpace(r.FormValue("old"))
 		src := formSource(r)
 		rev, err := a.settingsRevision(r)
 		if err != nil {
-			a.formError(w, t, err, nil)
+			keepForm(w, err.Error())
 			return
 		}
 		back, err := a.workspace.Expect(rev).Undoable(func(s *store.Store) error {
@@ -324,7 +327,7 @@ func (a *app) saveSource(t *template.Template) http.HandlerFunc {
 			return s.UpdateSource(old, src)
 		}, staleSource(src.Name))
 		if err != nil {
-			a.refuseSource(w, t, old, src, rev, err)
+			a.refuseSource(w, r, t, old, src, rev, err)
 			return
 		}
 		done := saved{ID: sourceID(src.Name), Message: "Added " + src.Name, Undo: src.Name + " removed", Back: back}
@@ -342,7 +345,7 @@ func staleSource(name string) string {
 
 // refuseSource shows the Source form again with the typed values and, when the file
 // changed under the form, a note of what is on disk.
-func (a *app) refuseSource(w http.ResponseWriter, t *template.Template, old string, src store.Source, rev store.Revision, err error) {
+func (a *app) refuseSource(w http.ResponseWriter, r *http.Request, t *template.Template, old string, src store.Source, rev store.Revision, err error) {
 	title := "Add a job board"
 	if old != "" {
 		title = "Edit " + old
@@ -351,7 +354,7 @@ func (a *app) refuseSource(w http.ResponseWriter, t *template.Template, old stri
 	if err == store.ErrWorkspaceChanged {
 		conflict = "Your settings changed while you were editing. Close this and open it again to see them."
 	}
-	draw(w, t, "settings-form", a.sourceForm(title, old, src, rev, err.Error(), conflict))
+	draw(w, t, "settings-form", asTyped(a.sourceForm(title, old, src, rev, err.Error(), conflict), r))
 }
 
 // sourceChange is what every POST for one board starts from: the settings, a Store that

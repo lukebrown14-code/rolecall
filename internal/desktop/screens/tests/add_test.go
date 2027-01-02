@@ -76,7 +76,7 @@ func addToken(t *testing.T, r *run, cookie *http.Cookie) string {
 // addPost sends a form as the Owner's browser does: same Origin, the page's token, and the
 // cookie. The form rides the query string, which ParseForm reads for a POST too.
 func addPost(r *run, cookie *http.Cookie, token, target string, form url.Values) *http.Response {
-	req := httptest.NewRequest(http.MethodPost, r.base+target+"?"+form.Encode(), strings.NewReader(""))
+	req := httptest.NewRequest(http.MethodPost, r.base+target, strings.NewReader(form.Encode()))
 	req.Host = r.host
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("HX-Request", "true")

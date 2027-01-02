@@ -42,7 +42,8 @@
 <input type="hidden" name="was" value="{{.Was}}">
 <div class="field">
 <label for="note-text">{{.Label}}</label>
-<textarea id="note-text" name="note" rows="6" placeholder="Research, questions or next conversation" autofocus{{if .Invalid}} aria-invalid="true"{{end}}>{{.Value}}</textarea>
+<textarea id="note-text" name="note" rows="6" placeholder="Research, questions or next conversation" autofocus{{if .Invalid}} aria-invalid="true"{{end}}>
+{{.Value}}</textarea>
 </div>
 {{- template "dialog-actions" .Actions}}
 </form>

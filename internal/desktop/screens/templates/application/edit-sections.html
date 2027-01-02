@@ -49,7 +49,9 @@
 {{- with .AdNote}}<p class="note">{{.}}</p>{{end}}
 {{- if .AdMoved}}
 <p class="note">Copy what you want to keep, then <button type="button" class="link" hx-get="{{.Reload}}">Reload</button>.</p>
+{{- if not .AdNote}}
 <details id="edit-ad-now"><summary>What jd.md holds now</summary><div class="prose plain" hx-disable>{{.AdNow}}</div></details>
+{{- end}}
 {{- end}}
 </div>
 </details>

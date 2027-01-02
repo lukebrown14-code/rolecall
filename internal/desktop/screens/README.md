@@ -204,6 +204,12 @@ One native `<dialog>` serves every screen. Swap a form into `#dialog-body` and i
 
 - htmx does not swap a 4xx or 5xx: shell.js shows the response's text instead, so keep
   that text short, plain and free of file contents. A 204 swaps nothing.
+- Draw each field of a refused form from what was sent, never from a parsed value: a time with no
+  date, an unknown date or a removed Track must come back as typed. `asTyped` does this for Settings.
+- When the form cannot be drawn again, such as when its Application has gone, answer with `keepForm`.
+  It is a 409, so the dialog stays as typed. `feedback` alone would close it.
+- Call `tooMuchText` before reading a form that a refusal draws again.
+- Start a `<textarea>` with a line break before its value. HTML drops the first one.
 - Ids inside a dialog must differ from the ids on the page behind it.
 - An Undo button posts with `hx-swap="none"`; answer it with `feedback` too.
 - `feedback` without `Undo` leaves the slot under More as it is.
@@ -255,8 +261,11 @@ Give an element an `hx-get`, `hx-trigger="rolecall:refresh"` and one of:
 - The same forms are asked about when the page or the window goes. `unsaved()` in `shell.js` is the
   one list of them. A field drawn with `aria-invalid="true"` in a dialog counts as unsaved.
   So does half a date, though the browser gives its value as empty.
-- Typing while the next page loads stops the load, and the page says so. A row whose answer comes
-  after a dialog has opened waits until the dialog closes.
+- Typing while the next page loads stops the load, and the page says so.
+- No answer brings another Application under an open dialog, except one to the dialog's own form.
+  Once the dialog closes, a row chosen earlier opens. After a change, the record is read again and
+  the change is not sent again.
+- A refresh that typed text turned down runs once that text is saved or cleared.
 - Give a `details` element an `id`, and it stays open across swaps.
 
 ## Security rules

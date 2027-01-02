@@ -12,7 +12,8 @@
 <div class="field">
 <label for="{{.ID}}">{{.Label}}</label>
 {{- if eq .Kind "textarea"}}
-<textarea id="{{.ID}}" name="{{.Name}}" rows="8" placeholder="{{.Placeholder}}"{{if .Required}} required{{end}}{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error"{{else if .Hint}} aria-describedby="{{.ID}}-hint"{{end}}{{if or .Error .Autofocus}} autofocus{{end}}>{{.Value}}</textarea>
+<textarea id="{{.ID}}" name="{{.Name}}" rows="8" placeholder="{{.Placeholder}}"{{if .Required}} required{{end}}{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error"{{else if .Hint}} aria-describedby="{{.ID}}-hint"{{end}}{{if or .Error .Autofocus}} autofocus{{end}}>
+{{.Value}}</textarea>
 {{- else}}
 <input id="{{.ID}}" name="{{.Name}}" type="{{or .Kind "text"}}" value="{{.Value}}" placeholder="{{.Placeholder}}"{{if .Required}} required{{end}}{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error"{{else if .Hint}} aria-describedby="{{.ID}}-hint"{{end}}{{if or .Error .Autofocus}} autofocus{{end}}>
 {{- end}}
