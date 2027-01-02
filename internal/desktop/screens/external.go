@@ -279,8 +279,15 @@ type External struct {
 // WithExternal replaces the process boundary, for a test that starts no program.
 func WithExternal(e External) Option { return func(c *config) { c.external = &e } }
 
-// startExternal starts a composed program without waiting for it.
+var errDuringQuestion = errors.New("answer the Editor question first")
+
+// startExternal starts a composed program without waiting for it. None starts while an
+// Editor question is up, as its window would cover the question.
 func (a *app) startExternal(cmd tracker.Command) error {
+	if !a.server.editorQuestion.TryLock() {
+		return errDuringQuestion
+	}
+	defer a.server.editorQuestion.Unlock()
 	start := process.Start
 	if a.external != nil && a.external.Start != nil {
 		start = a.external.Start
