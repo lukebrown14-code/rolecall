@@ -741,7 +741,7 @@ async function test(window) {
   const screen = (name) => `document.querySelector("h1")?.textContent.trim() === ${JSON.stringify(name)}`;
   await waitFor(contents, screen("Today"), "Today did not load");
   assert.equal(nativeTheme.themeSource, "dark", "The saved theme was not set before the window opened");
-  assert.equal(window.getBackgroundColor(), "#1d211f", "The dark window background flashed light");
+  assert.equal(window.getBackgroundColor().toLowerCase(), "#1d211f", "The dark window background flashed light");
   await contents.executeJavaScript('void location.assign("settings?page=appearance")');
   await waitFor(contents, screen("Settings"), "Settings did not load");
   await changeTheme(window, "light");
