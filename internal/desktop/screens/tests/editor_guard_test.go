@@ -2,13 +2,67 @@ package screens_test
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"runtime"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 
+	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
 )
+
+// askEditor asks an Editor question and returns once it is open, with the function that answers it.
+func askEditor(t *testing.T, r *run, token string, cookie *http.Cookie, h *waitingHost) (answer func()) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, r.base+"/files/edit?kind=config", nil)
+	req.Host = r.host
+	req.Header.Set("Origin", "http://"+r.host)
+	req.Header.Set(tokenHeader, token)
+	req.AddCookie(cookie)
+	said := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.server.Handler().ServeHTTP(said, req)
+	}()
+	select {
+	case <-h.opened:
+	case <-done:
+		t.Fatal("no Editor question opened: ", said.Body)
+	}
+	answer = sync.OnceFunc(func() {
+		close(h.release)
+		<-done
+	})
+	t.Cleanup(answer)
+	return answer
+}
+
+func newWaitingHost() *waitingHost {
+	return &waitingHost{fakeHost: &fakeHost{}, opened: make(chan struct{}), release: make(chan struct{})}
+}
+
+// The AI client is another program, so it starts only once the question has gone.
+func TestNoHandoffStartsDuringAnEditorQuestion(t *testing.T) {
+	h := newWaitingHost()
+	e := &recordingEditor{installed: map[string]bool{"code": true}}
+	cfg := config.Config{Editor: "code"}
+	s, _ := startHandoff(t, "complete", screens.WithHost(h), screens.WithExternal(e.external()), screens.WithMachine(screens.Machine{
+		Path: filepath.Join(t.TempDir(), "config.toml"), Read: func() (config.Config, error) { return cfg, nil }}))
+	target, values := handoffForm(t, s)
+	token := pageToken.FindStringSubmatch(s.get("/preparing", ""))
+	answer := askEditor(t, s.run, token[1], s.cookie, h)
+	s.form(target, values)
+	waitForHandoff(t, s, "stopped during")
+	answer()
+	target, values = handoffForm(t, s)
+	s.form(target, values)
+	waitForHandoff(t, s, "needs your answer on")
+}
 
 // waitingHost holds its first Editor question open until release closes, and cancels later ones.
 type waitingHost struct {
@@ -28,7 +82,7 @@ func (h *waitingHost) ConfirmEditor(_ context.Context, _, _ string) (bool, error
 
 func TestOnlyOneEditorQuestionIsOpen(t *testing.T) {
 	e := &recordingEditor{installed: map[string]bool{"code": true}}
-	h := &waitingHost{fakeHost: &fakeHost{}, opened: make(chan struct{}), release: make(chan struct{})}
+	h := newWaitingHost()
 	s := startMachineSettingsWith(t, "", screens.WithHost(h), screens.WithExternal(e.external()))
 	t.Setenv("VISUAL", "code --shown")
 	first := make(chan string, 1)

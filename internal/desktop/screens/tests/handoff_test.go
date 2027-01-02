@@ -159,7 +159,7 @@ func TestDesktopHandoffInterruptedLeavesCommittedResultAndNeverRetries(t *testin
 	}
 }
 
-func startHandoff(t *testing.T, mode string) (signed, string) {
+func startHandoff(t *testing.T, mode string, options ...screens.Option) (signed, string) {
 	t.Helper()
 	bin, err := os.Executable()
 	if err != nil {
@@ -168,7 +168,7 @@ func startHandoff(t *testing.T, mode string) (signed, string) {
 	t.Setenv("ROLECALL_HANDOFF_ADAPTER", bin)
 	t.Setenv("ROLECALL_TEST_HANDOFF", mode)
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
-	r := startIn(t, root, screens.WithWatchWindow(10*time.Millisecond))
+	r := startIn(t, root, append(options, screens.WithWatchWindow(10*time.Millisecond))...)
 	return signed{r, r.signIn()}, root
 }
 

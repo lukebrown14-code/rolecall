@@ -42,7 +42,9 @@ func (p *peer) says(line string) {
 
 func (p *peer) hears(want string) {
 	p.t.Helper()
+	late := time.AfterFunc(5*time.Second, func() { _ = p.out.CloseWithError(errors.New("no message came")) })
 	got, err := p.read.ReadString('\n')
+	late.Stop()
 	var gotMessage, wantMessage map[string]any
 	if err != nil || json.Unmarshal([]byte(got), &gotMessage) != nil ||
 		json.Unmarshal([]byte(want), &wantMessage) != nil || !reflect.DeepEqual(gotMessage, wantMessage) {
@@ -288,5 +290,67 @@ func TestEditorRejectsMalformedApproval(t *testing.T) {
 	p.says(`{"type":"reply","id":1,"approved":"yes"}`)
 	if result(t, done) == nil || p.pipe.Err() == nil {
 		t.Fatal("accepted malformed approval")
+	}
+}
+
+type editorAnswer struct {
+	approved bool
+	err      error
+}
+
+func (p *peer) askEditor(ctx context.Context) chan editorAnswer {
+	p.t.Helper()
+	done := make(chan editorAnswer, 1)
+	go func() {
+		approved, err := p.pipe.ConfirmEditor(ctx, "code", "")
+		done <- editorAnswer{approved, err}
+	}()
+	p.hears(`{"type":"request","id":1,"action":"confirm_editor","command":"code"}`)
+	return done
+}
+
+// The page that asked has gone. The question is closed, and until the parent says that it has,
+// the caller waits. What the Owner pressed in the meantime approves nothing.
+func TestAnAbandonedEditorQuestionIsClosedFirst(t *testing.T) {
+	for _, answer := range []string{"", `,"approved":true`} {
+		p := connect(t)
+		ctx, abandon := context.WithCancel(t.Context())
+		done := p.askEditor(ctx)
+		abandon()
+		p.hears(`{"type":"cancel","id":1}`)
+		select {
+		case got := <-done:
+			t.Fatalf("answered %+v with the question still open", got)
+		case <-time.After(50 * time.Millisecond):
+		}
+		p.says(`{"type":"reply","id":1` + answer + `}`)
+		select {
+		case got := <-done:
+			if got.approved || !errors.Is(got.err, context.Canceled) {
+				t.Errorf("reply %q: %+v, want cancelled", answer, got)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("still waiting after the question closed")
+		}
+		if err := p.pipe.Err(); err != nil {
+			t.Errorf("the pipe failed: %v", err)
+		}
+	}
+}
+
+func TestClosingThePipeEndsTheWaitForAnAbandonedQuestion(t *testing.T) {
+	p := connect(t)
+	ctx, abandon := context.WithCancel(t.Context())
+	done := p.askEditor(ctx)
+	abandon()
+	p.hears(`{"type":"cancel","id":1}`)
+	_ = p.send.Close()
+	select {
+	case got := <-done:
+		if got.approved || got.err == nil {
+			t.Errorf("answer = %+v, want an error", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the wait did not end with the pipe")
 	}
 }

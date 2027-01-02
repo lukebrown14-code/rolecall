@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -326,6 +327,33 @@ func TestRecoveryCreateNewWorkspaceRebindsLive(t *testing.T) {
 	todayBody := body(t, todayRes)
 	if todayRes.StatusCode != http.StatusOK || !strings.Contains(todayBody, "/settings?page=connect-ai-client") {
 		t.Fatalf("GET /today after create = %d, missing AI client setup link", todayRes.StatusCode)
+	}
+}
+
+// The Desktop app asks before it starts the Editor in recovery too.
+func TestRecoveryAsksBeforeTheEditorStarts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("editor = [\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VISUAL", "code")
+	e := &recordingEditor{installed: map[string]bool{"code": true}}
+	h := &editorHost{fakeHost: &fakeHost{}}
+	r := startRecovery(t, screens.Recovery{Kind: screens.RecoveryBrokenConfig, Path: path, ConfigBroken: true},
+		screens.WithHost(h), screens.WithExternal(e.external()),
+		screens.WithMachine(screens.Machine{Path: path, Read: func() (configfile.Config, error) {
+			return configfile.Config{}, &configfile.FileError{Path: path, Line: 1, Reason: "no value"}
+		}}))
+	cookie, token, _ := r.signedRecovery(t)
+	edit := func() string { return body(t, r.recoveryPost("/files/edit?kind=config", cookie, token)) }
+	says(t, edit(), "cancelled")
+	if len(e.started) != 0 || !slices.Equal(h.asked, []string{`"code"`}) {
+		t.Fatalf("declined Editor: %d started, asked about %q", len(e.started), h.asked)
+	}
+	h.allow = true
+	says(t, edit(), "Opening")
+	if len(e.started) != 1 || len(h.asked) != 2 {
+		t.Fatalf("approved Editor: %d started, asked about %q", len(e.started), h.asked)
 	}
 }
 

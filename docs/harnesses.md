@@ -179,7 +179,7 @@ See the [MCP contract](reference/mcp.md) for the server's tools and resources.
 
 ## AI guardrails
 
-Under **More › Settings › AI guardrails** in the Desktop app, you choose **Ask each time** (the
+Under **Settings › What it may change** in the Desktop app, you choose **Ask each time** (the
 default), **Block** or **Allow** for six categories of client changes: **Profile**, **Form answers**,
 **Applications**, **Documents and files**, **Tracks**, and **Search and settings**. Everyday work—saving
 Leads, updating job ads, assessing Fit, writing drafts and building PDFs—always proceeds without a

@@ -25,7 +25,7 @@ func TestCLIHelpListsSubcommandsAndExitsZero(t *testing.T) {
 		}
 		if args[0] == "--help" {
 			text := string(out)
-			for _, want := range []string{"rolecall mcp", "rolecall export", "rolecall restore BACKUP NEW-DIR", "rolecall doctor", "--dir", "--version"} {
+			for _, want := range []string{"rolecall mcp", "rolecall export", "rolecall approve-editor", "rolecall restore BACKUP NEW-DIR", "rolecall doctor", "--dir", "--version"} {
 				if !strings.Contains(text, want) {
 					t.Errorf("--help missing %q:\n%s", want, text)
 				}
