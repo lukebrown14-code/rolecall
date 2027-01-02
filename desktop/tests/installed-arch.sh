@@ -66,6 +66,7 @@ installed() {
     test "$(pacman -Q rolecall | awk '{print $2}')" = "$(package_version "$1")"
     test "$(readlink -f /usr/bin/rolecall)" = /usr/lib/rolecall/rolecall
     test "$(/usr/bin/rolecall --version)" = "rolecall v$(package_version "$1" | sed 's/-[^-]*$//')"
+    test "$(/usr/bin/rolecall --version)" = "rolecall v$(node -p "require('/usr/lib/rolecall/resources/app/package.json').version")"
     test -x /usr/lib/rolecall/rolecall-desktop
     node desktop/tests/fuses.mjs /usr/lib/rolecall/rolecall-desktop
     test -f /usr/lib/rolecall/resources/app/main.js

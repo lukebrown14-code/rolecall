@@ -82,7 +82,23 @@ installed Electron binary. The test uses a copied fictional Workspace and checks
 backup, settings, and old home-folder install stay unchanged. The test also checks the
 runtime dependencies in each package's metadata.
 
-## Linux tester packages
+## Manual Arch builds
+
+From a pushed branch with the Arch jobs, run
+
+```sh
+gh workflow run go.yml --ref v1 -f arch_packages=true
+```
+
+For a pull request, replace `v1` with its branch name. The two Arch jobs run only
+when requested. They use native GitHub runners and separate Arch filesystems to
+build two preview versions, test the upgrade and upload the newer package.
+Download `tester-rolecall-arch-amd64` for x86_64 or `tester-rolecall-arch-arm64`
+for aarch64. Use fictional data or a copy of your Workspace. In the extracted
+folder, run `sha256sum -c checksums.txt`. These previews are for testing only.
+The host kernel is Ubuntu's, so repeat the desktop checks on real Arch hardware.
+
+## Debian and Ubuntu tester packages
 
 Download the `tester-rolecall-linux-amd64` or `tester-rolecall-linux-arm64` artifact
 from a passing CI run. **Use fictional data or a copy of your Workspace.** Check
