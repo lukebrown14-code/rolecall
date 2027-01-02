@@ -86,7 +86,7 @@ func clearKey(key string) recordEdit {
 }
 
 // SetCloseReason records why an Application ended (no-response, after-screen,
-// after-interview, salary, role-closed, other, or the Owner's own words), or removes the
+// after-interview, salary, role-closed, took-offer, other, or the Owner's own words), or removes the
 // key when reason is blank.
 func (s *Store) SetCloseReason(folder, reason string) error {
 	reason = strings.TrimSpace(reason)
@@ -96,8 +96,11 @@ func (s *Store) SetCloseReason(folder, reason string) error {
 	return s.Patch(folder, map[string]string{keyCloseReason: reason})
 }
 
+// CloseReasonTookOffer is the close reason of a role the Owner left for another one.
+const CloseReasonTookOffer = "took-offer"
+
 // CloseReasons are the suggested close_reason values, in the order the move pop-up offers.
-var CloseReasons = []string{"no-response", "after-screen", "after-interview", "salary", "role-closed", "other"}
+var CloseReasons = []string{"no-response", "after-screen", "after-interview", "salary", "role-closed", CloseReasonTookOffer, "other"}
 
 // columns is what the applications table's next_at and next_what hold: NULL for no step.
 func (n *NextStep) columns() (at, what any) {

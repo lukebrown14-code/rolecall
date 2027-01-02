@@ -48,6 +48,13 @@ type EventDetails struct {
 	NextStep string `json:"next_step,omitempty"`
 }
 
+// EventTakenBack is the outcome of an event that was added by mistake. Events are never
+// deleted, so this is how one is taken off the Owner's dates.
+const EventTakenBack = "Added by mistake"
+
+// TakenBack reports an event that was added by mistake.
+func (e EventDetails) TakenBack() bool { return e.Outcome == EventTakenBack }
+
 type EventRevision struct {
 	Revision int64 `json:"revision"`
 	EventDetails

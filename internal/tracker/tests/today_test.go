@@ -137,3 +137,29 @@ func TestDatedMoments(t *testing.T) {
 		}
 	}
 }
+
+// One Application's dates are all of them, however old, and none once it has ended.
+func TestDatedFor(t *testing.T) {
+	t.Parallel()
+	events := []store.ApplicationEvent{
+		{ID: 1, EventRevision: store.EventRevision{Revision: 1, EventDetails: store.EventDetails{Kind: "interview", Title: "First call", At: "2026-05-02T09:00", Outcome: "Good"}}},
+		{ID: 2, EventRevision: store.EventRevision{Revision: 1, EventDetails: store.EventDetails{Kind: "interview", Title: "Panel", At: "2026-05-04T09:00"}}},
+		{ID: 3, EventRevision: store.EventRevision{Revision: 1, EventDetails: store.EventDetails{Kind: "interview", Title: "Technical", At: "2026-06-16T10:00"}}},
+	}
+	a := role("talking", store.StatusInterviewing, "2026-06-10", step("2026-06-16T10:00"))
+	var got []string
+	for _, d := range tracker.DatedFor(a, events, env) {
+		got = append(got, d.Title)
+	}
+	if want := []string{"Panel", "Technical"}; !slices.Equal(got, want) {
+		t.Errorf("DatedFor = %q, want %q", got, want)
+	}
+	lead := role("closing", store.StatusLead, "2026-06-10", closes("2026-06-02"))
+	if d := tracker.DatedFor(lead, nil, env); len(d) != 1 || d[0].Kind != tracker.DatedCloses || !d[0].Passed(env.Now) {
+		t.Errorf("DatedFor a Lead whose ad closed = %+v", d)
+	}
+	a.Status = store.StatusRejected
+	if d := tracker.DatedFor(a, events, env); d != nil {
+		t.Errorf("DatedFor a closed Application = %+v, want none", d)
+	}
+}

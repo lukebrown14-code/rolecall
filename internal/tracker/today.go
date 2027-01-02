@@ -103,18 +103,12 @@ func TodayFor(apps []store.Application, events map[string][]store.ApplicationEve
 			continue
 		}
 		missed, closesToday := false, false
-		if a.Unsent() {
-			if day, ok := schedule.Deadline(a, env.Rules); ok {
-				d := Dated{App: a, Kind: DatedExpiry, Day: day, Title: a.Title}
-				if a.Closes == day.Format(time.DateOnly) {
-					d.Kind = DatedCloses
-				}
-				closesToday = day.Equal(today)
-				if missed = day.Before(today); missed {
-					t.Missed = append(t.Missed, d)
-				} else {
-					t.Dated = append(t.Dated, d)
-				}
+		if d, ok := closing(a, env.Rules); ok {
+			closesToday = d.Day.Equal(today)
+			if missed = d.Day.Before(today); missed {
+				t.Missed = append(t.Missed, d)
+			} else {
+				t.Dated = append(t.Dated, d)
 			}
 		}
 		for _, d := range booked(a, events[a.Folder], env.Now) {
@@ -140,15 +134,50 @@ func TodayFor(apps []store.Application, events map[string][]store.ApplicationEve
 			t.Ready = append(t.Ready, a)
 		}
 	}
-	slices.SortStableFunc(t.Dated, func(a, b Dated) int {
-		return cmp.Or(a.Day.Compare(b.Day), cmp.Compare(clockOrder(a.Time), clockOrder(b.Time)), byCompany(a.App, b.App))
-	})
+	sortDated(t.Dated)
 	slices.SortStableFunc(t.Missed, func(a, b Dated) int { return cmp.Or(b.Day.Compare(a.Day), byCompany(a.App, b.App)) })
 	slices.SortStableFunc(t.FollowUps, func(a, b FollowUp) int { return cmp.Or(a.Due.Compare(b.Due), byCompany(a.App, b.App)) })
 	slices.SortStableFunc(t.Offers, func(a, b store.Application) int {
 		return cmp.Or(cmp.Compare(offerOrder(a), offerOrder(b)), byCompany(a, b))
 	})
 	return t
+}
+
+// DatedFor is everything that falls on a day for one Application, soonest first, however long
+// ago: its booked work that has no outcome, and for one not yet sent its close date. An
+// Application that has ended has none.
+func DatedFor(a store.Application, events []store.ApplicationEvent, env Env) []Dated {
+	if a.Malformed != nil || !schedule.OpenStatus(a.Status) {
+		return nil
+	}
+	out := booked(a, events, env.Now)
+	if d, ok := closing(a, env.Rules); ok {
+		out = append(out, d)
+	}
+	sortDated(out)
+	return out
+}
+
+// closing is the day a Lead or Draft closes, or its ad reaches the Owner's age limit.
+func closing(a store.Application, rules store.SearchRules) (Dated, bool) {
+	if !a.Unsent() {
+		return Dated{}, false
+	}
+	day, ok := schedule.Deadline(a, rules)
+	if !ok {
+		return Dated{}, false
+	}
+	d := Dated{App: a, Kind: DatedExpiry, Day: day, Title: a.Title}
+	if a.Closes == day.Format(time.DateOnly) {
+		d.Kind = DatedCloses
+	}
+	return d, true
+}
+
+func sortDated(all []Dated) {
+	slices.SortStableFunc(all, func(a, b Dated) int {
+		return cmp.Or(a.Day.Compare(b.Day), cmp.Compare(clockOrder(a.Time), clockOrder(b.Time)), byCompany(a.App, b.App))
+	})
 }
 
 // booked is an Application's events with no outcome, then its next step unless an event holds
