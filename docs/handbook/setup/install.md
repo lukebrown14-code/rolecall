@@ -49,7 +49,7 @@ On 0.x Linux machines with 8 GiB of RAM or less, Rolecall defaults to software r
 
 - **Headless install:** `curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | ROLECALL_VARIANT=nogui sh`
 - **0.x release tarballs:** [GitHub Releases][releases] provides `rolecall_linux_<arch>.tar.gz` (desktop + MCP + `.desktop` entry + SVG icon) and `rolecall_nogui_linux_<arch>.tar.gz` (headless MCP + [browser mode](browser-mode.md)). Keep `rolecall` beside `plugin/` when extracting manually.
-- **Build the Arch package from source:** Run `cd packaging/arch && makepkg -si` from a clone ([packaging/arch/PKGBUILD](../../../packaging/arch/PKGBUILD)). The package builds Rolecall and bundles the locked Electron runtime.
+- **Build the Arch package from source:** From the repository root, run `cd packaging/arch && ROLECALL_SOURCE_DIR="$(git rev-parse --show-toplevel)" makepkg -si` as a regular user ([packaging/arch/PKGBUILD](../../../packaging/arch/PKGBUILD)). The package builds Rolecall and bundles the locked Electron runtime.
 
 ## PDF build tools
 

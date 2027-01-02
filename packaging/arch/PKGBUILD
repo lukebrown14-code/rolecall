@@ -14,7 +14,8 @@ optdepends=(
   'typst: render PDF templates'
   'poppler: ATS PDF text check'
 )
-options=('!lto')
+# Keep the verified Electron binary intact. The Go build already strips debug data.
+options=('!lto' '!strip' '!debug')
 source=()
 sha256sums=()
 if [[ -n ${ROLECALL_SOURCE_DIR:-} ]]; then
