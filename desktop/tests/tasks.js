@@ -498,6 +498,26 @@ async function profileTextIsNotDroppedWithoutAsking() {
   await click("[data-cancel]");
 }
 
+// F6
+async function aLinkInADialogAsksFirst() {
+  const typed = { company: "Kestrel Freight", title: "Backend Engineer (Go)", location: "Example Town" };
+  const kept = Object.fromEntries(Object.entries(typed).map(([id, text]) => [`#add-${id}`, text]));
+  await addDialog("leads", typed);
+  await click(".add-form > .dialog-end .button-primary");
+  await ready('!!document.querySelector(".add-form .warning a")', "A Lead that is already saved was not warned about");
+  await keepsAfterAsking(".add-form .warning a", kept, "The link in the warning");
+  assert.ok(await inPage('document.getElementById("dialog").open'), "Keep editing closed the dialog");
+  // The dialog's own question works as before, after the page's.
+  await click('.dialog-head [form="dialog-close"]');
+  await ready('!document.querySelector("#dialog [data-discard]").hidden', "Closing the dialog no longer asks");
+  await click("#dialog [data-keep-editing]");
+  assert.equal(await valueOf("#add-company"), typed.company);
+  await click(".add-form .warning a");
+  await asks("The second time, nothing was asked");
+  await click('#leave [value="leave"]');
+  await ready('!document.getElementById("dialog").open && location.search.includes("kestrel")', "Discard did not open the saved Application");
+}
+
 async function test(window) {
   contents = window.webContents;
   await ready('document.querySelector("h1")?.textContent.trim() === "Today"', "Today did not load");
@@ -507,7 +527,8 @@ async function test(window) {
     aSavedBackupIsNotAnUnsavedEdit,
     aFormSentBeforeItIsReadyIsSentOnce, aDoubleClickChangesOneApplication,
     aFetchedAdFillsOnlyWhatIsStillEmpty, interviewTextIsNotDroppedWithoutAsking,
-    aTabWaitsForAnEventBeingSaved, profileTextIsNotDroppedWithoutAsking]) {
+    aTabWaitsForAnEventBeingSaved, profileTextIsNotDroppedWithoutAsking,
+    aLinkInADialogAsksFirst]) {
     if (only && !task.name.match(only)) continue;
     try {
       await task();

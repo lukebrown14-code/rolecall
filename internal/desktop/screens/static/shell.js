@@ -309,20 +309,28 @@
     }
   });
 
+  // Every form with unsaved text: those on the page, and the one in the dialog. A dialog that
+  // asks nothing when it is closed has nothing to lose.
+  function unsaved() {
+    var dialog = byId("dialog");
+    var open = dialog && dialog.open && dialog.querySelector("[data-discard]");
+    return drafts().concat(open ? all(dialog, "form").filter(hasDraft) : []);
+  }
+
   // The forms a click would take off the page with their text in them: those in what htmx
   // would swap, or every one when the page itself goes.
   function atStake(control) {
     if (control.hasAttribute("data-leaves")) {
-      return drafts().filter(function (form) { return form !== control.form; });
+      return unsaved().filter(function (form) { return form !== control.form; });
     }
     var boosted = control.closest("[hx-boost]");
     if (!control.hasAttribute("hx-get") && !(boosted && boosted.getAttribute("hx-boost") === "true")) {
-      return drafts();
+      return unsaved();
     }
     var holder = control.closest("[hx-target]");
     var selector = holder ? holder.getAttribute("hx-target") : "";
     var target = selector.charAt(0) === "#" && document.querySelector(selector);
-    return target ? drafts().filter(function (form) { return target.contains(form); }) : [];
+    return target ? unsaved().filter(function (form) { return target.contains(form); }) : [];
   }
 
   // Asks before these forms lose their text. Discard drops it, then goes on.
@@ -367,7 +375,7 @@
     });
   }
 
-  // A tab, a row or a link away from unsaved text asks first.
+  // A tab, a row or a link away from unsaved text asks first, and so does a link in a dialog.
   document.addEventListener("click", function (event) {
     var control = event.target.closest("a[href], button[hx-get], button[data-leaves]");
     if (!control || event.button || event.ctrlKey || event.metaKey || event.shiftKey || control.target ||
