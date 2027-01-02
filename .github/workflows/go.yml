@@ -8,6 +8,12 @@ on:
     # ready_for_review starts the Windows tests that a draft skips.
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+    inputs:
+      arch_packages:
+        description: Build and test Arch Linux packages on both architectures
+        required: false
+        type: boolean
+        default: false
   # release.yml calls this workflow as its gate, so a release runs every CI check.
   workflow_call:
 concurrency:
@@ -175,6 +181,31 @@ jobs:
           ELECTRON_CACHE: ~/.cache/rolecall-electron
           ROLECALL_UNSYNCED_TEST_FS: "1"
         run: desktop/tests/smoke.sh
+
+  linux-arch:
+    if: github.event_name == 'workflow_dispatch' && inputs.arch_packages
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Build and test two native Arch packages
+        run: scripts/arch-runner.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: tester-rolecall-arch-${{ matrix.arch }}
+          path: tester/
+          if-no-files-found: error
+          compression-level: 0
 
   linux-deb:
     needs: changes
