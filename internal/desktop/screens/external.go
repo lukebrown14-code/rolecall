@@ -284,10 +284,11 @@ var errDuringQuestion = errors.New("answer the Editor question first")
 // startExternal starts a composed program without waiting for it. None starts while an
 // Editor question is up, as its window would cover the question.
 func (a *app) startExternal(cmd tracker.Command) error {
-	if !a.server.editorQuestion.TryLock() {
+	// Starts share the lock, so one never refuses another.
+	if !a.server.editorQuestion.TryRLock() {
 		return errDuringQuestion
 	}
-	defer a.server.editorQuestion.Unlock()
+	defer a.server.editorQuestion.RUnlock()
 	start := process.Start
 	if a.external != nil && a.external.Start != nil {
 		start = a.external.Start

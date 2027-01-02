@@ -23,4 +23,10 @@ func TestNoProgramStartsDuringAnEditorQuestion(t *testing.T) {
 	if err := a.startExternal(cmd); err != nil || started != 1 {
 		t.Errorf("after a question: %v, %d started", err, started)
 	}
+	// Another program starting does not refuse this one.
+	a.server.editorQuestion.RLock()
+	defer a.server.editorQuestion.RUnlock()
+	if err := a.startExternal(cmd); err != nil || started != 2 {
+		t.Errorf("beside another start: %v, %d started", err, started)
+	}
 }

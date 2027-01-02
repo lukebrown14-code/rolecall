@@ -40,7 +40,7 @@ const (
 type Server struct {
 	// editorQuestion allows one Editor question at a time and guards editorRefusals, which
 	// lasts through recovery, reloads and Workspace switches.
-	editorQuestion sync.Mutex
+	editorQuestion sync.RWMutex
 	editorRefusals int
 
 	listener net.Listener
