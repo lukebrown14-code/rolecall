@@ -59,8 +59,7 @@ scripts/stage-plugin.sh "$install"
 cp LICENSE "$docs/copyright"
 mv "$install/LICENSE" "$install/LICENSES.chromium.html" "$docs/"
 ln -s /opt/rolecall/rolecall "$root/usr/bin/rolecall"
-sed -e 's|^Exec=.*|Exec=/opt/rolecall/rolecall-desktop|' \
-    -e 's|^StartupWMClass=.*|StartupWMClass=rolecall-desktop|' "$assets/dev.rolecall.Rolecall.desktop" \
+sed 's|^Exec=.*|Exec=/opt/rolecall/rolecall-desktop|' "$assets/dev.rolecall.Rolecall.desktop" \
     > "$root/usr/share/applications/dev.rolecall.Rolecall.desktop"
 cp "$assets/dev.rolecall.Rolecall.svg" "$root/usr/share/icons/hicolor/scalable/apps/"
 install -m 644 "$assets/deb/rolecall" "$root/etc/apparmor.d/rolecall"

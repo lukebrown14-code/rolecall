@@ -73,7 +73,11 @@ install_and_check() {
     test "$(PATH=/usr/bin:/bin command -v rolecall)" = /usr/bin/rolecall
     test "$(readlink -f /usr/bin/rolecall)" = /opt/rolecall/rolecall
     test "$(/usr/bin/rolecall --version)" = "rolecall v$(printf '%s' "$installed" | tr '~' '-')"
-    grep -qx 'Exec=/opt/rolecall/rolecall-desktop' /usr/share/applications/dev.rolecall.Rolecall.desktop
+    launcher=/usr/share/applications/dev.rolecall.Rolecall.desktop
+    grep -qx 'Exec=/opt/rolecall/rolecall-desktop' "$launcher"
+    # Electron derives the X11 window class from desktopName without .desktop.
+    grep -xqF 'StartupWMClass=dev.rolecall.Rolecall' "$launcher"
+    grep -qF '"desktopName":"dev.rolecall.Rolecall.desktop"' /opt/rolecall/resources/app/package.json
     test -f /usr/share/icons/hicolor/scalable/apps/dev.rolecall.Rolecall.svg
     test -f /usr/share/doc/rolecall/copyright
     test -d /opt/rolecall/plugin
