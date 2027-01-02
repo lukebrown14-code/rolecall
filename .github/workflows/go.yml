@@ -15,6 +15,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
+# Every `go test` has -count=1. Without it, Go resolves the path of each file the tests touched, to
+# see if it can reuse the result. The upgrade tests touch millions, which took 24 minutes on Windows.
 jobs:
   # A pull request that changes only guides skips the app tests; lint and python still run.
   # SCHEMA.md counts as code, because Go tests read it. Every other event runs everything.
@@ -62,8 +64,8 @@ jobs:
       # already installed, so `go` and `coverage` need no apt-get or CGo window linking.
       - name: Test native GTK window packages with race detector
         run: |
-          TMPDIR=/dev/shm ROLECALL_UNSYNCED_TEST_FS=1 go test -race ./internal/desktop/window/... ./cmd/rolecall
-          TMPDIR=/dev/shm ROLECALL_UNSYNCED_TEST_FS=1 go test -race -run '^(TestCLINativeWindowWithoutDisplayExitsCleanly|TestCLIFirstRunAutoCreatesStarterWorkspace|TestCLIFirstRunMakesTheWorkspacePrivateUnderALooseUmask|TestANewWorkspaceNeedsNoFirstOpenBackup)$' ./cmd/rolecall/tests
+          TMPDIR=/dev/shm ROLECALL_UNSYNCED_TEST_FS=1 go test -count=1 -race ./internal/desktop/window/... ./cmd/rolecall
+          TMPDIR=/dev/shm ROLECALL_UNSYNCED_TEST_FS=1 go test -count=1 -race -run '^(TestCLINativeWindowWithoutDisplayExitsCleanly|TestCLIFirstRunAutoCreatesStarterWorkspace|TestCLIFirstRunMakesTheWorkspacePrivateUnderALooseUmask|TestANewWorkspaceNeedsNoFirstOpenBackup)$' ./cmd/rolecall/tests
       # A finding fails the job. govulncheck.yml repeats this weekly; keep the version in step.
       - name: Scan dependencies for known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...
@@ -99,7 +101,7 @@ jobs:
       - name: Test the ${{ matrix.group }} packages
         run: |
           packages=$(scripts/ci-packages.sh ${{ matrix.group }} -tags nogui)
-          CGO_ENABLED=1 go test -timeout 30m -tags nogui -race '-gcflags=modernc.org/...=-d=checkptr=0' $packages
+          CGO_ENABLED=1 go test -count=1 -timeout 30m -tags nogui -race '-gcflags=modernc.org/...=-d=checkptr=0' $packages
 
   # Tests pin their own environment (internal/testenv); a developer shell with these
   # set must not change a result. Running in parallel with `go` keeps statement coverage
@@ -129,7 +131,7 @@ jobs:
       - name: Test under a hostile environment, with coverage and a skipped-test list
         run: |
           status=0
-          CGO_ENABLED=0 go test -tags nogui -json -coverpkg=./... -coverprofile=cover.out ./... > test.json || status=$?
+          CGO_ENABLED=0 go test -count=1 -tags nogui -json -coverpkg=./... -coverprofile=cover.out ./... > test.json || status=$?
           python3 scripts/test-report.py test.json
           total=$(go tool cover -func=cover.out | awk 'END { print $NF }')
           echo "Statement coverage across all packages: $total"
@@ -214,8 +216,8 @@ jobs:
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags nogui -o "$out/rolecall-darwin-arm64" ./cmd/rolecall
       - name: Test nogui build
         run: |
-          CGO_ENABLED=0 go test -tags nogui ./internal/desktop/window/... ./cmd/rolecall
-          CGO_ENABLED=0 go test -tags nogui -run TestCLINoGUI ./cmd/rolecall/tests
+          CGO_ENABLED=0 go test -count=1 -tags nogui ./internal/desktop/window/... ./cmd/rolecall
+          CGO_ENABLED=0 go test -count=1 -tags nogui -run TestCLINoGUI ./cmd/rolecall/tests
 
   # The build without a window (ADR-0025). Tests of behaviour Windows does not have yet skip,
   # and say which ticket adds it. The tests are split over six machines (scripts/ci-packages.sh);
@@ -288,7 +290,7 @@ jobs:
         shell: bash
         run: |
           packages=$(scripts/ci-packages.sh ${{ matrix.group }} -tags nogui)
-          go test -timeout 30m -tags nogui $packages
+          go test -count=1 -timeout 30m -tags nogui $packages
       - name: Save the Go modules and build objects
         if: steps.go-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -410,7 +412,7 @@ jobs:
           if [ "${{ matrix.group }}" = other ]; then
             packages+=" $(scripts/ci-packages.sh upgrade)"
           fi
-          go test -timeout 20m $packages
+          go test -count=1 -timeout 20m $packages
       - name: Smoke test the native reminder command
         if: matrix.group == 'other'
         run: go test ./cmd/rolecall -run '^TestNativeReminderSmoke$' -count=1
@@ -426,8 +428,8 @@ jobs:
             echo "unexpected GUI framework link in nogui binary"
             exit 1
           fi
-          CGO_ENABLED=0 go test -tags nogui ./internal/desktop/window/... ./cmd/rolecall
-          CGO_ENABLED=0 go test -tags nogui -run TestCLINoGUI ./cmd/rolecall/tests
+          CGO_ENABLED=0 go test -count=1 -tags nogui ./internal/desktop/window/... ./cmd/rolecall
+          CGO_ENABLED=0 go test -count=1 -tags nogui -run TestCLINoGUI ./cmd/rolecall/tests
 
   python:
     runs-on: ubuntu-latest
