@@ -12,7 +12,7 @@ Launching `rolecall` creates `~/.rolecall/workspace` with private permissions (`
 
 ## Approve your Editor
 
-The first time you open a file after updating, Rolecall shows the whole Editor command and asks before it starts. Approve only a command you recognise. Rolecall remembers the answer and asks again whenever the command changes, including a change to `$VISUAL` or `$EDITOR`. **Cancel** keeps your settings and files as they are.
+The first time you open a file after updating, Rolecall shows the whole Editor command and asks before it starts. Approve only a command you recognise. Rolecall remembers the answer and asks again whenever the command changes, including a change to `$VISUAL` or `$EDITOR`. An approval given within a second of a message appearing does not count, and Rolecall shows the message again. **Cancel** keeps your settings and files as they are.
 
 In [browser mode](browser-mode.md), or after two cancelled questions in one run, approve it from a terminal instead:
 
