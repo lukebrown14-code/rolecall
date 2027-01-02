@@ -61,26 +61,19 @@ exec `+realTool(t, "mv")+` "$@"`)
 	}
 }
 
-// The shell and the removal must read the prefix as the same folder.
+// ".." after a link could mean the link's own folder or the one it leads to, so nothing is guessed.
 func TestOldInstallNoguiRefusesAPrefixReadTwoWays(t *testing.T) {
 	t.Parallel()
 	for name, prefix := range map[string]string{
-		"up after a link":     "HOME/link/../apps",
-		"up":                  "HOME/Documents/../apps",
-		"through a link":      "HOME/linked",
-		"a folder below link": "HOME/linked/apps",
-		"not full":            "apps",
-		"a linked share":      "HOME/other",
+		"up after a link":          "HOME/link/../apps",
+		"up twice after a link":    "HOME/link/sub/../../apps",
+		"up after a relative link": "link/../apps",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m := newOldMachine(t)
-			must(t, os.MkdirAll(m.disk("shared/x"), 0o755))
+			must(t, os.MkdirAll(m.disk("shared/x/sub"), 0o755))
 			link(t, m.disk("shared/x"), m.owner("link"))
-			link(t, m.disk("shared"), m.owner("linked"))
-			must(t, os.MkdirAll(m.owner("other"), 0o755))
-			link(t, m.disk("shared"), m.owner("other/share"))
-			write(t, m.disk("shared/apps/share/rolecall/notes.md"), "mine", 0o644)
 			before := m.snapshot()
 			out, err := m.upgradeNogui(newVersion, "ROLECALL_PREFIX="+strings.Replace(prefix, "HOME", m.home, 1))
 			if err == nil {
@@ -89,6 +82,171 @@ func TestOldInstallNoguiRefusesAPrefixReadTwoWays(t *testing.T) {
 			m.assertSame(before, out)
 		})
 	}
+}
+
+// assertInstalledAt is for an install without a window: V1 is in the real folder share and starts
+// from the real folder bin.
+func (m *oldMachine) assertInstalledAt(share, bin, version, out string) {
+	m.t.Helper()
+	for _, path := range []string{filepath.Join(share, "rolecall", "rolecall"), filepath.Join(bin, "rolecall")} {
+		if got, err := m.runInside(path, "--version"); err != nil || got != "rolecall "+version {
+			m.t.Errorf("%s gives %q, %v\n%s", path, got, err, out)
+		}
+	}
+	for _, left := range []string{"rolecall.previous", "rolecall.new"} {
+		if exists(filepath.Join(share, left)) {
+			m.t.Errorf("%s is left\n%s", left, out)
+		}
+	}
+	if found, err := filepath.Glob(filepath.Join(share, "rolecall.check.*")); err != nil || len(found) != 0 {
+		m.t.Errorf("%v %v is left\n%s", found, err, out)
+	}
+}
+
+// A prefix that can mean only one folder is installed there, and then updated there.
+func TestOldInstallNoguiInstallsWhereThePrefixClearlyLeads(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		prefix string
+		at     func(*oldMachine) string
+	}{
+		"up with no link before": {"HOME/Documents/../apps", func(m *oldMachine) string { return m.owner("apps") }},
+		"up before a link":       {"HOME/Documents/../linked", func(m *oldMachine) string { return m.disk("shared") }},
+		"through a link":         {"HOME/linked", func(m *oldMachine) string { return m.disk("shared") }},
+		"a folder below a link":  {"HOME/linked/apps", func(m *oldMachine) string { return m.disk("shared/apps") }},
+		"not full":               {"apps", func(m *oldMachine) string { return m.owner("apps") }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newOldMachine(t)
+			must(t, os.MkdirAll(m.disk("shared"), 0o755))
+			must(t, os.MkdirAll(m.owner("Documents"), 0o755))
+			link(t, m.disk("shared"), m.owner("linked"))
+			setting := "ROLECALL_PREFIX=" + strings.Replace(tc.prefix, "HOME", m.home, 1)
+			for _, version := range []string{"v1.0.0", "v1.1.0"} {
+				out, err := m.upgradeNogui(version, setting)
+				if err != nil {
+					t.Fatalf("install %s: %v\n%s", version, err, out)
+				}
+				at := tc.at(m)
+				m.assertInstalledAt(filepath.Join(at, "share"), filepath.Join(at, "bin"), version, out)
+			}
+		})
+	}
+}
+
+// Many people keep ~/.local/bin and ~/.local/share as links from a dotfiles folder.
+func TestOldInstallNoguiWorksThroughALinkedBinAndShare(t *testing.T) {
+	t.Parallel()
+	places := map[string]func(*oldMachine, string) string{
+		"in the home folder": func(m *oldMachine, name string) string { return m.owner("dotfiles/" + name) },
+		"on another disk":    func(m *oldMachine, name string) string { return m.disk("dotfiles/" + name) },
+	}
+	for where, place := range places {
+		for name, installed := range map[string]bool{"first install": false, "over 0.x": true} {
+			t.Run(name+" "+where, func(t *testing.T) {
+				t.Parallel()
+				m := newOldMachine(t)
+				share, bin := place(m, "share"), place(m, "bin")
+				moveFolder(t, m.prefix+"/share", share)
+				moveFolder(t, m.prefix+"/bin", bin)
+				if installed {
+					m.installOld("v0.11.2", smallRelease...)
+				}
+				for _, version := range []string{"v1.0.0", "v1.1.0"} {
+					out, err := m.upgradeNogui(version)
+					if err != nil {
+						t.Fatalf("install %s: %v\n%s", version, err, out)
+					}
+					m.assertInstalledAt(share, bin, version, out)
+					if got, err := m.byName(); err != nil || got != "rolecall "+version {
+						t.Errorf("rolecall by name gives %q, %v\n%s", got, err, out)
+					}
+				}
+				for path, target := range map[string]string{m.prefix + "/share": share, m.prefix + "/bin": bin} {
+					if got, err := os.Readlink(path); err != nil || got != target {
+						t.Errorf("%s no longer leads to %s: %q %v", path, target, got, err)
+					}
+				}
+				if exists(m.launcher()) || exists(m.icon()) {
+					t.Errorf("the launcher of the window is left")
+				}
+			})
+		}
+	}
+}
+
+// moveFolder keeps the folder at path in target, and leaves a link to it, as a dotfiles folder does.
+func moveFolder(t *testing.T, path, target string) {
+	t.Helper()
+	must(t, os.MkdirAll(path, 0o755))
+	moveAndLink(t, path, target)
+}
+
+// A launcher reached through a link of its own is left, and named.
+func TestOldInstallNoguiKeepsALauncherBehindALink(t *testing.T) {
+	t.Parallel()
+	m := newOldMachine(t)
+	m.installOld("v0.11.2", smallRelease...)
+	moveAndLink(t, filepath.Dir(m.launcher()), m.disk("menu"))
+	out, err := m.upgradeNogui(newVersion)
+	if err != nil {
+		t.Fatalf("install: %v\n%s", err, out)
+	}
+	if !exists(m.disk("menu/" + appID + ".desktop")) {
+		t.Errorf("the launcher behind the link is gone\n%s", out)
+	}
+	m.assertNamed(m.launcher(), out)
+	m.assertNoguiWorks(out)
+}
+
+// The program folder itself, and what is in it, must be what it looks like.
+func TestOldInstallNoguiStopsForALinkAtTheProgramFolder(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(*oldMachine) string{
+		"the program folder": func(m *oldMachine) string {
+			moveAndLink(m.t, m.program(""), m.disk("clone/rolecall"))
+			return m.program("")
+		},
+		"a leftover folder": func(m *oldMachine) string {
+			must(m.t, os.MkdirAll(m.disk("clone/empty"), 0o755))
+			link(m.t, m.disk("clone/empty"), m.program("")+".previous")
+			return m.program("") + ".previous"
+		},
+		"a file in it": func(m *oldMachine) string {
+			moveAndLink(m.t, m.program("LICENSE"), m.disk("clone/LICENSE"))
+			return m.program("LICENSE")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newOldMachine(t)
+			m.installOld("v0.11.2", smallRelease...)
+			at := change(m)
+			before := m.snapshot()
+			out, err := m.upgradeNogui(newVersion)
+			if err == nil {
+				t.Errorf("want the update to stop\n%s", out)
+			}
+			m.assertSame(before, out)
+			m.assertNamed(at, out)
+		})
+	}
+}
+
+// A folder whose real name the script cannot hold is not guessed at.
+func TestOldInstallNoguiRefusesAFolderItCannotName(t *testing.T) {
+	t.Parallel()
+	m := newOldMachine(t)
+	must(t, os.MkdirAll(m.disk("odd"), 0o755))
+	must(t, os.MkdirAll(m.prefix+"/bin", 0o755))
+	moveFolder(t, m.prefix+"/share", m.disk("odd\n"))
+	before := m.snapshot()
+	out, err := m.upgradeNogui(newVersion)
+	if err == nil {
+		t.Errorf("want the install to stop\n%s", out)
+	}
+	m.assertSame(before, out)
 }
 
 func TestOldInstallNoguiNeedsTheListOfAV1Release(t *testing.T) {
@@ -220,15 +378,32 @@ func TestOldInstallStaysWhenSomethingIsMountedThere(t *testing.T) {
 	})
 }
 
-// An update without a window as root cannot delete the old program, so it changes nothing.
-func TestOldInstallNoguiNeverDeletesAsRoot(t *testing.T) {
+// Root updates its own install, as on a server, and never somebody else's.
+func TestOldInstallNoguiAsRoot(t *testing.T) {
 	t.Parallel()
+	asRoot := func(m *oldMachine, ownsFiles bool) {
+		write(m.t, filepath.Join(m.steps, "uid"), "0\n", 0o644)
+		if ownsFiles {
+			write(m.t, filepath.Join(m.steps, "owner"), "0\n", 0o644)
+		}
+	}
 	for name, start := range noguiStarts {
-		t.Run(name, func(t *testing.T) {
+		t.Run("its own install "+name, func(t *testing.T) {
+			t.Parallel()
+			m := newOldMachine(t)
+			asRoot(m, true)
+			start(m)
+			out, err := m.upgradeNogui(newVersion)
+			if err != nil {
+				t.Fatalf("install: %v\n%s", err, out)
+			}
+			m.assertInstalledAt(m.prefix+"/share", m.prefix+"/bin", newVersion, out)
+		})
+		t.Run("another user's install "+name, func(t *testing.T) {
 			t.Parallel()
 			m := newOldMachine(t)
 			start(m)
-			write(t, filepath.Join(m.steps, "uid"), "0\n", 0o644)
+			asRoot(m, false)
 			before := m.snapshot()
 			out, err := m.upgradeNogui(newVersion)
 			if err == nil {
@@ -236,11 +411,27 @@ func TestOldInstallNoguiNeverDeletesAsRoot(t *testing.T) {
 			}
 			m.assertSame(before, out)
 		})
+		for _, folder := range []string{"share", "bin"} {
+			t.Run("its files in another user's "+folder+" "+name, func(t *testing.T) {
+				t.Parallel()
+				m := newOldMachine(t)
+				start(m)
+				asRoot(m, true)
+				write(t, filepath.Join(m.steps, "others"), m.prefix+"/"+folder, 0o644)
+				before := m.snapshot()
+				out, err := m.upgradeNogui(newVersion)
+				if err == nil {
+					t.Errorf("want the update to stop\n%s", out)
+				}
+				m.assertSame(before, out)
+				m.assertNamed(m.prefix+"/"+folder, out)
+			})
+		}
 	}
 	t.Run("first install", func(t *testing.T) {
 		t.Parallel()
 		m := newOldMachine(t)
-		write(t, filepath.Join(m.steps, "uid"), "0\n", 0o644)
+		asRoot(m, false)
 		out, err := m.upgradeNogui(newVersion)
 		if err != nil {
 			t.Fatalf("install: %v\n%s", err, out)
@@ -248,6 +439,73 @@ func TestOldInstallNoguiNeverDeletesAsRoot(t *testing.T) {
 		m.assertNoguiWorks(out)
 		if strings.Contains(out, "removed") {
 			t.Errorf("there was nothing to remove\n%s", out)
+		}
+	})
+}
+
+// Python leaves compiled files where a script of the old Plugin ran. The Owner is told that the
+// folder can go.
+func TestOldInstallSaysAPythonCacheCanBeDeleted(t *testing.T) {
+	t.Parallel()
+	const cache = "plugin/scripts/__pycache__"
+	ran := func(m *oldMachine, files ...string) {
+		// A release that shipped Python scripts.
+		m.installOld("v0.7.4")
+		for _, file := range files {
+			write(m.t, m.program(cache+"/"+file), "compiled", 0o644)
+		}
+	}
+	saysSo := func(m *oldMachine, out string) bool {
+		for _, line := range strings.Split(out, "\n") {
+			if strings.Contains(line, "delete") && strings.Contains(line, "Python") {
+				return true
+			}
+		}
+		return false
+	}
+	t.Run("without a window", func(t *testing.T) {
+		t.Parallel()
+		m := newOldMachine(t)
+		ran(m, "meta.cpython-312.pyc", "workspace.cpython-312.pyc")
+		before := m.snapshot()
+		out, err := m.upgradeNogui(newVersion)
+		if err == nil {
+			t.Errorf("want the update to stop\n%s", out)
+		}
+		m.assertSame(before, out)
+		m.assertNamed(m.program(cache), out)
+		if !saysSo(m, out) {
+			t.Errorf("want to be told it can be deleted\n%s", out)
+		}
+		must(t, os.RemoveAll(m.program(cache)))
+		if out, err := m.upgradeNogui(newVersion); err != nil {
+			t.Fatalf("install once deleted: %v\n%s", err, out)
+		}
+	})
+	t.Run("with a file that Python did not make", func(t *testing.T) {
+		t.Parallel()
+		m := newOldMachine(t)
+		ran(m, "meta.cpython-312.pyc", "notes.md")
+		out, err := m.upgradeNogui(newVersion)
+		if err == nil {
+			t.Errorf("want the update to stop\n%s", out)
+		}
+		m.assertNamed(m.program(cache), out)
+		if saysSo(m, out) {
+			t.Errorf("the Owner's file is in it\n%s", out)
+		}
+	})
+	t.Run("beside a system package", func(t *testing.T) {
+		t.Parallel()
+		m := newOldMachine(t)
+		ran(m, "meta.cpython-312.pyc")
+		out, err := m.installV1()
+		if err != nil {
+			t.Fatalf("install: %v\n%s", err, out)
+		}
+		m.assertNamed(m.program(cache), out)
+		if !saysSo(m, out) {
+			t.Errorf("want to be told it can be deleted\n%s", out)
 		}
 	})
 }

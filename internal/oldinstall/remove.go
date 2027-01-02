@@ -285,14 +285,26 @@ func (r *runner) accepts(path string, check func(folder int, name string) bool) 
 	return check(folder, filepath.Base(path))
 }
 
-// scriptLink accepts the link that an install script makes to the program: with the folder as cd
-// and pwd give it or, up to v0.7.4, with the prefix as the Owner wrote it.
-func (r *runner) scriptLink(p places) func(int, string) bool {
-	written := r.env.Getenv("ROLECALL_PREFIX")
-	if written == "" {
-		written = r.env.Getenv("HOME") + "/.local"
+// written is the prefix as the Owner wrote it, and as cd and pwd give it, which a link in it
+// leaves as it is.
+func (r *runner) written() (raw, full string) {
+	raw = r.env.Getenv("ROLECALL_PREFIX")
+	if raw == "" {
+		raw = r.env.Getenv("HOME") + "/.local"
 	}
-	texts := []string{p.old + "/" + program, written + "/share/" + program + "/" + program}
+	full, err := filepath.Abs(raw)
+	if err != nil {
+		return raw, raw
+	}
+	return raw, full
+}
+
+// scriptLink accepts the link that an install script makes to the program: to the real folder,
+// to the folder as cd and pwd give it or, up to v0.7.4, with the prefix as the Owner wrote it.
+func (r *runner) scriptLink(p places) func(int, string) bool {
+	raw, full := r.written()
+	below := "/share/" + program + "/" + program
+	texts := []string{p.old + "/" + program, raw + below, full + below}
 	return func(folder int, name string) bool { return slices.Contains(texts, linkAt(folder, name)) }
 }
 
@@ -304,7 +316,9 @@ func (x *removal) oldLauncher(folder int, name string) bool {
 	}
 	hash, execs := launcherHash(content.String())
 	written := func(value string) bool { return len(execs) == 1 && execs[0] == "Exec="+value }
-	return x.list.has(x.tag, appID+".desktop", hash) && slices.ContainsFunc(execValues(x.command), written)
+	_, full := x.written()
+	commands := append(execValues(x.command), execValues(filepath.Join(full, "bin", program))...)
+	return x.list.has(x.tag, appID+".desktop", hash) && slices.ContainsFunc(commands, written)
 }
 
 // released accepts a plain file that holds what release tag had at path.
@@ -586,7 +600,7 @@ func (x *removal) sayLeft(folder, tag string, pluginKept bool) {
 			case entry.IsDir() && slices.Contains(ours, name) && !empty(full):
 				walk(name)
 			default:
-				x.say("Kept: %s", show(full))
+				x.sayKept(full)
 			}
 		}
 	}

@@ -1,7 +1,8 @@
 //go:build linux
 
 // Package oldinstall_test covers who may remove an old install. A test that is not root cannot
-// make files of another user, or be root, so these give the command the user it runs as.
+// make files of another user, or be root, so these give the command the user it runs as. The
+// folders of an update are covered here too.
 package oldinstall_test
 
 import (
@@ -76,5 +77,31 @@ func TestRootNeverRemoves(t *testing.T) {
 func TestOnlyTheOwnerOfAnInstallRemovesIt(t *testing.T) {
 	if said, kept := remove(t, os.Getuid()+1, t.TempDir()); !kept || !strings.Contains(said, "belongs to another user") {
 		t.Errorf("kept %v:\n%s", kept, said)
+	}
+}
+
+// An update is given the real folders. A link or a short path could mean another folder.
+func TestUpdateTakesRealFoldersOnly(t *testing.T) {
+	dir := t.TempDir()
+	share := filepath.Join(dir, "share")
+	linked := filepath.Join(dir, "linked")
+	if err := os.Mkdir(share, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(share, linked); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	for _, command := range []string{"check", "tidy"} {
+		for _, folders := range [][2]string{{linked, share}, {share, linked}, {"share", share}, {share, share + "/."}} {
+			var out bytes.Buffer
+			status := oldinstall.Command([]string{command, folders[0], folders[1]}, oldinstall.Env{
+				Executable: filepath.Join(share, "rolecall", "rolecall"), Getenv: func(string) string { return dir },
+				UID: os.Getuid(), Out: &out, Err: &out, Root: "/", MountInfo: "/proc/self/mountinfo",
+			})
+			if status != 1 || !strings.Contains(out.String(), "not the full path of a real folder") {
+				t.Errorf("%s %q: status %d:\n%s", command, folders, status, out.String())
+			}
+		}
 	}
 }

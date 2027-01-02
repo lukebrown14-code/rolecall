@@ -453,38 +453,57 @@ remove_old_linux_install() {
   fi
 }
 
-# An update without a window deletes files under $PREFIX, so the script and the removal must mean
-# the same folder by it: a full path, without . or .., with no link below the home folder.
-plain_folder() {
-  case "$1/" in
-    */./* | */../*) return 1 ;;
-    /*) ;;
-    *) return 1 ;;
-  esac
-  top=${HOME:-}
-  while [ "${top%/}" != "$top" ]; do top=${top%/}; done
-  dir=$1
-  while :; do
-    while [ "${dir%/}" != "$dir" ]; do dir=${dir%/}; done
-    [ -n "$dir" ] && [ "$dir" != "$top" ] || return 0
-    [ ! -L "$dir" ] || return 1
-    dir=${dir%/*}
+# ".." after a link can mean the folder the link is in, or the one it leads to, so a path with
+# one is not guessed at.
+clear_path() {
+  walked=.
+  case "$1" in /*) walked= ;; esac
+  passed_link=
+  rest=$1/
+  while [ -n "$rest" ]; do
+    part=${rest%%/*}
+    rest=${rest#*/}
+    case "$part" in
+      "" | .) ;;
+      ..)
+        [ -z "$passed_link" ] || return 1
+        walked=$walked/.. ;;
+      *)
+        walked=$walked/$part
+        [ ! -L "$walked" ] || passed_link=1 ;;
+    esac
   done
+}
+
+# Where the install without a window goes, worked out once. Links on the way, such as ~/.local/bin
+# into a dotfiles folder, are followed here, and the script and the new program then use these real
+# folders, so they cannot mean different ones. $1 is the prefix.
+find_real_folders() {
+  clear_path "$1" || fail "$1 has .. after a link, so it could mean two different folders.
+Nothing was changed. Set ROLECALL_PREFIX to the folder itself, then run this again."
+  mkdir -p "$1/share" "$1/bin"
+  share_dir=$(CDPATH= cd -P -- "$1/share" && pwd -P)
+  link_dir=$(CDPATH= cd -P -- "$1/bin" && pwd -P)
+  # A name that ends in a line break is cut short above.
+  [ "$share_dir" -ef "$1/share" ] && [ "$link_dir" -ef "$1/bin" ] ||
+    fail "it could not be told where $1 leads. Nothing was changed."
+  home_dir="$share_dir/rolecall"
 }
 
 # The build without a window replaces its program folder in the home folder. Before anything there
 # changes, the new program refuses if that would replace something of the Owner's. Only releases
-# that carry the list of released files can do this. $1 is the unpacked release, $2 the prefix.
+# that carry the list of released files can do this. $1 is the unpacked release, $2 the real share
+# folder and $3 the real bin folder.
 check_home_update() {
   # A folder of its own beside the program folder, because /tmp may not run programs.
-  staged=$(mktemp -d "$2/share/rolecall.check.XXXXXX")
+  staged=$(mktemp -d "$2/rolecall.check.XXXXXX")
   cp "$1/rolecall" "$1/old-install-files.txt" "$staged/"
   chmod 755 "$staged/rolecall"
   verify_runs "$staged/rolecall" "rolecall"
-  "$staged/rolecall" old-install check || exit 1
+  "$staged/rolecall" old-install check "$2" "$3" || exit 1
   # An earlier update may have been stopped: put its program back, then clear what it left.
   recover_swap "$home_dir"
-  "$staged/rolecall" old-install tidy || exit 1
+  "$staged/rolecall" old-install tidy "$2" "$3" || exit 1
   for left in "$home_dir.previous" "$home_dir.new"; do
     [ ! -e "$left" ] && [ ! -L "$left" ] || fail "$left is still there. Move it somewhere else, then run this again."
   done
@@ -498,7 +517,7 @@ tidy_previous_install() {
   old_entry="$1/share/applications/${app_id}.desktop"
   had_entry=
   [ ! -f "$old_entry" ] || had_entry=1
-  "$2/rolecall" old-install tidy ||
+  "$2/rolecall" old-install tidy "$share_dir" "$link_dir" ||
     echo "Part of the previous install could not be removed. Run this again."
   if [ -n "$had_entry" ] && [ ! -e "$old_entry" ]; then
     retired_entry=1
@@ -639,6 +658,7 @@ main() {
   prefix="${ROLECALL_PREFIX:-$HOME/.local}"
   home_dir="$prefix/share/rolecall"
   bin_dir="$prefix/bin"
+  link_dir=$bin_dir
 
   echo "Downloading $archive ($version)..."
   download "$base/$archive" "$tmp/$archive" || fail "could not download $base/$archive"
@@ -668,10 +688,7 @@ main() {
   if [ "$os" = linux ]; then
     if [ -f "$tmp/extract/old-install-files.txt" ]; then
       checked=1
-      for dir in "$home_dir" "$bin_dir"; do
-        plain_folder "$dir" || fail "$dir is not a plain folder: it is not a full path, or it has . or .. or a link in it.
-Nothing was changed. Set ROLECALL_PREFIX to a folder without these, then run this again."
-      done
+      find_real_folders "$prefix"
     else
       answer=$version
       # A mirror with no version: ask the program which release it is.
@@ -685,12 +702,12 @@ Nothing was changed. For a 0.x release from a mirror, set ROLECALL_VERSION to it
   fi
 
   # Replace a previous install, but never delete a directory rolecall did not create.
-  mkdir -p "$prefix/share" "$bin_dir"
+  [ -n "$checked" ] || mkdir -p "$prefix/share" "$bin_dir"
   for dir in "$home_dir" "$home_dir.previous" "$home_dir.new"; do
     refuse_user_data "$dir"
   done
   if [ -n "$checked" ]; then
-    check_home_update "$tmp/extract" "$prefix"
+    check_home_update "$tmp/extract" "$share_dir" "$link_dir"
     list_installed_files "$tmp/extract"
   else
     recover_swap "$home_dir"
@@ -708,7 +725,7 @@ Nothing was changed. For a 0.x release from a mirror, set ROLECALL_VERSION to it
   staged=
 
   home_abs=$(CDPATH= cd -- "$home_dir" && pwd)
-  bin_abs=$(CDPATH= cd -- "$bin_dir" && pwd)
+  bin_abs=$(CDPATH= cd -- "$link_dir" && pwd)
   link_atomically "$home_abs/rolecall" "$bin_abs/rolecall"
 
   # Report only what this run did: an entry left by an earlier install does not count.

@@ -35,6 +35,9 @@ type Env struct {
 	Getenv     func(string) string
 	// UID is the effective user ID.
 	UID int
+	// Owner is who the file at path is said to belong to, when uid owns it. Only tests set it,
+	// because they cannot give a file away. Nil means uid.
+	Owner func(path string, uid int) int
 	// Root is where the system is, "/". The package is installed below it.
 	Root string
 	// MountInfo is the file that lists what is mounted, /proc/self/mountinfo.
@@ -45,10 +48,14 @@ type Env struct {
 	Delete func(path string, remove func() error) error
 }
 
-// Command runs `rolecall old-install remove|check|tidy` and returns the exit status.
+const usage = "usage: rolecall old-install remove | check SHARE BIN | tidy SHARE BIN"
+
+// Command runs `rolecall old-install` and returns the exit status. SHARE and BIN are the folders
+// that an update without a window installs into, as full paths with no link in them.
 func Command(args []string, env Env) int {
-	if len(args) != 1 || !slices.Contains([]string{"remove", "check", "tidy"}, args[0]) {
-		_, _ = fmt.Fprintln(env.Err, "usage: rolecall old-install remove|check|tidy")
+	known := len(args) == 1 && args[0] == "remove" || len(args) == 3 && slices.Contains([]string{"check", "tidy"}, args[0])
+	if !known {
+		_, _ = fmt.Fprintln(env.Err, usage)
 		return usageError
 	}
 	run := &runner{env: env, home: env.Getenv("HOME")}
@@ -58,9 +65,9 @@ func Command(args []string, env Env) int {
 	}
 	switch args[0] {
 	case "check":
-		return run.check()
+		return run.check(args[1], args[2])
 	case "tidy":
-		return run.tidy()
+		return run.tidy(args[1], args[2])
 	}
 	run.remove()
 	return 0
@@ -86,9 +93,12 @@ type places struct {
 }
 
 func placesIn(prefix string) places {
-	share := filepath.Join(prefix, "share")
+	return placesAt(filepath.Join(prefix, "share"), filepath.Join(prefix, "bin"))
+}
+
+func placesAt(share, bin string) places {
 	p := places{
-		share: share, bin: filepath.Join(prefix, "bin"),
+		share: share, bin: bin,
 		old:   filepath.Join(share, program),
 		apps:  filepath.Join(share, "applications"),
 		icons: filepath.Join(share, "icons", "hicolor", "scalable", "apps"),

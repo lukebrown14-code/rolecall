@@ -264,6 +264,18 @@ func standIn() int {
 	if content, err := os.ReadFile(filepath.Join(steps, "uid")); err == nil {
 		env.UID, _ = strconv.Atoi(strings.TrimSpace(string(content)))
 	}
+	// Nor can it give a file away: "owner" is who the files of the test are said to belong to,
+	// all but the one path that "others" names.
+	if content, err := os.ReadFile(filepath.Join(steps, "owner")); err == nil {
+		owner, _ := strconv.Atoi(strings.TrimSpace(string(content)))
+		others, _ := os.ReadFile(filepath.Join(steps, "others"))
+		env.Owner = func(path string, uid int) int {
+			if uid != os.Getuid() || path == string(others) {
+				return uid
+			}
+			return owner
+		}
+	}
 	return oldinstall.Command(os.Args[2:], env)
 }
 

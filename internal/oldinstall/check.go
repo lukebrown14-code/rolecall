@@ -17,16 +17,19 @@ import (
 )
 
 // update is an update of the build without a window: where it is, and what the new release lists.
-func (r *runner) update() (places, releases, error) {
-	prefix, err := r.prefix()
-	if err != nil {
-		return places{}, releases{}, err
+// The script worked out share and bin once. A link in either would let them mean another folder
+// here than there.
+func (r *runner) update(share, bin string) (places, releases, error) {
+	for _, folder := range []string{share, bin} {
+		if !filepath.IsAbs(folder) || resolve(folder) != folder {
+			return places{}, releases{}, fmt.Errorf("%s is not the full path of a real folder", show(folder))
+		}
 	}
 	list, err := loadReleases(filepath.Join(filepath.Dir(resolve(r.env.Executable)), listName))
 	if err != nil {
 		return places{}, releases{}, fmt.Errorf("the list of released files in the new release cannot be used: %w", err)
 	}
-	return placesIn(prefix), list, nil
+	return placesAt(share, bin), list, nil
 }
 
 // refuse stops the update before it changes anything.
@@ -36,38 +39,69 @@ func (r *runner) refuse(reason string) int {
 }
 
 // check returns 1, and says why, if the update may not go on. It changes nothing.
-func (r *runner) check() int {
-	p, list, err := r.update()
+func (r *runner) check(share, bin string) int {
+	p, list, err := r.update(share, bin)
 	if err != nil {
 		return r.refuse(err.Error())
-	}
-	if link := r.linked(p); link != "" {
-		return r.refuse(show(link) + " is a link, so it may lead to shared files.")
 	}
 	if len(p.anythingThere()) == 0 {
 		return 0
 	}
-	if reason := r.forbidden(p); reason != "" {
+	if reason := r.forbiddenUpdate(p); reason != "" {
 		return r.refuse(reason)
 	}
-	var mine []string
+	var mine, caches []string
 	for _, folder := range p.folders() {
-		mine = append(mine, r.sortOut(list, folder).others...)
+		for _, path := range r.sortOut(list, folder).others {
+			if pythonCache(path) {
+				caches = append(caches, path)
+			} else {
+				mine = append(mine, path)
+			}
+		}
 	}
 	// The command is replaced, so it may only be the link an install script makes.
 	if exists(p.command) && !r.accepts(p.command, r.scriptLink(p)) {
 		mine = append(mine, p.command)
 	}
-	if len(mine) == 0 {
+	if len(mine)+len(caches) == 0 {
 		return 0
 	}
-	slices.Sort(mine)
-	_, _ = fmt.Fprintln(r.env.Err, "rolecall install: an update would replace these, which Rolecall did not put there or which were changed:")
-	for _, path := range mine {
-		_, _ = fmt.Fprintf(r.env.Err, "  %s\n", show(path))
+	name := func(heading string, paths []string) {
+		if len(paths) == 0 {
+			return
+		}
+		slices.Sort(paths)
+		_, _ = fmt.Fprintln(r.env.Err, heading)
+		for _, path := range paths {
+			_, _ = fmt.Fprintf(r.env.Err, "  %s\n", show(path))
+		}
 	}
-	_, _ = fmt.Fprintln(r.env.Err, "Nothing was changed. Move them somewhere else, then run this again.")
+	name("rolecall install: an update would replace these, which Rolecall did not put there or which were changed:", mine)
+	name("rolecall install: Python made these folders when it ran the old Plugin. You can delete them:", caches)
+	_, _ = fmt.Fprintln(r.env.Err, "Nothing was changed. Move or delete what is listed, then run this again.")
 	return 1
+}
+
+// pythonCache reports whether path is a folder that Python made when it ran a script: a
+// __pycache__ with nothing in it but compiled files.
+func pythonCache(path string) bool {
+	if info, err := os.Lstat(path); err != nil || !info.IsDir() || filepath.Base(path) != "__pycache__" {
+		return false
+	}
+	entries, err := os.ReadDir(path)
+	return err == nil && !slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
+		return !entry.Type().IsRegular() || !strings.HasSuffix(entry.Name(), ".pyc")
+	})
+}
+
+// sayKept names one thing that stays.
+func (r *runner) sayKept(path string) {
+	if pythonCache(path) {
+		r.say("Kept: %s (Python made this folder; you can delete it)", show(path))
+		return
+	}
+	r.say("Kept: %s", show(path))
 }
 
 // sorted is what a program folder holds.
@@ -155,8 +189,8 @@ func (r *runner) note(folder string) map[string]string {
 
 // tidy deletes, file by file, what an update moved aside: the previous program folder and a staged
 // one, and the launcher of a 0.x desktop install. What is not Rolecall's stays and is named.
-func (r *runner) tidy() int {
-	p, list, err := r.update()
+func (r *runner) tidy(share, bin string) int {
+	p, list, err := r.update(share, bin)
 	if err != nil {
 		r.keepAll(err.Error())
 		return 1
@@ -172,7 +206,7 @@ func (r *runner) tidy() int {
 	if !exists(p.previous) && !exists(p.staged) {
 		return 0
 	}
-	if reason := r.forbidden(p); reason != "" {
+	if reason := r.forbiddenUpdate(p); reason != "" {
 		r.keepAll(reason)
 		return 1
 	}
@@ -201,6 +235,10 @@ func (x *removal) takeAssets() {
 		check func(int, string) bool
 	}{{x.entry, x.oldLauncher}, {x.icon, x.released(x.tag, appID+".svg")}} {
 		if !exists(asset.path) {
+			continue
+		}
+		if x.firstLink(filepath.Dir(asset.path)) != "" {
+			x.say("Kept: %s (it is reached through a link)", show(asset.path))
 			continue
 		}
 		switch removed, err := x.removeIf(asset.path, 0, asset.check); {
@@ -254,7 +292,7 @@ func (x *removal) tidyFolder(folder string) bool {
 		return x.removeFolder(folder)
 	}
 	for _, path := range x.sortOut(x.list, folder).others {
-		x.say("Kept: %s", show(path))
+		x.sayKept(path)
 	}
 	return true
 }
