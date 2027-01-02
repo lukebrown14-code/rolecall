@@ -68,8 +68,8 @@ ROLECALL_SOURCE_DIR="$(git rev-parse --show-toplevel)" makepkg -si
 Without `ROLECALL_SOURCE_DIR`, `makepkg` downloads the tag named by `pkgver`. That only works
 after the tag is published.
 
-The Electron executable uses GTK 3 and Electron's Linux libraries. The PKGBUILD still lists
-the previous GTK 4 and WebKitGTK 6.0 requirements until the runtime dependency change is approved.
+Pacman installs Electron's runtime libraries, including GTK 3 and `libcups`.
+Rolecall uses `xdg-utils` to open documents and links. It does not require a print server.
 
 Keep Electron's Chromium sandbox enabled. The package removes the setuid sandbox helper, so
 Chromium uses the Linux user namespace sandbox. On a disposable Arch VM or container, install
@@ -78,8 +78,8 @@ the locked fuse checker from the repository root as a regular user with
 `desktop/tests/installed-arch.sh OLD.pkg.tar.zst NEW.pkg.tar.zst` as root. It checks package
 install, upgrade, removal, Electron fuse settings, and renderer isolation under Xvfb using the
 installed Electron binary. The test uses a copied fictional Workspace and checks that its files,
-backup, settings, and old home-folder install stay unchanged. Its package metadata check will
-pass once the approved runtime list replaces the legacy dependency line.
+backup, settings, and old home-folder install stay unchanged. The test also checks the
+runtime dependencies in each package's metadata.
 
 ## Linux tester packages
 

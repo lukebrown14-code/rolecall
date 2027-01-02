@@ -14,8 +14,15 @@ package_version() { package_info "$1" | sed -n 's/^pkgver = //p'; }
 for package in "$old" "$new"; do
     test "$(package_name "$package")" = rolecall
     test "$(package_info "$package" | sed -n 's/^arch = //p')" = "$(uname -m)"
-    if package_info "$package" | grep -Eiq '^depend = .*(gtk4|webkitgtk)'; then
-        echo "the Arch desktop package must not depend on GTK4 or WebKitGTK" >&2
+    dependencies=$(package_info "$package" | sed -n 's/^depend = //p')
+    for required in alsa-lib libcups gtk3 libxcomposite libxdamage libxrandr mesa nss xdg-utils; do
+        if ! printf '%s\n' "$dependencies" | grep -Fxq "$required"; then
+            echo "Missing Arch runtime dependency: $required" >&2
+            exit 1
+        fi
+    done
+    if printf '%s\n' "$dependencies" | grep -Eiq '^(cups$|gtk4|webkitgtk)'; then
+        echo "the Arch desktop package must not require the CUPS server, GTK4 or WebKitGTK" >&2
         exit 1
     fi
 done

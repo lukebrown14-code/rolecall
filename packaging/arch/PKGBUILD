@@ -8,7 +8,7 @@ url='https://github.com/lukebrown14-code/rolecall'
 license=('MIT')
 # Electron is downloaded from the locked npm package and bundled, as in the Debian package.
 makedepends=('go' 'nodejs' 'npm')
-depends=('gtk4' 'webkitgtk-6.0')
+depends=('alsa-lib' 'libcups' 'gtk3' 'libxcomposite' 'libxdamage' 'libxrandr' 'mesa' 'nss' 'xdg-utils')
 optdepends=(
   'pandoc: build resumes and cover letters to PDF'
   'typst: render PDF templates'
