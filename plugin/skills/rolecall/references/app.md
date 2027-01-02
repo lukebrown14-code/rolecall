@@ -1,6 +1,6 @@
 # How the Rolecall app works
 
-Reference for Rolecall help. For the words and marks the app draws, its **Help**
+Reference for Rolecall help. For the words the app uses, its **Help**
 page is authoritative; for the Owner's own paths, `rolecall doctor` is.
 
 ## Setup
@@ -29,8 +29,8 @@ Both contain private data. Keep them in a private location.
 
 ## Screens
 
-The column down the left has **Add a Lead** and Search all, then Today, Leads, Preparing,
-Waiting to hear, Interviews & offers and All applications, then Stats, Profile, Settings and Help. Undo is at its foot.
+The column down the left has **Add a Lead** and Search, then Today, Leads, Preparing,
+Waiting to hear, Interviews & offers and All applications, then How it’s going, Profile, Settings and Help. Undo is at its foot.
 
 | Screen | Shows and does |
 | --- | --- |
@@ -40,17 +40,18 @@ Waiting to hear, Interviews & offers and All applications, then Stats, Profile, 
 | Waiting to hear | Applied Applications, how long each has been quiet and the follow-ups due |
 | Interviews & offers | Interviewing, Offer and Accepted Applications, with what is booked next |
 | All applications | every Application across Tracks, whatever its Status, with a Closed tab |
-| Search all | every Application, found by company, title or person |
-| Stats | the funnel, Response rate, applied per week, By Track, Closure and Insights |
+| Search | every Application, found by company, title, person, note or ad text |
+| How it’s going | how many sent Applications led to an interview, by Track and by Source, why roles ended, and the gaps that ads keep asking for |
 | Profile | the Contact, reusable form answers, the general CV, private notes and earlier versions, then under What your AI uses each section documents are written from; all of it can be edited there |
 | Settings | Tracks and Reminders; this computer’s Appearance, Folders and editor, Backup and export, and Updates; then under What your AI uses: About your AI, Connect your AI, What it may change, Job search, Job boards, Ads to skip and Document limits |
-| Help | the words and marks the app draws |
+| Help | where things are and what the words mean |
 
 A list fills the window and each Application opens as a page of its own. Filter a list by name,
 person or note, change the Track, choose a column heading to sort, and tick rows to act on several
-at once. Lists show 20 rows a page. **Add** saves a Lead (Title and Company required; Fetch the ad fills in the rest from a
-URL, and it warns before saving a likely duplicate). **Edit** changes the details, a next step
-(a date and what it is) and a Person. **Move** changes the Status; **Dismiss** sets Dismissed;
+at once. Lists show 20 rows a page. **Add a Lead** reads one line such as “Backend Engineer at Curlew Bay, closes next friday” or
+a link to the ad (Company and Title required; Fetch the ad fills in the rest, and it warns before
+saving a likely duplicate). **Edit** changes the details, a next step
+(a date and what it is) and a Person. **Change Status** moves it on; **Dismiss** sets Dismissed;
 **Undo** reverses the last change. Files open in the Owner's Editor and PDFs download. The app has
 no keyboard shortcuts, no command palette and no Build button. It updates when files change;
 Profile has a **Refresh** button and Settings › Folders and editor a **Reload files** button
@@ -65,19 +66,19 @@ submission requires explicit approval and confirmation. Check uncertain results 
 Dismissed keeps the
 Application, restorable, and future Sweeps skip it. A Lead a Search rule removed (too old, over a
 Source's applicant cap, a blocker in the ad) is Dismissed with its reason and listed under
-Leads › **Filtered**; restore it with Move and no rule removes it again. A Lead with a posting
+Leads › **Filtered**; restore it there and no rule removes it again. A Lead with a posting
 date shows its age, and warns as it nears the age limit.
 
 **Closing dates:** Preparing starts with the nearest closing date, and Today shows what closes
 soon. A Lead or Draft shows its pay as an annual AUD estimate (flagged when a figure
 looks mislabelled, such as $900 an hour), its contract term against the visa cap in Settings ›
 Job search, whether it needs sponsorship, and "ad summary only" when `jd.md` is not the full ad. An
-agency ad reads "AGL via Chandler Macleod". **Insights**, at the end of Stats, counts the gaps
+agency ad reads "AGL via Chandler Macleod". **How it’s going** ends with the gaps
 listed across every `fit.md` and how many Applications each would unlock. **Follow-up due** is a
 reminder on an Applied or Interviewing Application that has gone `follow_up_days` (default 14)
 without a Status change and without the Owner recording that they followed up; it is not a
 Status. Rolecall drafts `follow-up.md` and never sends. Once the Owner has
-sent it, **Record Follow-up** stores `followed_up: YYYY-MM-DD` on the Application: the reminder clears
+sent it, **Followed up** stores `followed_up: YYYY-MM-DD` on the Application: the reminder clears
 and comes back `follow_up_days` after that day, and Undo takes it back. A Status change restarts
 the count too.
 
@@ -120,6 +121,7 @@ Machine settings live in `~/.config/rolecall/config.toml`, outside the Workspace
   Rolecall writes `last_opened_version` itself so it can show what changed once after an update. Do not set it by hand.
   It records which update pop-ups it has shown in `update-notices/` beside `config.toml`.
   The last update offer is cached in `update-offer.json` in the same folder.
+- `compact_rows` is from an earlier version and does nothing now;
 - `plugin` names the Plugin folder when the executable is not beside it;
 - `downloads` is the saved destination for Download all in the Desktop app.
 
@@ -128,7 +130,7 @@ needs a wait flag, such as `code --wait`.
 
 ## When something does not show
 
-- **A new Lead is missing.** Check the Track and view filters, then Search all. Then compare the
+- **A new Lead is missing.** Check the Track and view filters, then Search. Then compare the
   Workspace in `rolecall doctor` with where the skill wrote: the tools use the one `rolecall mcp`
   serves (`--dir`, else `config.toml`), so a mismatch can hide the record. A warning about `SHORTLIST.md` means the AI client has old
   instructions.
