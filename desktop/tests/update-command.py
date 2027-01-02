@@ -8,6 +8,9 @@ and install.sh run as they ship: they reach the stand-in for GitHub through the 
 certificate settings, which only this test's own account has. Cosign is a stand-in too, because
 only GitHub can sign a release. The password prompt, apt and pacman are real.
 
+One check does use the internet: install.sh downloads the real Cosign, about 60 MB, and uses it on
+Rolecall v0.12.0.
+
 A container needs the capabilities SYS_ADMIN, to mount a small disk, and SYS_PTRACE, so that root
 sees every account's programs. The test removes only what it made. It does not start if Rolecall
 or its account is already there.
@@ -18,6 +21,7 @@ import hashlib
 import html
 import http.cookiejar
 import http.server
+import io
 import json
 import os
 import pty
@@ -31,6 +35,7 @@ import ssl
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -51,8 +56,23 @@ CTRL_C = b"\x03"
 
 COSIGN = """#!/bin/sh
 # Stands in for a real signature: the bundle names who signed and what.
+[ "$1" != version ] || exit 0
 [ "$1 $3 $5" = "verify-blob --bundle --certificate-identity" ] || exit 2
 [ "$(cat "$4")" = "$6 $(sha256sum < "$2")" ] || { echo "no matching signature" >&2; exit 1; }
+"""
+
+
+# The real functions of install.sh, on a published release. It has no system package, so this checks
+# the archive of that release. The same signature must not pass for another version.
+REAL_CHECK = """
+tmp=$(mktemp -d)
+trap cleanup EXIT
+arch=%s version=v0.12.0
+archive="rolecall_linux_$arch.tar.gz"
+base="https://github.com/$repo/releases/download/$version"
+download "$base/checksums.txt" "$tmp/checksums.txt"
+verify_linux_package
+if (version=v0.11.2; verify_signature "$fetched_cosign"); then exit 1; fi
 """
 
 
@@ -234,6 +254,7 @@ class GitHub:
         # meanwhile is what happens on this machine while the signature downloads.
         # cut is a file that arrives without its last bytes: as many as missing, or else half of it.
         self.online, self.files, self.cut, self.missing, self.meanwhile = True, {}, None, 0, None
+        self.script = (SOURCE / "scripts/install.sh").read_bytes()
         key, self.certificate = scratch / "key.pem", scratch / "certificate.pem"
         hosts = ("api.github.com", "github.com", "raw.githubusercontent.com")
         run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=Rolecall test",
@@ -283,6 +304,24 @@ class GitHub:
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
+    def offer_cosign(self, machine):
+        """Serve the stand-in as the Cosign that install.sh downloads. Return a copy of install.sh
+        that expects it, as the real one must refuse it."""
+        program, file = COSIGN.encode(), io.BytesIO()
+        with tarfile.open(fileobj=file, mode="w:gz") as archive:
+            # A real one is large, so make this one too big for a very small disk.
+            for name, content in ((f"usr/bin/cosign-linux-{machine}", program), ("padding", os.urandom(1 << 20))):
+                entry = tarfile.TarInfo(name)
+                entry.size, entry.mode = len(content), 0o755
+                archive.addfile(entry, io.BytesIO(content))
+        script = self.script.decode()
+        version = re.search(r"(?m)^  cosign_version=(\S+)$", script)[1]
+        built_for = {"amd64": "x86_64", "arm64": "aarch64"}[machine]
+        self.files[f"https://github.com/sigstore/cosign/releases/download/v{version}/cosign_{version}_{built_for}.apk"] = file.getvalue()
+        script, sums = re.subn(r"(?m)^(      cosign_sum=)[0-9a-f]{64}$", r"\g<1>" + hashlib.sha256(file.getvalue()).hexdigest(), script)
+        assert sums == 2, "install.sh must hold one checksum of Cosign for each processor"
+        return script.encode()
+
     def release(self, tag, name, package, signed_as=None):
         """Publish package under tag, as scripts and release.yml would."""
         base = f"https://github.com/{REPO}/releases/download/{tag}/"
@@ -291,7 +330,7 @@ class GitHub:
         self.files |= {
             f"https://api.github.com/repos/{REPO}/releases?per_page=100": json.dumps(
                 [{"tag_name": tag, "body": f"Fictional notes for {tag}"}]).encode(),
-            f"https://raw.githubusercontent.com/{REPO}/{tag}/scripts/install.sh": SOURCE / "scripts/install.sh",
+            f"https://raw.githubusercontent.com/{REPO}/{tag}/scripts/install.sh": self.script,
             base + name: package,
             base + "checksums.txt": sums,
             base + "checksums.txt.sigstore.json": f"{signer} {hashlib.sha256(sums).hexdigest()}  -\n".encode(),
@@ -324,14 +363,15 @@ class Owner:
         self.home = Path(self.account.pw_dir)
         self.workspace = add_workspace(self.home, OWNER)
 
-        stand_ins, no_curl = scratch / "bin", scratch / "no-curl"
+        stand_ins, no_curl, no_cosign = scratch / "bin", scratch / "no-curl", scratch / "no-cosign"
         stand_ins.mkdir()
         (stand_ins / "cosign").write_text(COSIGN)
         (stand_ins / "cosign").chmod(0o755)
-        no_curl.mkdir()
-        for program in Path("/usr/bin").iterdir():
-            if program.name != "curl":
-                (no_curl / program.name).symlink_to(program)
+        for folder, left_out in (no_curl, "curl"), (no_cosign, "cosign"):
+            folder.mkdir()
+            for program in Path("/usr/bin").iterdir():
+                if program.name != left_out:
+                    (folder / program.name).symlink_to(program)
         proxy = f"http://127.0.0.1:{github.server.server_port}"
         self.env = {
             "HOME": str(self.home), "USER": OWNER, "LOGNAME": OWNER, "LANG": "C.UTF-8", "TERM": "dumb",
@@ -342,6 +382,7 @@ class Owner:
         }
         (scratch / "wgetrc").write_text(f"ca_certificate = {github.certificate}\n")
         self.without_curl = {"PATH": f"{stand_ins}:{no_curl}"}
+        self.without_cosign = {"PATH": str(no_cosign)}
 
     def become(self):
         os.initgroups(OWNER, self.account.pw_gid)
@@ -490,6 +531,42 @@ def ai_client(account, *command, **options):
 
 
 @contextlib.contextmanager
+def temporary_folder(scratch, *options):
+    """A disk of its own for the Owner's temporary files, which must be empty again afterwards."""
+    folder = scratch / "temporary"
+    folder.mkdir()
+    run("mount", "-t", "tmpfs", "-o", ",".join(["mode=1777", *options]), "tmpfs", folder)
+    try:
+        yield {"TMPDIR": str(folder)}
+        assert not list(folder.iterdir()), f"left behind: {list(folder.iterdir())}"
+    finally:
+        run("umount", "--lazy", folder)
+        folder.rmdir()
+
+
+def check_real_cosign(owner, machine, scratch):
+    script = (SOURCE / "scripts/install.sh").read_text()
+    assert script.endswith('\n{ main "$@"; }')
+    accepted = "Verified the release signature"
+    refused = "no matching CertificateIdentity found"
+    # GitHub or Sigstore can be down for a moment. Anything but the two right answers fails in the end.
+    for last in (False, False, True):
+        with temporary_folder(scratch) as temporary:
+            # The real internet, without the stand-in for GitHub.
+            env = {"HOME": str(owner.home), "LANG": "C.UTF-8"} | owner.without_cosign | temporary
+            real = subprocess.run(["timeout", "180", "sh", "-c", script.removesuffix('{ main "$@"; }') + REAL_CHECK % machine],
+                                  env=env, preexec_fn=owner.become, text=True, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if real.returncode == 0 and real.stdout.count(accepted) == 1 and refused in real.stdout:
+            break
+        assert not last, f"the real Cosign check failed three times, so GitHub or Sigstore may be down:\n{real.stdout}"
+        print(f"{real.stdout}the real Cosign check failed, trying again", flush=True)
+        time.sleep(20)
+    assert "downloads Cosign v" in real.stdout, real.stdout
+    print(real.stdout + "ok: the real Cosign accepts v0.12.0, and refuses it as another version", flush=True)
+
+
+@contextlib.contextmanager
 def nearly_full_disk(folder):
     """Put folder on a small disk, and yield what makes room on it."""
     def mount(size, *options):
@@ -522,6 +599,7 @@ def check(system, old, new, scratch, cleanup):
     github = GitHub(scratch)
     owner = Owner(scratch, github, cleanup)
     machine = {"x86_64": "amd64", "aarch64": "arm64"}[os.uname().machine]
+    check_real_cosign(owner, machine, scratch)
     file = f"rolecall_linux_{machine}.{system.file}"
     old_version, new_version = system.version(old), system.version(new)
     tag = f"v{new_version}"
@@ -563,8 +641,8 @@ def check(system, old, new, scratch, cleanup):
         if shutil.which("faillock"):  # Arch stops an account after three wrong passwords
             run("faillock", "--user", OWNER, "--reset")
 
-    def updated(name, *wants, answers):
-        status, output = owner.paste(command, answers)
+    def updated(name, *wants, answers, env=()):
+        status, output = owner.paste(command, answers, env)
         assert status == 0 and f"Updated Rolecall to {new_version}" in output, output
         for want in wants:
             assert want in output, f"missing {want!r}:\n{output}"
@@ -600,6 +678,18 @@ def check(system, old, new, scratch, cleanup):
     refused("cancelled at the password", answers=[(PROMPT, CTRL_C)])
     if system.name == "arch":
         refused("cancelled at pacman's question", stays, f"Now: {now}", answers=[right, (PROCEED, b"n\n")])
+    for name, want, trusted, cut, disk in (
+        ("another file in place of Cosign", "not the file this script expects", False, None, []),
+        ("Cosign stops downloading partway", "could not download Cosign", True, ".apk", []),
+        ("no space for Cosign", "could not download Cosign", True, None, ["size=512k"]),
+        ("a temporary folder that runs no programs", "may not allow programs", True, None, ["noexec"]),
+    ):
+        expects_stand_in = github.offer_cosign(machine)
+        if trusted:
+            github.files[f"https://raw.githubusercontent.com/{REPO}/{tag}/scripts/install.sh"] = expects_stand_in
+        github.cut = cut
+        with temporary_folder(scratch, *disk) as temporary:
+            refused(name, "downloads Cosign v", want, still, env=owner.without_cosign | temporary)
     with system.locked():
         refused("another program is installing software", "wait for\nit to finish", f"Now: {now}", answers=[right])
     for name, package, more in system.variants(new, scratch):
@@ -642,6 +732,13 @@ def check(system, old, new, scratch, cleanup):
             refused("the disk fills up", stays, f"Now: {now}", answers=install)
         make_room()
         updated("the same command works after making room", answers=install)
+    put_old_back()
+
+    github.files[f"https://raw.githubusercontent.com/{REPO}/{tag}/scripts/install.sh"] = github.offer_cosign(machine)
+    with temporary_folder(scratch) as temporary:
+        updated("updated without Cosign on the computer", "downloads Cosign v", "Verified the release signature",
+                answers=install, env=owner.without_cosign | temporary)
+    github.release(tag, file, new)
     put_old_back()
 
     updated(f"updated {old_version} to {new_version}", answers=install)

@@ -145,12 +145,18 @@ pastes the command into a terminal as a new account, whose sudo asks for a passw
 same machine answers for GitHub, so nothing is published. apt, pacman, sudo, curl and
 `install.sh` are the real ones. Cosign is a stand-in, because only the release workflow can sign.
 
+First, one check uses the real internet: the functions of `install.sh` download the real Cosign and check
+Rolecall v0.12.0 with it. The same signature must not pass for another version. This needs GitHub and
+Sigstore to be up.
+
 Each failure must show an error, and leave the package, the program's files and the whole home folder
 as they were:
 
 - no internet, or the package or the script cut off partway, even by one byte
 - a wrong checksum, another release's signature, or an older package under the new version
 - a wrong password, or a cancelled install
+- without Cosign on the computer: another file in its place, a download cut off partway, no space for it,
+  or a temporary folder that runs no programs
 - apt or pacman in use, a missing dependency, or a package that fails while installing
 - an AI client still open, for this account or another one
 - another program changing the download, or installing Rolecall, after the command's first check
@@ -166,5 +172,5 @@ in the [upgrade guide](../handbook/operations/upgrade-and-rollback.md#repair-an-
 must clear it away. Last, a first install must work. It must refuse another version than the release's, and must not claim
 success when nothing was installed.
 
-The update must then work, keep every file, and let the new version read every record. Running the
+The update must then work, with and without Cosign on the computer, keep every file, and let the new version read every record. Running the
 command again, or for an older version, must change nothing.
