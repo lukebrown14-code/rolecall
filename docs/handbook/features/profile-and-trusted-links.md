@@ -11,7 +11,7 @@ Edit your Profile on the **Profile** screen (or via approved MCP Profile tools).
 
 ## Structured career entries and facts
 
-Under **Experience**, **Projects**, and **Education**, the **Profile** screen displays each job, project, or course in its own editable box with separate menus for dates/details, canonical and approved variant titles, and bullet points. Each save records a version in `rolecall.sqlite` with **Undo** beside the box, and refuses concurrent external edits rather than overwriting them.
+Under **Experience**, **Projects**, and **Education**, the **Profile** screen lists each job, project, or course with what you did, and a field that adds another point. **Edit job** opens its dates and details, canonical and approved variant titles, and bullet points. Each save records a version in `rolecall.sqlite` with **Undo** beside it, and refuses concurrent external edits rather than overwriting them.
 
 Your AI client can also record verified facts from conversation (`capture_evidence`) and check unsent Leads and Drafts against your current Profile with `profile_drift`. Removing a claim from a Markdown section leaves any matching professional fact active until you remove it in Desktop or ask your client to call `retire_evidence`.
 
@@ -20,7 +20,7 @@ Your AI client can also record verified facts from conversation (`capture_eviden
 `build_documents` checks `http://` and `https://` links in your Resume and Cover letter for dead pages (`404` or `410`), but **fetches only links you trust** so a prompt-injected AI client cannot exfiltrate private data inside a URL ([ADR-0022](../../adr/0022-mcp-clients-may-edit-what-the-owner-can.md)).
 
 - Links present in your Profile before any AI client first edited a Profile file are trusted automatically.
-- Links added later by an AI client are skipped (`not checked: the Owner has not trusted it`) until you open **Profile › Links to check** in the Desktop app and click **Trust this link**.
+- Links added later by an AI client are skipped (`not checked: the Owner has not trusted it`) until you follow the notice on the **Profile** screen to **Links to check** and click **Trust this link**.
 
 ## Reusable form answers (`form-answers.yml`)
 
@@ -28,5 +28,6 @@ Store recurring application-form answers—legal name, address, phone formats, w
 
 - Skills read validated answers through `rolecall://profile/form-answers` and ask you whenever a key is blank or absent (`unknown_policy: ask`).
 - For common questions (visa expiry, criminal convictions, travel plans, current pay, privacy policy), your AI client offers one short interview you can stop at any point. For each you save an answer, choose to be asked every time, or skip. Travel plans and current pay are asked again after 30 days. Relatives at the company and declarations that your answers are true are always asked on the form.
+- Change them yourself under **Profile › Reusable answers**. Each answer saves with **Undo**, and earlier sets can be restored there.
 - `form-answers.yml` never enters a Resume, Cover letter, or CV.
 - Updating `consents`, `declarations`, `diversity` or a common question over MCP (`set_form_answer`) requires your explicit instruction for that exact value (`confirmed: true`) and respects the **Form answers** AI guardrail.

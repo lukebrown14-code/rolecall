@@ -168,24 +168,6 @@
   height: .75rem;
 }
 
-.notice {
-  display: flex;
-  align-items: start;
-  gap: var(--s-2);
-  max-width: 46rem;
-  margin-top: var(--s-3);
-  padding: var(--s-2) var(--s-3);
-  border-radius: var(--r);
-  background: var(--sunk);
-}
-
-.notice svg {
-  flex: none;
-  width: 1.125rem;
-  height: 1.125rem;
-  margin-top: .125rem;
-}
-
 .facts {
   display: flex;
   flex-wrap: wrap;

@@ -48,7 +48,7 @@
 {{- /* choice-control (choiceControl): a short set of buttons that save at once. Settings
    uses it. */}}
 {{- define "choice-control"}}
-<form id="f-{{.ID}}" class="choices" role="group" aria-label="{{.Label}}" hx-post="{{.Action}}" hx-swap="none">
+<form id="f-{{.ID}}" class="choices{{if not .Several}} joined{{end}}" role="group" aria-label="{{.Label}}" hx-post="{{.Action}}" hx-swap="none">
 {{- template "post-hidden" .}}
 {{- range .Options}}<button type="submit" class="choice" id="{{.ID}}" name="{{.Name}}" value="{{.Value}}" aria-pressed="{{.On}}">{{.Label}}</button>{{end -}}
 </form>

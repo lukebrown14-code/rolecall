@@ -603,6 +603,7 @@ const (
 	toneOffer     = "offer"
 
 	wordLinkedIn   = "LinkedIn"
+	wordGitHub     = "GitHub"
 	sourceLinkedIn = "linkedin"
 )
 

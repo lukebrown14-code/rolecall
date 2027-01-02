@@ -53,7 +53,7 @@ func checkSearchPreferences(t *testing.T, root string, upgrade bool) {
 	says(t, savePreference("", "avoid", "Java-heavy roles. Occasional Java is fine."), "Saved · Avoid")
 	inherited := call("get_search_preferences", map[string]any{"track": "Software"})
 	says(t, inherited, "Java-heavy roles. Occasional Java is fine.", "Melbourne", "Local board", "inherited")
-	says(t, desktop.get("/settings"), "Occasional Java is fine.")
+	says(t, desktop.get("/settings?page=job-search"), "Occasional Java is fine.")
 	if got := chosen("Software", "What to look for"); got != "Same as Job search" {
 		t.Fatalf("Software shows %q before it has its own", got)
 	}

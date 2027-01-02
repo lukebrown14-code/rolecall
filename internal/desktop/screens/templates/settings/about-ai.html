@@ -1,0 +1,12 @@
+{{- /* settings-about-ai (*settingsPage): everything an AI client can read, and where to change it. */}}
+{{define "settings-about-ai"}}
+<p class="sheet-note">Not using AI? <strong>Skip this part</strong>, here and in Profile. {{if not .Connected}}Nothing is connected, so nothing reads these pages. {{end}}You can still save ads, track applications and attach your own files.</p>
+{{- range .AboutAI}}
+<h3 class="settings-group">{{.Why}}</h3>
+<dl class="reads">
+{{- range .Items}}
+<div><dt>{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</dt><dd>{{.What}}</dd></div>
+{{- end}}
+</dl>
+{{- end}}
+{{end}}

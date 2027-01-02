@@ -37,7 +37,6 @@ downloads = "~/Downloads" # target folder for downloaded PDFs
 plugin = ""               # falls back to $ROLECALL_PLUGIN, then bundled plugin/
 theme = "system"          # system, light, or dark
 text_size = 100           # 100 or 120 (percent)
-compact_rows = false      # true = single-line list rows on wide windows
 follow_up_days = 14       # 1 to 90 days before a sent role needs a follow-up
 deadline_alert = "off"    # off, 0, 15, 60, or 1440 (minutes before)
 follow_up_alert = "off"

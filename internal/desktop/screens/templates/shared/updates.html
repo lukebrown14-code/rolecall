@@ -20,19 +20,29 @@
 {{end}}
 
 {{define "update-panel"}}
-<section id="update-panel" class="setting"{{if .OOB}} hx-swap-oob="true"{{end}}>
-<div class="cluster cluster-wrap">
+<section id="update-panel"{{if .OOB}} hx-swap-oob="true"{{end}}>
+<div class="setting">
+<div class="setting-words"><h3 class="setting-label">This version</h3></div>
+<div class="setting-body">
+<div class="setting-controls">
 <span>Rolecall {{.DisplayVersion}}</span>
 <form hx-post="{{path "/settings/updates/check"}}" hx-swap="none" hx-disabled-elt="find button">
 <button class="button-outline">Check for updates</button>
 </form>
 </div>
+{{with .Result}}<p class="setting-saved" role="status">{{.}}</p>{{end}}
+</div>
+</div>
+<div class="setting">
+<div class="setting-words"><h3 class="setting-label">Look for updates by itself</h3>{{if .CanSave}}<p class="setting-why">{{template "update-privacy"}}</p>{{end}}</div>
+<div class="setting-body">
 <p>{{if .Automatic}}Automatic checks are on.{{else}}Automatic checks are off.{{end}}</p>
-{{if .CanSave}}<p class="muted">{{template "update-privacy"}}</p><form class="cluster cluster-wrap" hx-post="{{path "/settings/updates/choice"}}" hx-swap="none">
+{{if .CanSave}}<form class="setting-controls" hx-post="{{path "/settings/updates/choice"}}" hx-swap="none">
 <input type="hidden" name="from" value="settings">
 {{template "update-choice" .}}
 </form>{{end}}
-{{with .Result}}<p role="status">{{.}}</p>{{end}}
+</div>
+</div>
 </section>
 {{end}}
 

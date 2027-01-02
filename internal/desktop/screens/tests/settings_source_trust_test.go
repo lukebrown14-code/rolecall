@@ -18,12 +18,17 @@ import (
 // boardRow is what Settings → Job boards shows for one board.
 func (s *settings) boardRow(name string) string {
 	s.t.Helper()
-	_, after, ok := strings.Cut(s.get("/settings?page=job-boards"), `<div class="setting-label">`+name+`</div>`)
-	if !ok {
+	return html.UnescapeString(boardIn(s.get("/settings?page=job-boards"), name))
+}
+
+// boardIn is one board's row of a page, from its name to the next setting, or "".
+func boardIn(page, name string) string {
+	at := regexp.MustCompile(`(?i)<h4 class="setting-label">` + regexp.QuoteMeta(name) + `</h4>`).FindStringIndex(page)
+	if at == nil {
 		return ""
 	}
-	row, _, _ := strings.Cut(after, `data-setting="`)
-	return html.UnescapeString(row)
+	row, _, _ := strings.Cut(page[at[1]:], `data-setting="`)
+	return row
 }
 
 func (s *settings) record(r sweep.ManualResult, at time.Time) {

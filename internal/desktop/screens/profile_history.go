@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/documents"
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -20,24 +21,35 @@ func (a *app) loadProfileView(page *profilePage) error {
 		page.Onboarding, err = a.workspace.Onboarding()
 		return err
 	case profileLinksView:
-		var err error
-		page.Links, err = documents.UntrustedProfileLinks(a.workspace)
-		return err
+		return nil // every page reads them
 	}
-	versions, err := a.workspace.ProfileHistory(view)
-	if err != nil {
-		return err
-	}
-	for _, version := range versions {
-		entry := profileVersion{ProfileVersion: version, Markdown: view == profileDocumentView}
-		n := len(page.Records)
-		if n == 0 || page.Records[n-1].Current.Record != version.Record {
-			page.Records = append(page.Records, profileRecord{Current: entry})
-		} else {
-			page.Records[n-1].Prior = append(page.Records[n-1].Prior, entry)
+	if view == answersView {
+		if err := a.loadAnswers(page); err != nil {
+			return err
 		}
 	}
-	return nil
+	var err error
+	page.Records, err = a.profileRecords(view)
+	return err
+}
+
+// profileRecords are a view's records, each with its earlier versions.
+func (a *app) profileRecords(view string) ([]profileRecord, error) {
+	versions, err := a.workspace.ProfileHistory(view)
+	if err != nil {
+		return nil, err
+	}
+	var records []profileRecord
+	for _, version := range versions {
+		entry := profileVersion{ProfileVersion: version, Markdown: view == profileDocumentView}
+		n := len(records)
+		if n == 0 || records[n-1].Current.Record != version.Record {
+			records = append(records, profileRecord{Current: entry})
+		} else {
+			records[n-1].Prior = append(records[n-1].Prior, entry)
+		}
+	}
+	return records, nil
 }
 
 type profileRecord struct {
@@ -48,6 +60,15 @@ type profileRecord struct {
 type profileVersion struct {
 	store.ProfileVersion
 	Markdown bool
+}
+
+// When is the time the version was saved, as the Owner reads it on this computer.
+func (v profileVersion) When() string {
+	at, err := time.Parse(time.RFC3339Nano, v.Created)
+	if err != nil {
+		return v.Created
+	}
+	return at.Local().Format(fullDate + ", 15:04")
 }
 
 type profilePreview struct {

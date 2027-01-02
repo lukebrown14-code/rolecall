@@ -1,7 +1,11 @@
 {{define "settings-export"}}
 <section class="setting">
+<div class="setting-words">
 <h3 class="setting-label">Export to read or share</h3>
 <p class="setting-why">A ZIP of your Application data as JSON and CSV, your Profile and evidence as Markdown, and copies of your Documents. It holds contact details, notes, reusable answers and sent Documents. You can’t restore from it: use a backup for that.</p>
+</div>
+<div class="setting-body">
 <div class="setting-controls">{{if hasHost}}<button type="button" class="button-outline" hx-post="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">Download ZIP</button>{{else}}<a class="button button-outline" href="{{.}}" download>Download ZIP</a>{{end}}</div>
+</div>
 </section>
 {{end}}

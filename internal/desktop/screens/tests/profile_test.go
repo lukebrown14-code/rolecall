@@ -91,8 +91,8 @@ func TestProfileDirectoryGroupsEveryPart(t *testing.T) {
 	page := s.get("/profile", "")
 	dir := between(t, page, `<nav class="directory desk-nav"`, `</nav>`)
 	last := -1
-	for _, group := range []string{"About you", "History", "Skills", "Writing rules", "Other sections", "CV"} {
-		at := strings.Index(dir, ">"+group+"</p>")
+	for _, group := range []string{"<p class=\"directory-label\">You</p>", "<strong>What your AI uses</strong>"} {
+		at := strings.Index(dir, group)
 		if at <= last {
 			t.Errorf("%s is missing or out of place", group)
 		}
@@ -100,8 +100,8 @@ func TestProfileDirectoryGroupsEveryPart(t *testing.T) {
 	}
 	nav := profileNav(t, page)
 	for name, want := range map[string]string{
-		"Contact": "", "Experience": "", "Key Skills": "", "Never claim": "", "Project notes": "", "Publications": "",
-		"Summary": "Not written yet", "Education": "Not written yet", "Phrasing bank": "Not written yet",
+		"Contact": "", "General CV": "", "Import": "", "History": "", "Experience": "", "Skills": "", "Writing rules": "", "Projects": "", "Publications": "",
+		"Private notes": "Empty", "Headlines and summary": "Empty", "Education": "Empty", "Evidence": "Empty",
 	} {
 		if got, ok := nav[name]; !ok || got != want {
 			t.Errorf("%s says %q (listed: %v), want %q", name, got, ok, want)
@@ -119,18 +119,18 @@ func TestProfileDirectoryMarksTheDisplayedDestination(t *testing.T) {
 	s := signed{r, r.signIn()}
 	current := regexp.MustCompile(`<a[^>]*href="([^"]*)"[^>]*aria-current="page"[^>]*>`)
 	for _, tc := range []struct{ query, current, heading, name string }{
-		{"?view=onboarding", "?view=onboarding", "Build your Profile", "Start or resume Profile"},
-		{"?view=evidence", "?view=evidence", "Professional evidence", "Professional evidence"},
+		{"?view=onboarding", "?view=onboarding", "Import", "Import"},
+		{"?view=evidence", "?view=evidence", "Evidence", "Evidence"},
 		{"?view=answers", "?view=answers", "Reusable answers", "Reusable answers"},
-		{"?view=private&section=Experience", "?view=private", "Private context", "Private context"},
-		{"?view=document", "?view=document", "Profile history", "Profile history"},
-		{"?view=links", "?view=links", "Links to check", "Links to check"},
+		{"?view=private&section=Experience", "?view=private", "Private notes", "Private notes"},
+		{"?view=document", "?view=document", "History", "History"},
+		{"?view=links", "none", "Links to check", "Links to check"},
 		{"", "", "Contact", "Contact"},
 		{"?section=Contact", "", "Contact", "Contact"},
 		{"?section=Experience", "?section=Experience", "Experience", "Experience"},
-		{"?section=Key+Skills+keyword+pool", "?section=Key+Skills+keyword+pool", "Key Skills", "Key Skills"},
-		{"?file=projects.md", "?file=projects.md", "Project notes", "Project notes"},
-		{"?file=phrasing-bank.md", "?file=phrasing-bank.md", "Phrasing bank", "Phrasing bank"},
+		{"?section=Key+Skills+keyword+pool", "?section=Key+Skills+keyword+pool", "Skills", "Skills"},
+		{"?file=projects.md", "?section=Projects", "Projects", "Projects"},
+		{"?file=phrasing-bank.md", "?section=Facts+that+are+NOT+available", "Writing rules", "Writing rules"},
 		{"?cv=general", "?cv=general", "General CV", "General CV"},
 		{"?section=Nope", "", "Contact", "Contact"},
 		{"?cv=nope", "", "Contact", "Contact"},
@@ -141,6 +141,9 @@ func TestProfileDirectoryMarksTheDisplayedDestination(t *testing.T) {
 			_, wide, _ = strings.Cut(wide, `<nav class="directory desk-nav"`)
 			for _, nav := range []string{wide, narrow} {
 				matches := current.FindAllStringSubmatch(nav, -1)
+				if tc.current == "none" && len(matches) == 0 {
+					continue
+				}
 				if len(matches) != 1 || html.UnescapeString(matches[0][1]) != s.base+"/profile"+tc.current {
 					t.Errorf("current links = %q", matches)
 				}
@@ -160,11 +163,11 @@ func TestProfileContactSaysWhatIsMissing(t *testing.T) {
 	says(t, page, "Contact is missing Name.")
 }
 
-func TestProfileMissingShowsTheEmptyState(t *testing.T) {
+func TestProfileMissingStartsWithTheContact(t *testing.T) {
 	t.Parallel()
 	s := startLists(t, workspaceWith(t))
 	page := s.get("/profile", "")
-	for _, want := range []string{"No Profile yet", "Add your name and email", "Add contact details"} {
+	for _, want := range []string{"Your name and email are all you need to start.", "Save contact"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the missing Profile does not say %q", want)
 		}
@@ -201,9 +204,6 @@ func TestProfileContactEditKeepsEveryOtherByte(t *testing.T) {
 	root := profileWorkspace(t, master, nil)
 	s := startLists(t, root)
 	form := s.get("/profile?edit=1", "")
-	if !regexp.MustCompile(`<input id="profile-name"[^>]* autofocus>`).MatchString(form) {
-		t.Error("the Contact form does not focus Name on opening")
-	}
 	action := address(t, form, "hx-post", "/profile/contact")
 	done := s.form(action, url.Values{
 		"name": {"New"}, "email": {"sam@example.test"}, "phone": {""}, "location": {""},
@@ -413,11 +413,11 @@ func TestProfileFileHasNoSectionEditorAndCVIsReadOnly(t *testing.T) {
 	})
 	s := startLists(t, root)
 	file := s.get("/profile?file=projects.md", "")
-	if !strings.Contains(file, "profile/projects.md") || strings.Contains(file, "/profile/section") {
+	if !strings.Contains(file, ">Project notes</h3>") || strings.Contains(file, "/profile/section") {
 		t.Errorf("an other Profile file offers the section editor: %s", file)
 	}
 	cv := s.get("/profile?cv=general", "")
-	if !strings.Contains(cv, "cv/general.md") || strings.Contains(cv, "edit=1") {
+	if !strings.Contains(cv, "<h1>Sam</h1>") && !strings.Contains(cv, "Working copy") || strings.Contains(cv, "edit=1") {
 		t.Errorf("a CV is not read-only: %s", cv)
 	}
 	// A name that names nothing falls back to Contact.
@@ -471,7 +471,7 @@ func TestProfileEmptySectionsAndContactSayWhatToDo(t *testing.T) {
 	t.Parallel()
 	s := startLists(t, profileWorkspace(t, starterMaster, nil))
 	contact := s.get("/profile", "")
-	if !strings.Contains(contact, "No Contact details yet") || strings.Contains(contact, "<th>Field</th>") {
+	if !strings.Contains(contact, "Your name and email are all you need to start.") || strings.Contains(contact, "<th>Field</th>") {
 		t.Errorf("an empty Contact does not say so: %s", contact)
 	}
 	section := s.get("/profile?section=Summary", "")
@@ -485,29 +485,11 @@ func TestProfileEmptySectionsAndContactSayWhatToDo(t *testing.T) {
 	}
 }
 
-func TestProfileOriginNamesTheFileNotAPreview(t *testing.T) {
-	t.Parallel()
-	s := startLists(t, profileWorkspace(t, contactMaster, nil))
-	for _, target := range []string{"/profile", "/profile?section=Experience", "/profile?section=Summary&edit=1"} {
-		page := s.get(target, "")
-		if strings.Contains(page, "Local preview") {
-			t.Errorf("%s still says Local preview", target)
-		}
-		if !strings.Contains(page, `<small class="origin">profile/master-profile.md</small>`) {
-			t.Errorf("%s does not name the file", target)
-		}
-	}
-}
-
 func TestProfileMissingOffersTheContactFormAndStartsTheProfile(t *testing.T) {
 	t.Parallel()
 	root := workspaceWith(t)
 	s := startLists(t, root)
-	page := s.get("/profile", "")
-	if !strings.Contains(page, `href="`+s.base+`/profile?edit=1"`) || !strings.Contains(page, "Add contact details") {
-		t.Fatalf("the missing Profile offers no Contact form: %s", page)
-	}
-	form := s.get("/profile?edit=1", "")
+	form := s.get("/profile", "")
 	if !strings.Contains(form, `name="name"`) {
 		t.Fatalf("the Contact form does not open with no Profile: %s", form)
 	}
@@ -622,7 +604,7 @@ func TestProfileContactFormRequiresNameAndEmail(t *testing.T) {
 
 func TestProfileWithOnlyAContactSaysWhatNext(t *testing.T) {
 	t.Parallel()
-	const next = "The rest of your Profile is not written yet."
+	const next = "Your name and email are all you need to start."
 	onlyContact := "# Me\n\n## Contact\n\n| Field | Value |\n| :-- | :-- |\n| Name | Sam |\n| Email | sam@example.test |\n"
 	says(t, startLists(t, profileWorkspace(t, onlyContact, nil)).get("/profile", ""), next)
 	silent(t, startLists(t, profileWorkspace(t, onlyContact+"\n## Summary\n\nI build things.\n", nil)).get("/profile", ""), next)

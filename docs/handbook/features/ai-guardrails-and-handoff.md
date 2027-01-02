@@ -4,7 +4,7 @@ Rolecall mediates all AI client access through `rolecall mcp` ([Connect a Harnes
 
 ## AI guardrails
 
-Under **Settings › AI guardrails**, configure six Workspace categories ([ADR-0024](../../adr/0024-guardrails-on-what-a-client-may-change.md), [mcp.md](../../reference/mcp.md#guardrails)):
+Under **Settings › What it may change**, configure six Workspace categories ([ADR-0024](../../adr/0024-guardrails-on-what-a-client-may-change.md), [mcp.md](../../reference/mcp.md#guardrails)):
 
 | Guardrail | What it governs |
 | --- | --- |

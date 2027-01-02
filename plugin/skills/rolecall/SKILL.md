@@ -49,8 +49,8 @@ them, and get the Owner's approval for destructive actions. Only submit through 
 
 ## AI guardrails
 
-The Owner sets each kind of change to Block, Ask each time or Allow in Rolecall under Settings → AI
-guardrails: Profile, Form answers, Applications, Documents and files, Tracks, and Search and settings.
+The Owner sets each kind of change to Block, Ask each time or Allow in Rolecall under Settings → What
+it may change: Profile, Form answers, Applications, Documents and files, Tracks, and Search and settings.
 Each starts at Ask each time. `get_settings` returns the modes as `guardrails`. Only the Owner can
 change one. Saving Leads, assessing Fit, searching, and writing or building Documents always go ahead.
 So does the first Profile onboarding, until it records a fact.

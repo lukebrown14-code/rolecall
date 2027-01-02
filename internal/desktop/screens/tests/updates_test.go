@@ -41,7 +41,7 @@ func TestUpdatesRequireConsentOrManualCheck(t *testing.T) {
 			t.Errorf("first run is missing %q", want)
 		}
 	}
-	if page := s.get("/settings"); !strings.Contains(page, "Check for updates") || !strings.Contains(page, "Rolecall 1.1.0") {
+	if page := s.get("/settings?page=whats-new"); !strings.Contains(page, "Check for updates") || !strings.Contains(page, "Rolecall 1.1.0") {
 		t.Fatal("Settings must show the check beside the current version")
 	}
 	if got := requests.Load(); got != 0 {
@@ -56,7 +56,7 @@ func TestUpdatesRequireConsentOrManualCheck(t *testing.T) {
 	if got := requests.Load(); got != 1 {
 		t.Fatalf("requests after manual check = %d", got)
 	}
-	if page := s.get("/settings"); !strings.Contains(page, "Automatic checks are off") {
+	if page := s.get("/settings?page=whats-new"); !strings.Contains(page, "Automatic checks are off") {
 		t.Error("manual check changed consent")
 	}
 	s.post("/settings/updates/choice", url.Values{"automatic": {"off"}})
@@ -105,7 +105,7 @@ func TestAutomaticUpdateChecksOnOpenAndWaitADayAfterFailure(t *testing.T) {
 		s := startAt(t, now)
 		serveUpdateTest(t, s)
 		s.post("/settings/updates/choice", url.Values{"automatic": {"on"}})
-		if got := s.get("/settings"); !strings.Contains(got, "Automatic checks are on") {
+		if got := s.get("/settings?page=whats-new"); !strings.Contains(got, "Automatic checks are on") {
 			t.Fatal("Settings did not retain consent")
 		}
 	})

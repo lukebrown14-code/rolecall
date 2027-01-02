@@ -34,7 +34,7 @@ func TestScreensShowAnUpgradedWorkspace(t *testing.T) {
 				"/profile?section=Experience+%282%29": {"Cut bearing failures on the fictional mill line."},
 				"/profile?section=Education":          {"Bachelor of Mechanical Engineering"},
 				"/profile?section=Notes+to+self":      {"Prefer site-based roles."},
-				"/settings":                           {"At least AUD 120k base a year", "Brisbane", "Queensland", "Reliability, Lubrication"},
+				"/settings?page=job-search":           {"At least AUD 120k base a year", "Brisbane", "Queensland", "Reliability, Lubrication"},
 				"/settings?page=job-boards":           {"Example Jobs", "greenhouse"},
 			} {
 				shown := html.UnescapeString(s.get(page, ""))

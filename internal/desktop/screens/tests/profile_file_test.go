@@ -20,14 +20,21 @@ var profileFileNames = []string{"projects.md", "writing-preferences.md", "phrasi
 func fileForm(t *testing.T, s signed, name string) (action, was, page string) {
 	t.Helper()
 	page = s.get("/profile?edit=1&file="+url.QueryEscape(name), "")
-	return address(t, page, "hx-post", "/profile/file"), hiddenValue(t, page, "was"), page
+	form := editorForm(t, page)
+	return address(t, form, "hx-post", "/profile/file"), hiddenValue(t, form, "was"), page
+}
+
+// editorForm is the one open editor of a page that may hold other forms.
+func editorForm(t *testing.T, page string) string {
+	t.Helper()
+	return between(t, page, `<form class="profile-editor"`, `</form>`)
 }
 
 // textareaText is what the editor's textarea holds once a browser has parsed it: the one
 // newline right after the opening tag is dropped.
 func textareaText(t *testing.T, page string) string {
 	t.Helper()
-	m := regexp.MustCompile(`(?s)<textarea[^>]*name="text"[^>]*>(.*?)</textarea>`).FindStringSubmatch(page)
+	m := regexp.MustCompile(`(?s)<textarea[^>]*name="text"[^>]*>(.*?)</textarea>`).FindStringSubmatch(editorForm(t, page))
 	if m == nil {
 		t.Fatalf("the page has no textarea: %s", page)
 	}
@@ -77,15 +84,15 @@ func TestProfileFilesEachHaveAnEditButtonAndTheCVsAndMasterDoNotGainOne(t *testi
 	s := startLists(t, root)
 	for _, name := range profileFileNames[:2] {
 		page := s.get("/profile?file="+name, "")
-		if !strings.Contains(page, `href="`+s.base+`/profile?edit=1&amp;file=`+name+`"`) || !strings.Contains(page, "</svg>Edit<") {
+		if !strings.Contains(page, `href="`+s.base+`/profile?edit=1&amp;file=`+name+`"`) || !strings.Contains(page, "</svg>"+map[string]string{"projects.md": "Edit", "writing-preferences.md": "Edit as text"}[name]+"<") {
 			t.Errorf("%s has no Edit button: %s", name, page)
 		}
 	}
 	// A file that is not there yet is in the directory and can be made.
 	page := s.get("/profile?file=phrasing-bank.md", "")
 	says(t, page, "</svg>Create<", "This file is not there yet")
-	if got := profileNav(t, page)["Phrasing bank"]; got != "Not written yet" {
-		t.Errorf("a missing file says %q", got)
+	if got := profileNav(t, page)["Writing rules"]; got != "" {
+		t.Errorf("a page with one part missing says %q", got)
 	}
 	// The CV and the master profile are not made editable by this.
 	if cv := s.get("/profile?cv=general", ""); strings.Contains(cv, "edit=1") {
@@ -274,7 +281,7 @@ func TestProfileFileEditorCreatesAMissingFileAndUndoRemovesIt(t *testing.T) {
 	if got := profileFile(t, root, "writing-preferences.md"); got != "# Writing\n\nPlain.\n" {
 		t.Errorf("the new file = %q", got)
 	}
-	if nav := profileNav(t, s.get("/profile", "")); nav["Writing preferences"] != "" {
+	if nav := profileNav(t, s.get("/profile", "")); nav["Writing rules"] != "" {
 		t.Errorf("the directory still says the file is missing: %v", nav)
 	}
 	s.form(address(t, done, "hx-post", "/undo"), nil)
@@ -288,7 +295,7 @@ func TestProfileFileEditorRefusesWhatItCannotKeepExactly(t *testing.T) {
 	// A file that is not UTF-8 never gets into a Workspace, so only the mixed endings can be held.
 	root := profileWorkspace(t, contactMaster, map[string]string{"profile/projects.md": "a\r\nb\nc\n"})
 	s := startLists(t, root)
-	if page := s.get("/profile?edit=1&file=projects.md", ""); strings.Contains(page, "<textarea") || !strings.Contains(page, "mixes LF and CRLF") {
+	if page := s.get("/profile?edit=1&file=projects.md", ""); strings.Contains(page, `class="profile-source"`) || !strings.Contains(page, "mixes LF and CRLF") {
 		t.Errorf("a file of mixed endings opens: %s", page)
 	}
 	// Text with a NUL is refused, and nothing is written.

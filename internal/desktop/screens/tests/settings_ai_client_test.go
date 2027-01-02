@@ -44,7 +44,7 @@ func TestSettingsConnectsTheOpenWorkspace(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			command = "cmd /d /v:off /c --% set NoDefaultCurrentDirectoryInExePath=1& " + test.command + ` "` + root + `"`
 		}
-		says(t, page, "Connect your AI client", "No client has connected yet", html.EscapeString(command), `<p class="ai-path"><code>`+root+`</code></p>`, skill, "Copy MCP command", "Copy skill command", `role="status"`)
+		says(t, page, "<h2>Connect your AI</h2>", "No client has connected yet", html.EscapeString(command), `<p class="ai-path"><code>`+root+`</code></p>`, skill, "Copy MCP command", "Copy skill command", `role="status"`)
 		if runtime.GOOS == "windows" {
 			says(t, page, "PowerShell", "Junction")
 		}
@@ -61,7 +61,7 @@ func TestSettingsShowsTheLatestClientAsTextInItsWorkspace(t *testing.T) {
 	if err := another(t, s.root).RecordClientConnection(t.Context(), "<script>New client</script>"); err != nil {
 		t.Fatal(err)
 	}
-	status := between(t, s.page(page), "<h3>Last connection</h3>", "</section>")
+	status := between(t, s.page(page), ">Last connection</h3>", "</section>")
 	says(t, status, "<bdi>&lt;script&gt;New client&lt;/script&gt;</bdi>", "<time datetime=")
 	if strings.Contains(status, "Earlier client") || strings.Contains(status, "<script>") {
 		t.Fatalf("unexpected connection status %s", status)

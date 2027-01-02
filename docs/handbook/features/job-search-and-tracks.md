@@ -56,7 +56,7 @@ A blocked, skipped, failed or partial search shows as a problem on the row and k
 
 Use **Check access** on a board row to test live reachability (`works`, `403`, `login wall`, or `cloudflare`). Adding or enabling a Source over MCP requires `confirmed: true` from an explicit Owner request.
 
-## Listing limits and blockers
+## Ads to skip and blockers
 
-- **Listing limits** (**Settings › Listing limits**): Set maximum posting age (`max_posting_age_days`), deadline warning window (`expiry_warning_days`, default 5), contract length warning (`max_contract_months`), and how to treat ambiguous age labels such as `"1mo ago"` (`keep` or `discard`). Changing limits leaves saved Leads untouched until your AI client previews `check_rules` and you approve `apply_rules` (dismissed roles move to **Leads › Filtered**, where restoring one sets `filter_overruled` permanently).
+- **Ads to skip** (**Settings › Ads to skip**): Set maximum posting age (`max_posting_age_days`), contract length warning (`max_contract_months`), and how to treat ambiguous age labels such as `"1mo ago"` (`keep` or `discard`). The deadline warning window (`expiry_warning_days`, default 5) is under **Settings › Reminders**. Changing limits leaves saved Leads untouched until your AI client previews `check_rules` and you approve `apply_rules` (dismissed roles move to **Leads › Filtered**, where restoring one sets `filter_overruled` permanently).
 - **Blockers:** Built-in ad-text blockers flag citizenship, security clearance, permanent residency, no sponsorship, and unrestricted work-rights requirements. Custom whole-word terms or [RE2](https://github.com/google/re2/wiki/Syntax) `[pattern, label]` pairs in `blockers` (and opt-outs in `drop_default_blockers`) are read-only in **Job search** and updated via `update_settings`; run `rolecall doctor` to verify RE2 syntax.

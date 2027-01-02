@@ -3,8 +3,9 @@
 {{define "profile-cv"}}
 {{- with .Attach}}
 <section class="setting">
-<h3 class="setting-label">Attached file</h3>
-<p class="setting-why">Your own CV, kept as it is, for when you send one without tailoring it.</p>
+<div class="setting-words"><h3 class="setting-label">Attached file</h3>
+<p class="setting-why">Your own CV, kept as it is, for when you send one without tailoring it.</p></div>
+<div class="setting-body">
 <div class="profile-file" data-slot="cv">
 {{- with .Attached}}<p>{{.Name}}</p>{{else}}<p class="muted">Nothing attached. Drop a file here or choose one.</p>{{end}}
 <div class="setting-controls">
@@ -17,16 +18,17 @@
 <input type="file" class="visually-hidden" id="profile-cv-file" name="file" accept="{{.Accept}}" aria-label="{{if .Attached}}Replace{{else}}Attach{{end}} the general CV" data-instant>
 </label>
 </form>
-{{- if .Attached}}<button type="button" class="link" id="cv-remove" hx-get="{{.Remove}}" hx-target="#dialog-body" aria-label="Remove the general CV">Remove</button>{{end}}
+{{- if .Attached}}<button type="button" class="button quiet" id="cv-remove" hx-get="{{.Remove}}" hx-target="#dialog-body" aria-label="Remove the general CV">Remove</button>{{end}}
+</div>
 </div>
 </div>
 </section>
 {{- end}}
-<section class="setting">
-{{- if .Attach}}<h3 class="setting-label">Working copy</h3>
-<p class="setting-why">Your AI client writes this one from your Profile.</p>{{end}}
+<section class="cv-copy">
+{{- if .Attach}}<h3 class="settings-group">Working copy</h3>
+<p class="group-about">Your AI client writes this one from your Profile.</p>{{end}}
 {{- with .PDF}}<div class="setting-controls">{{if hasHost}}<button type="button" class="button-outline" hx-post="{{.Download}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Download {{.Name}}">Download PDF</button>{{else}}<a class="button button-outline" href="{{.Download}}" download aria-label="Download {{.Name}}">Download PDF</a>{{end}}<span class="muted">{{.Name}}</span></div>{{end}}
-{{- if .HTML}}{{.HTML}}{{else}}<p class="muted">{{.Empty}}</p>{{end}}
+{{- if .HTML}}<div class="doc-page">{{.HTML}}</div>{{else}}<p class="muted">{{.Empty}}</p>{{end}}
 </section>
 {{end}}
 

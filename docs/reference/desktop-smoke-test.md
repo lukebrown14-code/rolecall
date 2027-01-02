@@ -217,7 +217,7 @@ Needs a signed-in client, so a person runs it. Use a copy of `examples/workspace
 real Workspace. For each of Claude Code, Claude Desktop, Codex CLI, Cursor, VS Code, opencode
 and Gemini CLI:
 
-- [ ] Set a Guardrail to **Block** under **Settings → AI guardrails** and ask the client to make
+- [ ] Set a Guardrail to **Block** under **Settings → What it may change** and ask the client to make
   a change it covers. Nothing is written, and the refusal says where to change the mode.
 - [ ] Set it to **Ask each time**. Approve once and decline once. Only the approval writes.
 - [ ] Set it to **Allow**. The change is made without a question.

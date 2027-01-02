@@ -39,7 +39,7 @@ docs/handbook/
 | --- | --- |
 | Which screen shows deadlines, sent roles, or every Application across Tracks, and how do reminders work? | [Tracking Applications and reminders](features/tracking-applications.md) |
 | Can I use Rolecall by hand without connecting an AI client? | [Use Rolecall without an AI client](features/tracking-applications.md#use-rolecall-without-an-ai-client) |
-| How do Tracks, Search area, Job boards, Listing limits, and RE2 blockers filter roles? | [Job search, job boards and Tracks](features/job-search-and-tracks.md) |
+| How do Tracks, Search area, Job boards, Ads to skip, and RE2 blockers filter roles? | [Job search, job boards and Tracks](features/job-search-and-tracks.md) |
 | Why did a PDF build fail on Contact or Profile facts, or skip checking a link? | [Profile, trusted links and form answers](features/profile-and-trusted-links.md) |
 | How do **Ready** PDFs, manual attachments, general CVs, Typst template overrides, and `sent/` packets work? | [Documents, templates and submissions](features/documents-and-templates.md) |
 | How do I control AI guardrails, audit `.rolecall-activity.log`, or set up Desktop handoff? | [AI guardrails, activity log and handoff](features/ai-guardrails-and-handoff.md) |

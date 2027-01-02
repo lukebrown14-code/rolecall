@@ -23,25 +23,28 @@ type entryWords struct {
 	Details, Points, NoPoints string
 	// Required is what to ask for when the name is missing.
 	Required string
+	// Add is the placeholder of the field that adds a point.
+	Add string
 	// Titled entries have a job title, and Described ones a text in place of dates and points.
 	Titled, Described bool
 }
 
 var profileEntryWords = map[string]entryWords{
-	profileHeadingExperience: {One: "job", Name: "Employer", Place: "Place", Now: "I work here now", Details: "Job details", Points: "What you did", NoPoints: "Nothing yet", Required: "enter the employer", Titled: true},
-	profileHeadingEducation:  {One: "course", Name: "Course", Place: "School", Now: "I study here now", Details: "Course details", Points: "Extra details", NoPoints: "Honours, awards or subjects", Required: "enter the course"},
+	profileHeadingExperience: {One: "job", Name: "Employer", Place: "Place", Now: "I work here now", Details: "Job details", Points: "What you did", NoPoints: "Nothing yet", Add: "Add an achievement: what changed, with the number", Required: "enter the employer", Titled: true},
+	profileHeadingEducation:  {One: "course", Name: "Course", Place: "School", Now: "I study here now", Details: "Course details", Points: "Extra details", NoPoints: "Honours, awards or subjects", Add: "Add honours, an award or a subject", Required: "enter the course"},
 	profileHeadingProjects:   {One: "project", Name: "Project", Details: "Project details", Required: "enter the project’s name", Described: true},
 }
 
 // What a request to /profile/entry does: write one menu, or add, move or remove an entry.
 const (
-	entryDetails = "details"
-	entryTitles  = "titles"
-	entryPoints  = "points"
-	entrySource  = "source"
-	entryAdd     = "add"
-	entryUp      = "up"
-	entryRemove  = "remove"
+	entryDetails  = "details"
+	entryTitles   = "titles"
+	entryPoints   = "points"
+	entryAddPoint = "point" // one more point, from the field under them
+	entrySource   = "source"
+	entryAdd      = "add"
+	entryUp       = "up"
+	entryRemove   = "remove"
 )
 
 // profileEntriesView is a section's boxes.
@@ -56,11 +59,17 @@ type profileEntriesView struct {
 	List []entryBox
 }
 
-// entryBox is one entry: its menus, or for one edited as text what it says.
+// entryBox is one entry: what it says, and its menus.
 type entryBox struct {
+	// ID names the disclosure its menus are in.
+	ID          string
 	Name, About string
 	Text        template.HTML
 	Parts       []entryPart
+	// Points is what was done, as read, and Add the field that adds to it. Add is nil for an
+	// entry that has no points.
+	Points []template.HTML
+	Add    *entryPart
 	// Move is nil on the first entry.
 	Move, Remove *post
 }
@@ -88,7 +97,7 @@ func (a *app) profileEntriesPage(id string, part profilePart, entries *store.Pro
 	}
 	keys := entryKeys(entries.List)
 	for i, e := range entries.List {
-		box := entryBox{Name: e.Name, About: entryAbout(e, words)}
+		box := entryBox{ID: id + "-" + keys[i], Name: e.Name, About: entryAbout(e, words)}
 		menu := func(part, title, summary string) {
 			box.Parts = append(box.Parts, entryPart{post: to(keys[i], part), Part: part, Title: title, Summary: summary,
 				Was: fingerprint(entryValues(part, e)...), Words: words, Entry: e})
@@ -102,12 +111,18 @@ func (a *app) profileEntriesPage(id string, part profilePart, entries *store.Pro
 			if words.Titled {
 				menu(entryTitles, "Job titles", titlesSummary(e))
 			}
-			if !words.Described {
+			if words.Described {
+				box.Text = proseOf(e.Text)
+			} else {
 				summary := words.NoPoints
 				if len(e.Points) > 0 {
 					summary = count(len(e.Points), "point")
 				}
 				menu(entryPoints, words.Points, summary)
+				for _, point := range e.Points {
+					box.Points = append(box.Points, proseOf(point))
+				}
+				box.Add = &entryPart{post: to(keys[i], entryAddPoint, hiddenField{fieldWas, fingerprint(e.Source)}), Words: words}
 			}
 		}
 		was := hiddenField{fieldWas, fingerprint(e.Source)}
@@ -122,16 +137,12 @@ func (a *app) profileEntriesPage(id string, part profilePart, entries *store.Pro
 	return view
 }
 
-// openFirst opens what the newest job did, the part most often edited, on a fresh visit.
-func (v *profileEntriesView) openFirst() {
-	if v.Words.Titled && len(v.List) > 0 {
-		parts := v.List[0].Parts
-		parts[len(parts)-1].Open = true
-	}
-}
-
 func (v *profileEntriesView) markSaved(undo *undoAction) bool {
 	for _, box := range v.List {
+		if box.Add != nil && box.Add.ID == undo.Setting {
+			box.Add.Saved = undo
+			return true
+		}
 		for i := range box.Parts {
 			if box.Parts[i].ID == undo.Setting {
 				box.Parts[i].Saved = undo
@@ -168,9 +179,18 @@ func entrySpan(e store.ProfileEntry) string {
 // entryAbout is the line under an entry's name.
 func entryAbout(e store.ProfileEntry, words entryWords) string {
 	if words.Titled {
-		return joined(e.Title, entrySpan(e), e.Schedule)
+		about := dotted(e.Title, entrySpan(e), e.Place, e.Schedule)
+		if len(e.Variants) > 0 {
+			about += ". Also approved as " + strings.Join(e.Variants, ", ")
+		}
+		return about
 	}
-	return joined(e.Place, entrySpan(e))
+	return dotted(e.Place, entrySpan(e))
+}
+
+// dotted joins what there is of parts as a line under a name.
+func dotted(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), " · ")
 }
 
 func entrySummary(e store.ProfileEntry, words entryWords) string {
@@ -271,11 +291,7 @@ func (a *app) changeProfileEntry(t *template.Template) http.HandlerFunc {
 			refuse(w, t, c.status(), errors.New(profileRefusal(err)))
 			return
 		}
-		a.answerProfile(w, t, at, feedback{Message: about + a.warning(err), Undo: undo}, func(page *profilePage) {
-			if c.do == entryAdd && page.Entries != nil {
-				page.Entries.openFirst()
-			}
-		})
+		a.answerProfile(w, t, at, feedback{Message: about + a.warning(err), Undo: undo})
 	}
 }
 
@@ -301,6 +317,8 @@ func (c *entryChange) status() string {
 		return c.page + "-" + c.form.Get("entry") + "-" + c.do
 	case c.do == entryAdd:
 		return c.page + "-new"
+	case c.do == entryAddPoint:
+		return c.page + "-" + c.form.Get("entry") + "-" + c.do
 	}
 	return c.page
 }
@@ -308,7 +326,7 @@ func (c *entryChange) status() string {
 // saved is where the change's Undo goes: beside the menu, which a new name has moved to
 // another id, or at the top for a change to the list.
 func (c *entryChange) saved(entries []store.ProfileEntry) string {
-	if c.edits() && c.at < len(entries) {
+	if (c.edits() || c.do == entryAddPoint) && c.at < len(entries) {
 		return c.page + "-" + entryKeys(entries)[c.at] + "-" + c.do
 	}
 	return c.page
@@ -393,6 +411,12 @@ func (c *entryChange) make() (about string, err error) {
 				}
 			}
 		}
+	case entryAddPoint:
+		point := entryText(c.form.Get(fieldAdd))
+		if point == "" {
+			return "", errors.New("write it first")
+		}
+		e.Points = append(slices.Clone(e.Points), point)
 	case entryPoints:
 		e.Points = nil
 		for _, typed := range c.form["point"] {

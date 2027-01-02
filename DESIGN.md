@@ -19,7 +19,7 @@ The [file contract](docs/reference/SCHEMA.md) stays in force over any design.
 | 4 | Lists | Built |
 | 5 | Leads and Search | Built |
 | 6 | How it's going, and Compare | Built |
-| 7 | Profile and Settings | Not yet |
+| 7 | Profile and Settings | Built |
 | 8 | Help, first run, recovery and notices | Not yet |
 | 9 | Merge in `v1` again, give anything new there its place in this design, then the full design review | Not yet |
 

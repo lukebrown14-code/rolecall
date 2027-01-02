@@ -210,7 +210,7 @@ var errUnclassified = &Error{Code: Refused, Reason: "unclassified: this change h
 
 // What a client is told to do after a refusal.
 const (
-	neverRetry = "Do not retry or make the change another way. Only the Owner can change this, in Rolecall under Settings → AI guardrails"
+	neverRetry = "Do not retry or make the change another way. Only the Owner can change this, in Rolecall under Settings → What it may change"
 	askInstead = "Do not retry or make the change another way unless the Owner now asks for it"
 	readAgain  = "Read the item again and check with the Owner before trying again"
 )

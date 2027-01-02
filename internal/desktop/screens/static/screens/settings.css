@@ -1,37 +1,23 @@
 /* Settings' own styles. Colours come from the tokens only (app.css). */
 
-.settings-sheet {
-  display: block;
-  min-height: 26rem;
+.desk[data-rolecall-apps] > .directory small {
+  width: 100%;
 }
 
-.settings-head {
-  max-width: var(--measure);
-  margin-bottom: 1.1rem;
+.settings-sheet > .back {
+  margin-bottom: var(--s-2);
 }
 
-.settings-head h2 {
-  font: 700 1.4rem/1.2 var(--sans);
-  letter-spacing: -.03em;
-}
-
-.settings-head p {
-  margin-top: .25rem;
-}
-
-.settings-sheet > .link {
-  margin-bottom: .6rem;
-}
-
-.settings-group {
-  margin: 1.9rem 0 .5rem;
-  font-size: 1.1rem;
+.settings-sheet > .back svg {
+  width: .75rem;
+  height: .75rem;
+  rotate: 90deg;
 }
 
 /* htmx marks the indicator element while its request is in flight. */
 .settings-progress {
   display: none;
-  color: var(--gray);
+  color: var(--ink-3);
 }
 
 .settings-progress.htmx-request {
@@ -39,23 +25,19 @@
 }
 
 .settings-add {
-  padding-top: 1rem;
-  border-top: var(--hair) solid var(--line);
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--rule);
 }
 
 .saved-in {
-  margin-top: 1.4rem;
-  padding-top: .2rem;
-  border-top: var(--hair) solid var(--line);
+  margin-top: var(--s-5);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--rule);
+  color: var(--ink-3);
+  font: var(--type-meta);
 }
 
-.saved-in summary {
-  font-size: .9375rem;
-  font-weight: 600;
-}
-
-.saved-in .mono {
-  margin-top: .3rem;
+.saved-in span {
   overflow-wrap: anywhere;
 }
 
@@ -63,19 +45,48 @@
   overflow-wrap: anywhere;
 }
 
-/* Back up and restore */
-
-.backup-form {
-  max-width: 40rem;
-  margin-top: .7rem;
+/* About your AI: what it reads, and where that is changed. */
+.reads {
+  margin: 0;
+  border-top: 1px solid var(--rule);
 }
 
+.reads > div {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  gap: 0 var(--s-6);
+  padding: var(--s-2) 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.reads dt {
+  font-weight: 600;
+}
+
+.reads dd {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.release {
+  padding: var(--s-2) 0;
+  border-top: 1px solid var(--rule);
+}
+
+.release > summary {
+  min-height: 1.75rem;
+  font: var(--type-section);
+}
+
+/* Back up and restore */
+
 .backup-form fieldset {
+  display: grid;
+  gap: var(--s-3);
+  max-width: 30rem;
   margin: 0;
   padding: 0;
   border: 0;
-  display: grid;
-  gap: .75rem;
 }
 
 .backup-form button {
@@ -87,14 +98,14 @@
 }
 
 .backup-form .backup-pick-status {
-  color: var(--gray);
+  color: var(--ink-3);
 }
 
 /* The AI guardrails warning lists each Guardrail the change loosens. */
 .guardrail-risks {
   display: grid;
-  gap: 0.5rem;
-  margin: 0.75rem 0 0;
+  gap: var(--s-2);
+  margin: var(--s-3) 0 0;
   padding-left: 1.5rem;
 }
 
@@ -102,23 +113,32 @@
   display: flex;
   flex-wrap: wrap;
   align-items: end;
-  gap: .75rem;
+  gap: var(--s-2) var(--s-3);
+  padding-bottom: var(--s-4);
 }
 
-.ai-connection + .ai-connection {
-  margin-block-start: 1.5rem;
-}
-
-.ai-clients [aria-current="page"] {
-  font-weight: 700;
-  text-decoration: none;
+.source-filters .count-line {
+  flex: 1;
+  align-self: end;
+  line-height: var(--control);
 }
 
 .ai-command {
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r);
+  background: var(--sunk);
+  font: .8125rem/1.25rem var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .ai-path {
   overflow-wrap: anywhere;
+}
+
+@container sheet (max-width: 42rem) {
+  .reads > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

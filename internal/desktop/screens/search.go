@@ -220,8 +220,8 @@ func (a *app) pagesFor(words []string) []link {
 		}
 	}
 	for _, group := range profileGroups {
-		for _, part := range group.Parts {
-			hits = append(hits, pageHit{part.Name, a.profileHref(part), "profile " + partWords[part.Name]})
+		for _, page := range group.Pages {
+			hits = append(hits, pageHit{page.Name, a.profileHref(page.Parts[0]), "profile " + partWords[page.Name]})
 		}
 	}
 	var out []link
@@ -235,14 +235,16 @@ func (a *app) pagesFor(words []string) []link {
 
 // pageWords are what the Owner may call a page of Settings.
 var pageWords = map[string]string{
-	pageJobSearch: "places remote salary visa settings", pageJobBoards: "sources seek linkedin indeed", pageLimits: "age applicants rules",
-	pageTracks: "roles titles", pageDocuments: "limits pages words pdf pandoc typst", pageGuardrails: "ai client block allow ask permission",
-	pageConnectAI: "mcp claude codex", pageAppearance: "theme dark light text size", pageReminders: "alerts follow up days warn expires",
-	pageFiles: "downloads workspace switch", pageBackup: "back up restore copy zip private", pageWhatsNew: "update version release",
+	pageJobSearch: "places remote salary visa settings", pageJobBoards: "sources seek linkedin indeed", pageLimits: "age applicants rules listing limits",
+	pageTracks: "roles titles", pageDocuments: "pages words pdf pandoc typst", pageGuardrails: "ai guardrails client block allow ask permission",
+	pageConnectAI: "mcp claude codex client", pageAboutAI: "read privacy client", pageAppearance: "theme dark light text size", pageReminders: "alerts follow up days warn expires",
+	pageFiles: "downloads workspace switch", pageBackup: "back up restore copy zip private", pageWhatsNew: "version release notes what's new",
 }
 
-// partWords are what the Owner may call a part of the Profile.
+// partWords are what the Owner may call a page of the Profile.
 var partWords = map[string]string{
-	"Reusable answers": "forms notice period visa work rights", "Never claim": "writing rules", "Private context": "notes",
-	"Key Skills": "technical", profileHeadingEducation: "degree course",
+	profileHeadingContact: "name email phone address", pageAnswers: "forms notice period visa work rights", pagePrivate: "private context",
+	pageImport: "resume onboarding start interview", pageHistory: "versions restore", pageHeadlines: "title", profileHeadingExperience: "jobs achievements totals",
+	profileHeadingProjects: "notes", profileHeadingEducation: "degree course", pageSkills: "key technical", pageEvidence: "professional facts feedback",
+	pageWriting: "never claim preferences phrasing bank",
 }

@@ -75,12 +75,12 @@ func TestSettingsAppearanceRowsAndRootClass(t *testing.T) {
 	t.Parallel()
 	s := startMachineSettings(t)
 	page := s.get("/settings?page=appearance")
-	for id, want := range map[string]string{"config-theme": "System", "config-text_size": "100%", "config-compact_rows": "Comfortable"} {
+	for id, want := range map[string]string{"config-theme": "Match the system", "config-text_size": "Standard"} {
 		if got := pressed(settingRow(t, page, id)); got != want {
 			t.Errorf("%s shows %q as chosen, want %q", id, got, want)
 		}
 	}
-	says(t, page, "Where this is saved", s.configPath)
+	says(t, page, "Kept on this computer.", s.configPath)
 	// The default theme draws no root class: the system setting decides.
 	if today := s.get("/today"); !strings.Contains(today, `<html lang="en">`) {
 		t.Errorf("the default page does not carry the bare root: %s", today)
@@ -90,7 +90,7 @@ func TestSettingsAppearanceRowsAndRootClass(t *testing.T) {
 	if got := res.Header().Get("HX-Trigger"); got != `{"rolecall:appearance":{"root":"dark"}}` {
 		t.Errorf("the theme write restyles the page with %q", got)
 	}
-	says(t, res.Body.String(), "Dark theme")
+	says(t, res.Body.String(), ">Appearance<small>Dark</small>")
 	if got := pressed(settingRow(t, res.Body.String(), "config-theme")); got != "Dark" {
 		t.Errorf("the theme shows %q as chosen", got)
 	}
@@ -101,11 +101,10 @@ func TestSettingsAppearanceRowsAndRootClass(t *testing.T) {
 		t.Errorf("the dark theme is not on the root: %s", today)
 	}
 	s.post("/settings/config", url.Values{"key": {"text_size"}, "value": {"120"}})
-	s.post("/settings/config", url.Values{"key": {"compact_rows"}, "value": {"true"}})
 	for _, screen := range []string{"/today", "/leads", "/preparing", "/applications", "/search"} {
 		body := s.get(screen)
-		if !strings.Contains(body, `class="dark large dense"`) {
-			t.Errorf("%s does not carry the theme, size and density classes: %s", screen, body)
+		if !strings.Contains(body, `class="dark large"`) {
+			t.Errorf("%s does not carry the theme and size classes: %s", screen, body)
 		}
 		sheet := "/static/screens/register.css"
 		switch screen {
@@ -216,7 +215,7 @@ func TestSettingsEditorWarnsOfTerminalEditors(t *testing.T) {
 		return startMachineSettingsWith(t, "editor = "+strconv.Quote(editor)+"\n", onPath).get("/settings?page=folders-and-editor")
 	}
 	windowed := page("code")
-	says(t, windowed, "Folders and editor<small>Editor: code</small>")
+	says(t, windowed, "Folders and editor<small>code</small>")
 	if row := settingRow(t, windowed, "config-editor"); strings.Contains(row, "setting-warning") {
 		t.Errorf("a windowed Editor carries a warning: %s", row)
 	}
@@ -278,7 +277,7 @@ func TestSettingsInvalidConfigValuesFallBack(t *testing.T) {
 	s := startMachineSettings(t)
 	s.setConfig("workspace = " + strconv.Quote(s.root) + "\ntheme = \"blue\"\ntext_size = 99\nfollow_up_days = 200\nnotes = \"keep me\"\n")
 	page := s.get("/settings?page=appearance")
-	if !strings.Contains(page, "System") || !strings.Contains(page, "100%") {
+	if !strings.Contains(page, "Match the system") || !strings.Contains(page, "Standard") {
 		t.Errorf("Appearance did not fall back to the defaults: %s", page)
 	}
 	if !strings.Contains(page, "is not system, light or dark") || !strings.Contains(page, "is not 100 or 120") {

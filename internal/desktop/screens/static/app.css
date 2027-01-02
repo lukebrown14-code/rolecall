@@ -533,6 +533,24 @@ sup, .mono {
   border-left: 4px solid var(--selection);
 }
 
+.notice {
+  display: flex;
+  align-items: start;
+  gap: var(--s-2);
+  max-width: 46rem;
+  margin-top: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r);
+  background: var(--sunk);
+}
+
+.notice svg {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-top: .125rem;
+}
+
 /* Buttons and links. A plain button is quiet; .button makes a link look the same. */
 
 button, input, select, textarea {
@@ -1027,34 +1045,75 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* A short set of choices that save at once. The chosen one has a tick as well as its fill. */
+/* A short set of choices that save at once. One of several is joined up; any of several has a
+   box to tick. */
 .choices {
   display: flex;
   flex-wrap: wrap;
-  gap: .35rem;
+  gap: var(--s-2);
 }
 
 .choices .choice {
+  display: inline-flex;
+  align-items: center;
   width: auto;
-  min-height: 2.2rem;
-  padding: .3rem .75rem;
-  border: 1px solid var(--gray);
-  border-radius: var(--radius-control);
-  font-size: .9375rem;
+  min-height: var(--control);
+  padding: 0 var(--s-3);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  color: var(--ink);
+  background: var(--sheet);
+  font: var(--type-label);
+  font-weight: 400;
+  text-decoration: none;
 }
 
-.choices .choice[aria-pressed="true"] {
-  border-color: var(--on-selection);
-  color: var(--on-selection);
-  background: var(--selection);
+.choices .choice:hover {
+  border-color: var(--act);
 }
 
-.choices .choice[aria-pressed="true"]::before {
-  content: "✓" / "";
+.choices .choice:is([aria-pressed="true"], [aria-current="page"]) {
+  border-color: var(--ink);
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--ink);
+  font-weight: 600;
 }
 
-.choices .choice[aria-pressed="true"]:focus-visible {
-  outline-color: var(--on-selection);
+.choices:not(.joined) .choice::before {
+  width: .75rem;
+  height: .75rem;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-s);
+  content: "";
+}
+
+.choices:not(.joined) .choice[aria-pressed="true"]::before {
+  border: 0;
+  border-radius: 0;
+  background: currentColor;
+  clip-path: polygon(10% 52%, 24% 39%, 42% 58%, 78% 14%, 93% 26%, 43% 85%);
+}
+
+.choices.joined {
+  gap: 0;
+}
+
+.choices.joined .choice {
+  margin-left: -1px;
+  border-radius: 0;
+}
+
+.choices.joined .choice:first-of-type {
+  border-radius: var(--r) 0 0 var(--r);
+}
+
+.choices.joined .choice:last-of-type {
+  border-radius: 0 var(--r) var(--r) 0;
+}
+
+.choices.joined .choice:is(:hover, :focus-visible, [aria-pressed="true"], [aria-current="page"]) {
+  position: relative;
+  z-index: 1;
 }
 
 .update-notice {
@@ -1197,13 +1256,34 @@ main:focus {
   overflow-wrap: anywhere;
 }
 
+.workspace .desk-head {
+  margin-bottom: 1.15rem;
+}
+
+.workspace > p {
+  margin-block: .8rem;
+}
+
+/* Settings, Profile and Help: a fixed head, then a directory beside the page open. */
+.desk-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
 .desk-head {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  align-items: center;
-  gap: var(--space);
-  margin-bottom: 1.15rem;
+  align-items: end;
+  gap: var(--s-2) var(--s-5);
+}
+
+.desk-page > .desk-head {
+  padding: var(--s-5) var(--pad) var(--s-3);
+  border-bottom: 1px solid var(--rule);
 }
 
 .desk-head h1 {
@@ -1211,120 +1291,141 @@ main:focus {
   letter-spacing: var(--track-title);
 }
 
-.desk-head select {
-  max-width: 14rem;
+.desk-head h1 + p {
+  color: var(--ink-3);
 }
 
-.workspace > p {
-  margin-block: .8rem;
+.desk-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  container: desk / size;
 }
 
 .desk {
   display: grid;
-  grid-template-columns: var(--directory) minmax(0, 1fr);
-  gap: clamp(.75rem, 1.5vw, 1.125rem);
-  align-items: start;
+  grid-template-columns: 16rem minmax(0, 1fr);
+  min-height: 100%;
 }
 
 .desk-sheet {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(10rem, 27%);
-  align-items: start;
-  gap: clamp(1rem, 2vw, 1.75rem);
-  padding: clamp(1rem, 2.6vw, 2.45rem);
-  border-radius: var(--radius-sheet);
-  background: var(--paper);
-  box-shadow: var(--sheet-shadow);
-}
-
-.desk-sheet .rail {
   min-width: 0;
+  padding: var(--s-5) var(--pad) var(--s-7);
+  overflow-wrap: anywhere;
+  container: sheet / inline-size;
 }
 
-.desk-sheet .rail {
-  padding-inline-start: clamp(.75rem, 1.75vw, 1.35rem);
-  border-inline-start: var(--hair) solid var(--line);
+.desk-sheet > * {
+  max-width: 52rem;
 }
 
-.desk .sub {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
+.sheet-head {
+  margin-bottom: var(--s-4);
 }
 
-.desk .sub:not(:first-child) {
-  margin-top: 1.5rem;
-  padding-top: 1rem;
-  border-top: var(--hair) solid var(--line);
+.sheet-head h2 {
+  font: var(--type-heading);
+  letter-spacing: var(--track-heading);
 }
 
-.desk :is(.sub h2, .rail-block h2) {
-  font: 700 1.1875rem/1.2 var(--sans);
-  letter-spacing: -.015em;
+.sheet-head p, .sheet-note {
+  max-width: 62ch;
+  margin-top: var(--s-1);
+  color: var(--ink-2);
+  text-wrap: pretty;
 }
 
 .directory {
   display: grid;
-  gap: 2px;
+  align-content: start;
 }
 
-.directory :is(a, button) {
-  justify-content: start;
-  min-height: 2.1875rem;
-  padding: .42rem .62rem;
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  color: inherit;
-  font-size: .9375rem;
-  font-weight: 600;
-  text-align: left;
+.desk > .directory {
+  padding: var(--s-2) var(--s-3) var(--s-6) calc(var(--pad) - var(--s-3));
+  border-right: 1px solid var(--rule);
+}
+
+.desk-nav {
+  display: block;
+  position: sticky;
+  top: 0;
+  height: 100cqh;
+  overflow: auto;
+}
+
+.directory a {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0 var(--s-2);
+  min-height: 2rem;
+  padding: var(--s-1) var(--s-3);
+  border-radius: var(--r);
+  color: var(--ink);
   text-decoration: none;
 }
 
-.directory a:hover {
-  color: var(--blue);
+.directory a:hover, .directory-fold > summary:hover {
   background: var(--hover);
 }
 
 .directory [aria-current="page"] {
-  border-color: var(--selection-edge);
-  color: var(--on-selection);
-  background: var(--selection);
-}
-
-.directory [aria-current="page"]:focus-visible {
-  outline-color: var(--on-selection);
-}
-
-/* A labelled group of the directory. */
-.directory-label {
-  margin-top: .5rem;
-  padding: .5rem .62rem .15rem;
-  color: var(--gray);
-  font-size: var(--small);
+  background: var(--hover);
+  box-shadow: inset 3px 0 var(--ink);
   font-weight: 600;
 }
 
-.directory-label:first-child {
-  margin-top: 0;
-  padding-top: .15rem;
-}
-
-/* A directory that shows what each page is set to. It stays beside the page for longer than
-   a list of names does, then folds into one menu. */
-.desk:has(> .desk-nav) {
-  grid-template-columns: minmax(10.5rem, 13rem) minmax(0, 1fr);
+.directory-label {
+  margin: var(--s-4) 0 var(--s-1);
+  padding-left: var(--s-3);
+  color: var(--ink-3);
+  font: var(--type-label);
 }
 
 .directory small {
-  display: block;
-  font-size: .8125rem;
-  font-weight: 400;
+  color: var(--ink-3);
+  font: var(--type-meta);
   overflow-wrap: anywhere;
 }
 
 .directory [aria-current="page"] small {
-  color: var(--selection-muted);
+  color: var(--ink-2);
+}
+
+/* A part that only some people need. */
+.directory-fold {
+  margin-top: var(--s-5);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--edge);
+}
+
+.directory-fold > summary {
+  display: flex;
+  align-items: start;
+  gap: var(--s-2);
+  padding: var(--s-1) var(--s-3) var(--s-2);
+  border-radius: var(--r);
+  list-style: none;
+}
+
+:is(.directory-fold, .desk-nav-fold, .setting-more) > summary::-webkit-details-marker {
+  display: none;
+}
+
+.directory-fold > summary svg {
+  flex: none;
+  width: .75rem;
+  height: 1.375rem;
+  rotate: -90deg;
+}
+
+.directory-fold[open] > summary svg {
+  rotate: 0deg;
+}
+
+.directory-fold > summary :is(strong, small) {
+  display: block;
 }
 
 .desk-nav-fold {
@@ -1336,16 +1437,12 @@ main:focus {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: .55rem .8rem;
-  border: 1px solid var(--gray);
-  border-radius: var(--radius-control);
-  background: var(--paper);
-  font-size: .9375rem;
+  min-height: var(--control);
+  padding: 0 var(--s-3);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  background: var(--sheet);
   list-style: none;
-}
-
-.desk-nav-fold > summary::-webkit-details-marker {
-  display: none;
 }
 
 .desk-nav-fold > summary:hover {
@@ -1353,20 +1450,16 @@ main:focus {
 }
 
 .desk-nav-fold > summary b {
-  margin-inline-start: .5rem;
+  margin-inline-start: var(--s-2);
 }
 
 .desk-nav-fold > summary svg {
-  width: .9em;
+  width: .75rem;
+  height: .75rem;
 }
 
 .desk-nav-fold[open] > summary svg {
   rotate: 180deg;
-}
-
-.desk-nav-fold .directory {
-  display: grid;
-  margin: .4rem 0 0;
 }
 
 /* A label, its value and a local action. */
@@ -1775,19 +1868,9 @@ input:is([type="radio"], [type="checkbox"]) {
   }
 }
 
-@media (max-width: 88.5rem) {
+@media (max-width: 68rem) {
   .desk {
-    grid-template-columns: 10rem minmax(0, 1fr);
-  }
-
-  .desk-sheet {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .desk-sheet .rail {
-    padding: 1rem 0 0;
-    border-inline-start: 0;
-    border-top: var(--hair) solid var(--line);
+    grid-template-columns: 13rem minmax(0, 1fr);
   }
 }
 
@@ -1800,21 +1883,6 @@ input:is([type="radio"], [type="checkbox"]) {
 
   .field-grid {
     grid-template-columns: 1fr;
-  }
-
-  .desk {
-    display: block;
-  }
-
-  .directory {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .2rem;
-    margin-bottom: 1rem;
-  }
-
-  .desk:has(> .desk-nav), .desk-nav {
-    display: grid;
   }
 
   .fact {
@@ -1833,30 +1901,32 @@ input:is([type="radio"], [type="checkbox"]) {
 /* The directory folds away once the page beside it would be cramped. Media queries ignore
    larger text, so it folds sooner at 120%. */
 @media (max-width: 46rem) {
-  .desk:has(> .desk-nav) {
-    grid-template-columns: minmax(0, 1fr);
+  .desk {
+    grid-template: auto 1fr / minmax(0, 1fr);
   }
 
-  .desk-nav {
+  .desk > .directory {
     display: none;
   }
 
   .desk-nav-fold {
     display: block;
+    padding: var(--s-3) var(--pad) 0;
   }
 }
 
 @media (max-width: 56rem) {
-  .large .desk:has(> .desk-nav) {
-    grid-template-columns: minmax(0, 1fr);
+  .large .desk {
+    grid-template: auto 1fr / minmax(0, 1fr);
   }
 
-  .large .desk-nav {
+  .large .desk > .directory {
     display: none;
   }
 
   .large .desk-nav-fold {
     display: block;
+    padding: var(--s-3) var(--pad) 0;
   }
 }
 

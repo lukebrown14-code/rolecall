@@ -162,12 +162,7 @@ func TestSettingsSourceSaveAddsNoAccessKeyTheOwnerNeverSet(t *testing.T) {
 func TestSettingsBoardLimitAndInclude(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
-	board := func(page string) string {
-		t.Helper()
-		_, after, _ := strings.Cut(page, `<div class="setting-label">linkedin</div>`)
-		row, _, _ := strings.Cut(after, `data-setting="`)
-		return row
-	}
+	board := func(page string) string { return boardIn(page, "linkedin") }
 	says(t, board(s.get("/settings?page=job-boards")), `aria-checked="true"`, "checked data-instant", `name="value" value="100"`)
 	limit := func(text string) string {
 		return s.post("/settings/source/limit", url.Values{"name": {"linkedin"}, "value": {text}})
@@ -205,10 +200,10 @@ func TestSettingsSourceFilters(t *testing.T) {
 		match  string
 		hidden string
 	}{
-		{"&how=api", "1 of 3 Sources match", "greenhouse", "linkedin"},
-		{"&kind=company", "1 of 3 Sources match", "greenhouse", "company-careers"},
-		{"&how=api&kind=company", "1 of 3 Sources match", "greenhouse", "linkedin"},
-		{"&how=manual&kind=unset", "1 of 3 Sources match", "company-careers", "greenhouse"},
+		{"&how=api", ">1 of 3<", "greenhouse", "linkedin"},
+		{"&kind=company", ">1 of 3<", "greenhouse", "company-careers"},
+		{"&how=api&kind=company", ">1 of 3<", "greenhouse", "linkedin"},
+		{"&how=manual&kind=unset", ">1 of 3<", "company-careers", "greenhouse"},
 	} {
 		out := s.get(page + test.query)
 		says(t, out, test.count, `class="setting-label">`+test.match)
@@ -216,8 +211,8 @@ func TestSettingsSourceFilters(t *testing.T) {
 			t.Errorf("filter %s showed %s", test.query, test.hidden)
 		}
 	}
-	says(t, s.get(page+"&how=manual&kind=company"), "0 of 3 Sources match", "No Sources match", "Clear filters")
-	says(t, s.get(page), "Automatic · Company board", "In Chrome · Not set", "By hand · Not set",
+	says(t, s.get(page+"&how=manual&kind=company"), ">0 of 3<", "No boards match", ">Clear</a>")
+	says(t, s.get(page), "Company board · Searched automatically through greenhouse", ">Searched by your AI client in a browser<", ">Checked by hand<",
 		`<label for="source-filter-how">How it is searched</label>`, `<label for="source-filter-kind">What it is</label>`)
 	if s.file() != before {
 		t.Fatal("viewing filters changed the Workspace")
@@ -225,7 +220,7 @@ func TestSettingsSourceFilters(t *testing.T) {
 	req := s.request("/settings/source/toggle", url.Values{"name": {"greenhouse"}, "value": {"off"}})
 	req.Header.Set("HX-Current-URL", s.base+page+"&how=api&kind=company")
 	out := s.do(req)
-	says(t, out, "Turned off greenhouse", "1 of 3 Sources match",
+	says(t, out, "Turned off greenhouse", ">1 of 3<",
 		`value="api" selected`, `value="company" selected`, `aria-checked="false"`)
 	if strings.Contains(out, `class="setting-label">linkedin`) {
 		t.Error("toggling cleared the filters")

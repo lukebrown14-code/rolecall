@@ -1232,7 +1232,7 @@ screen edits its keys in place and keeps comments.
 | `plugin` | string | `""` | Path to `rolecall/plugin` (`~` expanded); empty falls back to `$ROLECALL_PLUGIN`, then a bundled `plugin` beside the binary |
 | `theme` | string | `system` | `system`, `light` or `dark`. Unknown values fall back to `system` with a warning |
 | `text_size` | int | `100` | Base type size: `100` or `120` (percent). Other values fall back to `100` with a warning |
-| `compact_rows` | bool | `false` | `true` draws one-line list rows at wide window sizes |
+| `compact_rows` | bool | `false` | Not used since 1.0.0. Older versions drew one-line list rows; the key is left as it is |
 | `follow_up_days` | int | `14` | Follow-up threshold in days (`1`–`90`; out-of-range values clamp with a warning) |
 | `deadline_alert` | string | `"off"` | Lead time in minutes (`"off"`, `"0"`, `"15"`, `"60"`, `"1440"`) for closing dates and posting-age expiry |
 | `follow_up_alert` | string | `"off"` | Lead time (`"off"`, `"0"`, `"15"`, `"60"`, `"1440"`) for overdue follow-ups |

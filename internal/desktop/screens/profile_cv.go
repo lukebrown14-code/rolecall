@@ -31,14 +31,13 @@ type profileAttachment struct {
 	MaxBytes int
 }
 
-func (a *app) profileCVPage(page *profilePage, part profilePart, read *profileRead) {
+func (a *app) profileCVPage(page *profileSection, part profilePart, read *profileRead) {
 	view := &profileCVView{Empty: "Nothing here yet. Ask your AI client to write this CV."}
 	if part.CV == generalCV {
 		view.Attach = a.profileAttachment()
 	}
-	page.Origin = "cv/" + part.CV + ".md"
 	if cv := profileCVNamed(read.CVs, part.CV); cv != nil {
-		page.Origin, view.HTML = cv.Path, proseOf(cv.Body)
+		view.HTML = proseOf(cv.Body)
 		if cv.PDF != "" {
 			view.PDF = &fileLink{Name: cv.PDF, Download: a.addressOf(profileCVDownloadPath, "kind", kindPDF, profileCVParam, cv.Name)}
 		}

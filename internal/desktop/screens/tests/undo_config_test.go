@@ -21,7 +21,7 @@ func TestUndoConfigAfterAHandEdit(t *testing.T) {
 		"another setting":        {"", "follow_up_days", "90", "keep me", "mine", false},
 		"beside nan":             {"score = nan\n", "follow_up_days", "90", "keep me", "mine", false},
 		"loads the same":         {"", "follow_up_days", "90", "follow_up_days = 90", "follow_up_days = 91", true},
-		"taken out":              {"compact_rows = true\n", "compact_rows", "false", "compact_rows = false\n", "", true},
+		"taken out":              {"text_size = 120\n", "text_size", "100", "text_size = 100\n", "", true},
 		"was not there, touched": {"", "theme", "dark", `"dark"`, `"light"`, true},
 		"was not there":          {"", "theme", "dark", "keep me", "mine", false},
 	} {

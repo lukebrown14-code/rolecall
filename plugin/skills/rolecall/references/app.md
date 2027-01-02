@@ -42,8 +42,8 @@ Waiting to hear, Interviews & offers and All applications, then Stats, Profile, 
 | All applications | every Application across Tracks, whatever its Status, with a Closed tab |
 | Search all | every Application, found by company, title or person |
 | Stats | the funnel, Response rate, applied per week, By Track, Closure and Insights |
-| Profile | the Contact, each Profile section and the CVs; each section can be edited, each job, project and course has its own box, and a built CV downloads here |
-| Settings | Job search, Job boards, Listing limits, Tracks and Documents, then this computer’s Appearance, Reminders, Folders and editor, and Backup and export |
+| Profile | the Contact, reusable form answers, the general CV, private notes and earlier versions, then under What your AI uses each section documents are written from; all of it can be edited there |
+| Settings | Tracks and Reminders; this computer’s Appearance, Folders and editor, Backup and export, and Updates; then under What your AI uses: About your AI, Connect your AI, What it may change, Job search, Job boards, Ads to skip and Document limits |
 | Help | the words and marks the app draws |
 
 A list fills the window and each Application opens as a page of its own. Filter a list by name,
@@ -93,7 +93,7 @@ not satisfy PDF readiness. Use Document history to review or restore a previous 
 ## Settings
 
 Change what to search for, Job boards, Tracks and document lengths in **Settings**. Each
-setting is changed where it is shown. **Listing limits** sets the age limit for postings, the
+setting is changed where it is shown. **Ads to skip** sets the age limit for postings, the
 preferred contract length and how borderline labels such as "1mo ago" are decided. **Job boards**
 lists every place the Sweep or the AI client searches, with its applicant limit; add, edit, turn off or check one there (a check records its access
 status: works, 403, login wall or cloudflare, and makes one network request). Each board shows when
@@ -102,7 +102,7 @@ last recorded search with the site and confirm it, which only they can do. A cha
 removes nothing by itself: the search workflow runs a dry run (`check_rules`) and asks before
 dismissing.
 
-**AI guardrails** sets what the AI client may change: Profile, Form answers, Applications, Documents
+**What it may change** holds the AI guardrails, which set what the AI client may change: Profile, Form answers, Applications, Documents
 and files, Tracks, and Search and settings, each at Block, Ask each time or Allow. Each starts at
 Ask each time: the client prompts the Owner, and only an approval lets the change go ahead. Some
 clients can answer the prompt automatically, so Ask each time is weaker than Block. A new choice
@@ -110,14 +110,14 @@ applies to the client's next change. Only the Owner changes it, there.
 
 Machine settings live in `~/.config/rolecall/config.toml`, outside the Workspace:
 
-- the desktop app edits `theme`, `text_size`, `compact_rows`, `follow_up_days` and `editor`
+- the desktop app edits `theme`, `text_size`, `follow_up_days` and `editor`
   (Appearance, Reminders, and Folders and editor), and shows `workspace` without an edit button;
 - Reminders also edits `deadline_alert`, `follow_up_alert`, `interview_alert` and
   `assessment_alert`. Each can be Off, at the time, 15 minutes before, 1 hour before or
   1 day before. Desktop must be running to send the reminder.
 - `automatic_update_checks` starts off. Change it in Settings or answer the first-run question.
   Rolecall writes `last_automatic_update_check` itself to record when it last tried an automatic check.
-  Rolecall writes `last_opened_version` itself so it can show What's new once after an update. Do not set it by hand.
+  Rolecall writes `last_opened_version` itself so it can show what changed once after an update. Do not set it by hand.
   It records which update pop-ups it has shown in `update-notices/` beside `config.toml`.
   The last update offer is cached in `update-offer.json` in the same folder.
 - `plugin` names the Plugin folder when the executable is not beside it;

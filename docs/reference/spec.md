@@ -91,7 +91,7 @@ rolecall/                                      <workspace>/  (private data)
   before exiting non-zero.
 - **MCP server (`internal/mcp`):** `rolecall mcp`, a stdio server over the same core. The only
   way an AI client reads or writes a Workspace (ADR-0011, ADR-0013); contract in [`docs/reference/mcp.md`](mcp.md).
-- **Connect your AI client** is always available in Settings and linked from the first-run
+- **Connect your AI** is always available in Settings and linked from the first-run
   summary. It offers copyable, user-wide MCP and skill setup commands for Claude Code,
   Codex, Gemini CLI and opencode 2 on macOS, Linux and Windows. The MCP command points to
   the open Workspace. The skill command uses the installed Plugin path. The page shows the
@@ -146,70 +146,86 @@ the chosen ones once `chosen=1` is set.
 
 Shows the Owner's fact set from `profile/` and CVs from `cv/`:
 
-- **Directory:** the `##` sections of `profile/master-profile.md`, the other Profile files
-  (`projects.md`, `writing-preferences.md`, `phrasing-bank.md`) and the CVs, in groups: About
-  you, History, Skills, Writing rules, Other sections (the Owner's own), CV, and Setup and
-  evidence. It uses short names (`Key Skills` for `Key Skills keyword pool`, `Never claim` for
-  `Facts that are NOT available`). An expected section that is missing or empty is listed as
-  Not written yet, and saving one adds it.
+- **Directory:** two groups. **You** works on its own: Contact, Reusable answers, General CV,
+  Private notes, Import and History. **What your AI uses** holds what a client writes documents
+  from: Headlines and summary, Experience, Projects, Education, Skills, Evidence and Writing
+  rules, then the Owner's own sections and other CVs. It is folded away until a client has
+  connected, or one of its pages is open. A page with nothing in it says Empty. Small related
+  parts share a page (Key Skills and Technical Skills; Never claim, Writing preferences and the
+  Phrasing bank), and each keeps an address of its own.
+- **What the AI may do:** a line on the pages a client writes from says whether it can change the
+  Profile, from the Profile Guardrail, or that none is connected.
 - **Contact:** edits the `## Contact` table of `profile/master-profile.md` in place, keeping
   every other section byte for byte (`SCHEMA.md`). Marks missing required fields (`Name`,
-  `Email`) with a warning because PDF builds fail without them.
-- **Experience, Projects and Education:** a box for each job, project or course, with a menu
-  for each part: details, job titles, and what was done. Each menu saves on its own, with Undo
-  beside it, and changes only its own lines. Entries can be added, moved up and removed. An
-  entry not in the usual layout (`SCHEMA.md`) is edited as Markdown in its box. A menu
-  changed meanwhile is not saved over: the Owner is shown both and picks. **Edit as text**
-  opens the whole section.
+  `Email`) with a warning because PDF builds fail without them. Fields the form has no box for
+  are shown and kept.
+- **Reusable answers:** the answers of `form-answers.yml` and the common questions not answered yet, each saved by
+  itself with Undo. Questions always asked on the form are left out.
+- **Experience, Projects and Education:** each job, project or course reads as a list of what was
+  done, with a field that adds another point. **Edit job** opens its parts: details, job titles,
+  and what was done. Each part saves on its own, with Undo beside it, and changes only its own
+  lines. Entries can be added, moved up and removed. An entry not in the usual layout
+  (`SCHEMA.md`) is edited as Markdown in its place. A part changed meanwhile is not saved over:
+  the Owner is shown both and picks. **Edit all of it as text** opens the whole section.
+- **Lists:** a part that is only a list, such as the skills or what never to claim, takes or loses one
+  line at a time. Headlines have a field for each Track. Anything else in the part keeps it as
+  text with its editor.
 - **Built-in Profile editors:** edits individual sections of `master-profile.md` and whole-file
   text of `projects.md`, `writing-preferences.md` and `phrasing-bank.md` (creating a missing
   file). A save refuses mixed line endings, invalid UTF-8/NUL bytes, files over 256 KiB, or concurrent external changes; keeps
   every version in `rolecall.sqlite`; and supports Undo unless the file
   changed since. Resume/Cover letter text, `fit.md` and built PDFs stay out of the Desktop
   app's editor.
-- **CVs:** lists `cv/<name>.md` (`general` first) with PDF download and Editor links, plus the
-  Owner's general CV attachment (`cv/attached/`). CVs are built through MCP (`build_cv`), not
-  from the Desktop app.
+- **CVs:** `cv/general.md` with its PDF download and the Owner's general CV attachment
+  (`cv/attached/`); any other `cv/<name>.md` has a page of its own. CVs are built through MCP
+  (`build_cv`), not from the Desktop app.
 
 ### Settings screen
 
 A directory names each page and shows its current value. Every setting is changed where it is
 shown: choices and switches save at once, and typed fields offer Save and Cancel once edited.
 Saved, with Undo, and refusals appear beside the setting. A typed value is not saved over a
-change made meanwhile: the Owner is shown both and picks. Each page says where it is stored
+change made meanwhile: the Owner is shown both and picks. Each page ends with where it is stored
 (`SCHEMA.md`).
 
-Your search, stored in the Workspace:
+Your job search:
 
-- **Job search:** Places, the preferred place, Remote rule, work arrangement, salary, `visa`
-  settings, the lowest Fit and Interest to keep, what to look for, and read-only `blockers`.
-- **Job boards:** the Source registry: on or off, whether searches use it, applicant limit,
-  add/edit form and live check (`internal/sweep.CheckSource`).
-- **Listing limits:** `search_rules` for posting age, expiry warning, contract length and
-  ambiguous age labels.
 - **Tracks:** add, reorder, pause, and register unlisted Tracks found on Applications. A
   Track's own page holds what it searches differently from Job search, its target roles, how to
   present the Owner, rename (after a confirm, without Undo) and remove (only while unused and
   without target roles).
-- **Documents:** the resume length and the four Build gates (`letterWordCap`,
-  `letterWordMin`, `keySkillsMin`, `keySkillsMax`), each range saved together.
-- **AI guardrails:** Block, Ask each time or Allow for each of the six kinds of change an AI client
-  can make (ADR-0024), each starting at Ask each time, and Set all, which shows Mixed when the six
+- **Reminders:** `follow_up_days` (1–90, default 14), the warning before an ad expires
+  (`search_rules.expiry_warning_days`, in the Workspace) and the four alerts.
+
+This computer, stored in `config.toml` except for backups:
+
+- **Appearance:** `theme` (`system`, `light`, `dark`) and `text_size` (`100` or `120`).
+- **Folders and editor:** Workspace path, Switch Workspace, Editor (warning when missing from
+  `PATH` or when a terminal Editor is configured, since windowed Editors are required),
+  Downloads folder (when supported by the host) and Reload files.
+- **Backup and export:** back up, restore a copy, and the portable export.
+- **Updates:** the version, a check for a newer one, automatic checks, and the Release notes.
+
+What your AI uses, stored in the Workspace and folded away until a client has connected:
+
+- **About your AI:** what a client can read, each with a link to where it is changed.
+- **Connect your AI:** the last client to connect, and the commands that add Rolecall to one.
+- **What it may change:** Block, Ask each time or Allow for each of the six kinds of change an AI client
+  can make (ADR-0024), each starting at Ask each time, and All six at once, which says so when the six
   differ. A looser mode opens a warning that nothing saves past until **Accept the risk**; the
   acceptance covers only the modes the warning described. A change of mode has no Undo. The page
   lists the fixed protections and says that some clients answer prompts automatically, so Ask each
   time is weaker than Block, and that Guardrails do not stop an AI with direct access to the
   Workspace files.
-
-This computer, stored in `config.toml` except for backups:
-
-- **Appearance:** `theme` (`system`, `light`, `dark`);
-  `text_size` (`100` or `120`); `compact_rows` (Comfortable / Compact).
-- **Reminders:** `follow_up_days` (1–90, default 14) and the four alerts.
-- **Folders and editor:** Workspace path, Switch Workspace, Editor (warning when missing from
-  `PATH` or when a terminal Editor is configured, since windowed Editors are required),
-  Downloads folder (when supported by the host) and Reload files.
-- **Backup and export:** back up, restore a copy, and the portable export.
+- **Job search:** Places, the preferred place, Remote rule, work arrangement, salary, `visa`
+  settings, the lowest Fit and Interest to keep, what to look for, and read-only `blockers`.
+- **Job boards:** the Source registry: on or off, when each was last searched and how far to trust
+  it, add/edit form and live check (`internal/sweep.CheckSource`). Whether searches use a board, and its
+  applicant limit, are under Limits for this board.
+- **Ads to skip:** `search_rules` for posting age, contract length, title words and
+  ambiguous age labels.
+- **Document limits:** the resume length and the four Build gates (`letterWordCap`,
+  `letterWordMin`, `keySkillsMin`, `keySkillsMax`), each range saved together.
 
 Desktop reports migration errors without importing invalid legacy records. A published Workspace
 with a missing or unsupported database needs a complete backup restored to a new folder. See [ADR-0016](../adr/0016-sqlite-workspace.md).

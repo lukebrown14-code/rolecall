@@ -77,7 +77,7 @@ func TestGuardrailsPageShowsEachOneAndItsMode(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
 	page := s.get(guardrailsPage)
-	says(t, page, "<h2>AI guardrails</h2>", ">AI guardrails<small>All ask each time</small>", "Block", "Ask each time", "Allow", "everyday work", "Each one starts at Ask each time",
+	says(t, page, "<h2>What it may change</h2>", ">What it may change<small>All ask each time</small>", "Block", "Ask each time", "Allow", "Saving Leads and writing documents always goes ahead",
 		"answer an Ask each time prompt automatically, so it is weaker than Block")
 	at := 0
 	for _, g := range []struct{ id, name, covers string }{
@@ -92,7 +92,7 @@ func TestGuardrailsPageShowsEachOneAndItsMode(t *testing.T) {
 		row := settingRow(t, page, "guardrail-"+g.id)
 		// The buttons are a named group that says which is pressed, for a screen reader, and
 		// real submit buttons, for the keyboard.
-		says(t, row, `<div class="setting-label">`+g.name+`</div>`, g.covers, "asks you first", `role="group" aria-label="`+g.name+`"`,
+		says(t, row, `<h4 class="setting-label">`+g.name+`</h4>`, g.covers, `role="group" aria-label="`+g.name+`"`,
 			`<button type="submit" class="choice"`, `aria-pressed="false">Block</button>`, `aria-pressed="false">Allow</button>`)
 		if pressed(row) != "Ask each time" {
 			t.Errorf("%s shows %q pressed:\n%s", g.name, pressed(row), row)
@@ -106,11 +106,10 @@ func TestAGuardrailIsSetFromItsButtons(t *testing.T) {
 	answer := s.setGuardrail("form_answers", "block")
 	says(t, answer, "Form answers: Block")
 	row := settingRow(t, answer, "guardrail-form_answers")
-	says(t, row, "refuses")
 	if pressed(row) != "Block" || s.mode(store.GuardrailFormAnswers) != store.GuardrailBlock || s.mode(store.GuardrailProfile) != store.GuardrailAsk {
 		t.Errorf("after Block, the row shows %q and the Workspace holds %q", pressed(row), s.mode(store.GuardrailFormAnswers))
 	}
-	says(t, s.get(guardrailsPage), ">AI guardrails<small>1 of 6 blocked</small>")
+	says(t, s.get(guardrailsPage), ">What it may change<small>1 of 6 blocked</small>")
 
 	answer = s.loosen(s.setGuardrail("form_answers", "ask"), "form_answers", "ask")
 	says(t, answer, "Form answers: Ask each time")
@@ -119,7 +118,7 @@ func TestAGuardrailIsSetFromItsButtons(t *testing.T) {
 	}
 
 	says(t, s.loosen(s.setGuardrail("form_answers", "allow"), "form_answers", "allow"), "Form answers: Allow")
-	says(t, s.get(guardrailsPage), ">AI guardrails<small>5 of 6 ask each time</small>")
+	says(t, s.get(guardrailsPage), ">What it may change<small>5 of 6 ask each time</small>")
 	if got := s.mode(store.GuardrailFormAnswers); got != store.GuardrailAllow {
 		t.Errorf("after Allow the Workspace holds %q", got)
 	}
@@ -317,7 +316,7 @@ func TestSetAllShowsMixedAndOneGuardrailCanStillChange(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
 	testenv.AllowGuardrails(t, another(t, s.root))
-	says(t, s.get(guardrailsPage), ">Set all<")
+	says(t, s.get(guardrailsPage), ">All six at once<")
 	if row := settingRow(t, s.get(guardrailsPage), "guardrail-all"); pressed(row) != "Allow" || strings.Contains(row, "Mixed") {
 		t.Errorf("with all six at Allow, Set all shows %q:\n%s", pressed(row), row)
 	}
@@ -372,7 +371,8 @@ func TestGuardrailsPageSaysWhatIsAlwaysProtectedAndTheLimits(t *testing.T) {
 	t.Parallel()
 	page := settingsStart(t).get(guardrailsPage)
 	protected := settingRow(t, page, "guardrail-protected")
-	says(t, protected, "Always protected", "Only you can trust a link", "Status history", "can never delete one", "Backups and Workspaces",
+	says(t, page, "Always protected", "What this cannot stop")
+	says(t, protected, "Only you can trust a link", "Status history", "can never delete one", "Backups and Workspaces",
 		"cannot save over", "keeps the copies", "has to confirm that you asked", "your approval before")
 	silent(t, protected, "confirmed: true", "Revision")
 	limits := settingRow(t, page, "guardrail-limits")

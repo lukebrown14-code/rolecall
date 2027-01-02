@@ -39,7 +39,7 @@ func TestWhatsNewAfterOpenUsesMachineVersionAndShowsOfflineNotes(t *testing.T) {
 		}
 		s := settingsStart(t, screens.WithMachine(machine), screens.WithUpdates("v1.1.0", ""))
 		popup := s.post("/updates/after-open", nil)
-		if !strings.Contains(popup, "Rolecall was updated") || !strings.Contains(popup, "Settings → What&#39;s new") || !strings.Contains(popup, "/settings?page=whats-new") {
+		if !strings.Contains(popup, "Rolecall was updated") || !strings.Contains(popup, "Settings → Updates") || !strings.Contains(popup, "/settings?page=whats-new") {
 			t.Fatalf("upgrade popup missing its message or notes link: %s", popup)
 		}
 		if again := s.post("/updates/after-open", nil); again != "" {
@@ -58,7 +58,7 @@ func TestWhatsNewAfterOpenUsesMachineVersionAndShowsOfflineNotes(t *testing.T) {
 			}
 		})
 		page := s.get("/settings?page=whats-new")
-		if !strings.Contains(page, "Rolecall 1.1.0") || !strings.Contains(page, "Release notes for this version") || !strings.Contains(page, "This computer") {
+		if !strings.Contains(page, "Rolecall 1.1.0") || !strings.Contains(page, "Release notes") || !strings.Contains(page, "This computer") {
 			t.Fatalf("What's new is missing its current version or Settings placement: %s", page)
 		}
 		if strings.Contains(page, "Your records") {

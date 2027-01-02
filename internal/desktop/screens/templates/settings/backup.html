@@ -1,18 +1,25 @@
 {{define "settings-backup"}}
 <section class="setting">
+<div class="setting-words">
 <h3 class="setting-label">Back up</h3>
 <p class="setting-why">A full copy you can restore from: your Profile, Applications, history and every other file in the Workspace folder. It names anything it cannot hold. Choose a new folder outside the Workspace, and keep the whole of it.</p>
+</div>
+<div class="setting-body">
 <form class="backup-form" id="f-backup" hx-post="{{path "/settings/backup"}}" hx-target="#backup-result">
 <fieldset aria-label="Back up">
 {{template "backup-path-field" (index . "backup-destination")}}
-<button type="submit" class="button-outline">Save backup</button>
+<button type="submit" class="button-primary">Save backup</button>
 <div id="backup-result" role="status"></div>
 </fieldset>
 </form>
+</div>
 </section>
 <section class="setting">
+<div class="setting-words">
 <h3 class="setting-label">Restore a copy</h3>
 <p class="setting-why">Makes a new Workspace from a backup. Your current one is left alone.</p>
+</div>
+<div class="setting-body">
 <form class="backup-form" id="f-restore" hx-post="{{path "/settings/restore"}}" hx-target="#restore-result">
 <fieldset aria-label="Restore a copy">
 {{template "backup-path-field" (index . "restore-source")}}
@@ -21,23 +28,32 @@
 <div id="restore-result" role="status"></div>
 </fieldset>
 </form>
+</div>
 </section>
 {{end}}
 
 {{define "settings-first-backup"}}
 <section class="setting">
+<div class="setting-words">
 <h3 class="setting-label">Backup from before this version</h3>
+</div>
+<div class="setting-body">
 <div class="first-backup">
 {{template "first-backup-says" .}}
+</div>
 </div>
 </section>
 {{end}}
 
 {{define "settings-privacy"}}
 <section class="setting">
+<div class="setting-words">
 <h3 class="setting-label">Who can read your files, and sent copies to check</h3>
+</div>
+<div class="setting-body">
 {{range .}}<p class="setting-why exact">{{.}}</p>
 {{end -}}
+</div>
 </section>
 {{end}}
 
@@ -47,7 +63,7 @@
 {{template "backup-path-input" .}}
 <small class="field-hint" id="{{.ID}}-hint">{{if hasHost}}Use the folder picker below.{{else}}{{.Hint}}{{end}}</small>
 {{if hasHost}}
-<button type="button" class="link" hx-post="{{path "/settings/backup/pick"}}?field={{.ID}}" hx-target="#{{.ID}}-picker-status" hx-disabled-elt="closest fieldset">{{.PickLabel}}</button>
+<button type="button" class="button-outline" hx-post="{{path "/settings/backup/pick"}}?field={{.ID}}" hx-target="#{{.ID}}-picker-status" hx-disabled-elt="closest fieldset">{{.PickLabel}}</button>
 <small class="backup-pick-status" id="{{.ID}}-picker-status" role="status"></small>
 {{end}}
 </div>
@@ -71,11 +87,15 @@
 
 {{define "settings-migrate"}}
 <section class="setting">
+<div class="setting-words">
 <h3 class="setting-label">Use the default Workspace folder</h3>
 <p class="setting-why">Finish edits and pause AI clients first. Rolecall saves a backup in ~/.rolecall/backups and verifies a copy in ~/.rolecall/workspace. Your original stays open. Every file in the Workspace folder is copied, and any that cannot be is named.</p>
+</div>
+<div class="setting-body">
 <form class="backup-form" hx-post="{{path "/settings/backup/migrate"}}" hx-target="#migration-result" hx-disabled-elt="find button">
 <button type="submit" class="button-outline">Copy to default folder</button>
 <div id="migration-result" role="status"></div>
 </form>
+</div>
 </section>
 {{end}}

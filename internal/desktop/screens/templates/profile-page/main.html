@@ -1,35 +1,75 @@
-{{- /* profile-part (*profilePage): the sheet, for every part but a list of entries. */}}
-{{define "profile-part"}}
+{{- /* profile-page (*profilePage): the page open, for every kind of page. */}}
+{{define "profile-page"}}
 {{- if .Error}}{{template "error-state" .Error}}
-{{- else if eq .View "onboarding"}}{{template "onboarding" .Onboarding}}
-{{- else if eq .View "links"}}{{template "profile-links" .Links}}
-{{- else if .View}}{{template "profile-history" .}}
-{{- else if .Missing}}{{template "state" .Missing}}
 {{- else}}
-{{- template "profile-head" .}}
-{{- with .Experience}}{{template "experience-totals" .}}{{end}}
-{{- with .Editor}}{{template "profile-editor" .}}{{end}}
-{{- with .Text}}
-{{- if .HTML}}{{.HTML}}
-{{- else}}<p class="muted">{{.Empty}}</p>{{with .Hint}}<p class="profile-hint">{{.}}</p>{{end}}{{end}}
-{{- with .Next}}<p class="muted profile-next">{{.}}</p>{{end}}
+{{- if and .Unchecked (ne .View "links")}}
+<p class="notice">{{template "icon-info"}}<span>{{if eq .Unchecked 1}}A link in your Profile has not been checked.{{else}}{{.Unchecked}} links in your Profile have not been checked.{{end}} <a href="{{.LinksCheck}}">{{if eq .Unchecked 1}}Check it{{else}}Check them{{end}}</a></span></p>
 {{- end}}
-{{- with .CV}}{{template "profile-cv" .}}{{end}}
-<small class="origin">{{.Origin}}</small>
+<header class="sheet-head"><h2>{{.Title}}</h2>{{with .Intro}}<p>{{.}}</p>{{end}}</header>
+{{- if eq .View "onboarding"}}{{template "onboarding" .Onboarding}}
+{{- else if eq .View "links"}}{{template "profile-links" .Links}}
+{{- else if eq .View "answers"}}{{template "profile-answers" .}}
+{{- else if .View}}{{template "profile-history" .}}
+{{- end}}
+{{- range .Sections}}{{template "profile-section" .}}{{end}}
 {{- end}}
 {{end}}
 
-{{- /* profile-head (*profilePage): the part's name, how to edit it, and the line that answers a
-   change to it. */}}
-{{define "profile-head"}}
-<header class="profile-head" data-setting="{{.ID}}">
-<div class="cluster cluster-between cluster-wrap">
-<h2>{{.Title}}</h2>
-{{- with .Edit}}<a class="button button-outline" id="{{$.ID}}-edit" href="{{.}}">{{template "icon-edit"}}{{or $.EditLabel "Edit"}}<span class="visually-hidden"> {{$.Title}}</span></a>{{end}}
-</div>
-{{- with .Warning}}<p class="warning" role="status">{{.}}</p>{{end}}
-{{- if not .Editor}}{{template "profile-status" .}}{{end}}
+{{- /* profile-section (*profileSection): one part of a page. */}}
+{{define "profile-section"}}
+<section class="part" id="{{.ID}}" data-setting="{{.ID}}" aria-label="{{.Title}}"{{if .At}} tabindex="-1" data-at{{end}}>
+{{- $editing := false}}{{with .Editor}}{{if .Back}}{{$editing = true}}{{end}}{{end}}
+{{- $foot := and .Entries .Untitled}}
+{{- if or (not .Untitled) (and .Edit (not $editing) (not $foot))}}
+<header class="part-head">
+{{- if not .Untitled}}<div><h3>{{.Title}}</h3>{{with .Why}}<p class="part-why">{{.}}</p>{{end}}</div>{{end}}
+{{- if not (or $editing $foot)}}{{with .Edit}}<a class="button quiet" id="{{$.ID}}-edit" href="{{.}}">{{template "icon-edit"}}{{or $.EditLabel "Edit"}}<span class="visually-hidden">: {{$.Title}}</span></a>{{end}}{{end}}
 </header>
+{{- end}}
+{{- with .Warning}}<p class="warning" role="status">{{.}}</p>{{end}}
+{{- with .Experience}}{{template "experience-totals" .}}{{end}}
+{{- with .Editor}}{{template "profile-editor" .}}{{end}}
+{{- with .List}}{{template "profile-list" .}}{{end}}
+{{- with .Text}}
+{{- if .HTML}}{{.HTML}}
+{{- else}}<p class="muted">{{.Empty}}</p>{{with .Hint}}<p class="muted">{{.}}</p>{{end}}{{end}}
+{{- end}}
+{{- with .Entries}}{{template "profile-entries" .}}{{end}}
+{{- if $foot}}{{with .Edit}}<p class="part-foot"><a class="button quiet" id="{{$.ID}}-edit" href="{{.}}">{{template "icon-edit"}}Edit all of it as text<span class="visually-hidden">: {{$.Title}}</span></a></p>{{end}}{{end}}
+{{- with .CV}}{{template "profile-cv" .}}{{end}}
+{{template "profile-status" .}}
+{{- with .Also}}
+<h3 class="settings-group">Also in your Contact</h3>
+<p class="group-about">This form has no box for these. Saving it keeps them as they are.</p>
+<dl class="also">{{range .}}<div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl>
+{{- end}}
+{{- with .Next}}<p class="muted profile-next">{{.}}</p>{{end}}
+</section>
+{{end}}
+
+{{- /* profile-list (*profileList): a part that is only a list, as chips or as lines. */}}
+{{define "profile-list"}}
+{{- with .Words}}{{template "chips-control" .}}
+{{- else}}
+{{- $list := .}}
+{{- if .Lines}}
+<ul class="lines">
+{{- range .Lines}}
+<li><div class="line-text">{{.HTML}}</div><form hx-post="{{$list.Action}}" hx-swap="none">{{template "post-hidden" $list}}<button type="submit" class="line-remove" name="remove" value="{{.Value}}" aria-label="Remove {{.Label}}">×</button></form></li>
+{{- end}}
+</ul>
+{{- else}}<p class="muted">None yet.</p>{{end}}
+<form class="chips-add" id="add-{{.ID}}" hx-post="{{.Action}}" hx-swap="none" autocomplete="off">{{template "post-hidden" .}}<input type="text" name="add" aria-label="{{.Add}}" placeholder="{{.Add}}" aria-describedby="status-{{.ID}}"><button type="submit" class="button-outline">Add</button></form>
+{{- end}}
+{{end}}
+
+{{- /* profile-answers (*profilePage): the answers reused on forms, each a field that saves. */}}
+{{define "profile-answers"}}
+{{- with .Answers}}
+{{- with .Problem}}<p class="warning">{{.}}</p>{{end}}
+{{- range .Settings}}{{template "setting" .}}{{end}}
+{{- end}}
+{{- if .Records}}{{template "profile-history" .}}{{end}}
 {{end}}
 
 {{- /* profile-status: the line that answers a form, for anything with Status and Saved. */}}
@@ -39,17 +79,19 @@
 </div>
 {{end}}
 
-{{- /* profile-editor (*profileEditor): the Contact's fields or a part's Markdown. Its address
-   says it is open, so a live refresh draws it again and the text typed is carried across. */}}
+{{- /* profile-editor (*profileEditor): fields or a part's Markdown. With a Back it is open at
+   an address of its own, so a live refresh draws it again and the text typed is carried
+   across; without one it is how the part always looks. */}}
 {{define "profile-editor"}}
 <form class="profile-editor" id="f-{{.ID}}" hx-post="{{.Action}}" hx-swap="none" autocomplete="off" novalidate>
 <input type="hidden" name="was" value="{{.Was}}">
-<p class="muted">{{.Note}}</p>
+{{- with .Note}}<p class="muted">{{.}}</p>{{end}}
 {{- if .Fields}}
 <div class="profile-fields">
 {{- range .Fields}}
-<label for="{{.ID}}">{{.Label}}</label>
-<input id="{{.ID}}" name="{{.Name}}" type="{{or .Kind "text"}}" value="{{.Value}}" aria-describedby="{{$.Status}}"{{if .Autofocus}} autofocus{{end}}>
+{{- with .Part}}<h3 class="settings-group">{{.}}</h3>{{end}}
+<div class="field{{if .Wide}} wide{{end}}"><label for="{{.ID}}">{{.Label}}</label>
+<input id="{{.ID}}" name="{{.Name}}" type="{{or .Kind "text"}}" value="{{.Value}}" aria-describedby="{{$.Status}}"{{if .Autofocus}} autofocus{{end}}></div>
 {{- end}}
 </div>
 {{- end}}
@@ -57,7 +99,6 @@
 <textarea class="profile-source" id="{{.ID}}-text" name="text" aria-label="{{.Label}}, as Markdown" placeholder="{{.Placeholder}}" spellcheck="true" aria-describedby="{{.Status}}" autofocus>
 {{.Text}}</textarea>
 {{- end}}
-<div class="setting-status" id="{{.Status}}"></div>
-<div class="cluster cluster-wrap"><button type="submit" class="button-primary">{{.Commit}}</button><a class="link" href="{{.Back}}" data-abandon>Cancel</a></div>
+<div class="cluster cluster-wrap"><button type="submit" class="button-primary">{{.Commit}}</button>{{with .Back}}<a class="button quiet" href="{{.}}" data-abandon>Cancel</a>{{end}}</div>
 </form>
 {{end}}

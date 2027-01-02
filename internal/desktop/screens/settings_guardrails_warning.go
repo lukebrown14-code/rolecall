@@ -132,7 +132,7 @@ func warningFields(fields []hiddenField, seen map[store.Guardrail]store.Guardrai
 	return append(out, hiddenField{Name: fieldAccepts, Value: "1"})
 }
 
-// guardrailsAllRow is the Set all row, above the six. When the six differ no button is
+// guardrailsAllRow is the row that sets all six, under them. When the six differ no button is
 // pressed and it says Mixed, so it never states a protection the Workspace does not have.
 func (a *app) guardrailsAllRow(modes map[store.Guardrail]store.GuardrailMode) setting {
 	common, mixed := modes[store.Guardrails[0]], false
@@ -145,10 +145,11 @@ func (a *app) guardrailsAllRow(modes map[store.Guardrail]store.GuardrailMode) se
 		selected = ""
 	}
 	controls = append(controls, choices(post{ID: guardrailsAll, Action: a.path(guardrailAllPath)}, "Set all", fieldMode, guardrailChoices, selected))
+	why := "You can still change one afterwards."
 	if mixed {
-		controls = append(controls, control{Note: "Mixed. The six are not all set the same."})
+		why = "Mixed now: the six are not all the same."
 	}
-	return setting{ID: guardrailsAll, Label: "Set all", Why: "Sets all six at once. You can still change one afterwards.", Controls: controls}
+	return setting{ID: guardrailsAll, Label: "All six at once", Why: why, Controls: controls}
 }
 
 // saveAllGuardrails is POST /settings/guardrails/all: every Guardrail to one mode, in one
@@ -171,7 +172,7 @@ func (a *app) saveAllGuardrails(t *template.Template) http.HandlerFunc {
 
 // guardrailLimits close the page: what no mode lifts, and what Guardrails cannot stop.
 var guardrailLimits = []setting{
-	{ID: "guardrail-protected", Label: "Always protected", Why: "Allow does not lift any of these.", Controls: []control{{Items: []string{
+	{ID: "guardrail-protected", Heading: "Always protected", About: "Allow does not lift any of these.", Controls: []control{{Items: []string{
 		"Links in your Profile. Only you can trust a link, so Rolecall never opens one your AI client added until you have checked it.",
 		"Your Status history. It only ever grows, so you can always see what happened and when.",
 		"Your Applications. An AI client can never delete one.",
@@ -180,7 +181,7 @@ var guardrailLimits = []setting{
 		"The changes that matter most, such as deleting a Track. Your AI client has to confirm that you asked for one, which guards against a slip. Rolecall cannot check that you did.",
 		"Submitting an application. Your AI client needs your approval before it sends one to an employer.",
 	}}}},
-	{ID: "guardrail-limits", Label: "What Guardrails do not cover", Controls: []control{{Items: []string{
+	{ID: "guardrail-limits", Heading: "What this cannot stop", Controls: []control{{Items: []string{
 		"Some AI clients can answer an Ask each time prompt automatically, so it is weaker than Block. Only Block rests on Rolecall alone.",
 		"Guardrails do not stop an AI client that has direct access to the Workspace files. It can change them without Rolecall.",
 	}}}},

@@ -38,7 +38,7 @@ Replacing the installed Rolecall with a newer version. It changes the program, n
 _Avoid_: upgrade (for the button), patch
 
 **Release notes**:
-The short, plain-English account of what one version of Rolecall changes for the Owner. The app lists them under "What's new".
+The short, plain-English account of what one version of Rolecall changes for the Owner. The app lists them in Settings, under Updates.
 _Avoid_: changelog, list of pull requests
 
 ### Screens

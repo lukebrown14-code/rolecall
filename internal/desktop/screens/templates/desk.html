@@ -1,38 +1,47 @@
 {{- /* The full-width workspace with a directory: Settings, Profile and Help. A screen that uses
-   it defines "desk", which starts with a directory and holds a .desk-sheet, and
-   "desk-actions". How it's going has no directory: it writes its own "content" inside .scroll and
-   .review. */ -}}
+   it defines "desk", which starts with a directory and holds a .desk-sheet, "desk-line", a line
+   under the title, and "desk-actions". */ -}}
 {{define "content"}}
-<div class="scroll workspace-scroll">
-<div class="workspace">
-<div class="desk-head">
-<h1>{{.Screen.Name}}</h1>
-<div class="cluster cluster-wrap">{{block "desk-actions" .}}{{end}}</div>
-</div>
+<div class="desk-page">
+<header class="desk-head">
+<div><h1>{{.Screen.Name}}</h1>{{block "desk-line" .}}{{end}}</div>
+{{block "desk-actions" .}}{{end}}
+</header>
+<div class="desk-scroll">
 {{template "desk" .}}
 </div>
 </div>
 {{end}}
 
-{{- /* desk-nav (deskNav): the directory. A narrow window folds it into a menu that names the
-   page open. */}}
+{{- /* desk-nav (deskNav): the directory. A group with a note folds away. A narrow window folds
+   it all into a menu that names the page open. */}}
 {{define "desk-nav"}}
 <nav class="directory desk-nav" aria-label="{{.Label}}">
-{{template "desk-nav-links" .Groups}}
+{{- range .Groups}}
+{{- if .Note}}
+<details class="directory-fold" id="directory-fold"{{if .Open}} open{{end}}>
+<summary>{{template "icon-chevron"}}<span><strong>{{.Name}}</strong><small>{{.Note}}</small></span></summary>
+{{template "desk-nav-links" .}}
+</details>
+{{- else}}
+<p class="directory-label">{{.Name}}</p>
+{{template "desk-nav-links" .}}
+{{- end}}
+{{- end}}
 </nav>
 <details class="desk-nav-fold" id="desk-nav-fold">
 <summary><span>Go to<b>{{.Current}}</b></span>{{template "icon-chevron"}}</summary>
 <nav class="directory" aria-label="{{.Label}}">
-{{template "desk-nav-links" .Groups}}
+{{- range .Groups}}
+<p class="directory-label">{{.Name}}</p>
+{{template "desk-nav-links" .}}
+{{- end}}
 </nav>
 </details>
 {{end}}
 
 {{define "desk-nav-links"}}
-{{- range .}}
-<p class="directory-label">{{.Name}}</p>
 {{- range .Links}}
 <a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}{{with .Value}}<small>{{.}}</small>{{end}}</a>
-{{- end}}
 {{- end}}
 {{end}}

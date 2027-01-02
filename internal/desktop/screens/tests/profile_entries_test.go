@@ -58,7 +58,7 @@ func (f entryForms) page() string {
 }
 
 var (
-	entryArticle = regexp.MustCompile(`(?s)<article class="entry-box" aria-label="([^"]*)">.*?</article>`)
+	entryArticle = regexp.MustCompile(`(?s)<article class="entry" aria-label="([^"]*)">.*?</article>`)
 	entryPost    = regexp.MustCompile(`(?s)<form [^>]*/profile/entry.*?</form>`)
 )
 
@@ -120,19 +120,19 @@ func TestProfileJobsAreBoxesWithMenus(t *testing.T) {
 	t.Parallel()
 	f := openEntries(t, jobsMaster, "Experience")
 	page := f.page()
-	says(t, page, "2 jobs. Open a part to edit it.", "<h3>Harbour</h3>", "Engineer, 2022 to now", "Developer, 2019 to 2022",
-		"Job details", "Job titles", "Engineer and 1 other", "What you did", "2 points", "Add a job")
+	says(t, page, "<h3>Harbour</h3>", "Engineer · 2022 to now · Hobart. Also approved as Backend Engineer", "Developer · 2019 to 2022 · Perth",
+		"Job details", "Job titles", "What you did", "Moved 30 services.", "Add a job", "Edit all of it as text")
 	if n := strings.Count(page, `class="entry-part"`); n != 6 {
 		t.Errorf("%d menus for two jobs, want 6", n)
 	}
-	if open := regexp.MustCompile(`<details class="entry-part" id="([^"]*)"[^>]* open>`).FindAllStringSubmatch(page, -1); len(open) != 1 || !strings.HasSuffix(open[0][1], "-points") {
-		t.Errorf("open menus = %q, want only what the newest job did", open)
+	if regexp.MustCompile(`<details class="entry-edit" [^>]*open>`).MatchString(page) {
+		t.Error("a job opens for editing by itself")
 	}
 	silent(t, page, "Move Harbour up")
 	f.section = "Projects"
-	says(t, f.page(), "1 project.", "Tide table", "A small app.")
+	says(t, f.page(), "Edit project", "Tide table", "A small app.")
 	f.section = "Education"
-	says(t, f.page(), "1 course.", "Robotics", "Add a course")
+	says(t, f.page(), "Robotics", "Add a course")
 }
 
 // Each menu writes only its own lines, says so beside itself, and can be undone.
@@ -283,7 +283,7 @@ func TestProfileEntryInItsOwnLayoutIsEditedAsText(t *testing.T) {
 	master := jobsMaster[:at] + odd + "\n## Education\n\n- Robotics, Hobart\n"
 	f := openEntries(t, master, "Experience")
 	page := f.page()
-	says(t, page, "Edit as text", "edited as Markdown", "A paragraph")
+	says(t, page, "Edit all of it as text", "edited as Markdown", "A paragraph")
 	silent(t, page, "<script>alert(1)")
 	form := f.part(page, "Fernleaf — Perth", "source")
 	says(t, form, "#### A sub-heading")

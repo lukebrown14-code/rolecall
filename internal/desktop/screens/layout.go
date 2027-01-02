@@ -60,7 +60,7 @@ type page struct {
 	OldRecords oldRecordsNotice
 	Version    string // what live refresh's stream takes as already shown (versionHeader)
 	// RootClass is the theme, text size and density the root element carries, from
-	// config.toml: "dark" or "light", "large" for 120%, "dense" for compact rows. Empty
+	// config.toml: "dark" or "light", "large" for 120%. Empty
 	// draws the defaults. The server sets it, so no page flashes the wrong theme.
 	RootClass string
 	Data      any
