@@ -1807,7 +1807,7 @@ func TestOldInstallFixtureMatchesTheReleases(t *testing.T) {
 var linuxPrograms = map[string]int{
 	"v0.2.0": 2, "v0.2.1": 2, "v0.2.2": 2, "v0.2.3": 2, "v0.2.4": 2, "v0.3.0": 2, "v0.4.0": 2, "v0.4.1": 2,
 	"v0.5.0": 2, "v0.7.0": 2, "v0.7.1": 2, "v0.7.2": 2, "v0.7.3": 2, "v0.7.4": 2,
-	"v0.8.0": 4, "v0.9.0": 4, "v0.10.1": 4, "v0.11.1": 4, "v0.11.2": 4,
+	"v0.8.0": 4, "v0.9.0": 4, "v0.10.1": 4, "v0.11.1": 4, "v0.11.2": 4, "v0.12.0": 4,
 }
 
 // The list has every Linux release whole, each program belongs to one release, and the launcher the
