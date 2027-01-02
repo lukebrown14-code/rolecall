@@ -20,6 +20,7 @@ if [ "$launch" -eq 1 ]; then
 fi
 for deb in "$old" "$new"; do
     test "$(dpkg-deb -f "$deb" Package)" = rolecall
+    dpkg-deb -f "$deb" Depends | tr "," "\n" | grep -Eq "^[[:space:]]*xdg-utils$"
     test "$(dpkg-deb -f "$deb" Architecture)" = "$(dpkg --print-architecture)"
 done
 dpkg --compare-versions "$(dpkg-deb -f "$old" Version)" lt "$(dpkg-deb -f "$new" Version)"
@@ -67,6 +68,7 @@ install_and_check() {
     grep -q ' \./usr/share/doc/rolecall/LICENSE$' "$scratch/package-files"
     grep -q ' \./usr/share/doc/rolecall/LICENSES.chromium.html$' "$scratch/package-files"
     as_root apt-get install -y "$1"
+    test -x /usr/bin/xdg-open
     unchanged "$2"
     installed=$(dpkg-query -W -f='${Version}' rolecall)
     test "$installed" = "$(dpkg-deb -f "$1" Version)"

@@ -72,7 +72,7 @@ Architecture: $arch
 Section: office
 Priority: optional
 Maintainer: Rolecall project
-Depends: apparmor, libgtk-3-0t64, libnss3, libasound2t64, libgbm1, libcups2t64, libxcomposite1, libxdamage1, libxrandr2
+Depends: apparmor, libgtk-3-0t64, libnss3, libasound2t64, libgbm1, libcups2t64, libxcomposite1, libxdamage1, libxrandr2, xdg-utils
 Description: Local job application tracker
  Track job applications, deadlines, and follow-ups on your own computer.
 CONTROL
