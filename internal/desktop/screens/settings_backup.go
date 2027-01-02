@@ -10,10 +10,17 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	configfile "github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+)
+
+const (
+	backupDestinationID  = "backup-destination"
+	restoreSourceID      = "restore-source"
+	restoreDestinationID = "restore-destination"
 )
 
 const backupPickPath = "/settings/backup/pick"
@@ -26,18 +33,18 @@ type backupPathField struct {
 }
 
 var backupPathFields = map[string]backupPathField{
-	"backup-destination": {
-		ID: "backup-destination", Name: "destination", Label: "New backup folder",
+	backupDestinationID: {
+		ID: backupDestinationID, Name: "destination", Label: "New backup folder",
 		Hint:      "Enter a full path to a new folder, for example /home/you/Backups/rolecall-backup.",
 		PickLabel: "Choose backup parent…", PickTitle: "Choose a parent folder for the backup", ChildPrefix: "rolecall-backup",
 	},
-	"restore-source": {
-		ID: "restore-source", Name: "source", Label: "Existing backup folder",
+	restoreSourceID: {
+		ID: restoreSourceID, Name: "source", Label: "Existing backup folder",
 		Hint:      "Use the full path to the folder created by Save backup.",
 		PickLabel: "Choose existing backup…", PickTitle: "Choose an existing Rolecall backup folder",
 	},
-	"restore-destination": {
-		ID: "restore-destination", Name: "destination", Label: "New Workspace folder",
+	restoreDestinationID: {
+		ID: restoreDestinationID, Name: "destination", Label: "New Workspace folder",
 		Hint:      "Enter a full path to a new folder, for example /home/you/Workspaces/rolecall-restored.",
 		PickLabel: "Choose restore parent…", PickTitle: "Choose a parent folder for the restored Workspace", ChildPrefix: "rolecall-restored",
 	},
@@ -67,39 +74,39 @@ func (a *app) pickBackupFolder(t *template.Template) http.HandlerFunc {
 			return
 		}
 		initial := filepath.Dir(a.workspace.Root())
-		if typed := r.PostFormValue(field.Name); filepath.IsAbs(typed) {
-			folder := typed
+		if picked := a.pickedBackupPath(field.ID); picked != "" {
+			initial = picked
 			if field.ChildPrefix != "" {
-				folder = filepath.Dir(typed)
-			}
-			if info, err := os.Stat(folder); err == nil && info.IsDir() {
-				initial = folder
+				initial = filepath.Dir(picked)
 			}
 		}
+		answered := awaitOwner(w)
 		path, chosen, err := a.host.PickFolder(r.Context(), field.PickTitle, initial)
+		answered()
 		if err != nil {
-			draw(w, t, "backup-pick-reply", backupPickReply{Message: "Could not open the folder picker. Enter the full path or try again."})
+			draw(w, t, "backup-pick-reply", backupPickReply{Message: "Could not open the folder picker. Try again."})
 			return
 		}
 		if !chosen || path == "" {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		if !filepath.IsAbs(path) {
-			draw(w, t, "backup-pick-reply", backupPickReply{Message: "Choose a folder with a full path or enter the path manually."})
+		if !filepath.IsAbs(path) || !allowedBackupPath(path, field.ID == restoreSourceID) {
+			draw(w, t, "backup-pick-reply", backupPickReply{Message: "Choose a local folder with a full path."})
 			return
 		}
 		field.Value, field.Picked = filepath.Clean(path), true
 		message := "Backup folder selected."
 		if field.ChildPrefix != "" {
 			stem := field.ChildPrefix + "-" + a.clock().Format(time.DateOnly)
-			field.Value, err = newBackupChild(path, stem, a.workspace.Root(), r.PostFormValue("source"))
+			field.Value, err = newBackupChild(path, stem, a.workspace.Root(), a.pickedBackupPath(restoreSourceID))
 			if err != nil {
 				draw(w, t, "backup-pick-reply", backupPickReply{Message: err.Error()})
 				return
 			}
-			message = "Suggested a new folder. You can edit its name before continuing."
+			message = "New folder selected."
 		}
+		a.backupPicks.Store(field.ID, field.Value)
 		draw(w, t, "backup-pick-reply", backupPickReply{Field: &field, Message: message})
 	}
 }
@@ -109,7 +116,7 @@ func (a *app) pickBackupFolder(t *template.Template) http.HandlerFunc {
 func newBackupChild(parent, stem string, protected ...string) (string, error) {
 	canonical, err := filepath.EvalSymlinks(parent)
 	if err != nil {
-		return "", errors.New("Could not open that parent folder. Choose another folder or enter the full path")
+		return "", errors.New("Could not open that parent folder. Choose another folder")
 	}
 	for _, folder := range protected {
 		if !filepath.IsAbs(folder) {
@@ -133,13 +140,56 @@ func newBackupChild(parent, stem string, protected ...string) (string, error) {
 	}
 }
 
+// pickedBackupPath is the folder the native picker last returned for a field, or "".
+func (a *app) pickedBackupPath(id string) string {
+	picked, _ := a.backupPicks.Load(id)
+	path, _ := picked.(string)
+	return path
+}
+
+// allowedBackupPath reports whether a path is on this computer, before any file call. A backup
+// to restore from may also be a WSL folder, once the native picker has returned it.
+func allowedBackupPath(path string, pickedSource bool) bool {
+	name := strings.ToLower(strings.ReplaceAll(path, `\`, "/"))
+	if pickedSource && (strings.HasPrefix(name, "//wsl.localhost/") || strings.HasPrefix(name, "//wsl$/")) {
+		return true
+	}
+	return !configfile.NetworkOrDevicePath(path)
+}
+
+// backupPath is the folder a form names for a field. In the window it must be the one the
+// native picker returned; browser mode has no picker, so there the Owner types it.
+func (a *app) backupPath(r *http.Request, id string) (string, error) {
+	path := r.PostFormValue(backupPathFields[id].Name)
+	if a.hasHost() && (path == "" || path != a.pickedBackupPath(id)) {
+		return "", errors.New("Choose the folder with the folder picker")
+	}
+	if !allowedBackupPath(path, a.hasHost() && id == restoreSourceID) {
+		return "", errors.New("Choose a local folder")
+	}
+	return path, nil
+}
+
 func (a *app) saveBackup(w http.ResponseWriter, r *http.Request) {
-	err := a.workspace.Backup(r.PostFormValue("destination"))
+	dest, err := a.backupPath(r, backupDestinationID)
+	if err == nil {
+		err = a.workspace.Backup(dest)
+	}
 	backupResult(w, err, "Backup saved.")
 }
 
 func (a *app) restoreBackup(w http.ResponseWriter, r *http.Request) {
-	report, err := store.RestoreBackupReport(r.PostFormValue("source"), r.PostFormValue("destination"), a.workspace.Root())
+	source, err := a.backupPath(r, restoreSourceID)
+	if err != nil {
+		backupResult(w, err, "")
+		return
+	}
+	dest, err := a.backupPath(r, restoreDestinationID)
+	if err != nil {
+		backupResult(w, err, "")
+		return
+	}
+	report, err := store.RestoreBackupReport(source, dest, a.workspace.Root())
 	backupResult(w, err, "Restored to a new folder. "+report.Note()+"Your current Workspace is still open. Start Rolecall with --dir and the new path to switch.")
 }
 

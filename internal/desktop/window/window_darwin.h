@@ -39,6 +39,7 @@ int rolecall_reload(rolecall_app_state *state);
 int rolecall_open_external(rolecall_app_state *state, const char *uri);
 int rolecall_set_appearance(rolecall_app_state *state, int appearance);
 int rolecall_pick_folder(rolecall_app_state *state, const char *title, const char *initial, uint64_t req_id);
+int rolecall_confirm(rolecall_app_state *state, const char *message, const char *detail, const char *accept, uint64_t req_id);
 void rolecall_cancel_pick(rolecall_app_state *state, uint64_t req_id);
 
 #endif

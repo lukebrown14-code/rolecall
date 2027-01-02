@@ -104,6 +104,9 @@ func TestWindowIdleHostActions(t *testing.T) {
 	if _, ok, err := w.PickFolder(context.Background(), "Choose Workspace", ""); ok || !errors.Is(err, wantIdleErr) {
 		t.Errorf("idle PickFolder = (_, %v, %v), want (false, %v)", ok, err, wantIdleErr)
 	}
+	if ok, err := w.ConfirmEditor(context.Background(), `"code --wait"`); ok || !errors.Is(err, wantIdleErr) {
+		t.Errorf("idle ConfirmEditor = (%v, %v), want (false, %v)", ok, err, wantIdleErr)
+	}
 	if err := w.Reload(); !errors.Is(err, wantIdleErr) {
 		t.Errorf("idle Reload = %v, want %v", err, wantIdleErr)
 	}

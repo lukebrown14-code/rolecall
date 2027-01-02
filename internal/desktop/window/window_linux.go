@@ -172,21 +172,47 @@ func (w *Window) Run(ctx context.Context, opts Options) error {
 }
 
 // PickFolder opens a native GTK4 folder dialog modal to the window and returns the chosen
-// local folder path. ok is false with a nil error when the Owner cancels the dialog.
+// local folder path. ok is false with a nil error when the Owner cancels the dialog. A
+// cancelled ctx returns at once but leaves the dialog for the Owner to close.
 func (w *Window) PickFolder(ctx context.Context, title, initial string) (string, bool, error) {
-	if err := ctx.Err(); err != nil {
-		return "", false, err
+	if asking.Load() {
+		return "", false, errQuestionOpen
 	}
-
 	cTitle := C.CString(title)
 	defer C.free(unsafe.Pointer(cTitle))
 	cInitial := C.CString(initial)
 	defer C.free(unsafe.Pointer(cInitial))
+	res, err := w.await(ctx, func(state *C.rolecall_app_state, id C.uint64_t) (unsafe.Pointer, bool) {
+		return nil, C.rolecall_pick_folder(state, cTitle, cInitial, id) != 0
+	})
+	return res.path, res.ok, err
+}
 
+// confirm asks one question in a native GTK4 message modal to the window.
+func (w *Window) confirm(ctx context.Context, q question) (bool, error) {
+	cMessage := C.CString(q.message)
+	defer C.free(unsafe.Pointer(cMessage))
+	cDetail := C.CString(q.detail)
+	defer C.free(unsafe.Pointer(cDetail))
+	cAccept := C.CString(q.accept)
+	defer C.free(unsafe.Pointer(cAccept))
+	res, err := w.await(ctx, func(state *C.rolecall_app_state, id C.uint64_t) (unsafe.Pointer, bool) {
+		cancellable := C.rolecall_confirm(state, cMessage, cDetail, cAccept, id)
+		return cancellable, cancellable != nil
+	})
+	return res.ok, err
+}
+
+// await opens a native dialog and waits for its answer. open reports false when the window
+// is not running. A cancelled ctx closes the dialog if open returned its GCancellable.
+func (w *Window) await(ctx context.Context, open func(*C.rolecall_app_state, C.uint64_t) (unsafe.Pointer, bool)) (pickResult, error) {
+	if err := ctx.Err(); err != nil {
+		return pickResult{}, err
+	}
 	w.mu.Lock()
 	if w.state == nil {
 		w.mu.Unlock()
-		return "", false, ErrWindowNotRunning
+		return pickResult{}, ErrWindowNotRunning
 	}
 	w.nextPick++
 	id := w.nextPick
@@ -196,11 +222,11 @@ func (w *Window) PickFolder(ctx context.Context, title, initial string) (string,
 	}
 	w.picks[id] = ch
 	runDone := w.runDone
-	cancellable := C.rolecall_pick_folder(w.state, cTitle, cInitial, C.uint64_t(id))
-	if cancellable == nil {
+	cancellable, ok := open(w.state, C.uint64_t(id))
+	if !ok {
 		delete(w.picks, id)
 		w.mu.Unlock()
-		return "", false, ErrWindowNotRunning
+		return pickResult{}, ErrWindowNotRunning
 	}
 	w.mu.Unlock()
 	defer C.rolecall_cancellable_unref(cancellable)
@@ -208,24 +234,35 @@ func (w *Window) PickFolder(ctx context.Context, title, initial string) (string,
 	select {
 	case res, open := <-ch:
 		if !open {
-			return "", false, ErrWindowNotRunning
+			return pickResult{}, ErrWindowNotRunning
 		}
-		return res.path, res.ok, res.err
+		return res, res.err
 	case <-runDone:
 		w.dropPick(id)
-		return "", false, ErrWindowNotRunning
+		return pickResult{}, ErrWindowNotRunning
 	case <-ctx.Done():
-		C.rolecall_cancel_pick(cancellable)
+		cancelDialog(cancellable)
 		w.dropPick(id)
-		return "", false, ctx.Err()
+		return pickResult{}, ctx.Err()
 	}
 }
 
+// cancelDialog asks the GTK main loop to close a dialog. It is safe from any thread.
+func cancelDialog(cancellable unsafe.Pointer) { C.rolecall_cancel_pick(cancellable) }
+
 // Reveal shows saved files in the system file manager.
-func (w *Window) Reveal(paths ...string) error { return RevealPaths(paths...) }
+func (w *Window) Reveal(paths ...string) error {
+	if asking.Load() {
+		return errQuestionOpen
+	}
+	return RevealPaths(paths...)
+}
 
 // OpenExternal validates an https:// URL and opens it in the system default browser.
 func (w *Window) OpenExternal(rawURL string) error {
+	if asking.Load() {
+		return errQuestionOpen
+	}
 	if !isExternalHTTPS(rawURL) {
 		return ErrExternalURL
 	}

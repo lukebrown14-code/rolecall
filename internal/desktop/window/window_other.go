@@ -31,6 +31,9 @@ func (w *Window) PickFolder(_ context.Context, _, _ string) (string, bool, error
 	return "", false, noWindow()
 }
 
+// confirm returns the noWindow error.
+func (w *Window) confirm(context.Context, question) (bool, error) { return false, noWindow() }
+
 // Reveal returns the noWindow error.
 func (w *Window) Reveal(_ ...string) error { return noWindow() }
 

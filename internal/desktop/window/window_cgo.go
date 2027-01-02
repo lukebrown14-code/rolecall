@@ -16,6 +16,7 @@ import (
 	"runtime/cgo"
 )
 
+// pickResult is the answer to a native dialog: a chosen folder, or yes to a question.
 type pickResult struct {
 	path string
 	ok   bool
@@ -52,7 +53,15 @@ func rolecallClassifyNavigation(handle C.uintptr_t, rawURI *C.char) C.int {
 		return C.int(NavigationBlock)
 	}
 	sess := cgo.Handle(handle).Value().(*windowSession)
-	return C.int(ClassifyNavigation(sess.allowedOrigin, C.GoString(rawURI)))
+	return C.int(navigationDuring(sess.allowedOrigin, C.GoString(rawURI)))
+}
+
+//export rolecallQuestionOpen
+func rolecallQuestionOpen() C.int {
+	if asking.Load() {
+		return 1
+	}
+	return 0
 }
 
 //export rolecallOpenExternal
@@ -86,6 +95,16 @@ func rolecallPickFolderDone(handle C.uintptr_t, reqID C.uint64_t, rawPath *C.cha
 	case okFlag != 0 && rawPath != nil:
 		res = pickResult{path: C.GoString(rawPath), ok: true}
 	case rawErr != nil:
+		res = pickResult{err: errors.New(C.GoString(rawErr))}
+	}
+	sess.window.completePick(uint64(reqID), res)
+}
+
+//export rolecallConfirmDone
+func rolecallConfirmDone(handle C.uintptr_t, reqID C.uint64_t, yes C.int, rawErr *C.char) {
+	sess := cgo.Handle(handle).Value().(*windowSession)
+	res := pickResult{ok: yes == 1}
+	if rawErr != nil {
 		res = pickResult{err: errors.New(C.GoString(rawErr))}
 	}
 	sess.window.completePick(uint64(reqID), res)

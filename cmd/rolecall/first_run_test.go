@@ -31,6 +31,9 @@ func (h *stubDesktopHost) PickFolder(_ context.Context, _, _ string) (string, bo
 	h.picks = h.picks[1:]
 	return p, true, nil
 }
+func (h *stubDesktopHost) ConfirmEditor(context.Context, string) (bool, error) {
+	return false, nil
+}
 func (h *stubDesktopHost) Reveal(...string) error     { return nil }
 func (h *stubDesktopHost) OpenExternal(string) error  { return nil }
 func (h *stubDesktopHost) SetAppearance(string) error { return nil }

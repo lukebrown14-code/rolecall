@@ -2,8 +2,10 @@ package screens
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Host is the native Desktop shell behind the loopback server: the actions only the
@@ -23,11 +25,22 @@ type Host interface {
 	// Reload reloads the native window, for example after switching or recovering a
 	// Workspace.
 	Reload() error
+	// ConfirmEditor asks the Owner, in a native message, whether Rolecall may start the Editor
+	// command, which config.EditorPrompt has quoted. Only a clear yes returns true.
+	ConfirmEditor(ctx context.Context, command string) (approved bool, err error)
 }
 
 // WithHost wires the native Desktop host into the Server. Leaving it unset (or nil) runs
 // without a host, hiding host-only actions so browser mode works unchanged.
 func WithHost(h Host) Option { return func(c *config) { c.host = h } }
+
+// awaitOwner lifts the response's write deadline while a native question is open, as the Owner
+// may take longer than writeTimeout to answer. Call what it returns once they have.
+func awaitOwner(w http.ResponseWriter) (answered func()) {
+	conn := http.NewResponseController(w)
+	_ = conn.SetWriteDeadline(time.Time{})
+	return func() { _ = conn.SetWriteDeadline(time.Now().Add(writeTimeout)) }
+}
 
 // hasHost reports whether the Desktop app is running inside a native Host. Handlers and
 // templates (through the hasHost template function) use it to show or hide host-only

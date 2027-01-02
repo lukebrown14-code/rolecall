@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
@@ -280,4 +281,61 @@ func TestCLINoGUI(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestApproveEditorCommand(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", "")
+	binary := buildNoGUIRolecall(t)
+	editor := "code   --wait\n\x1b\u202eend"
+	run := func(terminal bool, answer string) (string, error) {
+		cmd := exec.Command(binary, "approve-editor")
+		if terminal {
+			// util-linux script supplies a real pseudo-terminal in headless Linux tests.
+			cmd = exec.Command("script", "-qec", `"$TEST_ROLECALL" approve-editor`, "/dev/null")
+		}
+		cmd.Env = append(os.Environ(), "TEST_ROLECALL="+binary, "HOME="+home, "USERPROFILE="+home, "VISUAL="+editor, "EDITOR=code --fallback")
+		cmd.Stdin = strings.NewReader(answer + "\n")
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run(false, "yes"); err == nil || !strings.Contains(out, "terminal") || config.EditorApproved(config.Path(home), editor) {
+		t.Fatal("accepted redirected input", out)
+	}
+	if runtime.GOOS != "linux" {
+		return
+	}
+	if _, err := exec.LookPath("script"); err != nil {
+		t.Skip("pseudo-terminal unavailable")
+	}
+	if out, err := run(true, ""); err != nil || !strings.Contains(out, "$VISUAL") || !strings.Contains(out, `code\x20\x20\x20--wait\n\x1b\u202eend"`) || config.EditorApproved(config.Path(home), editor) {
+		t.Fatal("unsafe prompt or default", out)
+	}
+	if out, err := run(true, "yes"); err != nil || !config.EditorApproved(config.Path(home), editor) || config.EditorApproved(config.Path(home), editor+"x") {
+		t.Fatal("approval did not bind the exact Editor", out)
+	}
+	editor = ""
+	if out, err := run(true, ""); err != nil || !strings.Contains(out, "$EDITOR") || !strings.Contains(out, "code --fallback") {
+		t.Fatal("missing fallback source", out)
+	}
+	editor = "code " + strings.Repeat("x", 596)
+	if out, err := run(true, "yes"); err == nil || !strings.Contains(out, "600 or fewer") || config.EditorApproved(config.Path(home), editor) {
+		t.Fatal("accepted long command", out)
+	}
+	if err := os.WriteFile(config.Path(home), []byte("editor = \"code --configured\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(true, "yes"); err != nil || !strings.Contains(out, "config.toml") || !config.EditorApproved(config.Path(home), "code --configured") {
+		t.Fatal("missing configured source", out)
+	}
+	approval := filepath.Join(filepath.Dir(config.Path(home)), ".editor-approval")
+	if err := os.Remove(approval); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(approval, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(true, "yes"); err == nil || !strings.Contains(out, approval) || strings.Contains(out, "Editor approved.") {
+		t.Fatal("a failed approval does not name its file", out)
+	}
 }

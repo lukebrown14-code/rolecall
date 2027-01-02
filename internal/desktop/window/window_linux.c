@@ -38,6 +38,9 @@ struct rolecall_app_state {
     gboolean running;
     gboolean quit_requested;
 
+    /* Main-thread only: folder dialogs that have not closed yet. */
+    int folder_dialogs;
+
     /* Main-thread only: XDG Desktop Portal color-scheme tracking for "system" mode. */
     guint portal_color_scheme;
     gboolean portal_known;
@@ -370,6 +373,44 @@ static void open_external_uri(rolecall_app_state *state, const char *uri) {
 #endif
 }
 
+/* The app opens no script dialogs. One from a page could cover a native question and, once
+ * closed, uncover it under a click. Leaving the page stays allowed. */
+static gboolean on_script_dialog(WebKitWebView *web_view, WebKitScriptDialog *dialog, gpointer user_data) {
+    (void)web_view;
+    (void)user_data;
+    if (webkit_script_dialog_get_dialog_type(dialog) == WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM) {
+        webkit_script_dialog_confirm_set_confirmed(dialog, TRUE);
+    }
+    return TRUE;
+}
+
+/* The app never prints. */
+static gboolean on_print(WebKitWebView *web_view, WebKitPrintOperation *operation, gpointer user_data) {
+    (void)web_view;
+    (void)operation;
+    (void)user_data;
+    return TRUE;
+}
+
+/* A file chooser opened now would cover the Editor question. Otherwise WebKit opens its own. */
+static gboolean on_run_file_chooser(WebKitWebView *web_view, WebKitFileChooserRequest *request, gpointer user_data) {
+    (void)web_view;
+    (void)user_data;
+    if (!rolecallQuestionOpen()) {
+        return FALSE;
+    }
+    webkit_file_chooser_request_cancel(request);
+    return TRUE;
+}
+
+/* The app has no colour fields. */
+static gboolean on_run_color_chooser(WebKitWebView *web_view, WebKitColorChooserRequest *request, gpointer user_data) {
+    (void)web_view;
+    (void)user_data;
+    webkit_color_chooser_request_cancel(request);
+    return TRUE;
+}
+
 static gboolean on_decide_policy(
     WebKitWebView *web_view,
     WebKitPolicyDecision *decision,
@@ -498,6 +539,10 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
 
     g_signal_connect(web_view, "decide-policy", G_CALLBACK(on_decide_policy), state);
     g_signal_connect(web_view, "create", G_CALLBACK(on_create_web_view), state);
+    g_signal_connect(web_view, "script-dialog", G_CALLBACK(on_script_dialog), NULL);
+    g_signal_connect(web_view, "print", G_CALLBACK(on_print), NULL);
+    g_signal_connect(web_view, "run-file-chooser", G_CALLBACK(on_run_file_chooser), NULL);
+    g_signal_connect(web_view, "run-color-chooser", G_CALLBACK(on_run_color_chooser), NULL);
 
     gtk_window_set_child(GTK_WINDOW(window), GTK_WIDGET(web_view));
 
@@ -603,7 +648,6 @@ typedef struct {
     char *title;
     char *initial;
     uint64_t req_id;
-    GCancellable *cancellable;
 } rolecall_pick_req;
 
 typedef struct {
@@ -615,9 +659,6 @@ static void pick_req_free(gpointer data) {
     rolecall_pick_req *req = (rolecall_pick_req *)data;
     g_free(req->title);
     g_free(req->initial);
-    if (req->cancellable != NULL) {
-        g_object_unref(req->cancellable);
-    }
     rolecall_state_unref(req->state);
     g_free(req);
 }
@@ -625,6 +666,7 @@ static void pick_req_free(gpointer data) {
 #if GTK_CHECK_VERSION(4, 10, 0)
 static void on_pick_folder_done(GObject *source, GAsyncResult *res, gpointer user_data) {
     rolecall_pick_cb *cb = (rolecall_pick_cb *)user_data;
+    cb->state->folder_dialogs--;
     GError *err = NULL;
     GFile *file = gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(source), res, &err);
 
@@ -687,6 +729,12 @@ static gboolean pick_folder_idle(gpointer data) {
         return G_SOURCE_REMOVE;
     }
 
+    if (rolecallQuestionOpen()) {
+        rolecallPickFolderDone(handle, req->req_id, NULL, 0, "answer the Editor question first");
+        g_object_unref(win);
+        return G_SOURCE_REMOVE;
+    }
+
 #if GTK_CHECK_VERSION(4, 10, 0)
     GtkFileDialog *dialog = gtk_file_dialog_new();
     gtk_file_dialog_set_modal(dialog, TRUE);
@@ -706,7 +754,10 @@ static gboolean pick_folder_idle(gpointer data) {
     cb->state = req->state;
     cb->req_id = req->req_id;
 
-    gtk_file_dialog_select_folder(dialog, win, req->cancellable, on_pick_folder_done, cb);
+    /* No GCancellable: GTK's portal chooser crashes if it is closed before it has
+     * finished opening, and nothing says when it has. */
+    req->state->folder_dialogs++;
+    gtk_file_dialog_select_folder(dialog, win, NULL, on_pick_folder_done, cb);
     g_object_unref(dialog);
 #else
     rolecallPickFolderDone(handle, req->req_id, NULL, 0, "folder picker requires GTK 4.10 or newer");
@@ -715,7 +766,125 @@ static gboolean pick_folder_idle(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
-void *rolecall_pick_folder(rolecall_app_state *state, const char *title, const char *initial, uint64_t req_id) {
+int rolecall_pick_folder(rolecall_app_state *state, const char *title, const char *initial, uint64_t req_id) {
+    if (state == NULL) {
+        return 0;
+    }
+    g_mutex_lock(&state->mu);
+    if (!state->running) {
+        g_mutex_unlock(&state->mu);
+        return 0;
+    }
+    rolecall_pick_req *req = g_new0(rolecall_pick_req, 1);
+    rolecall_state_ref(state);
+    req->state = state;
+    req->title = g_strdup(title != NULL ? title : "");
+    req->initial = g_strdup(initial != NULL ? initial : "");
+    req->req_id = req_id;
+    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, pick_folder_idle, req, pick_req_free);
+    g_mutex_unlock(&state->mu);
+    return 1;
+}
+
+typedef struct {
+    rolecall_app_state *state;
+    char *message;
+    char *detail;
+    char *accept;
+    uint64_t req_id;
+    GCancellable *cancellable;
+} rolecall_confirm_req;
+
+static void confirm_req_free(gpointer data) {
+    rolecall_confirm_req *req = (rolecall_confirm_req *)data;
+    g_free(req->message);
+    g_free(req->detail);
+    g_free(req->accept);
+    g_object_unref(req->cancellable);
+    rolecall_state_unref(req->state);
+    g_free(req);
+}
+
+#if GTK_CHECK_VERSION(4, 10, 0)
+/* The buttons, in order. Closing the message or pressing Escape answers Cancel. */
+enum { ROLECALL_CONFIRM_CANCEL = 0, ROLECALL_CONFIRM_ACCEPT = 1 };
+
+static void on_confirm_done(GObject *source, GAsyncResult *res, gpointer user_data) {
+    rolecall_pick_cb *cb = (rolecall_pick_cb *)user_data;
+    GError *err = NULL;
+    int button = gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(source), res, &err);
+
+    g_mutex_lock(&cb->state->mu);
+    gboolean running = cb->state->running;
+    uintptr_t handle = cb->state->handle;
+    g_mutex_unlock(&cb->state->mu);
+
+    if (running) {
+        if (err != NULL &&
+            !g_error_matches(err, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) &&
+            !g_error_matches(err, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_CANCELLED)) {
+            rolecallConfirmDone(handle, cb->req_id, 0, err->message);
+        } else {
+            rolecallConfirmDone(handle, cb->req_id, err == NULL && button == ROLECALL_CONFIRM_ACCEPT, NULL);
+        }
+    }
+    if (err != NULL) {
+        g_error_free(err);
+    }
+    rolecall_state_unref(cb->state);
+    g_free(cb);
+}
+#endif
+
+static gboolean confirm_idle(gpointer data) {
+    rolecall_confirm_req *req = (rolecall_confirm_req *)data;
+    g_mutex_lock(&req->state->mu);
+    gboolean running = req->state->running;
+    uintptr_t handle = req->state->handle;
+    GtkWindow *win = (running && req->state->window != NULL)
+        ? GTK_WINDOW(g_object_ref(req->state->window))
+        : NULL;
+    g_mutex_unlock(&req->state->mu);
+
+    if (!running) {
+        return G_SOURCE_REMOVE;
+    }
+    if (win == NULL) {
+        rolecallConfirmDone(handle, req->req_id, 0, "desktop window is not running");
+        return G_SOURCE_REMOVE;
+    }
+
+    /* One abandoned by its request stays open, and may yet come to the front. */
+    if (req->state->folder_dialogs > 0) {
+        rolecallConfirmDone(handle, req->req_id, 0, "close the open folder window first");
+        g_object_unref(win);
+        return G_SOURCE_REMOVE;
+    }
+
+#if GTK_CHECK_VERSION(4, 10, 0)
+    const char *buttons[] = {"Cancel", req->accept, NULL};
+    GtkAlertDialog *dialog = gtk_alert_dialog_new("%s", req->message);
+    gtk_alert_dialog_set_detail(dialog, req->detail);
+    gtk_alert_dialog_set_buttons(dialog, buttons);
+    gtk_alert_dialog_set_cancel_button(dialog, ROLECALL_CONFIRM_CANCEL);
+    gtk_alert_dialog_set_default_button(dialog, ROLECALL_CONFIRM_CANCEL);
+    gtk_alert_dialog_set_modal(dialog, TRUE);
+
+    rolecall_pick_cb *cb = g_new0(rolecall_pick_cb, 1);
+    rolecall_state_ref(req->state);
+    cb->state = req->state;
+    cb->req_id = req->req_id;
+
+    gtk_alert_dialog_choose(dialog, win, req->cancellable, on_confirm_done, cb);
+    g_object_unref(dialog);
+#else
+    rolecallConfirmDone(handle, req->req_id, 0, "native messages require GTK 4.10 or newer");
+#endif
+    g_object_unref(win);
+    return G_SOURCE_REMOVE;
+}
+
+void *rolecall_confirm(rolecall_app_state *state, const char *message, const char *detail, const char *accept, uint64_t req_id) {
     if (state == NULL) {
         return NULL;
     }
@@ -725,21 +894,32 @@ void *rolecall_pick_folder(rolecall_app_state *state, const char *title, const c
         return NULL;
     }
     GCancellable *cancellable = g_cancellable_new();
-    rolecall_pick_req *req = g_new0(rolecall_pick_req, 1);
+    rolecall_confirm_req *req = g_new0(rolecall_confirm_req, 1);
     rolecall_state_ref(state);
     req->state = state;
-    req->title = g_strdup(title != NULL ? title : "");
-    req->initial = g_strdup(initial != NULL ? initial : "");
+    req->message = g_strdup(message);
+    req->detail = g_strdup(detail);
+    req->accept = g_strdup(accept);
     req->req_id = req_id;
     req->cancellable = G_CANCELLABLE(g_object_ref(cancellable));
-    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, pick_folder_idle, req, pick_req_free);
+    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, confirm_idle, req, confirm_req_free);
     g_mutex_unlock(&state->mu);
     return cancellable;
 }
 
+static gboolean cancel_pick_idle(gpointer data) {
+    g_cancellable_cancel(G_CANCELLABLE(data));
+    return G_SOURCE_REMOVE;
+}
+
+/* GTK closes a dialog from the "cancelled" signal, which runs on the thread that cancels,
+ * so the cancel goes to the main loop. Queued after the idle that opens the message, at the
+ * same priority, it also reaches a message that is not open yet. Only for dialogs that are
+ * open once that idle has run, as a message is. */
 void rolecall_cancel_pick(void *cancellable) {
     if (cancellable != NULL) {
-        g_cancellable_cancel(G_CANCELLABLE(cancellable));
+        g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, cancel_pick_idle,
+                        g_object_ref(G_CANCELLABLE(cancellable)), g_object_unref);
     }
 }
 

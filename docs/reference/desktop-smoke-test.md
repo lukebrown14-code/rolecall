@@ -184,6 +184,16 @@ TMPDIR="$TMPDIR_CHECK" /tmp/rolecall --dir "$WS"
   - **Download all PDFs** on a record copies every PDF; Reveal selects them in Finder.
   - Settings › Folders and editor › **Switch Workspace…** opens a folder sheet; pick another Workspace and the
     window reloads on it.
+- [ ] **Editor question**
+  - Set **Open files with** to a windowed Editor, then choose **Open in editor** on a file: a sheet
+    shows the whole command. Press Return: it closes and no Editor starts.
+  - Open the file again and click **Approve**: the Editor starts. Open another file: it starts
+    without a question.
+  - Change the command to one of more than 160 characters: the question takes several sheets, and
+    only the last offers **Approve**.
+- [ ] **Backup folders**
+  - Settings › Backup and export: the path fields cannot be typed in. Pick folders with the
+    buttons, save a backup, then restore it.
 - [ ] **Appearance**
   - Set Appearance to Dark, then Light: the title bar and the open panel follow at once.
   - Set it to System and switch macOS between Light and Dark in System Settings: the

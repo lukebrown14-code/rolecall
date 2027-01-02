@@ -133,19 +133,43 @@ func (w *Window) Run(ctx context.Context, opts Options) error {
 // PickFolder opens a native NSOpenPanel folder sheet on the window and returns the chosen
 // local folder path. ok is false with a nil error when the Owner cancels the panel.
 func (w *Window) PickFolder(ctx context.Context, title, initial string) (string, bool, error) {
-	if err := ctx.Err(); err != nil {
-		return "", false, err
+	if asking.Load() {
+		return "", false, errQuestionOpen
 	}
-
 	cTitle := C.CString(title)
 	defer C.free(unsafe.Pointer(cTitle))
 	cInitial := C.CString(initial)
 	defer C.free(unsafe.Pointer(cInitial))
+	res, err := w.await(ctx, func(state *C.rolecall_app_state, id C.uint64_t) C.int {
+		return C.rolecall_pick_folder(state, cTitle, cInitial, id)
+	})
+	return res.path, res.ok, err
+}
 
+// confirm asks one question in a native NSAlert sheet on the window.
+func (w *Window) confirm(ctx context.Context, q question) (bool, error) {
+	cMessage := C.CString(q.message)
+	defer C.free(unsafe.Pointer(cMessage))
+	cDetail := C.CString(q.detail)
+	defer C.free(unsafe.Pointer(cDetail))
+	cAccept := C.CString(q.accept)
+	defer C.free(unsafe.Pointer(cAccept))
+	res, err := w.await(ctx, func(state *C.rolecall_app_state, id C.uint64_t) C.int {
+		return C.rolecall_confirm(state, cMessage, cDetail, cAccept, id)
+	})
+	return res.ok, err
+}
+
+// await opens a native sheet and waits for its answer. open returns 0 when the window is not
+// running. A cancelled ctx closes the sheet.
+func (w *Window) await(ctx context.Context, open func(*C.rolecall_app_state, C.uint64_t) C.int) (pickResult, error) {
+	if err := ctx.Err(); err != nil {
+		return pickResult{}, err
+	}
 	w.mu.Lock()
 	if w.state == nil {
 		w.mu.Unlock()
-		return "", false, ErrWindowNotRunning
+		return pickResult{}, ErrWindowNotRunning
 	}
 	w.nextPick++
 	id := w.nextPick
@@ -153,22 +177,22 @@ func (w *Window) PickFolder(ctx context.Context, title, initial string) (string,
 	w.picks[id] = ch
 	runDone := w.runDone
 	state := w.state
-	if C.rolecall_pick_folder(state, cTitle, cInitial, C.uint64_t(id)) == 0 {
+	if open(state, C.uint64_t(id)) == 0 {
 		delete(w.picks, id)
 		w.mu.Unlock()
-		return "", false, ErrWindowNotRunning
+		return pickResult{}, ErrWindowNotRunning
 	}
 	w.mu.Unlock()
 
 	select {
 	case res, open := <-ch:
 		if !open {
-			return "", false, ErrWindowNotRunning
+			return pickResult{}, ErrWindowNotRunning
 		}
-		return res.path, res.ok, res.err
+		return res, res.err
 	case <-runDone:
 		w.dropPick(id)
-		return "", false, ErrWindowNotRunning
+		return pickResult{}, ErrWindowNotRunning
 	case <-ctx.Done():
 		w.mu.RLock()
 		if w.state == state {
@@ -176,15 +200,23 @@ func (w *Window) PickFolder(ctx context.Context, title, initial string) (string,
 		}
 		w.mu.RUnlock()
 		w.dropPick(id)
-		return "", false, ctx.Err()
+		return pickResult{}, ctx.Err()
 	}
 }
 
 // Reveal shows saved files in Finder.
-func (w *Window) Reveal(paths ...string) error { return RevealPaths(paths...) }
+func (w *Window) Reveal(paths ...string) error {
+	if asking.Load() {
+		return errQuestionOpen
+	}
+	return RevealPaths(paths...)
+}
 
 // OpenExternal validates an https:// URL and opens it in the system default browser.
 func (w *Window) OpenExternal(rawURL string) error {
+	if asking.Load() {
+		return errQuestionOpen
+	}
 	if !isExternalHTTPS(rawURL) {
 		return ErrExternalURL
 	}

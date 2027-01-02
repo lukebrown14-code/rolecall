@@ -19,6 +19,10 @@ var staticFiles embed.FS
 
 // app is what every page needs.
 type app struct {
+	// backupPicks is the last folder the native picker returned for each backup field, by its
+	// ID, while this Workspace is open.
+	backupPicks sync.Map
+
 	reminders  reminderList
 	workspace  *store.Store
 	jobsPrefix string // filepath.Join(workspace.Root(), "jobs") + separator, for fast id()

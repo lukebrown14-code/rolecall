@@ -150,8 +150,12 @@ func CheckSetup(setup Setup, lookup LookupPath) SetupReport {
 		}
 	}
 
-	editor := config.CommandName(config.ResolveEditor(setup.Editor))
-	if path, err := lookup(editor); err != nil || path == "" {
+	command := config.ResolveEditor(setup.Editor)
+	editor := config.CommandName(command)
+	// Checked first, so a network path is never touched.
+	if err := config.CheckEditor(command); err != nil {
+		report.Checks = append(report.Checks, CheckResult{Name: editorCheckLabel, Hint: err.Error()})
+	} else if path, err := lookup(editor); err != nil || path == "" {
 		report.Checks = append(report.Checks, CheckResult{Name: editorCheckLabel, Detail: editor, Hint: "Install the Editor or set editor in " + configPath})
 	} else if setup.EditorIsFallback {
 		// vi is on the machine but is the editor a first-time user cannot leave: not an OK.
