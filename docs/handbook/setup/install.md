@@ -100,7 +100,7 @@ With `ROLECALL_VARIANT=nogui`, the new version goes into the same folder as the 
 
 `bin` and `share` may be links, for example into a dotfiles folder. `root` can update an install that `root` made for itself.
 
-The new version is first put in a new folder, `share/rolecall.install.` and six characters. The previous files are then deleted one by one. Anything saved in either folder while the script ran stays, and the script names it. So does a `bin/rolecall` that you changed while it ran.
+The new version is first put in a new folder, `share/rolecall.install.` and six characters. The previous files are then deleted one by one. Anything saved in either folder while the script ran stays, and the script names it. So does a `bin/rolecall` that you changed while it ran. If something makes `share/rolecall` again during the swap, the script puts the previous version back and moves what appeared to `share/rolecall.saved.` and six characters.
 
 If the script is killed, run it again. It puts the previous version back and finishes. It only names a `rolecall.install.` folder that the killed run left, because another install may still use it. You can delete that folder.
 
