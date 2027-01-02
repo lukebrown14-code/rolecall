@@ -14,6 +14,7 @@ import (
 	"time"
 
 	configfile "github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/process"
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
@@ -76,9 +77,17 @@ func (s *Server) CheckReminders(ctx context.Context, notify func(string) error) 
 		if err := configfile.MakeReceipt(due.claim); err != nil {
 			info, statErr := os.Stat(due.claim)
 			link.Unavailable = statErr != nil || info.Size() != 0
+			s.heldReminders.Delete(due.claim)
 			continue
 		}
-		if err := notify(due.body); err != nil {
+		err := notify(due.body)
+		if errors.Is(err, process.ErrHeld) {
+			_ = os.Remove(due.claim) // a question is open, so a check after it closes sends this
+			s.heldReminders.Store(due.claim, true)
+			continue
+		}
+		s.heldReminders.Delete(due.claim)
+		if err != nil {
 			if ctx.Err() != nil {
 				_ = os.Remove(due.claim) // Rolecall is closing, so the next run sends it
 				return
@@ -191,7 +200,7 @@ func (c *reminderCheck) alert(app store.Application, event int64, label, date, s
 	key := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%s\x00%s", app.Folder, event, label, date)))
 	dir := filepath.Join(filepath.Dir(a.machine.Path), "reminders")
 	path := filepath.Join(dir, fmt.Sprintf("%x", key))
-	if !now.Before(at.Add(time.Minute)) {
+	if _, held := a.server.heldReminders.Load(path); !held && !now.Before(at.Add(time.Minute)) {
 		return
 	}
 	c.due = append(c.due, reminderDelivery{claim: path, body: label + " reminder. Open Rolecall for details.", link: linkIndex})

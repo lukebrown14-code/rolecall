@@ -47,8 +47,10 @@ const stoppingMessage = "Rolecall is closing, so nothing was changed. Open Rolec
 type Server struct {
 	// editorQuestion allows one Editor question at a time and guards editorRefusals, which
 	// lasts through recovery, reloads and Workspace switches.
-	editorQuestion sync.RWMutex
+	editorQuestion sync.Mutex
 	editorRefusals int
+	// heldReminders names, by claim file, each reminder that waits for a question to close.
+	heldReminders sync.Map
 
 	listener net.Listener
 	gate     *gate

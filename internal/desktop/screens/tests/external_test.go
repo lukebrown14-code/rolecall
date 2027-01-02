@@ -38,7 +38,8 @@ func (e *recordingEditor) external() screens.External {
 }
 
 // externalStart is a list screen whose Editor is editor, with the given programs "installed"
-// and a process boundary that starts nothing.
+// and a process boundary that starts nothing. An Editor question holds every start in this process,
+// so a test that asks one is not parallel.
 func externalStart(t *testing.T, root, editor string, installed ...string) (signed, *recordingEditor) {
 	t.Helper()
 	e := &recordingEditor{installed: map[string]bool{}}
@@ -76,7 +77,6 @@ const odd = `SWE/- Lead "Dev"`
 
 func TestOpenInEditorComposesTheEditorsCommand(t *testing.T) {
 	testenv.SkipOnWindows(t, "Windows allows no file name holding a quote or angle bracket")
-	t.Parallel()
 	root := workspaceWith(t, record{odd, draftMeta, map[string]string{
 		"jd.md":                        "Platform engineer.\n",
 		"attached/resume/-odd name.md": "# x\n",
@@ -186,7 +186,6 @@ func TestOpenInEditorRefusesWhatItCannotOpen(t *testing.T) {
 }
 
 func TestOpenInEditorNeedsThePagesToken(t *testing.T) {
-	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
 	s, e := externalStart(t, root, "code", "code")
 	target := s.base + "/files/edit?" + url.Values{"app": {"SWE/fern"}, "kind": {"page"}, "name": {"jd.md"}}.Encode()
@@ -217,7 +216,6 @@ func TestOpenInEditorSaysWhenTheEditorIsNotInstalled(t *testing.T) {
 }
 
 func TestOpenInEditorLoadsNotesIntoTheEditor(t *testing.T) {
-	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil}) // no notes.md yet
 	s, e := externalStart(t, root, "code", "code")
 	answer := editPost(t, s, url.Values{"app": {"SWE/fern"}, "kind": {"page"}, "name": {"notes.md"}})

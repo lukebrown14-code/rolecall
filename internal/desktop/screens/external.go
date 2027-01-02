@@ -293,27 +293,13 @@ type External struct {
 // WithExternal replaces the process boundary, for a test that starts no program.
 func WithExternal(e External) Option { return func(c *config) { c.external = &e } }
 
-var errDuringQuestion = errors.New("answer the Editor question first")
-
 // startExternal starts a composed program without waiting for it.
 func (a *app) startExternal(cmd tracker.Command) error {
-	start := process.Start
 	if a.external != nil && a.external.Start != nil {
-		start = a.external.Start
+		// A test's own start is held as internal/process holds a real one.
+		return process.UnlessHeld(func() error { return a.external.Start(cmd.Cmd()) })
 	}
-	return a.unlessAsking(func() error { return start(cmd.Cmd()) })
-}
-
-// unlessAsking runs open, which shows another program's window, unless an Editor question is
-// up. That window would cover the question, and closing it would uncover a message already old
-// enough to accept.
-func (a *app) unlessAsking(open func() error) error {
-	// Callers share the lock, so one never refuses another.
-	if !a.server.editorQuestion.TryRLock() {
-		return errDuringQuestion
-	}
-	defer a.server.editorQuestion.RUnlock()
-	return open()
+	return process.Start(cmd.Cmd())
 }
 
 // externalLookup is how a terminal or an Editor is looked for: internal/process, or the

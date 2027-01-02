@@ -12,9 +12,41 @@ import (
 	"os/signal"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
+
+// ErrHeld reports that a program was not started, because the Owner has a question to answer first.
+var ErrHeld = errors.New("answer the Editor question first")
+
+// starts is shared by programs that are starting, and taken whole by Hold.
+var starts sync.RWMutex
+
+// Hold stops this copy of Rolecall starting any program until release, so that none can cover a
+// question. It first waits for the starts and the short commands in progress, until ctx ends.
+func Hold(ctx context.Context) (release func(), err error) {
+	const retry = 10 * time.Millisecond
+	// Lock would refuse a start made inside another one, which UnlessHeld allows.
+	for !starts.TryLock() {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(retry):
+		}
+	}
+	return sync.OnceFunc(starts.Unlock), nil
+}
+
+// UnlessHeld runs start, which opens another program, or returns ErrHeld. Every function here that
+// starts a program goes through it. Call it directly only for a start the system makes for us.
+func UnlessHeld(start func() error) error {
+	if !starts.TryRLock() {
+		return ErrHeld
+	}
+	defer starts.RUnlock()
+	return start()
+}
 
 type CapturedResult struct {
 	Stdout string
@@ -66,14 +98,15 @@ func (job Job) command(ctx context.Context) *exec.Cmd {
 }
 
 // Capture runs job to completion and captures what it printed. The program is killed
-// when ctx ends or after timeout, and Err then wraps the context's error.
+// when ctx ends or after timeout, and Err then wraps the context's error. Hold waits for the
+// whole run, as a notification can show just before its command ends.
 func Capture(ctx context.Context, timeout time.Duration, job Job) CapturedResult {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	c := job.command(ctx)
 	var stdout, stderr bytes.Buffer
 	c.Stdout, c.Stderr = &stdout, &stderr
-	err := c.Run()
+	err := UnlessHeld(c.Run)
 	if err != nil && ctx.Err() != nil {
 		err = fmt.Errorf("%s was stopped: %w", job.Name, ctx.Err())
 	}
@@ -85,14 +118,22 @@ func Capture(ctx context.Context, timeout time.Duration, job Job) CapturedResult
 func RunStreaming(ctx context.Context, job Job, stdout io.Writer) error {
 	cmd := job.command(ctx)
 	cmd.Stdout = stdout
-	return cmd.Run()
+	return run(cmd)
+}
+
+// run runs c to completion. Only its start can be held.
+func run(c *exec.Cmd) error {
+	if err := UnlessHeld(c.Start); err != nil {
+		return err
+	}
+	return c.Wait()
 }
 
 // Start begins c and returns at once, without waiting for it: the Owner's Editor runs on
 // after the request that opened it, and the request never blocks on it. The child is reaped
 // when it exits. c's standard streams are the null device unless the caller set them.
 func Start(c *exec.Cmd) error {
-	if err := c.Start(); err != nil {
+	if err := UnlessHeld(c.Start); err != nil {
 		return err
 	}
 	go func() { _ = c.Wait() }()
@@ -103,7 +144,7 @@ func Start(c *exec.Cmd) error {
 // for a program that can run for long and print without end. A program that could not be
 // run at all is an error.
 func Run(name string, args ...string) (status int, err error) {
-	err = Command(name, args...).Run()
+	err = run(Command(name, args...))
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		return exit.ExitCode(), nil
@@ -122,7 +163,7 @@ func RunInForeground(job Job) (status int, err error) {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(signals)
-	if err := c.Start(); err != nil {
+	if err := UnlessHeld(c.Start); err != nil {
 		return 0, err
 	}
 	ended := make(chan error, 1)

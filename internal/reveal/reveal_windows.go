@@ -27,8 +27,11 @@ func RevealPaths(paths ...string) error {
 	if len(paths) == 0 {
 		return ErrNoPaths
 	}
-	return withExplorerApartment(func() error {
-		return revealGroups(paths)
+	// Explorer opens the window for us, so no start in internal/process is made.
+	return process.UnlessHeld(func() error {
+		return withExplorerApartment(func() error {
+			return revealGroups(paths)
+		})
 	})
 }
 

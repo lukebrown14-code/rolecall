@@ -59,6 +59,7 @@ sequenceDiagram
 | `start` | parent | none | The version is accepted. Sent once |
 | `ready` | child | `url` | The server is listening. `url` signs in once. Never log it or pass it as an argument |
 | `request` | child | `id`, `action`, the action's own fields | Do a native action |
+| `cancel` | child | `id` of a `confirm_editor` request | The page that asked has gone. Close its question, then reply to the request. This message has no reply of its own |
 | `reply` | parent | `id`, then `error` or the action's result | Answers the request with that `id` |
 
 ```json
@@ -134,11 +135,19 @@ follow the system setting.
   bad fields or a failed action. A reply has either an error or the action’s result.
 - **Wait for the Owner.** A folder picker is parented to the window and has no reply deadline. A
   cancelled picker returns only `type` and `id`. A path is a JSON string and may contain whitespace,
-  quotes and non-ASCII characters. Go stops waiting when the HTTP request or pipe ends. Electron
+  quotes and non-ASCII characters. For a picker, Go stops waiting when the HTTP request or pipe ends. Electron
   ends a pending picker request when the window or its renderer goes away.
-- **Keep the Editor question on top.** Until it is answered, Go starts no program and reveals no
-  file, and Electron opens no link, folder picker or file window. If the page was silent, as it is
-  behind a print window, an approval counts only once the question has been back in view for a second.
+- **Keep the Editor question on top.** Until it has closed, Go starts no program and Electron opens
+  no link, folder picker or file window. `process.Hold` stops every start in `internal/process` at
+  once: Editors, files, file managers, the Harness, notifications and short helper programs. A
+  reminder that falls due meanwhile is not marked as sent, and shows at the next check after the question closes.
+- **Say when an approval did not count.** If the page was silent, as it is behind a print window, an
+  approval counts only once the question has been back in view for a second. A busy computer can
+  look the same, so the same question shows again and says so. It is still one question, so this
+  does not use up one of the two that a run may ask without an approval.
+- **Close an abandoned Editor question.** When its HTTP request ends, Go sends `cancel` and keeps
+  programs held until Electron replies that the question has closed. An approval in that reply is
+  ignored. Go stops waiting when the pipe closes, or 10 seconds after the request ended.
 - **Identify the request.** Electron sets `X-Rolecall-Request` on local POSTs. Go echoes its numeric
   string as `request_id` on picker, Editor confirmation and reload actions. Only the matching POST is exempt from the
   save guard while its dialog is open. The guard counts the POST again before Go receives a path or approval.
